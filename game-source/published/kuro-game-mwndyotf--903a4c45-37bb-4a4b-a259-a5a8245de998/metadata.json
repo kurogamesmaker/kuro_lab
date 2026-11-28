@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "source": "Cloudflare D1",
+  "id": "903a4c45-37bb-4a4b-a259-a5a8245de998",
+  "slug": "kuro-game-mwndyotf",
+  "title": "人狼ゲーム",
+  "description": "",
+  "category": "table",
+  "categories": [
+    "table",
+    "party",
+    "casual"
+  ],
+  "published_at": "2026-11-18T11:03:06.551+00:00",
+  "updated_at": "2026-11-27T10:54:30.573311+00:00"
+}

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "source": "Cloudflare D1",
+  "id": "d5cb7d40-5c7e-4b41-a2a6-f0db55a87b7d",
+  "slug": "kuro-game-mwxhis3b",
+  "title": "3Dワールド",
+  "description": "",
+  "category": "simulation",
+  "categories": [
+    "simulation",
+    "survival",
+    "party",
+    "casual",
+    "other"
+  ],
+  "published_at": "2026-11-26T11:45:28.851+00:00",
+  "updated_at": "2026-11-27T10:54:30.573311+00:00"
+}

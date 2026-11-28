@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "source": "Cloudflare D1",
+  "id": "4ccccb72-d5db-4098-a7d4-1c28a0755e7b",
+  "slug": "kuro-game-mwslp23x",
+  "title": "七並べ",
+  "description": "",
+  "category": "table",
+  "categories": [
+    "table",
+    "party",
+    "casual"
+  ],
+  "published_at": "2026-11-23T01:42:22.231+00:00",
+  "updated_at": "2026-11-27T11:50:36.668671+00:00"
+}

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ja"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1420"><title>3Dワールド</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#84c9eb;color:#fff;font-family:system-ui,"Noto Sans JP",sans-serif;touch-action:none;user-select:none}
+button,input{font:inherit}button{min-height:42px;border:1px solid #ffffff48;border-radius:12px;padding:8px 12px;background:#142235e8;color:#fff;font-weight:800;box-shadow:0 4px 14px #0003}
+#game{position:fixed;inset:0;overflow:hidden;background:#84c9eb}#game>canvas:not(#map){position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#map{position:absolute;z-index:4;right:10px;top:10px;width:82px;height:82px;border:2px solid #ffffffb8;border-radius:12px;background:#142235b8}
+#hp{position:absolute;z-index:5;top:12px;left:10px;padding:7px 10px;border-radius:12px;background:#111c30bb;font-size:17px;letter-spacing:1px}
+#clock{position:absolute;z-index:5;top:58px;left:10px;padding:5px 9px;border-radius:9px;background:#111c30bb;font-size:11px;font-weight:900}
+#cross{position:absolute;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%);font-size:23px;text-shadow:0 1px 3px #000}
+#note{position:absolute;z-index:80;top:95px;left:10px;right:10px;padding:12px;border-radius:12px;background:#111c30ee;color:white;font-size:12px}
+#hot{position:absolute;z-index:8;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:5px;max-width:calc(100vw - 18px);overflow-x:auto;padding:5px;border-radius:14px;background:#101b2bbd}
+#hot button{width:38px;min-width:38px;height:42px;min-height:42px;padding:3px;font-size:10px}
+#stick{position:absolute;z-index:9;left:18px;bottom:calc(78px + env(safe-area-inset-bottom));width:116px;height:116px;border:2px solid #ffffff80;border-radius:50%;background:#0b172b6e;touch-action:none}
+#knob{position:absolute;left:33px;top:33px;width:46px;height:46px;border-radius:50%;background:#e7f2ffcc;border:2px solid #fff;box-shadow:0 2px 10px #0005;pointer-events:none}
+#jump{position:absolute;z-index:9;right:18px;bottom:calc(86px + env(safe-area-inset-bottom));width:72px;height:72px;border-radius:50%;background:#2767bde8}
+#ride{position:absolute;z-index:9;right:20px;bottom:calc(165px + env(safe-area-inset-bottom));min-width:76px}
+#chatBtn{position:absolute;z-index:9;right:16px;top:108px;min-width:70px}
+#openSettings{position:absolute;z-index:10;right:102px;top:108px;min-width:68px}
+#title{position:absolute;z-index:30;inset:0;overflow:auto;padding:16px 14px calc(20px + env(safe-area-inset-bottom));background:linear-gradient(145deg,#0b1527f5,#172b42f5);display:flex;flex-direction:column;align-items:center;gap:10px}
+#title h1{margin:2px 0;font-size:25px;letter-spacing:.06em}
+#prev{width:100px;height:130px;border-radius:12px;background:#213950}
+#tname{font-weight:900;font-size:14px}
+#uname{color:#9dc5ff;font-size:12px}
+#skins{display:flex;gap:7px;max-width:100%;overflow-x:auto;padding:3px}
+#skins button{display:flex;align-items:center;gap:5px;min-width:74px;flex-direction:column;font-size:10px}
+#skins canvas{width:30px;height:42px}
+#custom{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%;max-width:500px}
+#custom .lab{grid-column:1/-1;color:#9fc5ff;font-size:11px;font-weight:900}
+#custom .opts{display:flex;gap:6px;flex-wrap:wrap}
+#custom .opts button{min-height:34px;padding:6px 9px;font-size:10px}
+#startBtn{width:min(100%,420px);min-height:48px;background:#2776d4}
+#settings,#palette,#chestUI,#editor{position:absolute;z-index:40;inset:10px 10px calc(72px + env(safe-area-inset-bottom));overflow:auto;padding:15px;border:1px solid #ffffff40;border-radius:17px;background:#0c1728f2;box-shadow:0 16px 50px #0007}
+#settings h2,#chestUI h2{margin:0 0 12px}
+#settings button{margin:3px}
+#palette{inset:12px 10px calc(68px + env(safe-area-inset-bottom))}
+#chestGrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin:12px 0}
+#chestGrid button{min-height:52px;padding:4px;font-size:11px}
+#chestPut{display:flex;gap:6px;flex-wrap:wrap}
+#chestHeld{font-size:12px;color:#c5d9f2;margin:8px 0}
+#chestClose{width:100%}
+#chatform{position:absolute;z-index:50;left:10px;right:10px;bottom:calc(70px + env(safe-area-inset-bottom));display:flex;gap:6px;padding:8px;border-radius:14px;background:#111e32ee}
+#chatText,#signText{min-width:0;flex:1;min-height:42px;border-radius:10px;border:1px solid #536984;background:#fff;color:#142338;padding:8px;font-size:16px}
+#chatlog{position:absolute;z-index:7;left:10px;top:96px;max-width:65%;font-size:11px;text-shadow:0 1px 3px #000}
+#fade{position:absolute;z-index:70;inset:0;background:#000;opacity:0;pointer-events:none}
+@media(min-width:700px){#stick{width:132px;height:132px}#jump{width:82px;height:82px}}
+</style></head>
+<body><main id="game">
+<canvas id="map" width="160" height="160"></canvas><div id="hp">♥♥♥♥♥♥♥♥♥♥</div><div id="clock">☀ 昼</div><div id="cross">+</div><div id="note" hidden></div><div id="chatlog"></div>
+<div id="hot" aria-label="持ち物"></div>
+<div id="stick" aria-label="移動操作"><span id="knob"></span></div><button id="jump" type="button">ジャンプ</button>
+<button id="ride" type="button">乗る</button><button id="chatBtn" type="button">チャット</button><button id="openSettings" type="button">設定</button>
+<section id="title">
+<h1>3D WORLD</h1><canvas id="prev" width="220" height="300"></canvas><div id="tname">プレイヤー</div><div id="uname">ログイン中のユーザー名</div>
+<div style="width:100%;max-width:500px"><b style="font-size:11px;color:#9fc5ff">スキンを選ぶ</b><div id="skins"></div></div>
+<div id="custom"></div><button id="startBtn" type="button">ワールドに入る</button><button id="setSkin" type="button">スキンを変更</button>
+</section>
+<section id="settings" hidden><h2>ワールド設定</h2><div><button id="setView" type="button">視点を変更</button><button id="setTime" type="button">時間を変更</button><button id="setFoe" type="button">敵の設定</button><button id="setLock" type="button">視点固定</button><button id="setSound" type="button">効果音</button><button id="setMusic" type="button">BGM</button><button id="setWeather" type="button">天気</button></div><button id="goHome" type="button">最初の画面へ</button><button id="closeSettings" type="button">閉じる</button></section>
+<section id="palette" hidden></section>
+<section id="chestUI" hidden><h2>チェスト</h2><div id="chestGrid"></div><div id="chestHeld"></div><div id="chestPut"><button type="button" data-n="1">1個入れる</button><button type="button" data-n="10">10個入れる</button><button type="button" data-n="64">64個入れる</button></div><button id="chestClose" type="button">閉じる</button></section>
+<form id="editor" hidden><label>看板の文字<input id="signText" maxlength="80"></label><button type="submit">保存</button><button id="cancel" type="button">キャンセル</button></form>
+<form id="chatform" hidden><input id="chatText" maxlength="100" placeholder="チャットを入力" autocomplete="off"><button id="chatCancel" type="button">閉じる</button><button id="chatSend" type="submit">送信</button></form>
+<div id="fade"></div></main></body></html>

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "source": "Cloudflare D1",
+  "id": "0e20bd78-127f-4473-948c-67d7282e7c71",
+  "slug": "kuro-game-mwnbobjf",
+  "title": "ブロックブラスト",
+  "description": "",
+  "category": "puzzle",
+  "categories": [
+    "puzzle",
+    "casual"
+  ],
+  "published_at": "2026-11-19T09:03:14.72+00:00",
+  "updated_at": "2026-11-27T10:50:05.140099+00:00"
+}

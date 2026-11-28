@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "source": "Cloudflare D1",
+  "id": "2eb37847-1b7e-43e4-ad98-901d5b830ac4",
+  "slug": "kuro-game-mwq79r56",
+  "title": "大富豪",
+  "description": "",
+  "category": "sandbox",
+  "categories": [
+    "sandbox",
+    "party",
+    "casual",
+    "other"
+  ],
+  "published_at": "2026-11-21T09:23:50.448+00:00",
+  "updated_at": "2026-11-27T10:54:30.573311+00:00"
+}

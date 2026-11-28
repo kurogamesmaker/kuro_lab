@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "source": "Cloudflare D1",
+  "id": "bb466662-5423-48e6-bbcc-d19da50ba818",
+  "slug": "kuro-game-mwnee5su",
+  "title": "数字当て",
+  "description": "従来の数字当てに通常モードとタイムアタックを搭載。5回以内に正解し、タイムアタックではクリアまでの最短時間を難易度別ランキングで競います。",
+  "category": "action",
+  "categories": [
+    "action",
+    "puzzle",
+    "casual",
+    "education",
+    "other"
+  ],
+  "published_at": "2026-11-23T06:47:16.126461+00:00",
+  "updated_at": "2026-11-27T10:40:59.291325+00:00"
+}
