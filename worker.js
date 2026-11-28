@@ -1167,19 +1167,24 @@ async function handleKuroD1PublishedGames(request, env) {
   if (!database) return json({ error: "Cloudflare D1 is unavailable." }, 503);
 
   try {
+    const requestedLimit = Number(new URL(request.url).searchParams.get("limit") || 60);
+    const limit = Number.isFinite(requestedLimit)
+      ? Math.max(1, Math.min(250, Math.floor(requestedLimit)))
+      : 60;
     const result = await database.prepare(`
       SELECT
-        id, title, description, category, categories, icon,
+        id, slug, title, description, category, categories, icon,
         search_aliases, tag_text, tag_style, tag_color,
-        tag_text_color, published_at
+        tag_text_color, published_at, updated_at
       FROM game_studio_games
       WHERE status = 'published'
       ORDER BY COALESCE(NULLIF(published_at, ''), created_at) DESC
-      LIMIT 60
+      LIMIT ${limit}
     `).all();
 
     const rows = (Array.isArray(result?.results) ? result.results : []).map(row => ({
       id: String(row.id || ""),
+      slug: String(row.slug || ""),
       title: String(row.title || ""),
       description: String(row.description || ""),
       category: String(row.category || "other"),
@@ -1190,8 +1195,9 @@ async function handleKuroD1PublishedGames(request, env) {
       tag_style: String(row.tag_style || "classic"),
       tag_color: String(row.tag_color || "#ffffff"),
       tag_text_color: String(row.tag_text_color || "#df6547"),
-      published_at: row.published_at == null ? null : String(row.published_at)
-    })).filter(row => row.id && row.title);
+      published_at: row.published_at == null ? null : String(row.published_at),
+      updated_at: row.updated_at == null ? null : String(row.updated_at)
+    })).filter(row => row.id && row.title && row.slug);
 
     return json({ data: rows, source: "cloudflare-d1" });
   } catch (error) {

@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - "game-source/**"
   workflow_dispatch:
 
 permissions:
