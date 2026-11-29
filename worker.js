@@ -1,6 +1,7 @@
 import { handleKuroEconomyRequest } from "./kuro-economy-d1.js";
 import { findKuroIpBan } from "./kuro-ip-utils.js";
 import { handleKuroD1AdminActivity, handleKuroD1AdminCheck, handleKuroD1SecurityGate } from "./kuro-security-d1.js";
+import { handleKuroD1AdminContent } from "./kuro-admin-content-d1.js";
 import { handleKuroD1UsageEvents } from "./kuro-usage-events-d1.js";
 import { handleKuroAuthGate } from "./kuro-auth-gate-d1.js";
 import { handleKuroD1Credentials } from "./kuro-auth-credentials-d1.js";
@@ -3457,6 +3458,15 @@ export default {
       } catch (error) {
         console.error("KURO D1 admin activity failed", error?.message || error);
         return json({ error: "ユーザー活動データを取得できませんでした。" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-d1/admin-content") {
+      try {
+        return await handleKuroD1AdminContent(request, env);
+      } catch (error) {
+        console.error("KURO D1 admin content failed", error?.message || error);
+        return json({ error: "管理コンテンツを保存できませんでした。" }, Number(error?.status) || 503);
       }
     }
 
