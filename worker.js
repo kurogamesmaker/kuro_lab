@@ -1194,21 +1194,33 @@ async function handleKuroD1OnlineRoom(request, env) {
     "world_join", "world_blocks_get", "world_blocks_save",
     "daifugo_matchmaking_join", "daifugo_matchmaking_status",
     "daifugo_matchmaking_cancel", "daifugo_matchmaking_ack",
-    "daifugo_matchmaking_clear"
+    "daifugo_matchmaking_clear",
+    "unon_matchmaking_join", "unon_matchmaking_status", "unon_matchmaking_cancel",
+    "unon_matchmaking_ack", "unon_matchmaking_clear", "unon_matchmaking_leave",
+    "unon_matchmaking_lobby_close", "unon_matchmaking_lobby_open", "unon_matchmaking_heartbeat",
+    "sevens_matchmaking_join", "sevens_matchmaking_status", "sevens_matchmaking_cancel",
+    "sevens_matchmaking_ack", "sevens_matchmaking_clear", "sevens_matchmaking_leave"
   ]);
   if (!actions.has(action)) return json({ error: "unsupported_action" }, 400);
 
-  const isDaifugoMatchmaking = action.startsWith("daifugo_matchmaking_");
   const daifugoGameId = "2eb37847-1b7e-43e4-ad98-901d5b830ac4";
-  if (isDaifugoMatchmaking && gameId !== daifugoGameId) {
+  const unonGameId = "faa155cb-2143-4361-9a96-dc759d334e46";
+  const sevensGameId = "4ccccb72-d5db-4098-a7d4-1c28a0755e7b";
+  const isDaifugoMatchmaking = action.startsWith("daifugo_matchmaking_");
+  const isUnonMatchmaking = action.startsWith("unon_matchmaking_");
+  const isSevensMatchmaking = action.startsWith("sevens_matchmaking_");
+  const isNativeMatchmaking = isDaifugoMatchmaking || isUnonMatchmaking || isSevensMatchmaking;
+  if ((isDaifugoMatchmaking && gameId !== daifugoGameId) ||
+      (isUnonMatchmaking && gameId !== unonGameId) ||
+      (isSevensMatchmaking && gameId !== sevensGameId)) {
     return json({ error: "matchmaking_game_not_supported" }, 404);
   }
   if (action.startsWith("world_") && gameId !== KURO_SHARED_WORLD_GAME_ID) {
     return json({ error: "world_game_not_supported" }, 404);
   }
-  // Native game rooms still use their specialized Supabase state APIs.
-  // Only the Daifugo matchmaking queue is routed to its dedicated D1 table.
-  if (KURO_D1_ONLINE_NATIVE_GAMES.has(gameId) && !isDaifugoMatchmaking) {
+  // Native game rooms keep their specialized Supabase game-state APIs.
+  // Only their authenticated matchmaking reservations use the D1 queue.
+  if (KURO_D1_ONLINE_NATIVE_GAMES.has(gameId) && !isNativeMatchmaking) {
     return json({ useLegacy: true, source: "supabase-native" });
   }
 
@@ -1287,7 +1299,7 @@ async function handleKuroD1OnlineRoom(request, env) {
           "SELECT 1 AS member FROM kuro_d1_matchmaking_queue " +
           "WHERE game_id=? AND user_id=? AND room_id=? AND status='matched' LIMIT 1"
         ).bind(gameId, userId, queueRoomId).first();
-        if (!membership) return json({ error: "matchmaking_membership_required" }, 403);
+        if (!membership) return json({ ok: true, cleared: false, source: "cloudflare-d1" });
         const result = await queue.prepare(
           "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=? AND status='matched'"
         ).bind(gameId, queueRoomId).run();
@@ -1429,6 +1441,256 @@ async function handleKuroD1OnlineRoom(request, env) {
         status: "matched",
         roomId: String(current.room_id),
         playerIds,
+        source: "cloudflare-d1"
+      });
+    }
+
+    if (isUnonMatchmaking || isSevensMatchmaking) {
+      const kind = isUnonMatchmaking ? "unon" : "sevens";
+      const queueAction = action.slice(kind.length + "_matchmaking_".length);
+      const ruleMode = kind === "unon"
+        ? (body.ruleMode === "local" || body.ruleMode === "official" ? body.ruleMode : "")
+        : "official";
+      if (kind === "unon" && !ruleMode &&
+          queueAction !== "heartbeat" && queueAction !== "lobby_close" &&
+          queueAction !== "lobby_open" && queueAction !== "leave") {
+        return json({ error: "invalid_match_rule" }, 400);
+      }
+
+      const queue = onlineDb;
+      const queueNow = new Date().toISOString();
+      const staleBefore = new Date(Date.now() - 45000).toISOString();
+      const lobbyStaleBefore = new Date(Date.now() - 30000).toISOString();
+      const waitBefore = new Date(Date.now() - (kind === "unon" ? 15000 : 10000)).toISOString();
+      const validQueueRoomId = (value) => typeof value === "string" &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+
+      const getQueuePlayersForRule = async (queueRoomId, targetRule) => {
+        const rows = await queue.prepare(
+          "SELECT user_id FROM kuro_d1_matchmaking_queue " +
+          "WHERE game_id=? AND room_id=? AND status='matched' AND match_rule=? " +
+          "ORDER BY created_at ASC,user_id ASC"
+        ).bind(gameId, queueRoomId, targetRule).all();
+        return (Array.isArray(rows?.results) ? rows.results : []).map(row => String(row.user_id));
+      };
+
+      if (queueAction === "leave") {
+        const queueRoomId = String(body.roomId || "");
+        if (!validQueueRoomId(queueRoomId)) return json({ error: "invalid_room_id" }, 400);
+        const result = await queue.prepare(
+          "DELETE FROM kuro_d1_matchmaking_queue " +
+          "WHERE game_id=? AND user_id=? AND room_id=? AND status='matched'"
+        ).bind(gameId, userId, queueRoomId).run();
+        return json({
+          ok: true,
+          left: Number(result?.meta?.changes || 0) > 0,
+          source: "cloudflare-d1"
+        });
+      }
+
+      if (queueAction === "heartbeat") {
+        if (kind !== "unon") return json({ ok: true, updated: false, source: "cloudflare-d1" });
+        const queueRoomId = String(body.roomId || "");
+        if (!validQueueRoomId(queueRoomId)) return json({ error: "invalid_room_id" }, 400);
+        const updated = await queue.prepare(
+          "UPDATE kuro_d1_matchmaking_queue SET last_seen_at=? " +
+          "WHERE game_id=? AND user_id=? AND room_id=? AND status='matched'"
+        ).bind(queueNow, gameId, userId, queueRoomId).run();
+        return json({
+          ok: true,
+          updated: Number(updated?.meta?.changes || 0) > 0,
+          source: "cloudflare-d1"
+        });
+      }
+
+      if (queueAction === "lobby_close" || queueAction === "lobby_open") {
+        if (kind !== "unon") return json({ error: "unsupported_matchmaking_action" }, 400);
+        const queueRoomId = String(body.roomId || "");
+        if (!validQueueRoomId(queueRoomId)) return json({ error: "invalid_room_id" }, 400);
+        const ownMembership = await queue.prepare(
+          "SELECT 1 AS member FROM kuro_d1_matchmaking_queue " +
+          "WHERE game_id=? AND user_id=? AND room_id=? AND status='matched' LIMIT 1"
+        ).bind(gameId, userId, queueRoomId).first();
+        if (!ownMembership) return json({ ok: true, updated: false, source: "cloudflare-d1" });
+        const nextOpen = queueAction === "lobby_open" ? 1 : 0;
+        const updated = await queue.prepare(
+          "UPDATE kuro_d1_matchmaking_queue SET lobby_open=? " +
+          "WHERE game_id=? AND room_id=? AND status='matched' AND match_rule=?"
+        ).bind(nextOpen, gameId, queueRoomId, ruleMode).run();
+        return json({ ok: true, updated: Number(updated?.meta?.changes || 0) > 0, lobbyOpen: nextOpen === 1, source: "cloudflare-d1" });
+      }
+
+      if (queueAction === "clear") {
+        const queueRoomId = String(body.roomId || "");
+        if (!validQueueRoomId(queueRoomId)) return json({ error: "invalid_room_id" }, 400);
+        const membership = await queue.prepare(
+          "SELECT 1 AS member FROM kuro_d1_matchmaking_queue " +
+          "WHERE game_id=? AND user_id=? AND room_id=? AND status='matched' LIMIT 1"
+        ).bind(gameId, userId, queueRoomId).first();
+        if (!membership) return json({ ok: true, cleared: false, source: "cloudflare-d1" });
+        const result = await queue.prepare(
+          "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=? AND status='matched'"
+        ).bind(gameId, queueRoomId).run();
+        return json({ ok: true, cleared: Number(result?.meta?.changes || 0) > 0, source: "cloudflare-d1" });
+      }
+
+      if (queueAction === "ack") {
+        const queueRoomId = String(body.roomId || "");
+        if (!validQueueRoomId(queueRoomId)) return json({ error: "invalid_room_id" }, 400);
+        const result = await queue.prepare(
+          "UPDATE kuro_d1_matchmaking_queue SET acknowledged_at=COALESCE(acknowledged_at,?) " +
+          "WHERE game_id=? AND user_id=? AND room_id=? AND status='matched' AND match_rule=?"
+        ).bind(queueNow, gameId, userId, queueRoomId, ruleMode).run();
+        const membership = await queue.prepare(
+          "SELECT 1 AS member FROM kuro_d1_matchmaking_queue " +
+          "WHERE game_id=? AND user_id=? AND room_id=? AND status='matched' AND match_rule=? LIMIT 1"
+        ).bind(gameId, userId, queueRoomId, ruleMode).first();
+        if (!membership) return json({ ok: true, acknowledged: false, source: "cloudflare-d1" });
+        const ackState = await queue.prepare(
+          "SELECT COUNT(*) AS total, SUM(CASE WHEN acknowledged_at IS NOT NULL THEN 1 ELSE 0 END) AS acknowledged " +
+          "FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=? AND status='matched' AND match_rule=?"
+        ).bind(gameId, queueRoomId, ruleMode).first();
+        const total = Number(ackState?.total || 0);
+        const acknowledged = Number(ackState?.acknowledged || 0);
+        if (kind === "sevens" && total >= 2 && total === acknowledged) {
+          await queue.prepare(
+            "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=? AND status='matched' AND match_rule=?"
+          ).bind(gameId, queueRoomId, ruleMode).run();
+        }
+        return json({
+          ok: true,
+          acknowledged: Number(result?.meta?.changes || 0) > 0 || !!membership,
+          allAcknowledged: total >= 2 && total === acknowledged,
+          source: "cloudflare-d1"
+        });
+      }
+
+      if (queueAction === "cancel") {
+        const current = await queue.prepare(
+          "SELECT status,room_id,match_rule FROM kuro_d1_matchmaking_queue " +
+          "WHERE game_id=? AND user_id=? LIMIT 1"
+        ).bind(gameId, userId).first();
+        if (!current) return json({ ok: true, cancelled: false, status: "cancelled", source: "cloudflare-d1" });
+        if (current.status === "waiting") {
+          const deleted = await queue.prepare(
+            "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND user_id=? AND status='waiting'"
+          ).bind(gameId, userId).run();
+          return json({ ok: true, cancelled: Number(deleted?.meta?.changes || 0) > 0, status: "cancelled", source: "cloudflare-d1" });
+        }
+        const queueRoomId = String(current.room_id || "");
+        const actualRule = String(current.match_rule || ruleMode);
+        return json({
+          ok: true, cancelled: false, status: "matched", roomId: queueRoomId, ruleMode: actualRule,
+          playerIds: validQueueRoomId(queueRoomId) ? await getQueuePlayersForRule(queueRoomId, actualRule) : [],
+          source: "cloudflare-d1"
+        });
+      }
+
+      if (queueAction !== "join" && queueAction !== "status") {
+        return json({ error: "unsupported_matchmaking_action" }, 400);
+      }
+
+      await queue.prepare(
+        "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='waiting' AND last_seen_at<?"
+      ).bind(gameId, staleBefore).run();
+      await queue.prepare(
+        "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='matched' AND matched_at<?"
+      ).bind(gameId, new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).run();
+
+      if (queueAction === "join") {
+        await queue.prepare(
+          "INSERT INTO kuro_d1_matchmaking_queue " +
+          "(game_id,user_id,status,room_id,created_at,last_seen_at,matched_at,match_rule,acknowledged_at,lobby_open) " +
+          "VALUES(?,?,'waiting',NULL,?,?,NULL,?,NULL,1) " +
+          "ON CONFLICT(game_id,user_id) DO UPDATE SET " +
+          "status=CASE WHEN status='matched' THEN status ELSE 'waiting' END, " +
+          "room_id=CASE WHEN status='matched' THEN room_id ELSE NULL END, " +
+          "created_at=CASE WHEN status='waiting' AND match_rule=excluded.match_rule THEN created_at ELSE excluded.created_at END, " +
+          "last_seen_at=excluded.last_seen_at, " +
+          "matched_at=CASE WHEN status='matched' THEN matched_at ELSE NULL END, " +
+          "acknowledged_at=CASE WHEN status='matched' THEN acknowledged_at ELSE NULL END, " +
+          "lobby_open=CASE WHEN status='matched' THEN lobby_open ELSE 1 END, " +
+          "match_rule=CASE WHEN status='matched' THEN match_rule ELSE excluded.match_rule END"
+        ).bind(gameId, userId, queueNow, queueNow, ruleMode).run();
+      } else {
+        const touched = await queue.prepare(
+          "UPDATE kuro_d1_matchmaking_queue SET last_seen_at=? WHERE game_id=? AND user_id=?"
+        ).bind(queueNow, gameId, userId).run();
+        if (Number(touched?.meta?.changes || 0) === 0) {
+          return json({ status: "cancelled", source: "cloudflare-d1" });
+        }
+      }
+
+      let current = await queue.prepare(
+        "SELECT status,room_id,match_rule FROM kuro_d1_matchmaking_queue WHERE game_id=? AND user_id=? LIMIT 1"
+      ).bind(gameId, userId).first();
+      if (!current) return json({ status: "cancelled", source: "cloudflare-d1" });
+      if (current.status === "matched" && validQueueRoomId(String(current.room_id || ""))) {
+        const existingRule = String(current.match_rule || ruleMode);
+        return json({
+          status: "matched", roomId: String(current.room_id), ruleMode: existingRule,
+          playerIds: await getQueuePlayersForRule(String(current.room_id), existingRule),
+          source: "cloudflare-d1"
+        });
+      }
+
+      if (kind === "unon") {
+        await queue.prepare(
+          "WITH lobby AS (" +
+            "SELECT room_id,COUNT(*) AS player_count,MIN(created_at) AS oldest_created " +
+            "FROM kuro_d1_matchmaking_queue " +
+            "WHERE game_id=? AND status='matched' AND match_rule=? AND lobby_open=1 AND last_seen_at>=? " +
+            "GROUP BY room_id HAVING COUNT(*)<4 " +
+            "ORDER BY player_count DESC,oldest_created ASC LIMIT 1" +
+          ") " +
+          "UPDATE kuro_d1_matchmaking_queue SET status='matched',room_id=(SELECT room_id FROM lobby), " +
+          "matched_at=?,acknowledged_at=NULL,lobby_open=1 " +
+          "WHERE game_id=? AND user_id=? AND status='waiting' AND EXISTS(SELECT 1 FROM lobby) RETURNING room_id"
+        ).bind(gameId, ruleMode, lobbyStaleBefore, queueNow, gameId, userId).all();
+        current = await queue.prepare(
+          "SELECT status,room_id,match_rule FROM kuro_d1_matchmaking_queue WHERE game_id=? AND user_id=? LIMIT 1"
+        ).bind(gameId, userId).first();
+      }
+
+      if (current?.status !== "matched") {
+        const reservationRoomId = crypto.randomUUID();
+        const matchStaleBefore = new Date(Date.now() - (kind === "unon" ? 20000 : 25000)).toISOString();
+        await queue.prepare(
+          "WITH candidates AS (" +
+            "SELECT user_id,created_at FROM kuro_d1_matchmaking_queue " +
+            "WHERE game_id=? AND status='waiting' AND match_rule=? AND last_seen_at>=? " +
+            "ORDER BY created_at ASC,user_id ASC LIMIT 4" +
+          "), summary AS (" +
+            "SELECT COUNT(*) AS player_count,MIN(created_at) AS oldest_created FROM candidates" +
+          "), eligible AS (" +
+            "SELECT user_id FROM candidates WHERE (SELECT player_count FROM summary)=4 OR " +
+            "((SELECT player_count FROM summary)>=2 AND datetime((SELECT oldest_created FROM summary))<=datetime(?))" +
+          ") " +
+          "UPDATE kuro_d1_matchmaking_queue SET status='matched',room_id=?,matched_at=?,last_seen_at=?,acknowledged_at=NULL,lobby_open=1 " +
+          "WHERE game_id=? AND status='waiting' AND match_rule=? AND user_id IN (SELECT user_id FROM eligible) " +
+          "AND (SELECT player_count FROM summary)>=2 RETURNING user_id"
+        ).bind(
+          gameId, ruleMode, matchStaleBefore, waitBefore,
+          reservationRoomId, queueNow, queueNow, gameId, ruleMode
+        ).all();
+        current = await queue.prepare(
+          "SELECT status,room_id,match_rule FROM kuro_d1_matchmaking_queue WHERE game_id=? AND user_id=? LIMIT 1"
+        ).bind(gameId, userId).first();
+      }
+
+      if (!current || current.status !== "matched" || !validQueueRoomId(String(current.room_id || ""))) {
+        return json({ status: "waiting", source: "cloudflare-d1" });
+      }
+      const targetRule = String(current.match_rule || ruleMode);
+      const playerIds = await getQueuePlayersForRule(String(current.room_id), targetRule);
+      if (playerIds.length < 2 || playerIds.length > 4 || !playerIds.includes(userId)) {
+        console.error("KURO D1 native matchmaking reservation is incomplete", {
+          gameId, roomId: current.room_id, kind, playerCount: playerIds.length
+        });
+        return json({ error: "matchmaking_reservation_incomplete" }, 503);
+      }
+      return json({
+        status: "matched", roomId: String(current.room_id), ruleMode: targetRule, playerIds,
         source: "cloudflare-d1"
       });
     }
