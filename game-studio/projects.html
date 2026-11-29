@@ -84,11 +84,10 @@ async function loadPublishedGames(){
  try{
   const {data:{session},error:sessionError}=await getStudioSession(projectDb);if(sessionError)throw sessionError;
   if(!session){status.textContent="ログインすると、自分が公開したゲームをStudioで編集できます";return;}
-  await window.KuroSecurityGate.verify(projectDb,"game-studio");
-  const {data,error}=await projectDb.from("game_studio_games").select("id,slug,title,description,category,icon,updated_at").eq("owner_id",session.user.id).order("updated_at",{ascending:false}).limit(60);
-  if(error)throw error;
+  const result=await studioD1("list",session,{});
+  if(!Array.isArray(result.data))throw new Error("Cloudflare D1の公開ゲーム一覧が正しくありません。");
   grid.querySelectorAll(".published-card").forEach(n=>n.remove());
-  const rows=data||[];status.textContent=rows.length+" 件";
+  const rows=result.data.filter(game=>game.status==="published");status.textContent=rows.length+" 件";
   if(!rows.length){empty.style.display="block";return;}
   empty.style.display="none";
   rows.forEach(game=>{
@@ -140,12 +139,15 @@ async function syncCloudProjects(){
   const localProjects=clone(projects);
   const first=await studioD1("project_list",session,{});
   if(!Array.isArray(first.data))throw new Error("Cloudflare D1のプロジェクト一覧が正しくありません。");
-  const remoteIds=new Set(first.data.map(item=>item.id));
-  const pending=localProjects.filter(item=>item&&item.id&&!remoteIds.has(item.id));
+  const deletedIds=new Set(Array.isArray(first.deletedIds)?first.deletedIds:[]);
+  const retainedLocalProjects=localProjects.filter(item=>item&&item.id&&!deletedIds.has(item.id));
+  const remoteIds=new Set([...first.data.map(item=>item.id),...deletedIds]);
+  const pending=retainedLocalProjects.filter(item=>!remoteIds.has(item.id));
   if(pending.length)await saveStudioProjects(pending);
   const latest=pending.length?await studioD1("project_list",session,{}):first;
-  const localById=new Map(localProjects.map(item=>[item.id,item]));
-  projects=(latest.data||[]).map(info=>{
+  const latestDeletedIds=new Set(Array.isArray(latest.deletedIds)?latest.deletedIds:[]);
+  const localById=new Map(retainedLocalProjects.map(item=>[item.id,item]));
+  projects=(latest.data||[]).filter(info=>!latestDeletedIds.has(info.id)).map(info=>{
    const cached=localById.get(info.id);
    return cached?Object.assign({},cached,info):info;
   });
