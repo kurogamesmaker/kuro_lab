@@ -5,6 +5,7 @@ import { handleKuroD1SnsPosts } from "./kuro-sns-posts-d1.js";
 import { handleKuroD1Chat, handleKuroD1ChatAdminStats, handleKuroD1ChatAccountCleanup } from "./kuro-chat-d1.js";
 import { handleKuroD1Push } from "./kuro-push-d1.js";
 import { handleKuroD1GameActivity } from "./kuro-game-activity-d1.js";
+import { SevensD1Error, runKuroD1SevensGameAction, ensureKuroD1SevensMatchRoom } from "./kuro-sevens-game-d1.js";
 import { readKuroD1SevensLeaderboard } from "./kuro-sevens-leaderboard-d1.js";
 const FORCE_MARU_ICON_VERSION = "20261122forcefavicon3";
 const FORCE_SECURITY_GATE_VERSION = "20261128gate5";
@@ -1202,7 +1203,8 @@ async function handleKuroD1OnlineRoom(request, env) {
     "unon_matchmaking_ack", "unon_matchmaking_clear", "unon_matchmaking_leave",
     "unon_matchmaking_lobby_close", "unon_matchmaking_lobby_open", "unon_matchmaking_heartbeat",
     "sevens_matchmaking_join", "sevens_matchmaking_status", "sevens_matchmaking_cancel",
-    "sevens_matchmaking_ack", "sevens_matchmaking_clear", "sevens_matchmaking_leave"
+    "sevens_matchmaking_ack", "sevens_matchmaking_clear", "sevens_matchmaking_leave",
+    "sevens_room_vote", "sevens_game_start", "sevens_game_state", "sevens_game_action"
   ]);
   if (!actions.has(action)) return json({ error: "unsupported_action" }, 400);
 
@@ -1212,6 +1214,10 @@ async function handleKuroD1OnlineRoom(request, env) {
   const isDaifugoMatchmaking = action.startsWith("daifugo_matchmaking_");
   const isUnonMatchmaking = action.startsWith("unon_matchmaking_");
   const isSevensMatchmaking = action.startsWith("sevens_matchmaking_");
+  const isSevensGameAction = gameId === sevensGameId &&
+    ["sevens_room_vote", "sevens_game_start", "sevens_game_state", "sevens_game_action"].includes(action);
+  const isSevensRoomAction = gameId === sevensGameId &&
+    ["room_list", "room_create", "room_join", "room_disband", "room_leave", "room_heartbeat", "room_send", "room_poll"].includes(action);
   const isNativeMatchmaking = isDaifugoMatchmaking || isUnonMatchmaking || isSevensMatchmaking;
   if ((isDaifugoMatchmaking && gameId !== daifugoGameId) ||
       (isUnonMatchmaking && gameId !== unonGameId) ||
@@ -1221,9 +1227,10 @@ async function handleKuroD1OnlineRoom(request, env) {
   if (action.startsWith("world_") && gameId !== KURO_SHARED_WORLD_GAME_ID) {
     return json({ error: "world_game_not_supported" }, 404);
   }
-  // Native game rooms keep their specialized Supabase game-state APIs.
-  // Only their authenticated matchmaking reservations use the D1 queue.
-  if (KURO_D1_ONLINE_NATIVE_GAMES.has(gameId) && !isNativeMatchmaking) {
+  // UNON, Werewolf, and Daifugo retain their specialized state handlers.
+  // Seven's room, vote, hand, and turn state now use the authenticated D1 path.
+  if (KURO_D1_ONLINE_NATIVE_GAMES.has(gameId) &&
+      !isNativeMatchmaking && !isSevensGameAction && !isSevensRoomAction) {
     return json({ useLegacy: true, source: "supabase-native" });
   }
 
@@ -1277,6 +1284,16 @@ async function handleKuroD1OnlineRoom(request, env) {
     const roomCode = String(body.roomCode || "").trim().toUpperCase();
     const validRoomId = validKuroPublicUserId(roomId);
     const fallback = () => json({ useLegacy: true, source: "supabase-fallback" });
+
+    if (isSevensGameAction) {
+      try {
+        const result = await runKuroD1SevensGameAction(onlineDb, userId, action, body);
+        return json(result);
+      } catch (error) {
+        if (error instanceof SevensD1Error) return json({ error: error.code }, error.status);
+        throw error;
+      }
+    }
 
     if (isDaifugoMatchmaking) {
       const queue = onlineDb;
@@ -1474,6 +1491,12 @@ async function handleKuroD1OnlineRoom(request, env) {
         return (Array.isArray(rows?.results) ? rows.results : []).map(row => String(row.user_id));
       };
 
+      const includeSevensRoom = async (queueRoomId, playerIds) => {
+        if (kind !== "sevens") return {};
+        const materialized = await ensureKuroD1SevensMatchRoom(queue, queueRoomId, playerIds, queueNow);
+        return { room: materialized.room, members: materialized.members };
+      };
+
       if (queueAction === "leave") {
         const queueRoomId = String(body.roomId || "");
         if (!validQueueRoomId(queueRoomId)) return json({ error: "invalid_room_id" }, 400);
@@ -1587,10 +1610,25 @@ async function handleKuroD1OnlineRoom(request, env) {
         }
         const queueRoomId = String(current.room_id || "");
         const actualRule = String(current.match_rule || ruleMode);
+        const playerIds = validQueueRoomId(queueRoomId) ? await getQueuePlayersForRule(queueRoomId, actualRule) : [];
+        if (kind === "sevens") {
+          const room = await queue.prepare(
+            "SELECT status FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+          ).bind(queueRoomId, gameId).first();
+          if (room?.status === "waiting") {
+            await queue.batch([
+              queue.prepare("UPDATE game_online_rooms SET status='closed',player_count=0 WHERE id=? AND game_id=? AND status='waiting'")
+                .bind(queueRoomId, gameId),
+              queue.prepare("DELETE FROM game_sevens_room_votes WHERE room_id=?").bind(queueRoomId),
+              queue.prepare("DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=? AND status='matched'")
+                .bind(gameId, queueRoomId)
+            ]);
+            return json({ ok: true, cancelled: true, status: "cancelled", roomId: queueRoomId, source: "cloudflare-d1" });
+          }
+        }
         return json({
           ok: true, cancelled: false, status: "matched", roomId: queueRoomId, ruleMode: actualRule,
-          playerIds: validQueueRoomId(queueRoomId) ? await getQueuePlayersForRule(queueRoomId, actualRule) : [],
-          source: "cloudflare-d1"
+          playerIds, source: "cloudflare-d1"
         });
       }
 
@@ -1635,10 +1673,11 @@ async function handleKuroD1OnlineRoom(request, env) {
       if (!current) return json({ status: "cancelled", source: "cloudflare-d1" });
       if (current.status === "matched" && validQueueRoomId(String(current.room_id || ""))) {
         const existingRule = String(current.match_rule || ruleMode);
+        const existingPlayerIds = await getQueuePlayersForRule(String(current.room_id), existingRule);
+        const sevensRoom = await includeSevensRoom(String(current.room_id), existingPlayerIds);
         return json({
           status: "matched", roomId: String(current.room_id), ruleMode: existingRule,
-          playerIds: await getQueuePlayersForRule(String(current.room_id), existingRule),
-          source: "cloudflare-d1"
+          playerIds: existingPlayerIds, ...sevensRoom, source: "cloudflare-d1"
         });
       }
 
@@ -1697,9 +1736,10 @@ async function handleKuroD1OnlineRoom(request, env) {
         });
         return json({ error: "matchmaking_reservation_incomplete" }, 503);
       }
+      const sevensRoom = await includeSevensRoom(String(current.room_id), playerIds);
       return json({
         status: "matched", roomId: String(current.room_id), ruleMode: targetRule, playerIds,
-        source: "cloudflare-d1"
+        ...sevensRoom, source: "cloudflare-d1"
       });
     }
 
@@ -1807,7 +1847,8 @@ async function handleKuroD1OnlineRoom(request, env) {
     }
 
     if (action === "room_create") {
-      const maxPlayers = Math.max(2, Math.min(35, Math.floor(Number(body.maxPlayers) || 4)));
+      const maxAllowed = gameId === sevensGameId ? 4 : 35;
+      const maxPlayers = Math.max(2, Math.min(maxAllowed, Math.floor(Number(body.maxPlayers) || 4)));
       const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
       const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
       for (let attempt = 0; attempt < 8; attempt++) {
@@ -2041,6 +2082,15 @@ async function handleKuroD1OnlineRoom(request, env) {
       }
 
       if (action === "room_leave") {
+        if (gameId === sevensGameId) {
+          try {
+            const result = await runKuroD1SevensGameAction(onlineDb, userId, "sevens_game_leave", body);
+            return json(result);
+          } catch (error) {
+            if (error instanceof SevensD1Error) return json({ error: error.code }, error.status);
+            throw error;
+          }
+        }
         const left = await removeKuroD1OnlineRoomMember(onlineDb, roomId, userId);
         return json({ ok: true, left, source: "cloudflare-d1" });
       }
