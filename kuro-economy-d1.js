@@ -569,24 +569,58 @@ async function handleLevelActivity(db, user) {
   return { level: level || null, ledger };
 }
 
-async function handleNotifications(request, db, user) {
+async function handleNotifications(request, db, user, mirrorDbs = []) {
+  const sources = Array.from(new Set([db, ...mirrorDbs].filter(source => source && typeof source.prepare === "function")));
+  if (!sources.length) throw new KuroEconomyError(503, "通知データベースに接続できません。");
   const url = new URL(request.url);
   if (request.method === "GET") {
     const limitInput = Number(url.searchParams.get("limit") || 100);
     const limit = Number.isFinite(limitInput) ? Math.max(1, Math.min(200, Math.floor(limitInput))) : 100;
     const unreadOnly = url.searchParams.get("unread") === "1";
-    const count = await db.prepare("SELECT COUNT(*) AS count FROM notifications WHERE recipient_id=? AND read_at IS NULL").bind(user.id).first();
-    const query = "SELECT n.id,n.type,n.actor_id,n.created_at,n.read_at,n.group_id,n.message_id,n.notification_details,p.username,p.display_name FROM notifications n LEFT JOIN profiles p ON p.id=n.actor_id WHERE n.recipient_id=?" +
-      (unreadOnly ? " AND n.read_at IS NULL" : "") + " ORDER BY n.created_at DESC LIMIT ?";
-    const result = await getAll(db.prepare(query).bind(user.id, limit));
+    const query = "SELECT n.id,n.type,n.actor_id,n.created_at,n.read_at,n.group_id,n.message_id,n.notification_details,p.username,p.display_name FROM notifications n LEFT JOIN profiles p ON p.id=n.actor_id WHERE n.recipient_id=? ORDER BY n.created_at DESC LIMIT ?";
+    const [statusSets, visibleSets] = await Promise.all([
+      Promise.all(sources.map(source => getAll(source.prepare(
+        "SELECT id,read_at FROM notifications WHERE recipient_id=?"
+      ).bind(user.id)))),
+      Promise.all(sources.map(source => getAll(source.prepare(query).bind(user.id, Math.min(200, limit * 2)))))
+    ]);
+    const readState = new Map();
+    for (const rows of statusSets) {
+      for (const row of rows) {
+        const id = String(row.id || "");
+        if (!id) continue;
+        const current = readState.get(id);
+        if (!current || (!current.read_at && row.read_at)) readState.set(id, { read_at: row.read_at || null });
+      }
+    }
+    const merged = new Map();
+    for (const rows of visibleSets) {
+      for (const row of rows) {
+        const id = String(row.id || "");
+        if (!id) continue;
+        const current = merged.get(id);
+        if (!current) merged.set(id, { ...row });
+        else {
+          if (!current.username && row.username) current.username = row.username;
+          if (!current.display_name && row.display_name) current.display_name = row.display_name;
+          if (!current.notification_details && row.notification_details) current.notification_details = row.notification_details;
+        }
+      }
+    }
+    const result = Array.from(merged.values()).map(row => ({
+      ...row,
+      read_at: readState.get(String(row.id))?.read_at ?? null
+    })).sort((a,b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+    const unreadCount = Array.from(readState.values()).filter(item => !item.read_at).length;
+    const visible = (unreadOnly ? result.filter(row => !row.read_at) : result).slice(0, limit);
     return {
-      notifications: result.map(row => ({
+      notifications: visible.map(row => ({
         id: row.id, type: row.type, actor_id: row.actor_id, created_at: row.created_at, read_at: row.read_at,
         group_id: row.group_id, message_id: row.message_id,
         notification_details: (() => { try { return JSON.parse(row.notification_details || "{}"); } catch (_) { return {}; } })(),
         actor: row.actor_id ? { id: row.actor_id, username: row.username, display_name: row.display_name } : null
       })),
-      unread_count: Number(count?.count || 0)
+      unread_count: unreadCount
     };
   }
   if (request.method !== "POST") throw new KuroEconomyError(405, "Method not allowed");
@@ -595,23 +629,25 @@ async function handleNotifications(request, db, user) {
   if (action === "mark_read") {
     const id = String(body.id || "");
     if (!UUID_RE.test(id)) throw new KuroEconomyError(400, "通知IDが正しくありません。");
-    await db.prepare("UPDATE notifications SET read_at=? WHERE id=? AND recipient_id=? AND read_at IS NULL")
-      .bind(isoNow(), id, user.id).run();
-    return { ok: true };
+    const results = await Promise.all(sources.map(source => source.prepare(
+      "UPDATE notifications SET read_at=? WHERE id=? AND recipient_id=? AND read_at IS NULL"
+    ).bind(isoNow(), id, user.id).run()));
+    return { ok: true, updated: Math.max(0, ...results.map(result => Number(result?.meta?.changes || 0))) };
   }
   if (action === "mark_read_many") {
     const ids = Array.isArray(body.ids) ? Array.from(new Set(body.ids.map(value => String(value || "")).filter(value => UUID_RE.test(value)))) : [];
     if (!ids.length || ids.length > 200) throw new KuroEconomyError(400, "通知IDを1〜200件で指定してください。");
     const placeholders = ids.map(() => "?").join(",");
-    const result = await db.prepare(
+    const results = await Promise.all(sources.map(source => source.prepare(
       "UPDATE notifications SET read_at=? WHERE recipient_id=? AND read_at IS NULL AND id IN (" + placeholders + ")"
-    ).bind(isoNow(), user.id, ...ids).run();
-    return { ok: true, updated: Number(result?.meta?.changes || 0) };
+    ).bind(isoNow(), user.id, ...ids).run()));
+    return { ok: true, updated: Math.max(0, ...results.map(result => Number(result?.meta?.changes || 0))) };
   }
   if (action === "mark_all_read") {
-    const result = await db.prepare("UPDATE notifications SET read_at=? WHERE recipient_id=? AND read_at IS NULL")
-      .bind(isoNow(), user.id).run();
-    return { ok: true, updated: Number(result?.meta?.changes || 0) };
+    const results = await Promise.all(sources.map(source => source.prepare(
+      "UPDATE notifications SET read_at=? WHERE recipient_id=? AND read_at IS NULL"
+    ).bind(isoNow(), user.id).run()));
+    return { ok: true, updated: Math.max(0, ...results.map(result => Number(result?.meta?.changes || 0))) };
   }
   throw new KuroEconomyError(400, "通知操作が正しくありません。");
 }
@@ -656,7 +692,8 @@ export async function handleKuroEconomyRequest(request, env) {
       return response(data, 200, origin);
     }
     if (isNotifications) {
-      const data = await handleNotifications(request, db, user);
+      const notificationMirrors = [env?.KURO_SNS_DB, env?.KURO_STORE_DB, env?.KURO_ADMIN_DB];
+      const data = await handleNotifications(request, db, user, notificationMirrors);
       return response(data, 200, origin);
     }
     if (request.method !== "POST") throw new KuroEconomyError(405, "POST required");

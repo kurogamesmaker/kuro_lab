@@ -708,7 +708,9 @@ export async function handleKuroD1ChatAccountCleanup(request,env) {
     }
     const db = env?.KURO_SNS_DB;
     const backendDb = env?.KURO_BACKEND_DB;
-    if (!db || !backendDb) throw new KuroChatError(503,"Cloudflare D1に接続できません。","D1_UNAVAILABLE");
+    const adminDb = env?.KURO_ADMIN_DB;
+    const storeDb = env?.KURO_STORE_DB;
+    if (!db || !backendDb || !adminDb || !storeDb) throw new KuroChatError(503,"Cloudflare D1に接続できません。","D1_UNAVAILABLE");
     const userId = user.id;
     const conversations = await db.prepare("SELECT id FROM chat_conversations WHERE user_a=? OR user_b=?")
       .bind(userId,userId).all();
@@ -727,8 +729,14 @@ export async function handleKuroD1ChatAccountCleanup(request,env) {
       db.prepare("DELETE FROM notifications WHERE recipient_id=? OR actor_id=?").bind(userId,userId)
     ]);
     const deletedInSns = (results || []).reduce((sum,result)=>sum+(Number(result?.meta?.changes)||0),0);
-    const pushCleanup = await backendDb.prepare("DELETE FROM push_subscriptions WHERE user_id=?").bind(userId).run();
-    const deleted = deletedInSns + (Number(pushCleanup?.meta?.changes)||0);
+    const [backendNotices, backendPush, adminNotices, storeNotices] = await Promise.all([
+      backendDb.prepare("DELETE FROM notifications WHERE recipient_id=? OR actor_id=?").bind(userId,userId).run(),
+      backendDb.prepare("DELETE FROM push_subscriptions WHERE user_id=?").bind(userId).run(),
+      adminDb.prepare("DELETE FROM notifications WHERE recipient_id=? OR actor_id=?").bind(userId,userId).run(),
+      storeDb.prepare("DELETE FROM notifications WHERE recipient_id=? OR actor_id=?").bind(userId,userId).run()
+    ]);
+    const deleted = deletedInSns + [backendNotices,backendPush,adminNotices,storeNotices]
+      .reduce((sum,result)=>sum+(Number(result?.meta?.changes)||0),0);
     return json({
       success:true,
       direct_conversations:conversationIds.length,
