@@ -3534,6 +3534,11 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
                 return;
             }
             try {
+                const enableButton = document.getElementById('kuroPushEnableButton');
+                if (enableButton) {
+                    enableButton.disabled = true;
+                    enableButton.textContent = '通知を設定中…';
+                }
                 // iOS Safari may require the permission prompt to happen directly from the tap,
                 // before awaiting auth or service-worker work.
                 const permission = Notification.permission === 'granted'
@@ -3603,6 +3608,10 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
                     ? '端末の通知設定でKUROを許可してね'
                     : (error?.message || 'ブラウザ設定を確認してね');
                 showToast('通知登録に失敗: ' + detail);
+            } finally {
+                const enableButton = document.getElementById('kuroPushEnableButton');
+                if (enableButton) enableButton.disabled = false;
+                await refreshKuroPushStatus();
             }
         }
 
