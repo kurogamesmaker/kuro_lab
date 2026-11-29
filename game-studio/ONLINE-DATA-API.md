@@ -1,6 +1,6 @@
 # KUROGAMES 共通オンライン・データ通信仕様
 
-- 仕様書バージョン: 2.6
+- 仕様書バージョン: 2.7
 - 更新日: 2026-11-29
 - 対象: KUROGAMES / KURO Lab のゲームプレイヤー、ゲームスタジオ、共通SDK、オンラインAPI、Cloudflare Workers、Durable Objects、Supabase
 - 目的: ゲームごとの通信実装を統一し、個人データ・ルーム通信・ランキングを安全かつ一貫した方法で利用できるようにする
@@ -27,14 +27,14 @@
 | 共通SDKの個人クラウドセーブ | Cloudflare Worker `/api/kuro-d1/game-save` → GAME DATA D1 | SDKからD1へ直接接続 |
 | 3D Worldの共有ルーム・プレイヤー位置イベント | Cloudflare Worker / 共通ルーム通信 | D1ルーム基盤で参加者同期 |
 | 3D Worldの地形ブロック | GAME ONLINE D1 `game_world_blocks` | D1保存・再読込 |
-| Studioのランキング・クラウドセーブ・マルチプレイ設定 | 既存 `kurogames-online` Edge Function | 互換維持のため旧経路を継続 |
+| Studioのランキング・クラウドセーブ・マルチプレイ設定 | Worker `/api/kuro-d1/game-settings` → GAME ONLINE D1（GAME DATA・STOREへミラー） | D1を正本として移行済み |
 | ログイン・本人識別 | Supabase Auth | 今回の移行対象外 |
 
 - Studioが公開・保存・削除するゲーム本文は、Cloudflare GAME DATA D1が正本です。Supabaseの同名行は既存オンラインAPIとの一時的な互換ミラーで、正本として扱いません。
 - D1への保存に成功しても互換ミラーが失敗した場合、APIは `compatibilityMirrorPending: true` を返します。画面ではD1保存成功と互換同期待ちを区別して表示します。
 - Studioの未公開プロジェクトは引き続きブラウザーの `localStorage` に保存されます。複数端末間の下書き同期はまだ対象外です。
 - 3D Worldのプレイヤー位置はリアルタイムイベントとして同期し、永続保存するのは共有地形ブロックです。位置履歴をD1に保存する仕組みではありません。
-- Supabase Authとオンライン設定の旧Edge経路は残っています。これを除去するには、認証基盤と `game_online_settings` の独立した切替・全ゲーム回帰テストが必要です。
+- Supabase Authは引き続きログイン・本人識別に使用します。`game_online_settings` はGAME ONLINE D1を正本とし、GAME DATA・STOREへミラーします。旧 `kurogames-online` の設定アクションはWorkerへ転送する互換経路で、通常のStudio画面はEdge Functionを経由しません。Edge Functionの通常ゲーム処理もWorkerのD1設定読み取りを参照します。
 
 ## 1. 基本方針
 
@@ -131,6 +131,18 @@
 - StudioのON/OFFは保存直後からAPIのアクセス判定に反映する。
 - Werewolfでランキングを使用する場合、Studio側のrankingをONにする必要がある。過去の設定記録ではranking=falseだったため、本番設定値を別途確認する。
 
+### 3.4 オンライン機能設定の保存先
+
+- 正本: Cloudflare D1 `KURO_GAME_ONLINE_DB.game_online_settings`
+- ミラー: `KURO_GAME_DATA_DB` と `KURO_STORE_DB` の同名テーブル
+- 読み書きAPI: `/api/kuro-d1/game-settings`
+- 認証: Supabase AuthアクセストークンをWorkerで検証し、ADMIN D1のGame Studio権限とGAME DATA D1の作品所有者を照合
+- 公開ゲームの機能フラグ読み取り: WorkerのGET APIから機能フラグだけを返す。非公開ゲームの設定読み取り・更新は認証済み所有者に限定
+- 対象: `ranking`、`cloudSave`、`multiplayer`、`rankingShowcase`、`rankingShowcaseConfig`
+- ランキング区分一覧はGAME DATA D1の `game_scores` / `kuro_game_user_stats` とゲーム別の許可済みモード定義から返す
+- `kurogames-online` Edge Functionはゲームプレイの互換APIとして残るが、設定をPostgresから読み書きしない。設定アクションを受け取った場合はWorkerへ転送し、通常の機能判定はD1の公開設定APIを読む
+- Supabaseの `game_online_settings` 行は旧互換の残存データであり、D1への新しい更新イベントを逆流させない。同期キューではこのテーブルをD1-authoritativeとして扱う
+
 ## 4. データの公開範囲を3種類に分ける
 
 この分類はKUROGAMESオンラインゲームの必須ルールとする。
@@ -219,7 +231,7 @@
 保存先:
 - Cloudflare D1 `GAME DATA` の `game_saves` テーブル
 - Supabase Authは引き続き本人確認に使用
-- D1 Workerで公開状態・cloudSave設定・利用停止状態・ユーザー所有権を再検証
+- D1 Workerで公開状態・GAME ONLINE D1のcloudSave設定・利用停止状態・ユーザー所有権を再検証
 
 データの分離単位:
 - gameId
