@@ -13,9 +13,9 @@ Gomoku and all offline-only games are deliberately excluded.
 ## Safety boundary
 
 - Does not modify or call the current matchmaking queue.
-- Does not create rooms, accounts, login credentials, player tickets, or sessions.
+- Does not create rooms, matchmaking entries, accounts, credentials, or server-backed sessions. `createAiSessionContext()` only builds local immutable context after a trusted runner has received authorized match identifiers.
+- Defines the logical system identity `kuro-ai-main` / `KURO AI`, but does not provision, authenticate, or impersonate an account.
 - Does not connect to KURO GAMES, Supabase, Cloudflare, Aiven, or Valkey.
-- Does not include a bot identity or impersonate a human account.
 - Does not expose other players' private hands. Adapters only accept the acting player's private `hand` and public opponent metadata.
 - Every selected move must still be validated by the existing server-side game implementation when integrated.
 
@@ -99,11 +99,15 @@ All three games support `easy`, `normal`, `hard`, and `expert`. Difficulty chang
 
 ## Test
 
-No third-party package is required:
+No third-party package is required. From the repository root, unpack the separate test archive and run:
 
 ```bash
+mkdir -p tests
+tar -xzf kuro-ai/kuro-ai-tests.tar.gz -C tests
 node --test tests/kuro-ai-engine.test.mjs
 ```
+
+The engine modules are in `kuro-ai/` (the source archive at `kuro-ai/kuro-ai-source.tar.gz` can be extracted from the repository root if needed).
 
 ## Integration still required later
 
