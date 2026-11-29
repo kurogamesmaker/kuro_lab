@@ -170,7 +170,7 @@ export async function handleKuroD1AdminActivity(request, env) {
     }
 
     if (action === "feature-flags-list") {
-      const result = await db.prepare("SELECT key,label,description,enabled,rollout_percentage,allowed_user_ids,created_at,updated_at,updated_by FROM feature_flags ORDER BY key ASC LIMIT 500").all();
+      const result = await db.prepare("SELECT key,label,description,enabled,rollout_percentage,allowed_user_ids,created_at,updated_at,updated_by FROM feature_flags ORDER BY key ASC LIMIT 500").bind().all();
       const flags = (result?.results || []).map(row => ({
         ...row,
         enabled: Number(row.enabled) === 1,
