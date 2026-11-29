@@ -89,6 +89,72 @@ export async function handleKuroD1AdminCheck(request, env) {
   }
 }
 
+
+export async function handleKuroD1AdminActivity(request, env) {
+  const origin = request.headers.get("Origin");
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: json({}, 204, origin).headers });
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405, origin);
+  if (!origin || !ALLOWED_ORIGINS.has(origin)) return json({ error: "Origin not allowed" }, 403, origin);
+
+  const auth = await authenticate(request);
+  if (auth.error) return auth.error;
+  const db = env?.KURO_ADMIN_DB;
+  if (!db) return json({ error: "Cloudflare D1に接続できません。" }, 503, origin);
+
+  try {
+    const permission = await getToolRole(db, "admin", auth.user.id, env);
+    if (!permission) return json({ error: "Administrator access required" }, 403, origin);
+
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > 32768) return json({ error: "Request too large" }, 413, origin);
+    let body;
+    try {
+      body = raw ? JSON.parse(raw) : {};
+    } catch (_) {
+      return json({ error: "Invalid JSON body" }, 400, origin);
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Invalid JSON body" }, 400, origin);
+
+    const action = typeof body.action === "string" ? body.action : "";
+    if (action === "users") {
+      if (!Array.isArray(body.userIds) || body.userIds.length > 500) {
+        return json({ error: "ユーザー一覧の指定が正しくありません。" }, 400, origin);
+      }
+      const userIds = [...new Set(body.userIds.map(value => typeof value === "string" ? value.trim() : ""))];
+      if (userIds.some(id => !UUID_RE.test(id))) return json({ error: "ユーザーIDが正しくありません。" }, 400, origin);
+      if (!userIds.length) return json({ activities: [], source: "cloudflare-d1" }, 200, origin);
+      const placeholders = userIds.map(() => "?").join(",");
+      const result = await db.prepare(`
+        SELECT user_id,last_activity_at,last_page_key,activity_source
+        FROM user_last_activity
+        WHERE user_id IN (${placeholders})
+      `).bind(...userIds).all();
+      return json({ activities: result?.results || [], source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "user-errors") {
+      const userId = typeof body.userId === "string" ? body.userId.trim() : "";
+      if (!UUID_RE.test(userId)) return json({ error: "Invalid user ID" }, 400, origin);
+      const since = new Date(Date.now() - 30 * 86400000).toISOString();
+      const result = await db.prepare(`
+        SELECT created_at,event_name,page_key,widget_key,service_key,status_code,error_code
+        FROM usage_events
+        WHERE user_id = ?
+          AND event_name IN ('api_error','client_error')
+          AND created_at >= ?
+        ORDER BY created_at DESC
+        LIMIT 100
+      `).bind(userId, since).all();
+      return json({ logs: result?.results || [], source: "cloudflare-d1" }, 200, origin);
+    }
+
+    return json({ error: "Unsupported activity action" }, 400, origin);
+  } catch (error) {
+    console.error("KURO D1 admin activity failed", error?.message || error);
+    return json({ error: "ユーザー活動データを取得できませんでした。" }, 503, origin);
+  }
+}
+
 async function hmacDigest(secret, value) {
   if (!value) return null;
   const key = await crypto.subtle.importKey(
