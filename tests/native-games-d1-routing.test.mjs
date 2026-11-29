@@ -7,6 +7,9 @@ const worker = read("../worker.js");
 const edge = read("../supabase/functions/kurogames-online/index.ts");
 const sdk = read("../game-studio/kurog-online.js");
 const sync = read("../kuro-data-sync.js");
+const werewolfEngine = read("../kuro-werewolf-game-d1.js");
+const daifugoClient = read("../game-source/published/kuro-game-mwq79r56--2eb37847-1b7e-43e4-ad98-901d5b830ac4/extra.js");
+const daifugoHtml = read("../game-source/published/kuro-game-mwq79r56--2eb37847-1b7e-43e4-ad98-901d5b830ac4/index.html");
 
 const DAIFUGO_ID = "2eb37847-1b7e-43e4-ad98-901d5b830ac4";
 const WEREWOLF_ID = "903a4c45-37bb-4a4b-a259-a5a8245de998";
@@ -54,4 +57,17 @@ test("Data sync does not overwrite D1-authoritative private game state", () => {
     "werewolf_private_sessions",
     "werewolf_action_receipts"
   ]) assert.ok(sync.includes('"' + table + '"'), table);
+});
+
+test("Werewolf duplicate concurrent actions cannot overwrite newer private state", () => {
+  assert.match(werewolfEngine, /game_data_updated_at IS \? AND changes\(\)=1/);
+  assert.match(werewolfEngine, /SELECT \?,\?,\?,\?,\?,\? WHERE changes\(\)=1/);
+  assert.match(werewolfEngine, /DELETE FROM werewolf_private_sessions WHERE room_id=\? AND changes\(\)=1/);
+});
+
+test("Manual Daifugo room creation and code joining both enter the Ready flow", () => {
+  assert.match(daifugoClient, /createRoom\(\{maxPlayers:2\}\);\s*await enterDaifugoRandomReady\(room,rules\)/);
+  assert.match(daifugoClient, /joinRoom\(code\);\s*await enterDaifugoRandomReady\(room,null\)/);
+  assert.ok(daifugoHtml.includes('id="onlineReadyRoomCode"'));
+  assert.ok(daifugoHtml.includes('id="onlineReadyCopyCode"'));
 });
