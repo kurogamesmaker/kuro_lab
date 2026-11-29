@@ -186,11 +186,18 @@ async function sendKuroGameActivityHeartbeat(){
  const gameId=kuroGameFrameGameId;
  if(!gameId||!kuroGameAuthClient||document.visibilityState==="hidden")return;
  try{
-  const {error}=await kuroGameAuthClient.functions.invoke("kurogames-activity",{body:{
-   action:"heartbeat",gameId,clientSessionId:kuroGameActivityGuestId,
-   status:kuroGameActivityStatus,opponentType:kuroGameActivityOpponent
-  }});
-  if(error)throw error;
+  const session=await getKuroGameAuthSession();
+  const headers={"Content-Type":"application/json","Accept":"application/json"};
+  if(session?.access_token)headers.Authorization="Bearer "+session.access_token;
+  const response=await fetch("/api/kuro-d1/game-activity",{
+   method:"POST",credentials:"same-origin",cache:"no-store",headers,
+   body:JSON.stringify({
+    action:"heartbeat",gameId,clientSessionId:kuroGameActivityGuestId,
+    status:kuroGameActivityStatus,opponentType:kuroGameActivityOpponent
+   })
+  });
+  const result=await response.json().catch(()=>null);
+  if(!response.ok||!result?.ok)throw new Error(result?.error||"Cloudflare D1 activity heartbeat failed");
  }catch(error){console.debug("[KURO GAMES activity] heartbeat skipped:",error?.message||error);}
 }
 function setKuroGameActivity(status,opponentType){
