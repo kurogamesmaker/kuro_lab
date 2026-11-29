@@ -1200,7 +1200,7 @@ async function handleKuroD1OnlineRoom(request, env) {
     "world_join", "world_blocks_get", "world_blocks_save",
     "daifugo_matchmaking_join", "daifugo_matchmaking_status",
     "daifugo_matchmaking_cancel", "daifugo_matchmaking_ack",
-    "daifugo_matchmaking_clear",
+    "daifugo_matchmaking_clear", "daifugo_matchmaking_materialize",
     "unon_matchmaking_join", "unon_matchmaking_status", "unon_matchmaking_cancel",
     "unon_matchmaking_ack", "unon_matchmaking_clear", "unon_matchmaking_leave",
     "unon_matchmaking_lobby_close", "unon_matchmaking_lobby_open", "unon_matchmaking_heartbeat",
@@ -1340,6 +1340,89 @@ async function handleKuroD1OnlineRoom(request, env) {
         return (Array.isArray(rows?.results) ? rows.results : []).map(row => String(row.user_id));
       };
 
+      if (queueAction === "materialize") {
+        const queueRoomId = String(body.roomId || "");
+        const playerIds = Array.isArray(body.playerIds) ? body.playerIds.map(String) : [];
+        if (!validQueueRoomId(queueRoomId) || playerIds.length !== 2 ||
+            playerIds.some(id => !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) ||
+            new Set(playerIds).size !== 2 || !playerIds.includes(userId)) {
+          return json({ error: "matchmaking_reservation_incomplete" }, 409);
+        }
+        const reservedPlayers = await getQueuePlayers(queueRoomId);
+        if (reservedPlayers.length !== 2 ||
+            reservedPlayers.slice().sort().join("|") !== playerIds.slice().sort().join("|")) {
+          return json({ error: "matchmaking_reservation_incomplete" }, 409);
+        }
+        const existing = await queue.prepare(
+          "SELECT id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data " +
+          "FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+        ).bind(queueRoomId, gameId).first();
+        if (existing) {
+          if (existing.status === "closed") return json({ error: "matchmaking_room_closed" }, 409);
+          const existingMembers = await queue.prepare(
+            "SELECT user_id FROM game_online_room_members WHERE room_id=? ORDER BY joined_at,user_id"
+          ).bind(queueRoomId).all();
+          const actualIds = (Array.isArray(existingMembers?.results) ? existingMembers.results : [])
+            .map(row => String(row.user_id));
+          if (actualIds.length !== 2 || actualIds.slice().sort().join("|") !== playerIds.slice().sort().join("|")) {
+            return json({ error: "matchmaking_room_membership_mismatch" }, 409);
+          }
+          return json({
+            status: "matched",
+            room: { ...existing, game_data: parseKuroD1OnlineJson(existing.game_data, null) },
+            members: await getKuroD1OnlineRoomMembers(queue, queueRoomId, true),
+            source: "cloudflare-d1"
+          });
+        }
+        const profileRows = await queue.prepare(
+          "SELECT id,username,display_name,kuro_id FROM profiles WHERE id IN (?,?)"
+        ).bind(playerIds[0], playerIds[1]).all();
+        const profiles = Array.isArray(profileRows?.results) ? profileRows.results : [];
+        if (profiles.length !== 2) return json({ error: "matchmaking_profile_missing" }, 409);
+        const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+        let roomCode = "";
+        let created = false;
+        for (let attempt = 0; attempt < 8 && !created; attempt++) {
+          const bytes = new Uint8Array(6);
+          crypto.getRandomValues(bytes);
+          roomCode = Array.from(bytes, byte => alphabet[byte % alphabet.length]).join("");
+          try {
+            await queue.batch([
+              queue.prepare(
+                "INSERT INTO game_online_rooms(id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data) " +
+                "VALUES(?,?,?,?,?,2,'waiting',?,?,?)"
+              ).bind(queueRoomId, gameId, roomCode, playerIds[0], 2, queueNow, expiresAt,
+                JSON.stringify({ kind: "daifugo-random-match" })),
+              ...playerIds.map(playerId => queue.prepare(
+                "INSERT INTO game_online_room_members(room_id,user_id,joined_at,last_seen_at) VALUES(?,?,?,?)"
+              ).bind(queueRoomId, playerId, queueNow, queueNow))
+            ]);
+            created = true;
+          } catch (error) {
+            const race = await queue.prepare(
+              "SELECT id FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+            ).bind(queueRoomId, gameId).first();
+            if (race) { created = true; break; }
+            if (attempt === 7) {
+              console.error("KURO D1 Daifugo room materialization failed", error?.message || error);
+              return json({ error: "matchmaking_room_create_failed" }, 503);
+            }
+          }
+        }
+        if (!created) return json({ error: "matchmaking_room_create_failed" }, 503);
+        const room = await queue.prepare(
+          "SELECT id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data " +
+          "FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+        ).bind(queueRoomId, gameId).first();
+        return json({
+          status: "matched",
+          room: { ...room, game_data: parseKuroD1OnlineJson(room?.game_data, null) },
+          members: await getKuroD1OnlineRoomMembers(queue, queueRoomId, true),
+          source: "cloudflare-d1"
+        });
+      }
+
       if (queueAction === "clear") {
         const queueRoomId = String(body.roomId || "");
         if (!validQueueRoomId(queueRoomId)) return json({ error: "invalid_room_id" }, 400);
@@ -1400,13 +1483,39 @@ async function handleKuroD1OnlineRoom(request, env) {
           });
         }
         const queueRoomId = String(current.room_id || "");
+        if (!validQueueRoomId(queueRoomId)) {
+          return json({ ok: true, cancelled: false, status: "matched", roomId: queueRoomId, playerIds: [], source: "cloudflare-d1" });
+        }
+        const room = await queue.prepare(
+          "SELECT status FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+        ).bind(queueRoomId, gameId).first();
+        if (room?.status === "playing") {
+          return json({
+            ok: true, cancelled: false, status: "matched", roomId: queueRoomId,
+            playerIds: await getQueuePlayers(queueRoomId), source: "cloudflare-d1"
+          });
+        }
+        if (room?.status === "waiting") {
+          const membership = await queue.prepare(
+            "SELECT 1 AS member FROM game_online_room_members WHERE room_id=? AND user_id=? LIMIT 1"
+          ).bind(queueRoomId, userId).first();
+          if (membership) {
+            await queue.batch([
+              queue.prepare("UPDATE game_online_rooms SET status='closed',player_count=0 WHERE id=? AND game_id=? AND status='waiting'")
+                .bind(queueRoomId, gameId),
+              queue.prepare("DELETE FROM game_online_room_members WHERE room_id=?").bind(queueRoomId),
+              queue.prepare("DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=? AND status='matched'")
+                .bind(gameId, queueRoomId)
+            ]);
+            return json({ ok: true, cancelled: true, status: "cancelled", roomId: queueRoomId, source: "cloudflare-d1" });
+          }
+        }
+        const removed = await queue.prepare(
+          "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=? AND status='matched'"
+        ).bind(gameId, queueRoomId).run();
         return json({
-          ok: true,
-          cancelled: false,
-          status: "matched",
-          roomId: queueRoomId,
-          playerIds: validQueueRoomId(queueRoomId) ? await getQueuePlayers(queueRoomId) : [],
-          source: "cloudflare-d1"
+          ok: true, cancelled: Number(removed?.meta?.changes || 0) > 0,
+          status: "cancelled", roomId: queueRoomId, source: "cloudflare-d1"
         });
       }
 
