@@ -1,3 +1,4 @@
+import { parseKuroIpNetwork } from "./kuro-ip-utils.js";
 const SUPABASE_URL = "https://cprvpphlfpmiegjiutjn.supabase.co";
 const SUPABASE_KEY = "sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -116,6 +117,79 @@ export async function handleKuroD1AdminActivity(request, env) {
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Invalid JSON body" }, 400, origin);
 
     const action = typeof body.action === "string" ? body.action : "";
+    if (action === "ip-ban-list") {
+      const result = await db.prepare("SELECT id,network,scope,reason,starts_at,expires_at,created_at,created_by,revoked_at,revoked_by FROM kuro_ip_bans ORDER BY created_at DESC LIMIT ?")
+        .bind(500).all();
+      return json({ bans: result?.results || [], source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "ip-ban-logs") {
+      const limit = Math.max(1, Math.min(200, Number(body.limit) || 100));
+      const result = await db.prepare("SELECT id,ban_id,network,scope,reason,action,actor_user_id,created_at FROM kuro_ip_ban_logs ORDER BY created_at DESC LIMIT ?")
+        .bind(limit).all();
+      return json({ logs: result?.results || [], source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "ip-ban-create") {
+      const network = typeof body.network === "string" ? body.network.trim() : "";
+      const parsedNetwork = parseKuroIpNetwork(network);
+      const scope = body.scope === "all" || body.scope === "write" ? body.scope : "";
+      const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+      const startsAtDate = body.starts_at ? new Date(String(body.starts_at)) : null;
+      const expiresAtDate = body.expires_at ? new Date(String(body.expires_at)) : null;
+      if (!parsedNetwork) return json({ error: "IPアドレスまたはCIDRが正しくありません。ネットワークアドレスを指定してください。" }, 400, origin);
+      if (parsedNetwork.prefix < (parsedNetwork.family === 4 ? 8 : 32)) {
+        return json({ error: "IP範囲が広すぎます。IPv4は/8以上、IPv6は/32以上にしてください。" }, 400, origin);
+      }
+      if (!scope) return json({ error: "制限範囲が正しくありません。" }, 400, origin);
+      if (!reason || reason.length > 500) return json({ error: "理由は1〜500文字で入力してください。" }, 400, origin);
+      if (!startsAtDate || !Number.isFinite(startsAtDate.getTime()) ||
+          (body.expires_at && (!expiresAtDate || !Number.isFinite(expiresAtDate.getTime()))) ||
+          (expiresAtDate && expiresAtDate <= startsAtDate)) {
+        return json({ error: "開始日時と解除予定日時を確認してください。" }, 400, origin);
+      }
+      const id = crypto.randomUUID();
+      const startsAt = startsAtDate.toISOString();
+      const expiresAt = expiresAtDate ? expiresAtDate.toISOString() : null;
+      const createdAt = new Date().toISOString();
+      const auditId = crypto.randomUUID();
+      const row = {
+        id, network, scope, reason, starts_at: startsAt, expires_at: expiresAt,
+        created_at: createdAt, created_by: auth.user.id, revoked_at: null, revoked_by: null
+      };
+      const metadata = JSON.stringify({ ban_id: id, network, scope, reason, starts_at: startsAt, expires_at: expiresAt });
+      await db.batch([
+        db.prepare("INSERT INTO kuro_ip_bans (id,network,scope,reason,starts_at,expires_at,created_by,created_at,revoked_at,revoked_by) VALUES (?,?,?,?,?,?,?,?,NULL,NULL)")
+          .bind(id, network, scope, reason, startsAt, expiresAt, auth.user.id, createdAt),
+        db.prepare("INSERT INTO kuro_ip_ban_logs (ban_id,network,scope,reason,action,actor_user_id,created_at) VALUES (?,?,?,?,?,?,?)")
+          .bind(id, network, scope, reason, "created", auth.user.id, createdAt),
+        db.prepare("INSERT INTO admin_audit_logs (id,actor_user_id,action,target_user_id,metadata,created_at) VALUES (?,?,?,?,?,?)")
+          .bind(auditId, auth.user.id, "moderation.ip_ban.create", null, metadata, createdAt)
+      ]);
+      return json({ ok: true, ban: row, source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "ip-ban-revoke") {
+      const id = typeof body.id === "string" ? body.id.trim() : "";
+      if (!UUID_RE.test(id)) return json({ error: "IP BAN IDが正しくありません。" }, 400, origin);
+      const existing = await db.prepare("SELECT id,network,scope,reason,starts_at,expires_at,created_at,created_by,revoked_at,revoked_by FROM kuro_ip_bans WHERE id = ? LIMIT 1")
+        .bind(id).first();
+      if (!existing) return json({ error: "IP BANが見つかりません。" }, 404, origin);
+      if (existing.revoked_at) return json({ ok: true, revoked: false, alreadyRevoked: true, source: "cloudflare-d1" }, 200, origin);
+      const revokedAt = new Date().toISOString();
+      const auditId = crypto.randomUUID();
+      const metadata = JSON.stringify({ ban_id: id, network: existing.network, scope: existing.scope });
+      await db.batch([
+        db.prepare("UPDATE kuro_ip_bans SET revoked_at = ?, revoked_by = ? WHERE id = ? AND revoked_at IS NULL")
+          .bind(revokedAt, auth.user.id, id),
+        db.prepare("INSERT INTO kuro_ip_ban_logs (ban_id,network,scope,reason,action,actor_user_id,created_at) VALUES (?,?,?,?,?,?,?)")
+          .bind(id, existing.network, existing.scope, existing.reason, "revoked", auth.user.id, revokedAt),
+        db.prepare("INSERT INTO admin_audit_logs (id,actor_user_id,action,target_user_id,metadata,created_at) VALUES (?,?,?,?,?,?)")
+          .bind(auditId, auth.user.id, "moderation.ip_ban.revoke", null, metadata, revokedAt)
+      ]);
+      return json({ ok: true, revoked: true, id, source: "cloudflare-d1" }, 200, origin);
+    }
+
     if (action === "audit") {
       const auditAction = typeof body.auditAction === "string" ? body.auditAction.trim().slice(0, 120) : "";
       const targetUserId = body.targetUserId == null || body.targetUserId === ""
