@@ -85,3 +85,14 @@ test("Store metadata and Shop Studio D1 writes are protected from old Postgres o
   assert.match(sync, /kuro_store_item_key_uq/);
   assert.match(sync, /kuro_store_drafts_owner_updated_idx/);
 });
+
+
+
+test("Public Storefront relay does not use the privileged Game Studio identity", () => {
+  const page = read("games/store/index.html");
+  const worker = read("worker.js");
+  assert.ok(worker.includes('["game-studio", "game-studio"]'), "Game Studio must remain a protected tool");
+  assert.ok(page.includes('clientId:"storefront"'), "Storefront must use its own relay identity");
+  assert.ok(!page.includes('clientId:"game-studio"'), "Storefront must not use the privileged Game Studio identity");
+  assert.ok(!worker.includes('["storefront", "storefront"]'), "Storefront must not be added to the protected-client registry");
+});
