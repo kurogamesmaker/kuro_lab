@@ -339,7 +339,7 @@ for (const tableName of SYNC_TABLES) {
 const RETIRED_SYNC_TABLES = new Set(["portal_favorites"]);
 const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([
   // Push endpoints, cloud saves, Studio game publishing, and generic multiplayer rooms are written through authenticated Cloudflare D1 APIs.
-  "push_subscriptions", "game_saves", "game_world_blocks", "game_studio_games",
+  "push_subscriptions", "game_saves", "game_world_blocks", "game_studio_games", "game_online_settings",
   "game_online_rooms", "game_online_room_members", "game_online_room_messages",
   // Direct and group chat are also D1-authoritative. The browser adapter routes every
   // chat-table operation to KURO_SNS_DB; never replay legacy Postgres mirror events
