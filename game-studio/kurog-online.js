@@ -997,7 +997,7 @@ const KuroGames = {
     },
     async createRoom(options) {
       options = options || {};
-      const maxAllowed = gameId === "faa155cb-2143-4361-9a96-dc759d334e46" ? 4 : 35;
+      const maxAllowed = gameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4" ? 2 : (gameId === "faa155cb-2143-4361-9a96-dc759d334e46" ? 4 : 35);
       const result = await invoke("room_create", { maxPlayers: Math.max(2, Math.min(maxAllowed, Math.floor(Number(options.maxPlayers) || 4))) });
       return connectRoom(result.room, result.members);
     },
