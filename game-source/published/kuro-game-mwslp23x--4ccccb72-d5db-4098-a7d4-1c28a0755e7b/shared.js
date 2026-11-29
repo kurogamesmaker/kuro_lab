@@ -537,7 +537,21 @@ async function sevensPollRoom(){
         $('mstat').textContent='相手が退出したためマッチングを終了しました。「相手をさがす」から再マッチできます。';
       }
     }
-  }catch(error){console.warn('七並べルーム同期:',error);}
+  }catch(error){
+    console.warn('七並べルーム同期:',error);
+    if(SEVENS_ROOM&&/このルームの参加者ではありません|ROOM_MEMBERSHIP_REQUIRED/.test(String(error.message||error))){
+      try{
+        var recovered=await sevensRequest('sevens_matchmaking_status');
+        if(recovered.status==='matched'&&recovered.room&&recovered.room.id===SEVENS_ROOM.id){
+          sevensSetRoom(recovered.room,recovered.members||[],'match');
+          callout('ルーム参加状態を再同期しました。','done',1200);
+        }else if(recovered.status==='cancelled'){
+          sevensExitRoom();
+          M.state='idle';M.room=null;M.isHost=false;M.names=['あなた',null,null,null];renderMatch();
+        }
+      }catch(recoveryError){console.warn('七並べ参加状態の復旧:',recoveryError);}
+    }
+  }
   finally{SEVENS_ROOM_BUSY=false;}
 }
 function sevensApplySnapshot(snapshot){
