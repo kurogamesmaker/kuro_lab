@@ -3,6 +3,7 @@ import { findKuroIpBan } from "./kuro-ip-utils.js";
 import { handleKuroD1AdminActivity, handleKuroD1AdminCheck, handleKuroD1SecurityGate } from "./kuro-security-d1.js";
 import { handleKuroD1UsageEvents } from "./kuro-usage-events-d1.js";
 import { handleKuroAuthGate } from "./kuro-auth-gate-d1.js";
+import { handleKuroD1Credentials } from "./kuro-auth-credentials-d1.js";
 import { handleKuroD1Studio, handleKuroD1GameSettings } from "./kuro-studio-d1.js";
 import { handleKuroD1PublicProfiles } from "./kuro-sns-read-d1.js";
 import { handleKuroD1Social } from "./kuro-sns-social-d1.js";
@@ -3386,6 +3387,15 @@ export default {
       } catch (error) {
         console.error("KURO web search handler failed", error);
         return json({ code: "SEARCH_INTERNAL_ERROR", message: "検索処理に失敗しました。" }, 500);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-auth/credentials") {
+      try {
+        return await handleKuroD1Credentials(request, env);
+      } catch (error) {
+        console.error("KURO D1 credentials endpoint failed", error?.message || error);
+        return json({ success: false, code: "credential_service_unavailable" }, 503);
       }
     }
 
