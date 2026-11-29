@@ -423,24 +423,46 @@ async function readStudioProjectGitHubBackup(ownerId, projectId, env) {
   return payload.project;
 }
 
-async function handleStudioProjectList(body, auth, env) {
-  const database = env?.KURO_GAME_CODE_DB;
-  if (!database) return json({ error: "Cloudflare D1に接続できません。" }, 503);
-  const result = await database.prepare(
-    "SELECT id,name,project_type,created_at,updated_at FROM game_studio_projects " +
-    "WHERE owner_id=? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 200"
-  ).bind(auth.userId).all();
-  return json({
-    data: (Array.isArray(result?.results) ? result.results : []).map((row) => ({
-      id: String(row.id || ""),
+export function buildStudioProjectListPayload(rows) {
+  const active = [];
+  const deletedIds = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const id = String(row?.id || "");
+    if (!id) continue;
+    if (row.deleted_at) {
+      deletedIds.push(id);
+      continue;
+    }
+    active.push({
+      id,
       name: String(row.name || "無題のプロジェクト"),
       type: String(row.project_type || "blank"),
       createdAt: Date.parse(String(row.created_at || "")) || 0,
       updatedAt: Date.parse(String(row.updated_at || "")) || 0,
       source: "cloudflare-d1"
-    })),
-    source: "cloudflare-d1"
-  });
+    });
+  }
+  return { data: active, deletedIds, source: "cloudflare-d1" };
+}
+
+async function handleStudioProjectList(body, auth, env) {
+  const database = env?.KURO_GAME_CODE_DB;
+  if (!database) return json({ error: "Cloudflare D1に接続できません。" }, 503);
+  const [activeResult, deletedResult] = await Promise.all([
+    database.prepare(
+      "SELECT id,name,project_type,created_at,updated_at,NULL AS deleted_at " +
+      "FROM game_studio_projects WHERE owner_id=? AND deleted_at IS NULL " +
+      "ORDER BY updated_at DESC LIMIT 200"
+    ).bind(auth.userId).all(),
+    database.prepare(
+      "SELECT id,deleted_at FROM game_studio_projects WHERE owner_id=? AND deleted_at IS NOT NULL " +
+      "ORDER BY updated_at DESC LIMIT 500"
+    ).bind(auth.userId).all()
+  ]);
+  return json(buildStudioProjectListPayload([
+    ...(Array.isArray(activeResult?.results) ? activeResult.results : []),
+    ...(Array.isArray(deletedResult?.results) ? deletedResult.results : [])
+  ]));
 }
 
 async function handleStudioProjectGet(body, auth, env) {
@@ -453,7 +475,7 @@ async function handleStudioProjectGet(body, auth, env) {
     "SELECT encrypted_payload,deleted_at FROM game_studio_projects WHERE owner_id=? AND id=? LIMIT 1"
   ).bind(auth.userId, id).first();
 
-  if (row?.deleted_at) return json({ error: "プロジェクトが見つかりません。" }, 404);
+  if (row?.deleted_at) return json({ error: "project_deleted" }, 410);
 
   let payload;
   if (row) {
@@ -464,7 +486,7 @@ async function handleStudioProjectGet(body, auth, env) {
     }
   } else {
     const restored = await readStudioProjectGitHubBackup(auth.userId, id, env);
-    if (!restored) return json({ error: "プロジェクトが見つかりません。" }, 404);
+    if (!restored) return json({ error: "project_not_found" }, 404);
     payload = { schemaVersion: 1, ownerId: auth.userId, project: restored };
     const now = new Date().toISOString();
     const encrypted = await encryptStudioProject(payload, env);
@@ -500,8 +522,9 @@ async function handleStudioProjectSave(body, auth, env) {
 
   const now = new Date().toISOString();
   const existing = await database.prepare(
-    "SELECT created_at FROM game_studio_projects WHERE owner_id=? AND id=? LIMIT 1"
+    "SELECT created_at,deleted_at FROM game_studio_projects WHERE owner_id=? AND id=? LIMIT 1"
   ).bind(auth.userId, id).first();
+  if (existing?.deleted_at) return json({ error: "project_deleted" }, 410);
   const encrypted = await encryptStudioProject({
     schemaVersion: 1,
     ownerId: auth.userId,
@@ -542,7 +565,8 @@ async function handleStudioProjectDelete(body, auth, env) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(id)) return json({ error: "プロジェクトIDが正しくありません。" }, 400);
   const now = new Date().toISOString();
   const result = await database.prepare(
-    "UPDATE game_studio_projects SET deleted_at=?,updated_at=? WHERE owner_id=? AND id=? AND deleted_at IS NULL"
+    "UPDATE game_studio_projects SET encrypted_payload='',deleted_at=?,updated_at=? " +
+    "WHERE owner_id=? AND id=? AND deleted_at IS NULL"
   ).bind(now, now, auth.userId, id).run();
   if (Number(result?.meta?.changes || 0) < 1) {
     return json({ error: "プロジェクトが見つかりません。" }, 404);
