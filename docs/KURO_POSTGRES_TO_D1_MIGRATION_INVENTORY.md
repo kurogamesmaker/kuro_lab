@@ -179,4 +179,15 @@ The verified chat outbox protection and successful `kuro-data-sync` deployment w
 - The PC launcher and `/games/activity/` page no longer invoke the `kurogames-activity` summary/heartbeat action directly.
 - GAME ONLINE D1 is authoritative for presence. The mirror Worker acknowledges legacy outbox rows for this table without reapplying them.
 - Authentication remains Supabase Auth; temporary-suspension checks use the ADMIN D1 mirror. Only the shared account-level `user_last_activity` write remains as a narrow authenticated Edge Function bridge because portal `usage_events` also updates that cross-service timeline.
-- A dedicated D1 expiry index was applied, and automated aggregation tests plus a post-deploy HTTP smoke test are included in the main deployment workflow.
+- A dedicated D1 expiry index was applied. Automated aggregation and Worker-routing tests run before each main Worker deployment. An external HTTP smoke request is intentionally not used because Cloudflare Bot Challenge blocks GitHub Actions requests to the public route.
+
+
+### Generic game-room D1 routing checkpoint — 2026-11-29
+
+- `game-studio/kurog-online.js` now sends generic `room_*` and shared-world `world_*` operations directly to `/api/kuro-d1/online-room`.
+- The Worker validates the Supabase Auth token, suspension state in ADMIN D1, published-game state in GAME DATA D1, multiplayer feature state in GAME ONLINE D1, and room membership/host privileges before D1 writes.
+- `useLegacy: true` is the only compatibility fallback signal. The SDK calls the existing `kurogames-online` Edge Function only for legacy rooms or specialized native-game paths.
+- UNON, Werewolf, Daifugo and Seven specialized game-state/rule engines were not migrated as part of this change.
+- At the checkpoint, D1 contained 9 `game_online_settings` rows and 24 profile rows; room/member/message tables contained 0 rows. Supabase also contained 0 active waiting/playing rooms and 0 member/message rows, so no running room was migrated or interrupted.
+- CI ran 13 tests successfully: 7 game activity tests and 6 SDK D1-routing tests. Cloudflare Worker deployment succeeded.
+- This removes the Supabase Edge Function from the normal D1-backed generic room path; the Edge Function remains as a deliberate rollback/legacy compatibility path.
