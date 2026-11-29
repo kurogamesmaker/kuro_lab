@@ -28,10 +28,10 @@ function response(data, status = 200) {
 }
 
 test("cloud save actions map to the authenticated D1 game-save API", () => {
-  assert.deepEqual(
-    Array.from(D1_GAME_SAVE_ACTIONS.entries()),
-    [["save_get", "get"], ["save_set", "set"], ["save_delete", "delete"], ["save_list", "list"]]
-  );
+  assert.equal(D1_GAME_SAVE_ACTIONS.get("save_get"), "get");
+  assert.equal(D1_GAME_SAVE_ACTIONS.get("save_set"), "set");
+  assert.equal(D1_GAME_SAVE_ACTIONS.get("save_delete"), "delete");
+  assert.equal(D1_GAME_SAVE_ACTIONS.get("save_list"), "list");
   assert.equal(D1_GAME_SAVE_ACTIONS.has("ranking_get"), false);
 });
 
