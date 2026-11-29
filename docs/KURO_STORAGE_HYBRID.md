@@ -156,3 +156,6 @@ The preview is not a replacement for XP award/ledger routines. Those writes rema
 - The SNS notification API merges the latest notifications from SNS, Backend, Admin and Store D1 by notification ID. If any existing copy is marked read, the merged view also displays it as read.
 - Notification read/delete writes update all four notification D1s. New SNS/chat notices are copied idempotently to Backend, Admin and Store. Deleting a direct or group chat message/group also removes its mirrored notification copies, preventing old chat notices from reappearing in the merged view.
 - Store-generated coin/level notices are included in the SNS view even when those trigger-generated rows exist only in Store D1.
+
+
+- Notification GET merges rows from SNS, Backend, Admin and Store D1 by notification ID, and reconciles the visible read state across copies. Chat-message and group deletion now remove their notification copies from the other D1 mirrors as well.

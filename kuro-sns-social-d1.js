@@ -80,8 +80,37 @@ async function getFollowList(db,userId,type){
  const sql=type==="followers"?"SELECT p.id,p.username,p.display_name,p.kuro_id,p.avatar_url,p.bio FROM follows f JOIN profiles p ON p.id=f.follower_id WHERE f.following_id=? ORDER BY f.created_at DESC LIMIT 100":"SELECT p.id,p.username,p.display_name,p.kuro_id,p.avatar_url,p.bio FROM follows f JOIN profiles p ON p.id=f.following_id WHERE f.follower_id=? ORDER BY f.created_at DESC LIMIT 100";
  const result=await db.prepare(sql).bind(userId).all();return result?.results||[];
 }
-async function getNotifications(db,userId,limit){
- const result=await db.prepare("SELECT n.id,n.type,n.actor_id,n.created_at,n.read_at,n.group_id,n.message_id,n.notification_details,p.username AS actor_username,p.display_name AS actor_display_name,p.avatar_url AS actor_avatar_url FROM notifications n LEFT JOIN profiles p ON p.id=n.actor_id WHERE n.recipient_id=? ORDER BY n.created_at DESC LIMIT ?").bind(userId,limit).all();return result?.results||[];
+async function getNotifications(env,userId,limit){
+ const databases=[getDb(env,"KURO_SNS_DB"),getDb(env,"KURO_BACKEND_DB"),getDb(env,"KURO_ADMIN_DB"),getDb(env,"KURO_STORE_DB")];
+ const query="SELECT n.id,n.type,n.actor_id,n.created_at,n.read_at,n.group_id,n.message_id,n.notification_details,p.username AS actor_username,p.display_name AS actor_display_name,p.avatar_url AS actor_avatar_url FROM notifications n LEFT JOIN profiles p ON p.id=n.actor_id WHERE n.recipient_id=? ORDER BY n.created_at DESC LIMIT ?";
+ const [states,visible]=await Promise.all([
+  Promise.all(databases.map(db=>db.prepare("SELECT id,read_at FROM notifications WHERE recipient_id=?").bind(userId).all())),
+  Promise.all(databases.map(db=>db.prepare(query).bind(userId,Math.min(200,limit*2)).all()))
+ ]);
+ const readState=new Map();
+ for(const result of states)for(const row of result?.results||[]){
+  const id=String(row.id||"");
+  if(!id)continue;
+  const current=readState.get(id);
+  if(!current||(!current.read_at&&row.read_at))readState.set(id,{read_at:row.read_at||null});
+ }
+ const merged=new Map();
+ for(const result of visible)for(const row of result?.results||[]){
+  const id=String(row.id||"");
+  if(!id)continue;
+  const current=merged.get(id);
+  if(!current)merged.set(id,{...row});
+  else{
+   if(!current.actor_username&&row.actor_username)current.actor_username=row.actor_username;
+   if(!current.actor_display_name&&row.actor_display_name)current.actor_display_name=row.actor_display_name;
+   if(!current.actor_avatar_url&&row.actor_avatar_url)current.actor_avatar_url=row.actor_avatar_url;
+   if(!current.notification_details&&row.notification_details)current.notification_details=row.notification_details;
+  }
+ }
+ return Array.from(merged.values())
+  .map(row=>({...row,read_at:readState.get(String(row.id))?.read_at??null}))
+  .sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||"")))
+  .slice(0,limit);
 }
 async function updateNotificationCopies(env,userId,ids,action){
  const dbs=[getDb(env,"KURO_SNS_DB"),...NOTIFICATION_MIRRORS.map(name=>getDb(env,name))],marks=ids.map(()=>"?").join(","),timestamp=new Date().toISOString(),sql=action==="read"?"UPDATE notifications SET read_at=? WHERE recipient_id=? AND read_at IS NULL AND id IN ("+marks+")":"DELETE FROM notifications WHERE recipient_id=? AND id IN ("+marks+")",params=action==="read"?[timestamp,userId,...ids]:[userId,...ids];
@@ -100,7 +129,7 @@ export async function handleKuroD1Social(request,env){
    if(action==="my-profile"){const profile=await db.prepare("SELECT id,username,display_name,kuro_id,bio,avatar_url,official_follow_initialized,created_at,updated_at FROM profiles WHERE id=? LIMIT 1").bind(user.id).first();return json({profile:profile||null,source:"cloudflare-d1"},200,origin);}
    if(action==="follow-data")return json(await getFollowData(db,user.id),200,origin);
    if(action==="follow-list"){const target=String(url.searchParams.get("userId")||user.id);if(target!==user.id)throw new SocialError(403,"自分のフォロー一覧だけ取得できます。","FORBIDDEN");return json({rows:await getFollowList(db,user.id,String(url.searchParams.get("type")||"")),source:"cloudflare-d1"},200,origin);}
-   if(action==="notifications"){const limit=Math.max(1,Math.min(100,Number(url.searchParams.get("limit")||50)||50));return json({notifications:await getNotifications(db,user.id,limit),source:"cloudflare-d1"},200,origin);}
+   if(action==="notifications"){const limit=Math.max(1,Math.min(100,Number(url.searchParams.get("limit")||50)||50));return json({notifications:await getNotifications(env,user.id,limit),source:"cloudflare-d1"},200,origin);}
    throw new SocialError(400,"SNSの取得操作が正しくありません。","INVALID_ACTION");
   }
   const raw=await request.text();if(new TextEncoder().encode(raw).byteLength>8192)throw new SocialError(413,"リクエストが大きすぎます。","REQUEST_TOO_LARGE");

@@ -1,6 +1,6 @@
 const SUPABASE_URL = "https://cprvpphlfpmiegjiutjn.supabase.co";
 const SUPABASE_KEY = "sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
-import { mirrorKuroSnsNotification } from "./kuro-sns-notifications-d1.js";
+import { mirrorKuroSnsNotification, deleteKuroSnsNotificationCopies } from "./kuro-sns-notifications-d1.js";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ALLOWED_ORIGINS = new Set([
   "https://kurolab.cc.cd",
@@ -561,7 +561,7 @@ async function updateRows(db, table, userId, body) {
   } catch(error) { throw mapSqlError(error); }
 }
 
-async function deleteRows(db, table, userId, body) {
+async function deleteRows(db, table, userId, body, env) {
   const filters = body.filters;
   if (!Array.isArray(filters) || !filters.length) throw new KuroChatError(400,"削除対象を指定してください。","FILTER_REQUIRED");
 
@@ -587,6 +587,7 @@ async function deleteRows(db, table, userId, body) {
         db.prepare("DELETE FROM group_chat_members WHERE group_id=?").bind(id),
         db.prepare("DELETE FROM group_conversations WHERE id=?").bind(id)
       ]);
+      await deleteKuroSnsNotificationCopies(env,{groupId:id});
     }
     return [];
   }
@@ -613,6 +614,7 @@ async function deleteRows(db, table, userId, body) {
         db.prepare("DELETE FROM chat_message_reads WHERE message_id=?").bind(row.id),
         db.prepare("DELETE FROM chat_messages WHERE id=?").bind(row.id)
       ]);
+      await deleteKuroSnsNotificationCopies(env,{messageId:row.id});
     } else {
       await db.batch([
         db.prepare("DELETE FROM notifications WHERE message_id=? AND group_id=?").bind(row.id,row.group_id),
@@ -620,6 +622,7 @@ async function deleteRows(db, table, userId, body) {
         db.prepare("DELETE FROM group_chat_message_reads WHERE message_id=?").bind(row.id),
         db.prepare("DELETE FROM group_chat_messages WHERE id=?").bind(row.id)
       ]);
+      await deleteKuroSnsNotificationCopies(env,{messageId:row.id,groupId:row.group_id});
     }
     return [];
   }
@@ -686,7 +689,7 @@ async function handleQuery(request,env,user) {
   if (operation === "select") data = await executeSelect(db,table,user.id,body);
   else if (operation === "insert") data = await insertRows(db,table,user.id,body,env);
   else if (operation === "update") data = await updateRows(db,table,user.id,body);
-  else if (operation === "delete") data = await deleteRows(db,table,user.id,body);
+  else if (operation === "delete") data = await deleteRows(db,table,user.id,body,env);
   else data = await upsertRows(db,table,user.id,body);
 
   if (operation !== "select" && !body.returning) data = null;

@@ -8,3 +8,18 @@ export async function mirrorKuroSnsNotification(env,row) {
  if(failed)console.error("KURO SNS notification mirror replication incomplete",{id:values[0],total:databases.length,failed});
  return {mirrored:results.length-failed,total:databases.length,complete:failed===0};
 }
+
+export async function deleteKuroSnsNotificationCopies(env,{messageId=null,groupId=null}={}) {
+ const databases=MIRROR_BINDINGS.map(name=>env?.[name]).filter(db=>db&&typeof db.prepare==="function");
+ if(!messageId&&!groupId)return {deleted:0};
+ const sql=messageId&&groupId
+  ?"DELETE FROM notifications WHERE message_id=? AND group_id=?"
+  :messageId
+   ?"DELETE FROM notifications WHERE message_id=? AND group_id IS NULL"
+   :"DELETE FROM notifications WHERE group_id=?";
+ const values=messageId&&groupId?[String(messageId),String(groupId)]:messageId?[String(messageId)]:[String(groupId)];
+ const results=await Promise.allSettled(databases.map(db=>db.prepare(sql).bind(...values).run()));
+ const failed=results.filter(result=>result.status==="rejected").length;
+ if(failed)console.error("KURO SNS notification mirror deletion incomplete",{messageId,groupId,failed});
+ return {deleted:results.length-failed,failed};
+}
