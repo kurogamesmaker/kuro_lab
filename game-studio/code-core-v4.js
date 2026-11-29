@@ -29,6 +29,13 @@ async function getStudioSession(client){
  return refreshed;
 }
 const publishDb=window.supabase&&window.supabase.createClient?window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{global:{fetch:kuroCloudflareFetch},auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}):null;
+async function callStudioD1(action,session,payload){
+ if(!session?.access_token)throw new Error("ログインしてください。");
+ const response=await fetch("/api/kuro-d1/studio",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Authorization":"Bearer "+session.access_token,"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify(Object.assign({action},payload||{}))});
+ const data=await response.json().catch(()=>null);
+ if(!response.ok||data?.error)throw new Error(data?.error||"Cloudflare D1との通信に失敗しました。");
+ return data;
+}
 const clone=x=>JSON.parse(JSON.stringify(x));
 const escapeHTML=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fallback={id:"studio-new",name:"新しいゲーム",type:"clicker",background:"#17243a",objects:[
@@ -483,7 +490,7 @@ async function saveCurrentProject(){
  if(button)button.disabled=true;
  setStatus("● クラウドへ保存中…","var(--warn)");
  try{
-  if(!publishDb)throw new Error("Supabaseに接続できません。");
+  if(!publishDb)throw new Error("認証サービスに接続できません。");
   const {data:{session},error:sessionError}=await getStudioSession(publishDb);
   if(sessionError)throw sessionError;
   if(!session)throw new Error("ログインしてください。");
@@ -491,19 +498,18 @@ async function saveCurrentProject(){
   if(gateData.allowed!==true)throw new Error(gateData.message||"管理者認証が必要です.");
   const html=makeDocument(activeCode(),"pc",false);
   if(html.length>1000000)throw new Error("HTMLが大きすぎます（上限約1MB）。");
-  const now=new Date().toISOString();
-  const {data,error}=await publishDb.from("game_studio_games")
-   .update({html_content:html,shared_js_content:project.sharedJs||"",extra_js_content:project.extraJs||"",updated_at:now})
-   .eq("id",project.publishedGameId)
-   .eq("owner_id",session.user.id)
-   .select("id,updated_at")
-   .single();
-  if(error)throw error;
+  const result=await callStudioD1("save",session,{
+   id:project.publishedGameId,
+   html_content:html,
+   shared_js_content:project.sharedJs||"",
+   extra_js_content:project.extraJs||""
+  });
+  const data=result.data;
   if(!data||data.id!==project.publishedGameId)throw new Error("保存先ゲームを確認できませんでした。");
   try{localStorage.removeItem("kuroGameStudio.publishedDraft."+requestedPublishedGameId);}catch(_){}
   project.updatedAt=Date.now();
-  setStatus("● クラウド保存済み・GitHub自動バックアップ待ち","var(--good)");
-  toast("クラウドに保存しました。GitHubへも自動バックアップされます。");
+  setStatus(result.compatibilityMirrorPending?"● D1保存済み・旧API互換データは同期待ち":"● Cloudflare D1保存済み・GitHub自動バックアップ待ち","var(--good)");
+  toast(result.compatibilityMirrorPending?"D1に保存しました。旧APIとの互換同期は次回保存時に再試行します。":"Cloudflare D1に保存しました。GitHubへも自動バックアップされます。");
  }catch(error){
   setStatus("● クラウド保存失敗・下書き保持中","#ff9292");
   toast("クラウド保存に失敗しました。下書きはこのブラウザに保持しています。");
@@ -520,18 +526,21 @@ async function publishCurrentGame(){
  $("confirmPublish").disabled=true;$("publishStatus").textContent="KURO GAMESへ公開中…";
  try{const now=new Date().toISOString();
   if(!categories.length){toast("ジャンルを1つ以上選択してください");$("confirmPublish").disabled=false;return;}const tagText=$("publishTagText").value.trim().slice(0,18),tagStyle=$("publishTagStyle").value,tagColor=$("publishTagColor").value,tagTextColor=$("publishTagTextColor").value;const searchAliases=readAliasFields();const generatedWidthAliases=[...new Set([title,searchAliases.kanji,searchAliases.hiragana,searchAliases.katakana,searchAliases.romaji,searchAliases.romajiNN,searchAliases.other].flatMap(latinWidthCaseVariants).filter(v=>v&&v!==title))];const otherAliases=[searchAliases.other,...generatedWidthAliases].filter(Boolean).join(" ");const aliasArray=[searchAliases.kanji||null,searchAliases.hiragana||null,searchAliases.katakana||null,searchAliases.romaji||null,searchAliases.romajiNN||null,otherAliases||null];const payload={owner_id:publishUser.id,slug,title,description,category,categories,icon,search_aliases:aliasArray,tag_text:tagText,tag_style:tagStyle,tag_color:tagColor,tag_text_color:tagTextColor,html_content:html,shared_js_content:project.sharedJs||"",extra_js_content:project.extraJs||"",status:"published",updated_at:now};
-  let data,error;
-  if(project.publishedGameId){
-   const result=await publishDb.from("game_studio_games").update(payload).eq("id",project.publishedGameId).eq("owner_id",publishUser.id).select("id,slug").single();data=result.data;error=result.error;
-  }else{
-   payload.published_at=now;
-   const result=await publishDb.from("game_studio_games").insert(payload).select("id,slug").single();data=result.data;error=result.error;
-  }
-  if(error)throw error;
+  const sessionResult=await getStudioSession(publishDb);
+  if(sessionResult.error)throw sessionResult.error;
+  const session=sessionResult.data?.session;
+  if(!session)throw new Error("KURO Labにログインしてください。");
+  const result=await callStudioD1("publish",session,{
+   id:project.publishedGameId||undefined,slug,title,description,category,categories,icon,
+   search_aliases:aliasArray,tag_text:tagText,tag_style:tagStyle,tag_color:tagColor,tag_text_color:tagTextColor,
+   html_content:html,shared_js_content:project.sharedJs||"",extra_js_content:project.extraJs||""
+  });
+  const data=result.data;
+  if(!data||!data.id||data.slug!==slug)throw new Error("Cloudflare D1から公開完了の応答を確認できませんでした。");
   project.publishedGameId=data.id;project.publishedMeta={slug,title,description,category,categories,searchAliases,icon:publishIconData?"🎮":icon,iconImage:publishIconData,tagText,tagStyle,tagColor,tagTextColor};project.updatedAt=Date.now();
   const publishBtn=$("publishBtn");if(publishBtn)publishBtn.textContent="公開内容を更新";
   persist(true);
-  try{localStorage.removeItem("kuroGameStudio.publishedDraft."+data.id);}catch(_){} $("publishStatus").textContent="公開しました！\n"+location.origin+"/games/play/?id="+data.id;toast("KURO GAMESに公開しました");$("confirmPublish").disabled=false;
+  try{localStorage.removeItem("kuroGameStudio.publishedDraft."+data.id);}catch(_){} $("publishStatus").textContent=(result.compatibilityMirrorPending?"公開しました（D1保存済み・旧API互換同期待ち）":"公開しました！")+"\n"+location.origin+"/games/play/?id="+data.id;toast(result.compatibilityMirrorPending?"Cloudflare D1に公開しました。旧API互換データは同期待ちです。":"KURO GAMESに公開しました");$("confirmPublish").disabled=false;
  }catch(e){$("publishStatus").textContent="公開できませんでした: "+(e.message||"不明なエラー");$("confirmPublish").disabled=false;}
 }
 $("publishBtn").addEventListener("click",openPublishModal);$("cancelPublish").addEventListener("click",()=>$("publishModal").classList.remove("open"));$("publishModal").addEventListener("click",e=>{if(e.target===$("publishModal"))$("publishModal").classList.remove("open");});$("confirmPublish").addEventListener("click",publishCurrentGame);
@@ -540,12 +549,13 @@ $("publishTitle").addEventListener("input",()=>{if(!$("publishSlug").dataset.edi
 
 async function loadPublishedGameFromCloud(){
  const id=new URLSearchParams(location.search).get("publishedId");if(!id)return;
- if(!publishDb){toast("Supabaseに接続できません");return;}
+ if(!publishDb){toast("認証サービスに接続できません");return;}
  try{
   const {data:{session},error:authError}=await getStudioSession(publishDb);if(authError)throw authError;
   if(!session){toast("公開作品を編集するにはログインしてください");return;}
-  const {data,error}=await publishDb.from("game_studio_games").select("id,slug,title,description,category,categories,icon,search_aliases,tag_text,tag_style,tag_color,html_content,shared_js_content,extra_js_content,updated_at").eq("id",id).eq("owner_id",session.user.id).maybeSingle();
-  if(error)throw error;if(!data)throw new Error("作品が見つからないか、編集権限がありません");
+  const result=await callStudioD1("get",session,{id});
+  const data=result.data;
+  if(!data)throw new Error("作品が見つからないか、編集権限がありません");
   const cleanPublishedHtml=stripStudioInjectedRuntime(data.html_content||"");const parsed=splitMixedCode(cleanPublishedHtml);
 const draftKey="kuroGameStudio.publishedDraft."+data.id;let draft=null;try{draft=JSON.parse(localStorage.getItem(draftKey)||"null");}catch(_){}
   const remoteUpdated=Date.parse(data.updated_at||"")||0;
