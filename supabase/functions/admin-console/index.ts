@@ -176,29 +176,33 @@ Deno.serve(async (req: Request) => {
     const admin = createClient(url, service, {
       auth: { autoRefreshToken: false, persistSession: false }
     });
-    // D1 Security Gate is the authorization source of truth for KURO Admin.
-    // PostgreSQL admin_users remains a compatibility projection for older services.
-
-    // Server-side Security Gate runs in the Cloudflare Worker; the browser overlay is never an authorization boundary.
-    const gateResponse = await fetch("https://kurolab.cc.cd/api/kuro-d1/security-gate", {
-      method: "POST",
-      headers: {
-        "Authorization": authHeader,
-        "Content-Type": "application/json",
-        ...(origin ? { "Origin": origin } : {}),
-        ...(req.headers.get("User-Agent") ? { "User-Agent": req.headers.get("User-Agent")! } : {}),
-        ...(req.headers.get("Sec-CH-UA-Platform") ? { "Sec-CH-UA-Platform": req.headers.get("Sec-CH-UA-Platform")! } : {}),
-        ...(req.headers.get("Accept-Language") ? { "Accept-Language": req.headers.get("Accept-Language")! } : {}),
-        ...(req.headers.get("X-Real-IP") ? { "X-Real-IP": req.headers.get("X-Real-IP")! } : {}),
-        ...(req.headers.get("CF-Connecting-IP") ? { "CF-Connecting-IP": req.headers.get("CF-Connecting-IP")! } : {})
-      },
-      body: JSON.stringify({ action: "check", tool: "admin" }),
-      signal: AbortSignal.timeout(10000)
-    });
-    const gateResult = await gateResponse.json().catch(() => ({}));
-    if (!gateResponse.ok || gateResult?.allowed !== true) {
-      const status = gateResponse.status >= 500 ? 503 : (gateResponse.status === 401 ? 401 : 403);
-      return reply({ error: gateResult?.message || "KURO Security Gateでアクセスが拒否されました。" }, status, origin);
+    // The browser performs the risk-based Security Gate before displaying KURO Admin.
+    // This Edge Function is a server-to-server hop through Supabase, where browser
+    // Origin, User-Agent and client IP headers may be absent or describe the proxy.
+    // Re-validate the caller's Auth identity and ADMIN D1 role for every privileged
+    // action without misclassifying the Supabase Edge Runtime as a new device.
+    let adminCheckResponse: Response;
+    try {
+      adminCheckResponse = await fetch("https://kurolab.cc.cd/api/kuro-d1/admin-check", {
+        method: "GET",
+        headers: {
+          "Authorization": authHeader,
+          "Accept": "application/json"
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000)
+      });
+    } catch (_) {
+      return reply({ error: "Cloudflare D1の管理者確認に接続できません。" }, 503, origin);
+    }
+    const adminCheck = await adminCheckResponse.json().catch(() => ({}));
+    if (!adminCheckResponse.ok || adminCheck?.isAdmin !== true || adminCheck?.userId !== callerId) {
+      const status = adminCheckResponse.status >= 500
+        ? 503
+        : (adminCheckResponse.status === 401 ? 401 : 403);
+      return reply({
+        error: adminCheck?.error || "このアカウントには管理者権限がありません。"
+      }, status, origin);
     }
 
     const body = await req.json().catch(() => ({}));
