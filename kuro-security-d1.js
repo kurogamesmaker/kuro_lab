@@ -152,6 +152,54 @@ export async function handleKuroD1AdminActivity(request, env) {
       }));
       return json({ logs, source: "cloudflare-d1" }, 200, origin);
     }
+    if (action === "usage-events") {
+      const since = typeof body.since === "string" && Number.isFinite(Date.parse(body.since))
+        ? new Date(body.since).toISOString() : new Date(Date.now() - 30 * 86400000).toISOString();
+      const limit = Math.max(1, Math.min(100000, Number(body.limit) || 1000));
+      const offset = Math.max(0, Math.min(100000, Number(body.offset) || 0));
+      const result = await db.prepare("SELECT user_id,visitor_id,session_id,event_name,created_at,widget_key,service_key,status_code,error_code,page_key FROM usage_events WHERE created_at >= ? ORDER BY created_at DESC LIMIT ? OFFSET ?")
+        .bind(since, limit, offset).all();
+      return json({ events: result?.results || [], source: "cloudflare-d1", limit, offset }, 200, origin);
+    }
+
+    if (action === "feature-flags-list") {
+      const result = await db.prepare("SELECT key,label,description,enabled,rollout_percentage,allowed_user_ids,created_at,updated_at,updated_by FROM feature_flags ORDER BY key ASC LIMIT 500").all();
+      const flags = (result?.results || []).map(row => ({
+        ...row,
+        enabled: Number(row.enabled) === 1,
+        allowed_user_ids: (() => { try { return JSON.parse(row.allowed_user_ids || "[]"); } catch (_) { return []; } })()
+      }));
+      return json({ flags, source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "feature-flag-save") {
+      const key = typeof body.key === "string" ? body.key.trim().toLowerCase() : "";
+      const label = typeof body.label === "string" ? body.label.trim() : "";
+      const description = typeof body.description === "string" ? body.description.trim() : "";
+      const percentage = Number(body.rollout_percentage ?? 100);
+      if (!/^[a-z0-9][a-z0-9_-]{1,63}$/.test(key)) return json({ error: "Invalid flag key" }, 400, origin);
+      if (!label || label.length > 80) return json({ error: "Label must be 1-80 characters" }, 400, origin);
+      if (description.length > 500) return json({ error: "Description is too long" }, 400, origin);
+      if (!Number.isInteger(percentage) || percentage < 0 || percentage > 100) return json({ error: "Rollout must be 0-100" }, 400, origin);
+      const now = new Date().toISOString();
+      const existing = await db.prepare("SELECT created_at,allowed_user_ids FROM feature_flags WHERE key = ? LIMIT 1").bind(key).first();
+      const allowedUserIds = Array.isArray(body.allowed_user_ids)
+        ? JSON.stringify(body.allowed_user_ids.filter(id => UUID_RE.test(String(id))).slice(0, 500))
+        : (existing?.allowed_user_ids || "[]");
+      await db.prepare("INSERT INTO feature_flags (key,label,description,enabled,rollout_percentage,allowed_user_ids,created_at,updated_at,updated_by) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET label=excluded.label,description=excluded.description,enabled=excluded.enabled,rollout_percentage=excluded.rollout_percentage,allowed_user_ids=excluded.allowed_user_ids,updated_at=excluded.updated_at,updated_by=excluded.updated_by")
+        .bind(key,label,description,body.enabled === true ? 1 : 0,percentage,allowedUserIds,existing?.created_at || now,now,auth.user.id).run();
+      const saved = await db.prepare("SELECT key,label,description,enabled,rollout_percentage,allowed_user_ids,created_at,updated_at,updated_by FROM feature_flags WHERE key = ? LIMIT 1").bind(key).first();
+      return json({ flag: saved ? { ...saved, enabled: Number(saved.enabled) === 1, allowed_user_ids: (() => { try { return JSON.parse(saved.allowed_user_ids || "[]"); } catch (_) { return []; } })() } : null, source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "feature-flag-delete") {
+      const key = typeof body.key === "string" ? body.key.trim().toLowerCase() : "";
+      if (!/^[a-z0-9][a-z0-9_-]{1,63}$/.test(key)) return json({ error: "Invalid flag key" }, 400, origin);
+      const existing = await db.prepare("SELECT key,label FROM feature_flags WHERE key = ? LIMIT 1").bind(key).first();
+      if (!existing) return json({ error: "Feature flag not found" }, 404, origin);
+      await db.prepare("DELETE FROM feature_flags WHERE key = ?").bind(key).run();
+      return json({ flag: existing, source: "cloudflare-d1" }, 200, origin);
+    }
     if (action === "users") {
       if (!Array.isArray(body.userIds) || body.userIds.length > 500) {
         return json({ error: "ユーザー一覧の指定が正しくありません。" }, 400, origin);
