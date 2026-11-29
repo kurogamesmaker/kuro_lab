@@ -45,15 +45,28 @@ Deno.serve(async (req: Request) => {
     const passwordConfigured = user.app_metadata?.kuro_password_configured === true || (providers.includes("email") && user.user_metadata?.kuro_password_configured !== false);
     if (passwordConfigured) {
       const current = String(body.currentPassword || "");
-      if (!current || !user.email) return reply({ error: "現在のパスワードを入力してください。" }, 400, origin);
-      const verifier = createClient(url, anon, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
-      const check = await verifier.auth.signInWithPassword({ email: user.email, password: current });
-      await verifier.auth.signOut({ scope: "local" }).catch(() => undefined);
-      if (check.error) return reply({ error: "現在のパスワードが正しくありません。" }, 401, origin);
+      if (!current) return reply({ error: "現在のパスワードを入力してください。" }, 400, origin);
     } else {
       const age = Math.floor(Date.now() / 1000) - Number(decodeClaims(token).auth_time || 0);
       if (age < 0 || age > 900) return reply({ error: "再ログインしてからお試しください。" }, 401, origin);
     }
+    const current = String(body.currentPassword || "");
+    const d1Response = await fetch("https://kurolab.cc.cd/api/kuro-auth/credentials", {
+      method: "POST",
+      headers: {
+        "Authorization": "Bearer " + token,
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      body: JSON.stringify({ operation: "change-password", currentPassword: current, newPassword: next }),
+      signal: AbortSignal.timeout(10000)
+    });
+    const d1Result = await d1Response.json().catch(() => null);
+    if (!d1Response.ok || d1Result?.success !== true) {
+      const status = d1Response.status === 401 ? 401 : d1Response.status === 409 ? 409 : 503;
+      return reply({ error: d1Result?.error || (status === 401 ? "現在のパスワードが正しくありません。" : "Cloudflareの認証情報を更新できませんでした。時間をおいて再度お試しください。") }, status, origin);
+    }
+
     const metadata = { ...(user.user_metadata || {}), kuro_password_configured: true };
     const update = await fetch(url + "/auth/v1/user", {
       method: "PUT",
@@ -65,8 +78,9 @@ Deno.serve(async (req: Request) => {
       body: JSON.stringify({ password: next, data: metadata })
     });
     const updatedBody = await update.json().catch(() => ({}));
-    if (!update.ok) {
-      return reply({ error: updatedBody.message || updatedBody.msg || "パスワードを変更できませんでした。" }, update.status, origin);
+    const compatibilityPasswordSynced = update.ok;
+    if (!compatibilityPasswordSynced) {
+      console.warn("Supabase compatibility password mirror update failed", updatedBody.message || updatedBody.msg || update.status);
     }
     // Persist a server-controlled marker so subsequent password changes and
     // account deletion require the current password even for OAuth accounts.
@@ -74,7 +88,7 @@ Deno.serve(async (req: Request) => {
     const marker = await admin.auth.admin.updateUserById(user.id, { app_metadata: appMetadata });
     if (marker.error) throw marker.error;
     try { await admin.auth.admin.signOut(token, "others"); } catch (e) { console.warn("other session revocation warning", e); }
-    return reply({ success: true }, 200, origin);
+    return reply({ success: true, source: "cloudflare-d1", compatibilityPasswordSynced }, 200, origin);
   } catch (e) {
     console.error("change-password error", e);
     return reply({ error: "パスワードを変更できませんでした。時間をおいて再度お試しください。" }, 500, origin);

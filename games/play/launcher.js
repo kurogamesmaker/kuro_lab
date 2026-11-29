@@ -734,14 +734,14 @@ function kuroGameAvatarDisplayUrl(value){
   const gateResponse=await fetch("/api/kuro-auth/gate",{
    method:"POST",
    headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({operation:"issue",authAction:action,username})
+   body:JSON.stringify({operation:"issue",authAction:action,identity:username})
   });
   const gatePayload=await gateResponse.json().catch(()=>({}));
   if(!gateResponse.ok||!gatePayload.success||!gatePayload.token)throw new Error(gatePayload.message||"認証保護サービスで確認できませんでした。再度お試しください。");
   const response=await kuroCloudflareFetch("https://cprvpphlfpmiegjiutjn.supabase.co/functions/v1/username-auth",{
    method:"POST",
    headers:{"Content-Type":"application/json","apikey":"sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn"},
-   body:JSON.stringify({action,username,password:pass,gateToken:gatePayload.token})
+   body:JSON.stringify({action,identity:username,username,password:pass,gateToken:gatePayload.token})
   });
   let payload={};try{payload=await response.json();}catch(_){}
   if(!response.ok||!payload.session)throw new Error(payload.error||"KURO共通アカウントの認証に失敗しました。");
@@ -777,9 +777,6 @@ function kuroGameAvatarDisplayUrl(value){
     if(!/^[A-Za-z0-9_]{3,24}$/.test(username))throw new Error("ユーザーネームは半角英数字と_の3〜24文字で入力してください。");
     if(pass.length<8||pass.length>72)throw new Error("パスワードは8〜72文字で入力してください。");
     result=await usernameAuth("register",username,pass);
-   }else if(username.includes("@")){
-    result=await authClient.auth.signInWithPassword({email:username,password:pass});
-    if(result.error)throw result.error;
    }else{
     result=await usernameAuth("login",username,pass);
    }

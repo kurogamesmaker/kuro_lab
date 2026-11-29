@@ -1,0 +1,57 @@
+name: Validate KURO Cloudflare D1 authentication
+on:
+  pull_request:
+    paths:
+      - "worker.js"
+      - "kuro-auth-gate-d1.js"
+      - "kuro-auth-credentials-d1.js"
+      - "tests/kuro-auth-gate-d1.test.mjs"
+      - "tests/kuro-auth-credentials-d1.test.mjs"
+      - "supabase/functions/username-auth/index.ts"
+      - "supabase/functions/change-password/index.ts"
+      - "supabase/functions/delete-account/index.ts"
+      - "account/account.js"
+      - "games/index.html"
+      - "games/play/launcher.js"
+      - "portal.js"
+      - "admin/index.html"
+      - "admin-center/index.html"
+      - ".github/workflows/validate-kuro-auth-d1.yml"
+  push:
+    branches:
+      - "feat/cloudflare-auth-credentials"
+    paths:
+      - "worker.js"
+      - "kuro-auth-gate-d1.js"
+      - "kuro-auth-credentials-d1.js"
+      - "tests/kuro-auth-gate-d1.test.mjs"
+      - "tests/kuro-auth-credentials-d1.test.mjs"
+      - "supabase/functions/username-auth/index.ts"
+      - "supabase/functions/change-password/index.ts"
+      - "supabase/functions/delete-account/index.ts"
+      - "account/account.js"
+      - "games/index.html"
+      - "games/play/launcher.js"
+      - "portal.js"
+      - "admin/index.html"
+      - "admin-center/index.html"
+      - ".github/workflows/validate-kuro-auth-d1.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Worker JavaScript syntax
+        run: |
+          node --check worker.js
+          node --check kuro-auth-gate-d1.js
+          node --check kuro-auth-credentials-d1.js
+      - name: Run D1 authentication tests
+        run: node --test tests/kuro-auth-gate-d1.test.mjs tests/kuro-auth-credentials-d1.test.mjs
