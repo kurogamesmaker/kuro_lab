@@ -161,7 +161,7 @@ test("Worker and Edge Function route Seven gameplay through D1 and keep PostgreS
   assert.match(edge, /upsert\(rows, \{ onConflict: "room_id,user_id", ignoreDuplicates: true \}\)/);
   assert.match(sync, /"game_sevens_private_sessions", "game_sevens_room_votes"/);
 
-  const gameStart = edge.indexOf('if (\\n    action === "sevens_game_start"');
+  const gameStart = edge.indexOf('if (\n    action === "sevens_game_start"');
   const gameEnd = edge.indexOf('if (action === "sevens_leaderboard")', gameStart);
   assert.ok(gameStart >= 0 && gameEnd > gameStart);
   const gameRoute = edge.slice(gameStart, gameEnd);
