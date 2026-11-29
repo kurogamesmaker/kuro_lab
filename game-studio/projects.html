@@ -73,7 +73,7 @@ function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&l
 function icon(p){const image=p.publishedMeta?.iconImage||(String(p.publishedMeta?.icon||"").startsWith("data:image/")?p.publishedMeta.icon:"");return image?'<img src="'+esc(image)+'" alt="">':({blank:"✦",clicker:"👆",quiz:"💡",target:"🎯",platformer:"🕹️"})[p.type]||"🎮";}
 function typeName(p){return({blank:"空のプロジェクト",clicker:"クリックゲーム",quiz:"クイズゲーム",target:"ターゲットゲーム",platformer:"2Dアクション"})[p.type]||"2Dゲーム";}
 function date(v){if(!v)return"未編集";try{return new Date(v).toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})}catch(_){return"—"}}
-function render(){load();const q=$("search").value.trim().toLowerCase(),list=projects.filter(p=>(filter==="all"||filter==="recent"&&p.updatedAt>=Date.now()-30*864e5||filter===p.type)&&(!q||(p.name||"").toLowerCase().includes(q)));list.sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));$("totalCount").textContent=projects.length;$("recentCount").textContent=projects.filter(p=>p.updatedAt>=Date.now()-30*864e5).length;
+function render(){const q=$("search").value.trim().toLowerCase(),list=projects.filter(p=>(filter==="all"||filter==="recent"&&p.updatedAt>=Date.now()-30*864e5||filter===p.type)&&(!q||(p.name||"").toLowerCase().includes(q)));list.sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));$("totalCount").textContent=projects.length;$("recentCount").textContent=projects.filter(p=>p.updatedAt>=Date.now()-30*864e5).length;
 const grid=$("projectGrid"),empty=$("empty");grid.querySelectorAll(".card").forEach(x=>x.remove());empty.style.display=list.length?"none":"block";if(!projects.length){empty.querySelector("strong").textContent="まだプロジェクトがありません";empty.firstChild.nextSibling.textContent="最初のゲームを作成してみましょう。";}else if(!list.length){empty.querySelector("strong").textContent="一致するプロジェクトがありません";empty.firstChild.nextSibling.textContent="検索ワードやフィルターを変更してください。";}
 list.forEach(p=>{const card=document.createElement("article");card.className="card";card.innerHTML='<div class="preview"><span class="type-tag">'+esc(typeName(p))+'</span><span class="glyph">'+icon(p)+'</span></div><div class="card-body"><div class="card-title">'+esc(p.name||"無題のプロジェクト")+'</div><div class="card-meta"><span>'+esc(typeName(p))+'</span><span>更新 '+date(p.updatedAt)+'</span></div></div><div class="card-actions"><button class="btn primary" data-open="'+esc(p.id)+'">Studioで編集</button><button class="btn" data-duplicate="'+esc(p.id)+'">複製</button><button class="btn danger" data-delete="'+esc(p.id)+'">削除</button></div>';grid.insertBefore(card,empty);});}
 function open(id,mode){const p=projects.find(x=>x.id===id);if(!p)return;localStorage.setItem(KEY+".current",p.id);const u=new URL("/game-studio/code-v5.html",location.origin);u.searchParams.set("projectId",p.id);u.searchParams.set("v","20261123ranking-mode-toggle-v3");location.href=u.pathname+u.search;}
@@ -111,11 +111,56 @@ async function loadPublishedGames(){
   });
  }catch(e){status.textContent="取得できませんでした: "+(e.message||"通信エラー");}
 }
+
+async function studioProjectAction(action,extra){
+ if(!projectDb)throw new Error("認証サービスに接続できません。");
+ const sessionResult=await getStudioSession(projectDb);
+ if(sessionResult.error)throw sessionResult.error;
+ const session=sessionResult.data?.session;
+ if(!session)throw new Error("KUROアカウントでログインしてください。");
+ await window.KuroSecurityGate.verify(projectDb,"game-studio");
+ return studioD1(action,session,extra||{});
+}
+async function saveStudioProject(project){
+ const result=await studioProjectAction("project_save",{project});
+ if(!result.data?.id||result.data.id!==project.id)throw new Error("Cloudflare D1の保存結果を確認できませんでした。");
+ return result;
+}
+async function saveStudioProjects(items){
+ for(const project of items)await saveStudioProject(project);
+}
+async function syncCloudProjects(){
+ try{
+  if(!projectDb)return;
+  const sessionResult=await getStudioSession(projectDb);
+  if(sessionResult.error)throw sessionResult.error;
+  const session=sessionResult.data?.session;
+  if(!session)return;
+  await window.KuroSecurityGate.verify(projectDb,"game-studio");
+  const localProjects=clone(projects);
+  const first=await studioD1("project_list",session,{});
+  if(!Array.isArray(first.data))throw new Error("Cloudflare D1のプロジェクト一覧が正しくありません。");
+  const remoteIds=new Set(first.data.map(item=>item.id));
+  const pending=localProjects.filter(item=>item&&item.id&&!remoteIds.has(item.id));
+  if(pending.length)await saveStudioProjects(pending);
+  const latest=pending.length?await studioD1("project_list",session,{}):first;
+  const localById=new Map(localProjects.map(item=>[item.id,item]));
+  projects=(latest.data||[]).map(info=>{
+   const cached=localById.get(info.id);
+   return cached?Object.assign({},cached,info):info;
+  });
+  saveAll();
+  render();
+ }catch(error){
+  console.warn("KURO Studio cloud project sync failed",error?.message||error);
+  toast("クラウド同期に失敗しました。ブラウザ内のデータは保持しています。");
+ }
+}
 function modal(show){$("modal").classList.toggle("open",show);if(show){$("projectTitle").focus();$("projectTitle").select();}}
 
-function create(){const name=$("projectTitle").value.trim()||"新しいゲーム",p=fresh(chosen,name);projects.unshift(p);saveAll();localStorage.setItem(KEY+".current",p.id);open(p.id,"code");}
-function duplicate(id){const p=projects.find(x=>x.id===id);if(!p)return;const c=clone(p);c.id="kuro-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,7);c.name=(p.name||"ゲーム")+" のコピー";c.createdAt=Date.now();c.updatedAt=Date.now();projects.unshift(c);saveAll();render();toast("プロジェクトを複製しました");}
-function remove(id){const p=projects.find(x=>x.id===id);if(!p||!confirm("「"+p.name+"」を削除しますか？この操作は元に戻せません。"))return;projects=projects.filter(x=>x.id!==id);saveAll();if(localStorage.getItem(KEY+".current")===id)localStorage.removeItem(KEY+".current");render();toast("削除しました");}
+async function create(){const name=$("projectTitle").value.trim()||"新しいゲーム",p=fresh(chosen,name),button=$("confirmCreate");button.disabled=true;try{await saveStudioProject(p);projects.unshift(p);saveAll();localStorage.setItem(KEY+".current",p.id);open(p.id,"code");}catch(error){toast("作成できませんでした: "+(error.message||"保存エラー"));button.disabled=false;}}
+async function duplicate(id){const source=projects.find(x=>x.id===id);if(!source)return;try{const loaded=source.code?{data:source}:await studioProjectAction("project_get",{id});const c=clone(loaded.data);c.id="kuro-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,7);c.name=(c.name||"ゲーム")+" のコピー";c.createdAt=Date.now();c.updatedAt=Date.now();await saveStudioProject(c);projects.unshift(c);saveAll();render();toast("プロジェクトを複製しました");}catch(error){toast("複製できませんでした: "+(error.message||"保存エラー"));}}
+async function remove(id){const p=projects.find(x=>x.id===id);if(!p||!confirm("「"+p.name+"」を削除しますか？GitHubのバックアップも次回同期時に削除されます（過去のGit履歴は残ります）。"))return;try{await studioProjectAction("project_delete",{id});projects=projects.filter(x=>x.id!==id);saveAll();if(localStorage.getItem(KEY+".current")===id)localStorage.removeItem(KEY+".current");render();toast("削除しました。GitHubへの反映は最大5分程度です。");}catch(error){toast("削除できませんでした: "+(error.message||"通信エラー"));}}
 let toastTimer;function toast(s){$("toast").textContent=s;$("toast").classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.remove("show"),1800);}
 $("createBtn").onclick=()=>modal(true);$("emptyCreate").onclick=()=>modal(true);$("cancelCreate").onclick=()=>modal(false);$("confirmCreate").onclick=create;$("search").oninput=render;
 document.querySelectorAll("[data-type]").forEach(b=>b.onclick=()=>{chosen=b.dataset.type;document.querySelectorAll(".type").forEach(x=>x.classList.toggle("active",x===b));});
@@ -142,8 +187,8 @@ $("importFile").onchange=async e=>{
    if(files.length!==1)throw new Error("JSONプロジェクトは、コードファイルとは別に1つずつ読み込んでください。");
    const data=JSON.parse(await jsonFiles[0].text()),items=Array.isArray(data)?data:[data],valid=items.filter(p=>p&&Array.isArray(p.objects)&&p.id);
    if(!valid.length)throw new Error("読み込めるKURO GAME STUDIOプロジェクトではありません。");
-   const known=new Set(projects.map(p=>p.id));valid.forEach(p=>{if(known.has(p.id))p.id="kuro-import-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,6);projects.unshift(p);});
-   saveAll();render();toast(valid.length+"件のプロジェクトを読み込みました");return;
+   const known=new Set(projects.map(p=>p.id)),added=[];valid.forEach(p=>{if(known.has(p.id))p.id="kuro-import-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,6);known.add(p.id);projects.unshift(p);added.push(p);});
+   await saveStudioProjects(added);saveAll();render();toast(valid.length+"件のプロジェクトを読み込みました");return;
   }
   const parts={html:[],css:[],js:[]},scriptFiles=new Map(),referencedScripts=new Set(),loaded=[];
   for(const file of files){
@@ -173,12 +218,12 @@ $("importFile").onchange=async e=>{
   for(const item of loaded)if(["js","mjs"].includes(item.ext)&&!referencedScripts.has(item.name.toLowerCase()))parts.js.push(item.src);
   const code={html:parts.html.join("\n\n")||"<!-- HTMLを書いてください -->",css:parts.css.join("\n\n")||"/* CSSを書いてください */",js:parts.js.join("\n\n")||"// JavaScriptを書いてください"};
   const title=(files.find(f=>/\.(html?|xhtml)$/i.test(f.name))||files[0]).name.replace(/\.[^.]+$/,"")||"読み込んだゲーム";
-  const p=fresh("blank",title);p.name=title;p.code=code;projects.unshift(p);saveAll();render();toast(files.length+"個のファイルからコードプロジェクトを作成しました");
+  const p=fresh("blank",title);p.name=title;p.code=code;await saveStudioProject(p);projects.unshift(p);saveAll();render();toast(files.length+"個のファイルからコードプロジェクトを作成しました");
  }catch(err){alert("ファイルを読み込めませんでした。\n"+(err.message||"形式を確認してください"));}
 };
 $("emptyCreate").onclick=()=>modal(true);$("modal").onclick=e=>{if(e.target===$("modal"))modal(false);};document.addEventListener("keydown",e=>{if(e.key==="Escape")modal(false);if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="n"){e.preventDefault();modal(true);}});
 
-render();loadPublishedGames();
+load();render();loadPublishedGames();syncCloudProjects();
 })();
 </script>
 </body></html>
