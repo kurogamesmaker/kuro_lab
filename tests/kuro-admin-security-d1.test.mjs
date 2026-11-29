@@ -515,3 +515,12 @@ test("D1 IP BAN create rejects malformed, broad and invalid-period networks", as
     assert.equal(invalidPeriod.status, 400);
   });
 });
+
+test("Worker Supabase relay uses the ADMIN D1 binding for IP BAN checks", async () => {
+  const fs = await import("node:fs/promises");
+  const source = await fs.readFile(new URL("../worker.js", import.meta.url), "utf8");
+  assert.match(source, /checkActiveIpBan\(clientIp, adminDb\)/);
+  assert.match(source, /isIpBanAdminRecoveryPayload\(payload, target\)/);
+  assert.doesNotMatch(source, /checkActiveIpBan\(clientIp, edgeKey\)/);
+  assert.match(source, /env\?\.KURO_ADMIN_DB, request\)/);
+});
