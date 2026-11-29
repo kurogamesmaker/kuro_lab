@@ -415,6 +415,175 @@ async function requestSevensD1Action(
   return result as Record<string, unknown>;
 }
 
+async function requestNativeD1GameAction(
+  req: Request,
+  gameId: string,
+  action: string,
+  details: Record<string, unknown> = {}
+): Promise<Record<string, unknown>> {
+  const payload = { ...details };
+  delete payload.action;
+  delete payload.gameId;
+  let upstream: Response;
+  try {
+    upstream = await fetch("https://kurolab.cc.cd/api/kuro-d1/online-room", {
+      method: "POST",
+      headers: {
+        "Authorization": req.headers.get("Authorization") || "",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      body: JSON.stringify({ ...payload, action, gameId }),
+      signal: AbortSignal.timeout(10000)
+    });
+  } catch (_) {
+    throw new HttpError(503, "Cloudflare D1のゲームサービスに接続できません。");
+  }
+  const result = await upstream.json().catch(() => ({}));
+  if (!upstream.ok || result?.error) {
+    const messages: Record<string, string> = {
+      unauthorized: "ログイン状態を確認できません。再ログインしてください。",
+      account_suspended: "このアカウントは一時停止中です。",
+      game_not_published: "このゲームは現在公開されていません。",
+      multiplayer_disabled: "このゲームではオンライン対戦が無効になっています。",
+      ROOM_NOT_FOUND: "ルームが見つかりません。",
+      ROOM_MEMBERSHIP_REQUIRED: "このルームの参加者ではありません。",
+      DAIFUGO_REQUIRES_TWO_PLAYERS: "大富豪は2人で参加してから開始してください。",
+      DAIFUGO_PLAYERS_NOT_READY: "2人の準備が完了してから開始できます。",
+      DAIFUGO_GAME_NOT_STARTED: "対局がまだ開始されていません。",
+      DAIFUGO_GAME_FINISHED: "この対局は終了しています。",
+      DAIFUGO_NOT_YOUR_TURN: "今はあなたの手番ではありません。",
+      DAIFUGO_CARD_NOT_IN_HAND: "そのカードは現在の手札にありません。",
+      DAIFUGO_INVALID_COMBINATION: "同じ数字のカードを組み合わせてください。",
+      DAIFUGO_WRONG_CARD_COUNT: "場と同じ枚数のカードを出してください。",
+      DAIFUGO_CARD_NOT_STRONG_ENOUGH: "場のカードより強い組み合わせを出してください。",
+      DAIFUGO_CANNOT_PASS_ON_EMPTY_TABLE: "場にカードがないときはパスできません。",
+      DAIFUGO_INVALID_CARD_COUNT: "出すカードの枚数が正しくありません。",
+      DAIFUGO_DUPLICATE_CARD: "カード指定が重複しています。",
+      DAIFUGO_STATE_CONFLICT: "対局状態が更新されました。画面を同期してください。",
+      WEREWOLF_GAME_REQUIRED: "人狼ゲームの指定が正しくありません。",
+      PLAYER_NOT_IN_GAME: "人狼ゲームの参加者として登録されていません。",
+      ACCOUNT_NAME_REQUIRED: "KUROアカウント名を確認できません。",
+      WEREWOLF_REQUIRES_THREE_PLAYERS: "3人以上で開始してください。",
+      ROLE_COUNT_EXCEEDS_PLAYERS: "役職数が参加人数を超えています。",
+      GAME_ALREADY_STARTED: "ゲームは既に始まっています。",
+      GAME_NOT_STARTED: "ゲームはまだ始まっていません。",
+      GAME_NOT_PLAYING: "ゲームは進行中ではありません。",
+      GAME_NOT_FINISHED: "ゲーム終了後に実行できます。",
+      INVALID_PHASE: "現在のフェーズでは実行できない操作です。",
+      PLAYER_DEAD: "死亡したプレイヤーはこの操作を実行できません。",
+      INVALID_VOTE_TARGET: "投票先を選び直してください。",
+      ROLE_CANNOT_ACT: "この役職では夜行動できません。",
+      INVALID_NIGHT_TARGET: "夜の対象を選び直してください。",
+      ALREADY_ACTED: "この夜の行動は完了しています。",
+      WEREWOLF_STATE_CONFLICT: "人狼の状態が更新されました。もう一度同期してください。",
+      ACTION_ID_REQUIRED: "操作IDが正しくありません。画面を再読み込みしてください。",
+      UNKNOWN_WEREWOLF_ACTION: "未対応の操作です。"
+    };
+    const code = String(result?.error || "");
+    const status = upstream.status >= 500 ? 503 : upstream.status;
+    throw new HttpError(status, messages[code] || "Cloudflare D1のゲーム処理に失敗しました。");
+  }
+  return result as Record<string, unknown>;
+}
+
+async function persistDaifugoCompletedResults(completedResults: unknown) {
+  if (!Array.isArray(completedResults) || completedResults.length === 0) return;
+  const item = completedResults[0] && typeof completedResults[0] === "object"
+    ? completedResults[0] as Record<string, unknown> : {};
+  const roomId = typeof item.roomId === "string" ? item.roomId : "";
+  const winnerId = typeof item.winnerId === "string" ? item.winnerId : "";
+  const loserId = typeof item.loserId === "string" ? item.loserId : "";
+  const submissionId = typeof item.submissionId === "string" ? item.submissionId : roomId;
+  if (!UUID_RE.test(roomId) || !UUID_RE.test(winnerId) || !UUID_RE.test(loserId) ||
+      winnerId === loserId || submissionId !== roomId) {
+    throw new HttpError(503, "大富豪の最終結果を確認できませんでした。");
+  }
+  const { error: winError } = await admin.rpc("kuro_submit_game_score", {
+    p_game_id: DAIFUGO_GAME_ID,
+    p_user_id: winnerId,
+    p_mode: "wins-online",
+    p_score: 1,
+    p_submission_id: roomId,
+    p_metadata: { metric: "wins", game: "daifugo", opponentMode: "online", roomId },
+    p_level: null,
+    p_cpu_difficulty: null
+  });
+  if (winError && winError.code !== "23505") {
+    console.error("[kurogames-online] Daifugo winner result sink failed", winError);
+    throw new HttpError(503, "大富豪の勝利数を確定できませんでした。");
+  }
+  const { error: lossError } = await admin.rpc("kuro_record_user_game_event", {
+    p_submission_id: roomId,
+    p_user_id: loserId,
+    p_game_id: DAIFUGO_GAME_ID,
+    p_mode: "wins-online",
+    p_result: "loss",
+    p_score: null,
+    p_duration_ms: null,
+    p_metadata: { source: "daifugo-server", serverVerified: true, roomId }
+  });
+  if (lossError && lossError.code !== "23505") {
+    console.error("[kurogames-online] Daifugo loser result sink failed", lossError);
+    throw new HttpError(503, "大富豪の敗北数を確定できませんでした。");
+  }
+}
+
+async function persistWerewolfCompletedResults(completedResults: unknown) {
+  if (!Array.isArray(completedResults) || completedResults.length === 0) return;
+  const item = completedResults[0] && typeof completedResults[0] === "object"
+    ? completedResults[0] as Record<string, unknown> : {};
+  const roundId = typeof item.roundId === "string" ? item.roundId : "";
+  const winner = item.winner === "werewolves" || item.winner === "villagers" ? item.winner : "";
+  const winningUserIds = Array.isArray(item.winningUserIds) ? item.winningUserIds : [];
+  const losingUserIds = Array.isArray(item.losingUserIds) ? item.losingUserIds : [];
+  const allIds = [...winningUserIds, ...losingUserIds];
+  if (!UUID_RE.test(roundId) || !winner || !winningUserIds.length ||
+      allIds.some(id => typeof id !== "string" || !UUID_RE.test(id)) ||
+      new Set(allIds).size !== allIds.length) {
+    throw new HttpError(503, "人狼の最終結果を確認できませんでした。");
+  }
+  const winnerMode = winner === "werewolves" ? "werewolf_wolf_wins" : "werewolf_villager_wins";
+  const loserMode = winner === "werewolves" ? "werewolf_villager_wins" : "werewolf_wolf_wins";
+  for (const userId of winningUserIds as string[]) {
+    const { error } = await admin.rpc("kuro_submit_game_score", {
+      p_game_id: "903a4c45-37bb-4a4b-a259-a5a8245de998",
+      p_user_id: userId,
+      p_mode: winnerMode,
+      p_score: 1,
+      p_submission_id: roundId,
+      p_metadata: { source: "server-validated-werewolf" },
+      p_level: null,
+      p_cpu_difficulty: null
+    });
+    if (error && error.code !== "23505") {
+      console.error("[kurogames-online] Werewolf winner result sink failed", error);
+      throw new HttpError(503, "人狼の勝利数を確定できませんでした。");
+    }
+  }
+  for (const userId of losingUserIds as string[]) {
+    const { error } = await admin.rpc("kuro_record_user_game_event", {
+      p_submission_id: roundId,
+      p_user_id: userId,
+      p_game_id: "903a4c45-37bb-4a4b-a259-a5a8245de998",
+      p_mode: loserMode,
+      p_result: "loss",
+      p_score: null,
+      p_duration_ms: null,
+      p_metadata: {
+        metric: "wins",
+        source: "werewolf-server",
+        serverVerified: true,
+        roundId
+      }
+    });
+    if (error && error.code !== "23505") {
+      console.error("[kurogames-online] Werewolf loser result sink failed", error);
+      throw new HttpError(503, "人狼の敗北数を確定できませんでした。");
+    }
+  }
+}
+
 async function persistSevensCompletedResults(roomId: string, completedResults: unknown) {
   if (!Array.isArray(completedResults) || completedResults.length === 0) return;
   if (!UUID_RE.test(roomId) || completedResults.length < 2 || completedResults.length > 4) {
@@ -2730,84 +2899,18 @@ async function handle(req: Request) {
     return reply(200, { rows, myUserId: user.id, period: "all", source: "supabase-fallback" });
   }
 
-  if (action === "daifugo_start" || action === "daifugo_state" || action === "daifugo_action") {
+  if (action === "daifugo_ready_set" || action === "daifugo_ready_state" ||
+      action === "daifugo_start" || action === "daifugo_state" || action === "daifugo_action") {
     const user = await getUser(req);
     requirePublished(game);
     requireMultiplayer(settings.features);
+    if (game.id !== DAIFUGO_GAME_ID) throw new HttpError(404, "この操作は大富豪専用です。");
     const roomId = typeof body.roomId === "string" && UUID_RE.test(body.roomId) ? body.roomId : "";
     if (!roomId) throw new HttpError(400, "roomIdが正しくありません。");
-
-    const { data: member, error: memberError } = await admin.from("game_online_room_members")
-      .select("user_id").eq("room_id", roomId).eq("user_id", user.id).maybeSingle();
-    if (memberError) throw new HttpError(500, "対戦ルームの参加状態を確認できませんでした。");
-    if (!member) throw new HttpError(403, "この対戦ルームの参加者ではありません。");
-
-    const rpcError = (error: { message?: string } | null) => {
-      const message = error?.message || "";
-      const rules: Array<[string, number, string]> = [
-        ["ROOM_NOT_FOUND",404,"対戦ルームが見つかりません。"],
-        ["ROOM_MEMBERSHIP_REQUIRED",403,"対戦ルームの参加者ではありません。"],
-        ["DAIFUGO_REQUIRES_TWO_PLAYERS",409,"大富豪のランダム対戦は2人で開始します。"],
-        ["DAIFUGO_PLAYERS_NOT_READY",409,"2人の準備が完了してから開始できます。"],
-        ["DAIFUGO_GAME_NOT_STARTED",409,"対局がまだ開始されていません。"],
-        ["DAIFUGO_GAME_FINISHED",409,"この対局は終了しています。"],
-        ["DAIFUGO_NOT_YOUR_TURN",409,"今はあなたの手番ではありません。"],
-        ["DAIFUGO_CARD_NOT_IN_HAND",400,"そのカードは現在の手札にありません。"],
-        ["DAIFUGO_DIAMOND_THREE_REQUIRED",400,"最初の手番では♦3を含めて出してください。"],
-        ["DAIFUGO_INVALID_COMBINATION",400,"同じ数字のカードを組み合わせてください。"],
-        ["DAIFUGO_WRONG_CARD_COUNT",400,"場と同じ枚数のカードを出してください。"],
-        ["DAIFUGO_CARD_NOT_STRONG_ENOUGH",400,"場のカードより強い組み合わせを出してください。"],
-        ["DAIFUGO_CANNOT_PASS_ON_EMPTY_TABLE",400,"場にカードがないときはパスできません。"],
-        ["DAIFUGO_INVALID_CARD_COUNT",400,"出すカードの枚数が正しくありません。"],
-        ["DAIFUGO_DUPLICATE_CARD",400,"同じカードが重複して指定されています。"],
-        ["DAIFUGO_INVALID_ACTION",400,"操作内容が正しくありません。"]
-      ];
-      const match = rules.find(([code]) => message.includes(code));
-      if (match) throw new HttpError(match[1],match[2]);
-      console.error("[kurogames-online] Daifugo RPC failed",error);
-      throw new HttpError(500,"大富豪の対局処理に失敗しました。");
-    };
-
-    if (action === "daifugo_start") {
-      const { data: room, error: roomError } = await admin.from("game_online_rooms")
-        .select("id, game_id, game_data, status")
-        .eq("id",roomId).eq("game_id",game.id).maybeSingle();
-      if (roomError || !room) throw new HttpError(404,"対戦ルームが見つかりません。");
-      const players = await getRoomMembers(roomId);
-      const { data, error } = await admin.rpc("kuro_daifugo_game_start",{
-        p_game_id:game.id,
-        p_room_id:roomId,
-        p_user_id:user.id,
-        p_rules:(body.rules && typeof body.rules==="object" && !Array.isArray(body.rules)) ? body.rules : {},
-        p_players:players.map((p)=>({userId:p.userId,displayName:p.user.display_name || p.user.username || "プレイヤー"}))
-      });
-      if(error || !data) rpcError(error);
-      return reply(200,data);
-    }
-
-    if (action === "daifugo_state") {
-      const { data, error } = await admin.rpc("kuro_daifugo_game_state",{
-        p_game_id:game.id,p_room_id:roomId,p_user_id:user.id
-      });
-      if(error || !data) rpcError(error);
-      return reply(200,data);
-    }
-
-    const gameAction = body.gameAction === "play" || body.gameAction === "pass" ? body.gameAction : "";
-    if(!gameAction) throw new HttpError(400,"カード操作の指定が正しくありません。");
-    const rawIds = Array.isArray(body.cardIds) ? body.cardIds : [];
-    if(rawIds.length>5 || rawIds.some((id)=>!Number.isSafeInteger(Number(id)) || Number(id)<0 || Number(id)>52)) {
-      throw new HttpError(400,"カード指定が正しくありません。");
-    }
-    const { data, error } = await admin.rpc("kuro_daifugo_game_action",{
-      p_game_id:game.id,
-      p_room_id:roomId,
-      p_user_id:user.id,
-      p_action:gameAction,
-      p_card_ids:rawIds.map(Number)
-    });
-    if(error || !data) rpcError(error);
-    return reply(200,data);
+    const result = await requestNativeD1GameAction(req, game.id, action, body);
+    await persistDaifugoCompletedResults(result.completedResults);
+    const { completedResults: _completedResults, ...safeResult } = result;
+    return reply(200, safeResult);
   }
 
   if (action === "unon_room_set_started") {
@@ -3213,37 +3316,12 @@ async function handle(req: Request) {
     if (!roomId || !allowed.has(gameAction) || !actionId) {
       throw new HttpError(400, "人狼の操作内容が正しくありません。");
     }
-    const { data, error } = await admin.rpc("kuro_werewolf_action", {
-      p_game_id: game.id, p_room_id: roomId, p_user_id: user.id,
-      p_action: gameAction, p_payload: payload, p_action_id: actionId
+    const result = await requestNativeD1GameAction(req, game.id, action, {
+      roomId, gameAction, payload, actionId
     });
-    if (error) {
-      const message = error.message || "";
-      const rules: Array<[string, number, string]> = [
-        ["ROOM_MEMBERSHIP_REQUIRED",403,"このルームの参加者ではありません。"],
-        ["ROOM_NOT_FOUND",404,"ルームが見つかりません。"],
-        ["HOST_ONLY_ACTION",403,"この操作はルームホストだけが実行できます。"],
-        ["PLAYER_NOT_IN_GAME",403,"ゲーム参加者として登録されていません。"],
-        ["GAME_ALREADY_STARTED",409,"ゲームは既に始まっています。"],
-        ["GAME_NOT_STARTED",409,"ゲームはまだ始まっていません。"],
-        ["GAME_NOT_PLAYING",409,"ゲームは進行中ではありません。"],
-        ["GAME_NOT_FINISHED",409,"ゲーム終了後に実行できます。"],
-        ["WEREWOLF_REQUIRES_THREE_PLAYERS",409,"3人以上で開始してください。"],
-        ["ROLE_COUNT_EXCEEDS_PLAYERS",409,"役職数が参加人数を超えています。"],
-        ["INVALID_PHASE",409,"現在のフェーズでは実行できない操作です。"],
-        ["PLAYER_DEAD",409,"死亡したプレイヤーはこの操作を実行できません。"],
-        ["INVALID_VOTE_TARGET",400,"投票先を選び直してください。"],
-        ["ROLE_CANNOT_ACT",403,"この役職では夜行動できません。"],
-        ["INVALID_NIGHT_TARGET",400,"夜の対象を選び直してください。"],
-        ["ALREADY_ACTED",409,"この夜の行動は完了しています。"],
-        ["UNKNOWN_WEREWOLF_ACTION",400,"未対応の操作です。"]
-      ];
-      const match = rules.find(([code]) => message.includes(code));
-      if (match) throw new HttpError(match[1],match[2]);
-      console.error("[kurogames-online] Werewolf action failed", error);
-      throw new HttpError(500,"人狼の操作をサーバーで処理できませんでした。");
-    }
-    return reply(200, data || { ok: true });
+    await persistWerewolfCompletedResults(result.completedResults);
+    const { completedResults: _completedResults, ...safeResult } = result;
+    return reply(200, safeResult);
   }
 
   if (action === "room_list" || action === "room_create" || action === "room_join" || action === "room_disband" || action === "room_leave" || action === "room_heartbeat" || action === "room_send" || action === "room_poll" || action === "room_state_get" || action === "room_state_update") {
