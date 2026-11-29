@@ -105,6 +105,23 @@ test("verified user telemetry writes D1 usage rows and updates the shared activi
   });
 });
 
+test("SNS page-view events preserve the sns activity source", async () => {
+  await withAuth(async () => {
+    const db = fakeDb();
+    const response = await handleKuroD1UsageEvents(post({
+      events: [{ event_name: "page_view", page_key: "sns" }]
+    }), { KURO_ADMIN_DB: db });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.identity, "authenticated");
+    assert.equal(db.statements.length, 2);
+    assert.match(db.statements[1].sql, /INSERT INTO user_last_activity/);
+    assert.equal(db.statements[1].values[0], USER_ID);
+    assert.equal(db.statements[1].values[2], "sns");
+    assert.equal(db.statements[1].values[3], "sns");
+  });
+});
+
 test("guest telemetry never accepts a client-supplied account ID or updates account activity", async () => {
   const db = fakeDb();
   const response = await handleKuroD1UsageEvents(post({
