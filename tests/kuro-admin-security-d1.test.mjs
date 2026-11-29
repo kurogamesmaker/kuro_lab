@@ -17,7 +17,7 @@ function tokenFor(userId = USER_ID) {
   }) + ".test-signature";
 }
 
-function fakeDb({ admin = true, activityRows = [], errorRows = [], auditRows = [], first = null, writes = [] } = {}) {
+function fakeDb({ admin = true, activityRows = [], errorRows = [], auditRows = [], first = null, queryAll = null, writes = [] } = {}) {
   return {
     prepare(sql) {
       return {
@@ -31,6 +31,11 @@ function fakeDb({ admin = true, activityRows = [], errorRows = [], auditRows = [
                 : null;
             },
             all: async () => {
+              if (typeof queryAll === "function") {
+                const result = await queryAll(sql, values);
+                if (result && Array.isArray(result.results)) return result;
+                return { results: Array.isArray(result) ? result : [] };
+              }
               if (/FROM user_last_activity/i.test(sql)) return { results: activityRows };
               if (/FROM usage_events/i.test(sql)) return { results: errorRows };
               if (/FROM admin_audit_logs/i.test(sql)) return { results: auditRows };
@@ -281,7 +286,7 @@ test("D1 feature flag list, save, and delete are bounded and normalize booleans"
     assert.equal(writes[0].values[3], 1);
     assert.equal(writes[0].values[4], 25);
 
-    const listedDb = fakeDb({all: async sql => /FROM feature_flags/i.test(sql) ? [
+    const listedDb = fakeDb({queryAll: async sql => /FROM feature_flags/i.test(sql) ? [
       { key:"sample_flag", label:"Sample flag", description:"A test flag", enabled:1, rollout_percentage:25,
         allowed_user_ids:JSON.stringify([USER_ID]), created_at:"2026-11-29T00:00:00.000Z",
         updated_at:"2026-11-29T00:01:00.000Z", updated_by:USER_ID }
