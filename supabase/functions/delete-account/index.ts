@@ -139,6 +139,21 @@ Deno.serve(async (req: Request) => {
 
     // Remove every Storage object owned by this account, not only avatars.
     // Stop before Auth deletion if cleanup fails so the operation can be retried.
+    const d1CredentialCleanup = await fetch("https://kurolab.cc.cd/api/kuro-auth/credentials", {
+      method: "POST",
+      headers: {
+        "Authorization": "Bearer " + token,
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      body: JSON.stringify({ operation: "delete" }),
+      signal: AbortSignal.timeout(10000)
+    });
+    const d1CredentialResult = await d1CredentialCleanup.json().catch(() => null);
+    if (!d1CredentialCleanup.ok || d1CredentialResult?.success !== true) {
+      throw new Error("Cloudflare credential cleanup failed");
+    }
+
     await kuroRemoveOwnedStorageObjects(admin, user.id);
 
     // This is the only RESTRICT foreign key from public tables to auth.users.
