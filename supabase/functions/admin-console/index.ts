@@ -1816,7 +1816,6 @@ Deno.serve(async (req: Request) => {
 
       const users = data.users || [];
       const ids = users.map((u) => u.id);
-      const nowIso = new Date().toISOString();
       const [profilesResult, prefsResult, suspensionsData] = ids.length ? await Promise.all([
         admin.from("profiles").select("id,username,display_name").in("id", ids),
         admin.from("portal_preferences").select("user_id,preferences").in("user_id", ids),
