@@ -403,6 +403,18 @@ async function isIpBanAdminRecoveryRequest(request, pathname, method) {
     return false;
   }
 }
+function isIpBanAdminRecoveryPayload(payload, target) {
+  if (target.pathname !== "/functions/v1/admin-console" ||
+      String(payload?.method || "GET").toUpperCase() !== "POST" ||
+      typeof payload?.bodyBase64 !== "string" ||
+      payload.bodyBase64.length > 96000) return false;
+  try {
+    const body = JSON.parse(new TextDecoder().decode(base64Decode(payload.bodyBase64)));
+    return IP_BAN_ADMIN_RECOVERY_ACTIONS.has(String(body?.action || ""));
+  } catch (_) {
+    return false;
+  }
+}
 function isIpBanBlocked(ban, pathname, method, webSocket = false, adminRecovery = false) {
   if (!ban || adminRecovery || isIpBanRecoveryRequest(pathname, method)) return false;
   if (ban.scope === "all") return true;
@@ -518,7 +530,7 @@ function isSuspensionAllowedRequest(pathname, method) {
   return false;
 }
 
-async function proxy(payload, clientIp = null, edgeKey = null, clientRequest = null) {
+async function proxy(payload, clientIp = null, adminDb = null, clientRequest = null) {
   const target = targetFor(payload.path);
   const method = String(payload.method || "GET").toUpperCase();
   if (!METHODS.has(method)) throw Object.assign(new Error("Method not allowed"), { status: 405 });
@@ -575,8 +587,9 @@ async function proxy(payload, clientIp = null, edgeKey = null, clientRequest = n
   }
   if (clientIp) {
     try {
-      const ipBan = await checkActiveIpBan(clientIp, edgeKey);
-      if (isIpBanBlocked(ipBan, target.pathname, method)) return ipBanBlockedResult(ipBan);
+      const ipBan = await checkActiveIpBan(clientIp, adminDb);
+      const adminRecovery = isIpBanAdminRecoveryPayload(payload, target);
+      if (isIpBanBlocked(ipBan, target.pathname, method, false, adminRecovery)) return ipBanBlockedResult(ipBan);
     } catch (error) {
       console.error("KURO IP BAN lookup failed", error?.message || error);
     }
@@ -683,7 +696,7 @@ async function handleRelay(request, env) {
   }
 
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
-  return json(await proxy(await request.json(), request.headers.get("CF-Connecting-IP"), env?.IP_BAN_EDGE_KEY, request));
+  return json(await proxy(await request.json(), request.headers.get("CF-Connecting-IP"), env?.KURO_ADMIN_DB, request));
 }
 
 
@@ -722,7 +735,7 @@ async function handleStorageRelay(request, env) {
   if (!target.pathname.startsWith("/storage/v1/")) {
     return json({ error: "Only Supabase Storage operations are allowed" }, 403);
   }
-  return json(await proxy(payload, request.headers.get("CF-Connecting-IP"), env?.IP_BAN_EDGE_KEY, request));
+  return json(await proxy(payload, request.headers.get("CF-Connecting-IP"), env?.KURO_ADMIN_DB, request));
 }
 
 
