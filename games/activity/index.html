@@ -72,28 +72,12 @@ footer{border-top:1px solid #e6eaf1;background:#fff;padding:22px 0;color:#8792a4
 </section>
 </main>
 <footer><div class="foot"><span>© 2026 <b>KURO GAMES</b></span><a href="https://kurolab.cc.cd/">KURO Lab ↗</a></div></footer>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
 <script>
 "use strict";
-const SUPABASE_URL="https://cprvpphlfpmiegjiutjn.supabase.co";
-const SUPABASE_KEY="sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
-const CLOUDFLARE_PROXY_URL="https://kurolab.cc.cd/api/cloudflare-relay";
-async function cloudflareFetch(input,init){
- const req=new Request(input,init),url=new URL(req.url);
- if(url.origin!==SUPABASE_URL)return fetch(req);
- const bytes=new Uint8Array(await req.arrayBuffer());let binary="";
- for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode.apply(null,bytes.subarray(i,Math.min(i+0x8000,bytes.length)));
- const headers={};req.headers.forEach((v,k)=>{headers[k]=v;});
- const proxy=await fetch(CLOUDFLARE_PROXY_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:url.pathname+url.search,method:req.method,headers,bodyBase64:bytes.length?btoa(binary):"",clientId:"game-studio"})});
- let result;try{result=await proxy.json();}catch(_){throw new Error("Cloudflare中継サーバーの応答を読み取れませんでした。");}
- if(!proxy.ok||!result||typeof result.status!=="number")throw new Error(result?.error||"Cloudflare中継通信に失敗しました。");
- let body=null;if(result.isBinary&&result.bodyBase64){const raw=atob(result.bodyBase64),out=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);body=out;}else if(result.bodyText!==undefined&&![204,205,304].includes(result.status))body=result.bodyText;
- return new Response(body,{status:result.status,headers:result.headers||{"Content-Type":"application/json"}});
-}
-const db=window.supabase?.createClient?.(SUPABASE_URL,SUPABASE_KEY,{global:{fetch:cloudflareFetch},auth:{autoRefreshToken:true,persistSession:true,detectSessionInUrl:true}});
 const $=id=>document.getElementById(id);
 const categoryIcons={table:"🃏",puzzle:"🧩",action:"🎯",typing:"⌨️",rpg:"⚔️",strategy:"♟️",casual:"🎮",sports:"🏅",racing:"🏎️",simulation:"🏙️",other:"🎮"};
-let snapshot=null,refreshTimer=null,gameIcons=new Map(),iconsRequested=false;
+let snapshot=null,refreshTimer=null;
 function setTotal(id,value){$(id).textContent=Number(value||0).toLocaleString("ja-JP");}
 function makeStat(label,value){
  const node=document.createElement("div");node.className="stat";
@@ -113,7 +97,7 @@ function render(){
   const card=document.createElement("article");card.className="game-card";
   const head=document.createElement("div");head.className="card-head";
   const icon=document.createElement("div");icon.className="game-icon";
-  const iconValue=String(gameIcons.get(String(game.id))||"").trim();
+  const iconValue=String(game.icon||"").trim();
   if(/^data:image\//i.test(iconValue)||/^https?:\/\//i.test(iconValue)){
    const image=document.createElement("img");image.src=iconValue;image.alt="";image.loading="lazy";image.decoding="async";image.referrerPolicy="no-referrer";
    image.addEventListener("error",()=>{image.remove();icon.textContent=categoryIcons[game.category]||"🎮";},{once:true});
@@ -135,23 +119,18 @@ function render(){
  $("loading").hidden=true;$("error").hidden=true;
  $("lastUpdated").textContent="最終更新："+new Date(snapshot.generatedAt||Date.now()).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
 }
-async function loadGameIcons(gameIds){
- const ids=[...new Set((gameIds||[]).map(id=>String(id)).filter(Boolean))];
- if(!db||!ids.length)return;
- try{
-  const {data,error}=await db.from("game_studio_games").select("id,icon").in("id",ids);
-  if(error)throw error;
-  gameIcons=new Map((data||[]).map(row=>[String(row.id),String(row.icon||"")]));
-  render();
- }catch(error){console.warn("[KURO GAMES activity] game icons could not be loaded:",error);}
-}
 async function refresh(){
- if(!db){$("loading").hidden=true;$("error").hidden=false;return;}
  try{
-  const {data,error}=await db.functions.invoke("kurogames-activity",{body:{action:"summary"}});
-  if(error)throw error;
-  if(!data||!Array.isArray(data.games)||!data.totals)throw new Error("プレイ状況のデータ形式が正しくありません。");
-  snapshot=data;render();if(!iconsRequested){iconsRequested=true;loadGameIcons(data.games.map(game=>game.id));}
+  const response=await fetch("/api/kuro-d1/game-activity",{
+   method:"POST",credentials:"same-origin",cache:"no-store",
+   headers:{"Content-Type":"application/json","Accept":"application/json"},
+   body:JSON.stringify({action:"summary"})
+  });
+  const data=await response.json().catch(()=>null);
+  if(!response.ok||!data||!Array.isArray(data.games)||!data.totals){
+   throw new Error(data?.error||"プレイ状況のデータを取得できませんでした。");
+  }
+  snapshot=data;render();
  }catch(error){
   console.warn("[KURO GAMES activity] refresh failed:",error);
   if(!snapshot){$("loading").hidden=true;$("error").hidden=false;}
