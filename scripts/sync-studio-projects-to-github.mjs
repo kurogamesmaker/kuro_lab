@@ -4,7 +4,7 @@ import path from "node:path";
 
 const ACCOUNT_ID = String(process.env.CLOUDFLARE_ACCOUNT_ID || "").trim();
 const API_TOKEN = String(process.env.CLOUDFLARE_API_TOKEN || "").trim();
-const GAME_DATA_DATABASE_ID = "6fbc5d53-90b7-4961-af95-98a31bb11b6e";
+const GAME_CODE_DATABASE_ID = "ed3d70d7-8533-4977-b831-dc0c0475e38e";
 const OUTPUT_ROOT = path.join("game-source", "studio-projects");
 const API_BASE = "https://api.cloudflare.com/client/v4";
 const MAX_PROJECTS = 5000;
@@ -17,7 +17,7 @@ if (!ACCOUNT_ID || !API_TOKEN) {
 async function queryD1(sql, params = []) {
   const response = await fetch(
     API_BASE + "/accounts/" + encodeURIComponent(ACCOUNT_ID) +
-      "/d1/database/" + GAME_DATA_DATABASE_ID + "/query",
+      "/d1/database/" + GAME_CODE_DATABASE_ID + "/query",
     {
       method: "POST",
       headers: {
