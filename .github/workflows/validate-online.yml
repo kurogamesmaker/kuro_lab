@@ -25,6 +25,7 @@ on:
       - tests/online-room-worker.test.mjs
       - tests/pc-game-runtime.test.mjs
       - tests/kuro-edge-function-routing.test.mjs
+      - tests/kuro-admin-security-d1.test.mjs
       - .github/workflows/validate-online.yml
   pull_request:
     paths:
@@ -50,6 +51,7 @@ on:
       - tests/online-room-worker.test.mjs
       - tests/pc-game-runtime.test.mjs
       - tests/kuro-edge-function-routing.test.mjs
+      - tests/kuro-admin-security-d1.test.mjs
       - .github/workflows/validate-online.yml
 jobs:
   syntax:
