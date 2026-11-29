@@ -43,6 +43,7 @@ async function kuroCloudflareFetch(input,init){
  return new Response(body,{status:result.status,headers:result.headers||{"Content-Type":"application/json"}});
 }
 const db=window.supabase.createClient(URL,KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true},global:{fetch:kuroCloudflareFetch}});
+async function studioD1(action,session,extra){if(!session?.access_token)throw new Error("ログインしてください。");const response=await fetch("/api/kuro-d1/studio",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Authorization":"Bearer "+session.access_token,"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify(Object.assign({action},extra||{}))});const result=await response.json().catch(()=>null);if(!response.ok||result?.error)throw new Error(result?.error||"Cloudflare D1との通信に失敗しました。");return result;}
 
 const statusEl=document.getElementById("status");
 const grid=document.getElementById("games");
@@ -51,7 +52,7 @@ function invoke(action,gameId,extra){return db.functions.invoke("kurogames-onlin
 function escapeHtml(value){return String(value??"").replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
 function makeSnippet(game){
 return [
-'<script src="/game-studio/kurog-online.js?v=20261126-unon-matchmaking-four1">'+'</'+'script>',
+'<script src="/game-studio/kurog-online.js?v=20261129-cloudflare-d1-save">'+'</'+'script>',
 '<script>',
 '(async function () {',
 '  // KUROGAMESのゲームプレイヤー内で実行してください。',
