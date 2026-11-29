@@ -149,3 +149,10 @@ The preview is not a replacement for XP award/ledger routines. Those writes rema
 - Follow/unfollow, follow counts/lists and first-login official-account follow now use the authenticated Cloudflare social API. Supabase follow events are no longer replayed over the SNS D1 follow table.
 - Notifications are read, marked read and deleted from SNS D1. New follow, post-like, reply, direct-message and group-mention notifications are copied with the same ID to Backend, Admin and Store D1. Read/delete changes are applied to those mirrors too.
 - Supabase Auth remains the identity provider. Supabase Storage remains the existing file store for profile avatars and all other image binaries. Existing image upload/removal behavior and media paths were left unchanged.
+
+
+### Notification aggregation and deletion parity — 2026-11-29
+
+- The SNS notification API merges the latest notifications from SNS, Backend, Admin and Store D1 by notification ID. If any existing copy is marked read, the merged view also displays it as read.
+- Notification read/delete writes update all four notification D1s. New SNS/chat notices are copied idempotently to Backend, Admin and Store. Deleting a direct or group chat message/group also removes its mirrored notification copies, preventing old chat notices from reappearing in the merged view.
+- Store-generated coin/level notices are included in the SNS view even when those trigger-generated rows exist only in Store D1.
