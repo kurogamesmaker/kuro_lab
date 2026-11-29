@@ -109,6 +109,10 @@ const ADMIN_WRITE_ACTIONS = new Set([
   "save_store_item", "deactivate_store_item"
 ]);
 const STORE_WRITE_ACTIONS = new Set(["claim_free", "purchase", "discard_item", "equip"]);
+const STORE_STUDIO_WRITE_ACTIONS = new Set([
+  "studio_save_draft", "studio_delete_draft", "studio_save_item",
+  "studio_delete_item", "studio_restore_item", "studio_set_status", "studio_set_member"
+]);
 
 async function requireD1WriteAuthority(db) {
   let control;
@@ -782,7 +786,8 @@ export async function handleKuroEconomyRequest(request, env) {
     try { body = raw ? JSON.parse(raw) : {}; } catch (_) { throw new KuroEconomyError(400, "JSONが正しくありません。"); }
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new KuroEconomyError(400, "JSONが正しくありません。");
     const action = typeof body.action === "string" ? body.action : "";
-    const requiresD1Authority = (isAdmin && ADMIN_WRITE_ACTIONS.has(action)) || (isStore && STORE_WRITE_ACTIONS.has(action));
+    const requiresD1Authority = (isAdmin && ADMIN_WRITE_ACTIONS.has(action)) ||
+      (isStore && (STORE_WRITE_ACTIONS.has(action) || STORE_STUDIO_WRITE_ACTIONS.has(action)));
     if (requiresD1Authority) await requireD1WriteAuthority(db);
     const data = isAdmin
       ? await handleAdmin(action, body, db, user)
