@@ -334,13 +334,18 @@ export async function createVapidJwt(endpoint, env, now = Date.now()) {
     ext: true,
     key_ops: ["sign"]
   };
-  const key = await crypto.subtle.importKey(
-    "jwk",
-    jwk,
-    { name: "ECDSA", namedCurve: "P-256" },
-    false,
-    ["sign"]
-  );
+  let key;
+  try {
+    key = await crypto.subtle.importKey(
+      "jwk",
+      jwk,
+      { name: "ECDSA", namedCurve: "P-256" },
+      false,
+      ["sign"]
+    );
+  } catch (_) {
+    throw new KuroPushError(503, "CloudflareのVAPID公開鍵と秘密鍵が一致しません。", "VAPID_KEY_MISMATCH");
+  }
   const header = bytesToBase64Url(PUSH_TEXT_ENCODER.encode(JSON.stringify({ typ: "JWT", alg: "ES256" })));
   const payload = bytesToBase64Url(PUSH_TEXT_ENCODER.encode(JSON.stringify({
     aud: audience,
