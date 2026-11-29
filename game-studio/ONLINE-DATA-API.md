@@ -1345,16 +1345,16 @@ window.KURO_GAMES_SET_ACTIVITY("playing", "solo");
 
 共通のD1待機キューはGAME ONLINE D1の `kuro_d1_matchmaking_queue` を使用する。認証済みユーザーIDはWorkerがSupabase Authで確定し、ゲーム公開状態・利用停止状態・multiplayer設定をサーバー側で検証する。予約IDをSupabase room IDとして再利用し、ルーム作成の再試行で二重ルームを作らない。
 
-### 18.1 大富豪：D1キュー移行済み
+### 18.1 大富豪：D1キュー・対局本体移行済み
 
 対象ゲームID: `2eb37847-1b7e-43e4-ad98-901d5b830ac4`
 
 - 2人・officialルールで成立。相手のHeartbeatは直近20秒以内、待機行の削除期限は45秒。
-- D1の1回の更新で2人のキュー行を同じ予約roomIdへ変更する。
-- service_role専用の `kuro_d1_daifugo_materialize_room` が既存のSupabaseルームと参加者行を冪等に作成する。
-- ACKは各プレイヤーの `acknowledged_at` に記録し、両者のACK完了後に予約行を削除する。
-- キャンセル時はSupabase側のルーム状態を確認し、対局開始済みなら閉じない。
-- Ready、カード操作、勝敗判定、ゲーム状態保存は既存のSupabase専用RPCを継続利用する。
+- D1の待機キューで2人を同じ予約roomIdに割り当て、WorkerがGAME ONLINE D1に6文字ルーム・参加者行・`kind: daifugo-random-match` のロビーを冪等生成する。Supabaseルームの作成RPCは通常経路で使用しない。
+- ACK、Ready状態、カウントダウン完了後の開始、手札配布、個人別手札取得、カード操作、手番・合法手判定をCloudflare D1で処理する。
+- `game_daifugo_private_sessions` に手札を保存し、応答には自分の手札と公開盤面・相手の枚数だけを返す。
+- 革命、8切り、ジョーカー、スペード3返し、同枚数・同ランク制約、パス、勝敗順位をサーバーで検証する。操作IDとセッションversionで重複操作・同時更新を防止する。
+- 勝敗確定だけは既存のKC・勝敗集計トリガーを維持するため、Edge FunctionからSupabaseの検証済み結果記録APIへ冪等登録する。
 
 ### 18.2 UNON：D1キュー・ロビー予約移行済み
 
@@ -1381,13 +1381,13 @@ window.KURO_GAMES_SET_ACTIVITY("playing", "solo");
 
 ### 18.4 移行範囲と未移行項目
 
-- 移行済みは大富豪・UNON・七並べの**待機キュー、グループ化、成立予約、予約ACK**。
-- Supabase Authは本人確認に継続利用する。
-- 一般ゲームと未移行の専用ゲームではSupabase側のルーム・ゲーム処理を継続する。七並べのルーム、参加者、Ready/Start、手札・対局状態・カード操作はGAME ONLINE D1を権威データとして扱う。
-- D1とSupabaseをまたぐ処理は予約IDで冪等化し、一時失敗時は同じ予約IDで再試行する。
-- 人狼など他の専用ゲームのマッチングは今回の移行対象外。
+- 大富豪・UNON・七並べはD1の待機キュー／成立予約を使用する。
+- 大富豪・七並べ・人狼は、オンラインのルーム状態・参加者・ゲーム本体の判定もGAME ONLINE D1を権威データとして扱う。UNONは従来の専用ゲーム処理（Durable Objects/既存ネイティブ経路）を継続する。
+- Supabase Authは本人確認に継続利用する。大富豪・七並べ・人狼の勝敗結果は、既存の勝敗集計・KC報酬トリガーとの互換性を保つため、検証済みの結果に限ってSupabaseへ冪等登録する。
+- D1とSupabaseの間に残る結果記録は、予約IDまたはroundIdを冪等キーとして再試行できる。
+- 汎用ゲームSDK・Studio・マッチメーカーの完全なゲームルール・プラグイン実行環境は、各専用ゲームのD1移行とは別の設計項目。
 
-**この移行をもって、専用ゲームのゲーム進行処理までD1移行済みとは扱わない。**
+**Supabase全体の停止やAuth/Storageの移行を意味するものではない。**
 
 
 ## 19. プレイ状況PresenceのCloudflare D1移行（2026-11-29）
@@ -1416,7 +1416,7 @@ window.KURO_GAMES_SET_ACTIVITY("playing", "solo");
 
 WorkerはSupabase Authトークンから本人を特定し、ADMIN D1の利用停止、GAME DATA D1の公開状態、GAME ONLINE D1のmultiplayer設定、ルーム参加状態とホスト権限を検証してからD1へ読み書きする。リクエスト本文のuserIdは本人確認に使わない。
 
-Workerが `{ useLegacy: true }` を返した場合のみ、SDKは従来の `kurogames-online` Edge Functionへフォールバックする。この経路は、D1へ未登録の古いルームと、UNON・人狼・大富豪・七並べの専用ゲーム状態処理に限定する。ランキング、クラウドセーブ、設定APIは今回の切替対象外。
+Workerが `{ useLegacy: true }` を返した場合のみ、SDKは従来の `kurogames-online` Edge Functionへフォールバックする。現在の通常ルームと、大富豪・人狼・七並べのルーム／対局状態はCloudflare D1を使用する。UNONなど既存ネイティブ経路やD1に未登録の古いルームにのみ互換フォールバックを残す。ランキング、クラウドセーブ、設定APIは別の移行単位。
 
 2026-11-29時点でGAME ONLINE D1にはゲーム設定9件、profiles24件があり、ルーム・参加者・メッセージは0件。Supabase側も稼働中ルーム0、参加者0、メッセージ0だったため、既存の進行中ルームを移動せずに新規ルームの経路をD1へ切り替えた。
 
@@ -1440,3 +1440,26 @@ Workerが `{ useLegacy: true }` を返した場合のみ、SDKは従来の `kuro
 - 勝敗確定後の順位・rating_deltaのみ、既存トリガー互換のためSupabase `game_sevens_results` に冪等登録する。既存INSERTトリガーが勝利数・敗北数・検証済みKC報酬イベントを更新し、同期Workerが結果・集計をD1へ反映する。
 - `game_sevens_private_sessions` と `game_sevens_room_votes` は `D1_ALWAYS_AUTHORITATIVE_TABLES` に追加し、古いPostgreSQL outboxイベントでD1の新しい状態を上書きしない。
 - 切替前の本番確認では、七並べの稼働ルーム、手札セッション、投票はSupabase/D1とも0件だったため、進行中の対局データ移行は発生していない。
+
+
+## 23. 大富豪の対局処理をCloudflare D1へ移行 — 2026-11-29
+
+- 対象: 大富豪 `2eb37847-1b7e-43e4-ad98-901d5b830ac4`。
+- ランダムマッチの予約roomIdからGAME ONLINE D1に2人ルームを生成する。手動ルームもWorker側で最大2人に制限する。
+- `room_create/join/list/leave/poll/state_get/state_update`、`daifugo_ready_set/state`、`daifugo_start/state/action` をCloudflare Worker経由にする。
+- カード配布と手札は `game_daifugo_private_sessions` に保存する。プレイヤーの応答には自分の手札だけを含み、相手の手札はカード枚数だけを公開する。
+- 革命・8切り・ジョーカー・スペード3返し、カードの所持・枚数・ランク、手番、パス、順位をサーバーで検証する。カード操作にはUUID操作IDを付け、session versionとD1操作receiptで重複・競合を処理する。
+- `game_daifugo_private_sessions`、`game_daifugo_room_ready` は `D1_ALWAYS_AUTHORITATIVE_TABLES` に登録し、古いPostgreSQL outboxイベントによる上書きを防ぐ。
+- 勝者・敗者の記録は既存のSupabase `kuro_submit_game_score` / `kuro_record_user_game_event` へ検証済みの結果のみを冪等登録する。既存の勝利数・KC報酬ルールは維持する。
+
+## 24. 人狼のオンライン処理をCloudflare D1へ移行 — 2026-11-29
+
+- 対象: 人狼 `903a4c45-37bb-4a4b-a259-a5a8245de998`。ルーム人数上限35人、6文字ルームコードを維持する。
+- ルーム作成・参加・退出・状態取得・メンバー同期と、`set_config/start/confirm_role/force_start_day1/adjust_discuss_time/advance_vote/submit_vote/force_tally/night_action/force_finish_night/reaction/return_to_lobby/disband` をCloudflare D1で処理する。
+- 役職割り当て、投票先、夜の行動、占いログ、霊媒ログは `werewolf_private_sessions` に保存し、公開ルーム状態には含めない。
+- 個人状態APIは、通常は本人の役職だけ、人狼陣営には他の人狼役職、ゲーム終了後に限り全役職を返す。投票は本人の投票先だけ、占い結果は占い師本人だけ、霊媒結果は霊媒師本人だけに返す。人狼の夜投票は人狼陣営内に限定する。
+- 全アクションをサーバー側で参加者・ホスト・フェーズ・生存状態・役職・対象者から検証し、UUID操作IDのreceiptとroom timestampの条件付き更新で二重適用を抑止する。
+- 勝敗確定後は勝利陣営・敗北陣営をサーバーで確定し、既存のSupabase勝利数・KC報酬トリガーへ検証済み結果を冪等登録する。
+- `werewolf_private_sessions` と `werewolf_action_receipts` はD1権威テーブルとし、同期Workerが旧Supabase状態で上書きしない。
+
+両ゲームとも切替直前のSupabase/D1稼働中ルーム・対局セッションは0件であり、進行中対局の移動・中断は発生していない。実際のログイン済み2ブラウザー同時対戦までは実施していないため、リリース後は実アカウントでの対面テストを別途行う。
