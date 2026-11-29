@@ -1388,3 +1388,17 @@ window.KURO_GAMES_SET_ACTIVITY("playing", "solo");
 - 人狼など他の専用ゲームのマッチングは今回の移行対象外。
 
 **この移行をもって、専用ゲームのゲーム進行処理までD1移行済みとは扱わない。**
+
+
+## 19. プレイ状況PresenceのCloudflare D1移行（2026-11-29）
+
+プレイ状況の新しい通信経路は、同一オリジンの `POST /api/kuro-d1/game-activity` を使用する。
+
+- `{ action: "heartbeat", gameId, clientSessionId, status, opponentType }`：ゲーム起動中の状態をGAME ONLINE D1へupsertする。登録ユーザーのIDはSupabase AuthトークンをWorker側で検証して決定し、ゲストはUUID形式のブラウザーIDを使用する。
+- `{ action: "summary" }`：GAME DATA D1の公開ゲーム一覧と、GAME ONLINE D1のPresence・マッチング待ち行列から集計結果を返す。
+- Presence TTLは75秒。summary更新時に期限切れ行を削除する。
+- 一時停止アカウントはADMIN D1の停止状態を確認し、heartbeatを拒否する。
+- D1の応答にはuserId・guestId・presenceKeyなどの個別識別子を含めない。
+- `user_last_activity` はポータル利用状況とも共有されるため、現時点では認証済みWorkerから既存Edge Functionの `track-last-activity` アクションを呼び出して更新する。
+
+旧 `kurogames-activity` のsummary/heartbeatは新しい画面・ランチャーから呼び出さない。旧クライアント向け互換処理として残しているが、Presenceの正本はCloudflare D1である。
