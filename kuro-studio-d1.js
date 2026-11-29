@@ -302,6 +302,204 @@ async function handleDelete(body, auth, env) {
   return json({ data: { id }, source: "cloudflare-d1", compatibilityMirrorPending });
 }
 
+
+function encodeStudioBase64(value) {
+  const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+  }
+  return btoa(binary);
+}
+
+function decodeStudioBase64(value) {
+  const binary = atob(String(value || ""));
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
+
+async function encryptStudioProject(value, env) {
+  const key = env?.KURO_STUDIO_PROJECT_KEY;
+  if (!key) throw new Error("KURO Studio project encryption key is unavailable.");
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const plaintext = new TextEncoder().encode(JSON.stringify(value));
+  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plaintext);
+  return JSON.stringify({
+    schemaVersion: 1,
+    algorithm: "AES-GCM",
+    iv: encodeStudioBase64(iv),
+    ciphertext: encodeStudioBase64(ciphertext)
+  });
+}
+
+async function decryptStudioProject(value, env) {
+  const key = env?.KURO_STUDIO_PROJECT_KEY;
+  if (!key) throw new Error("KURO Studio project encryption key is unavailable.");
+  let record;
+  try { record = JSON.parse(String(value || "")); } catch (_) { throw new Error("Invalid encrypted project backup."); }
+  if (!record || record.schemaVersion !== 1 || record.algorithm !== "AES-GCM" ||
+      typeof record.iv !== "string" || typeof record.ciphertext !== "string") {
+    throw new Error("Unsupported encrypted project backup.");
+  }
+  const plaintext = await crypto.subtle.decrypt({
+    name: "AES-GCM",
+    iv: decodeStudioBase64(record.iv)
+  }, key, decodeStudioBase64(record.ciphertext));
+  return JSON.parse(new TextDecoder().decode(plaintext));
+}
+
+async function studioProjectOwnerHash(ownerId) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(ownerId)));
+  return [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, "0")).join("").slice(0, 32);
+}
+
+async function readStudioProjectGitHubBackup(ownerId, projectId, env) {
+  const ownerHash = await studioProjectOwnerHash(ownerId);
+  const url = "https://raw.githubusercontent.com/kurogamesmaker/kuro_lab/main/game-source/studio-projects/" +
+    ownerHash + "/" + encodeURIComponent(projectId) + ".json";
+  const response = await fetch(url, {
+    headers: { accept: "application/json", "cache-control": "no-cache" },
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) return null;
+  const encrypted = await response.text();
+  if (new TextEncoder().encode(encrypted).byteLength > 5_000_000) return null;
+  const payload = await decryptStudioProject(encrypted, env);
+  if (!payload || payload.schemaVersion !== 1 || payload.ownerId !== ownerId ||
+      !payload.project || payload.project.id !== projectId) {
+    throw new Error("GitHub project backup ownership validation failed.");
+  }
+  return payload.project;
+}
+
+async function handleStudioProjectList(body, auth, env) {
+  const database = env?.KURO_GAME_DATA_DB;
+  if (!database) return json({ error: "Cloudflare D1に接続できません。" }, 503);
+  const result = await database.prepare(
+    "SELECT id,name,project_type,created_at,updated_at FROM game_studio_projects " +
+    "WHERE owner_id=? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 200"
+  ).bind(auth.userId).all();
+  return json({
+    data: (Array.isArray(result?.results) ? result.results : []).map((row) => ({
+      id: String(row.id || ""),
+      name: String(row.name || "無題のプロジェクト"),
+      type: String(row.project_type || "blank"),
+      createdAt: Date.parse(String(row.created_at || "")) || 0,
+      updatedAt: Date.parse(String(row.updated_at || "")) || 0,
+      source: "cloudflare-d1"
+    })),
+    source: "cloudflare-d1"
+  });
+}
+
+async function handleStudioProjectGet(body, auth, env) {
+  const database = env?.KURO_GAME_DATA_DB;
+  if (!database) return json({ error: "Cloudflare D1に接続できません。" }, 503);
+  const id = String(body.id || "");
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(id)) return json({ error: "プロジェクトIDが正しくありません。" }, 400);
+
+  const row = await database.prepare(
+    "SELECT encrypted_payload,deleted_at FROM game_studio_projects WHERE owner_id=? AND id=? LIMIT 1"
+  ).bind(auth.userId, id).first();
+
+  if (row?.deleted_at) return json({ error: "プロジェクトが見つかりません。" }, 404);
+
+  let payload;
+  if (row) {
+    payload = await decryptStudioProject(row.encrypted_payload, env);
+    if (payload?.schemaVersion !== 1 || payload.ownerId !== auth.userId ||
+        !payload.project || payload.project.id !== id) {
+      return json({ error: "保存データの所有者または形式を確認できません。" }, 409);
+    }
+  } else {
+    const restored = await readStudioProjectGitHubBackup(auth.userId, id, env);
+    if (!restored) return json({ error: "プロジェクトが見つかりません。" }, 404);
+    payload = { schemaVersion: 1, ownerId: auth.userId, project: restored };
+    const now = new Date().toISOString();
+    const encrypted = await encryptStudioProject(payload, env);
+    await database.prepare(
+      "INSERT INTO game_studio_projects " +
+      "(id,owner_id,name,project_type,encrypted_payload,created_at,updated_at,deleted_at) " +
+      "VALUES (?,?,?,?,?,?,?,NULL) " +
+      "ON CONFLICT(owner_id,id) DO UPDATE SET name=excluded.name,project_type=excluded.project_type," +
+      "encrypted_payload=excluded.encrypted_payload,updated_at=excluded.updated_at,deleted_at=NULL"
+    ).bind(
+      id, auth.userId, cleanText(restored.name, 100, "無題のプロジェクト"),
+      cleanText(restored.type, 40, "blank"), encrypted,
+      new Date(Number(restored.createdAt) || Date.now()).toISOString(),
+      new Date(Number(restored.updatedAt) || Date.now()).toISOString()
+    ).run();
+  }
+  return json({ data: payload.project, source: row ? "cloudflare-d1" : "github-backup-restored" });
+}
+
+async function handleStudioProjectSave(body, auth, env) {
+  const database = env?.KURO_GAME_DATA_DB;
+  if (!database) return json({ error: "Cloudflare D1に接続できません。" }, 503);
+  const project = body.project;
+  if (!project || typeof project !== "object" || Array.isArray(project)) {
+    return json({ error: "プロジェクトデータが正しくありません。" }, 400);
+  }
+  const id = String(project.id || "");
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(id)) return json({ error: "プロジェクトIDが正しくありません。" }, 400);
+
+  const projectText = JSON.stringify(project);
+  const projectBytes = new TextEncoder().encode(projectText).byteLength;
+  if (projectBytes > 2_700_000) return json({ error: "プロジェクトが大きすぎます（上限2.7MB）。" }, 413);
+
+  const now = new Date().toISOString();
+  const existing = await database.prepare(
+    "SELECT created_at FROM game_studio_projects WHERE owner_id=? AND id=? LIMIT 1"
+  ).bind(auth.userId, id).first();
+  const encrypted = await encryptStudioProject({
+    schemaVersion: 1,
+    ownerId: auth.userId,
+    project
+  }, env);
+  await database.prepare(
+    "INSERT INTO game_studio_projects " +
+    "(id,owner_id,name,project_type,encrypted_payload,created_at,updated_at,deleted_at) " +
+    "VALUES (?,?,?,?,?,?,?,NULL) " +
+    "ON CONFLICT(owner_id,id) DO UPDATE SET name=excluded.name,project_type=excluded.project_type," +
+    "encrypted_payload=excluded.encrypted_payload,updated_at=excluded.updated_at,deleted_at=NULL"
+  ).bind(
+    id,
+    auth.userId,
+    cleanText(project.name, 100, "無題のプロジェクト"),
+    cleanText(project.type, 40, "blank"),
+    encrypted,
+    existing?.created_at || now,
+    now
+  ).run();
+
+  return json({
+    data: {
+      id,
+      name: cleanText(project.name, 100, "無題のプロジェクト"),
+      type: cleanText(project.type, 40, "blank"),
+      updated_at: now
+    },
+    source: "cloudflare-d1",
+    githubSync: "pending"
+  });
+}
+
+async function handleStudioProjectDelete(body, auth, env) {
+  const database = env?.KURO_GAME_DATA_DB;
+  if (!database) return json({ error: "Cloudflare D1に接続できません。" }, 503);
+  const id = String(body.id || "");
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(id)) return json({ error: "プロジェクトIDが正しくありません。" }, 400);
+  const now = new Date().toISOString();
+  const result = await database.prepare(
+    "UPDATE game_studio_projects SET deleted_at=?,updated_at=? WHERE owner_id=? AND id=? AND deleted_at IS NULL"
+  ).bind(now, now, auth.userId, id).run();
+  if (Number(result?.meta?.changes || 0) < 1) {
+    return json({ error: "プロジェクトが見つかりません。" }, 404);
+  }
+  return json({ data: { id }, source: "cloudflare-d1", githubSync: "pending" });
+}
+
 export async function handleKuroD1Studio(request, env) {
   if (request.method === "OPTIONS") return new Response(null, { status: 204 });
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -343,6 +541,11 @@ export async function handleKuroD1Studio(request, env) {
       if (!row) return json({ error: "作品が見つからないか、編集権限がありません。" }, 404);
       return json({ data: studioView(row), source: "cloudflare-d1" });
     }
+
+    if (action === "project_list") return await handleStudioProjectList(body, auth, env);
+    if (action === "project_get") return await handleStudioProjectGet(body, auth, env);
+    if (action === "project_save") return await handleStudioProjectSave(body, auth, env);
+    if (action === "project_delete") return await handleStudioProjectDelete(body, auth, env);
 
     if (action === "publish") return await handlePublish(body, auth, env);
     if (action === "save") return await handleSave(body, auth, env);
