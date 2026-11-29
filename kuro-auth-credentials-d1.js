@@ -110,6 +110,9 @@ async function migrateLegacy(req,db,b){
  try{return reply({success:true,...await saveCredential(db,user,username,password),source:"cloudflare-d1"});}
  catch(e){const m=String(e?.message||"");if(/unique|constraint/i.test(m)||m==="identity_in_use")return reply({success:false,code:"identity_in_use",error:"このユーザーネームまたはメールアドレスは既に使用されています。"},409);console.error("KURO D1 credential migration failed",m);return reply({success:false,code:"credential_migration_failed"},503);}
 }
+function tokenClaims(req){
+ try{const token=bearer(req),part=token.split(".")[1];if(!part)return{};const data=part.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(part.length/4)*4,"=");return JSON.parse(atob(data));}catch(_){return{};}
+}
 async function passwordOperation(req,db,b){
  const user=await verifySession(req);if(!user)return reply({success:false,code:"session_invalid"},401);
  const operation=String(b.operation||"");
@@ -121,7 +124,15 @@ async function passwordOperation(req,db,b){
  if(operation==="change-password"){
   const current=String(b.currentPassword||""),next=String(b.newPassword||"");
   if(next.length<8||next.length>72||encoder.encode(next).byteLength>256)return reply({success:false,code:"invalid_new_password"},400);
-  const ok=row?await verifyRecord(current,row):await legacyPasswordValid(user,current);
+  let ok=false;
+  if(row){
+   ok=await verifyRecord(current,row);
+  }else if(current){
+   ok=await legacyPasswordValid(user,current);
+  }else{
+   const claims=tokenClaims(req),authTime=Number(claims.auth_time||0),age=Math.floor(Date.now()/1000)-authTime;
+   ok=authTime>0&&age>=0&&age<=900;
+  }
   if(!ok)return reply({success:false,code:"invalid_credentials",error:"現在のパスワードが正しくありません。"},401);
   const profile=await db.prepare("SELECT username FROM profiles WHERE id=? LIMIT 1").bind(user.id).first();
   const name=norm(row?.username_norm||profile?.username||user.user_metadata?.username||user.user_metadata?.handle);
