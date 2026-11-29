@@ -494,7 +494,7 @@ test("D1 IP BAN create, list and revoke use verified administrator identity and 
     assert.equal(revokedData.revoked, true);
     assert.match(writes.at(-3).sql, /UPDATE kuro_ip_bans/);
     assert.match(writes.at(-2).sql, /INSERT INTO kuro_ip_ban_logs/);
-    assert.match(writes.at(-1).sql, /moderation\.ip_ban\.revoke/);
+    assert.equal(writes.at(-1).values[2], "moderation.ip_ban.revoke");
   });
 });
 
