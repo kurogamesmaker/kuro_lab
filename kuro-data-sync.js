@@ -351,6 +351,8 @@ const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([
   // Worker endpoint; do not replay older Postgres presence events over D1.
   // Portal telemetry and the shared account activity timeline now write directly to ADMIN D1.
   "usage_events", "user_last_activity", "feature_flags",
+  // IP/CIDR restrictions and their append-only history are now written directly to ADMIN D1.
+  "kuro_ip_bans", "kuro_ip_ban_logs",
   "game_activity_presence",
   // The SNS D1 API owns follow edges; do not replay older Postgres follow events.
   "follows",
