@@ -255,7 +255,14 @@ test("D1 admin audit list parses JSON metadata and keeps newest-first query boun
 test("D1 feature flag list, save, and delete are bounded and normalize booleans", async () => {
   await withAuthFetch(async () => {
     const writes = [];
-    const db = fakeDb({ writes });
+    const db = fakeDb({
+      writes,
+      first: async sql => /SELECT key,label,description,enabled,rollout_percentage,allowed_user_ids/.test(sql)
+        ? { key:"sample_flag", label:"Sample flag", description:"A test flag", enabled:1, rollout_percentage:25,
+            allowed_user_ids:JSON.stringify([USER_ID]), created_at:"2026-11-29T00:00:00.000Z",
+            updated_at:"2026-11-29T00:01:00.000Z", updated_by:USER_ID }
+        : null
+    });
     const saved = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "feature-flag-save", {
       key: "sample_flag",
       label: "Sample flag",
