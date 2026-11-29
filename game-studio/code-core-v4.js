@@ -1,5 +1,5 @@
 window.__KURO_STUDIO_BOOT_STAGE__="main-script-start";
-(function(){
+(async function(){
 "use strict";
 window.__KURO_STUDIO_BOOT_STAGE__="loading-project-state";
 const $=id=>document.getElementById(id);
@@ -116,7 +116,46 @@ function getStoredProject(){
 const codeParams=new URLSearchParams(location.search);
 const requestedLocalProjectId=codeParams.get("projectId");
 const requestedPublishedGameId=codeParams.get("publishedId");
-project=getStoredProject();
+const localCachedProject=getStoredProject();
+let localProjectNeedsCloudSync=false;
+project=localCachedProject;
+if(requestedLocalProjectId&&publishDb){
+ try{
+  const sessionResult=await getStudioSession(publishDb);
+  if(sessionResult.error)throw sessionResult.error;
+  const session=sessionResult.data?.session;
+  if(session){
+   try{
+    const remoteResult=await callStudioD1("project_get",session,{id:requestedLocalProjectId});
+    const remoteProject=remoteResult?.data;
+    if(remoteProject&&remoteProject.id===requestedLocalProjectId){
+     if(!localCachedProject||Number(remoteProject.updatedAt||0)>=Number(localCachedProject.updatedAt||0)){
+      project=remoteProject;
+      const all=JSON.parse(localStorage.getItem(KEY)||"[]");
+      const index=all.findIndex(item=>item.id===requestedLocalProjectId);
+      if(index>=0)all[index]=clone(remoteProject);else all.unshift(clone(remoteProject));
+      localStorage.setItem(KEY,JSON.stringify(all));
+     }else{
+      project=localCachedProject;
+      localProjectNeedsCloudSync=true;
+     }
+    }
+   }catch(remoteError){
+    if(localCachedProject){
+     // Import older browser-only projects into the authenticated Cloudflare store.
+     const saved=await callStudioD1("project_save",session,{project:localCachedProject});
+     if(!saved?.data?.id)throw new Error("ローカルプロジェクトをクラウドへ移行できませんでした。");
+     project=localCachedProject;
+    }else{
+     throw remoteError;
+    }
+   }
+  }
+ }catch(error){
+  if(!localCachedProject)window.__KURO_STUDIO_PROJECT_LOAD_ERROR__=error?.message||"クラウドプロジェクトを読み込めませんでした。";
+  console.warn("KURO Studio cloud project load failed",error?.message||error);
+ }
+}
 if(!project&&requestedLocalProjectId){window.__KURO_STUDIO_REDIRECTING=true;window.__KURO_STUDIO_BOOT_STAGE__="redirecting-to-project-list";window.__KURO_STUDIO_CORE_READY=true;location.replace("/game-studio/projects.html");return;}
 if(!project&&!new URLSearchParams(location.search).get("publishedId")){window.__KURO_STUDIO_REDIRECTING=true;window.__KURO_STUDIO_BOOT_STAGE__="redirecting-to-project-list";window.__KURO_STUDIO_CORE_READY=true;location.replace("/game-studio/projects.html");return;}
 project=project||clone(fallback);
@@ -155,6 +194,42 @@ function setActiveCode(value){
 }
 function setStatus(text,color){$("saveStatus").textContent=text;$("saveStatus").style.color=color||"var(--good)"}
 function toast(s){$("toast").textContent=s;$("toast").classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.remove("show"),2200)}
+
+let cloudProjectSaveTimer=null;
+let cloudProjectSaveChain=Promise.resolve();
+async function sendStudioProjectSnapshot(snapshot,silent){
+ if(!publishDb)throw new Error("認証サービスに接続できません。");
+ const sessionResult=await getStudioSession(publishDb);
+ if(sessionResult.error)throw sessionResult.error;
+ const session=sessionResult.data?.session;
+ if(!session)throw new Error("KUROアカウントでログインしてください。");
+ const result=await callStudioD1("project_save",session,{project:snapshot});
+ if(!result?.data?.id||result.data.id!==snapshot.id)throw new Error("Cloudflare D1の保存結果を確認できませんでした。");
+ if(project&&project.id===snapshot.id&&Number(project.updatedAt||0)===Number(snapshot.updatedAt||0)){
+  setStatus("● Cloudflare D1保存済み・GitHub暗号化バックアップ待ち","var(--good)");
+  if(!silent)toast("保存しました。GitHubには最大5分程度で暗号化バックアップされます。");
+ }
+ return result;
+}
+function scheduleStudioProjectSave(){
+ if(requestedPublishedGameId||!project?.id)return;
+ clearTimeout(cloudProjectSaveTimer);
+ cloudProjectSaveTimer=setTimeout(()=>{
+  const snapshot=clone(project);
+  cloudProjectSaveChain=cloudProjectSaveChain
+   .then(()=>sendStudioProjectSnapshot(snapshot,true))
+   .catch(error=>{
+    setStatus("● クラウド保存失敗・ローカル下書き保持中","#ff9292");
+    console.error("KURO Studio project cloud save failed",error?.message||error);
+   });
+ },1100);
+}
+async function saveStudioProjectNow(silent){
+ clearTimeout(cloudProjectSaveTimer);
+ const snapshot=clone(project);
+ await cloudProjectSaveChain;
+ return sendStudioProjectSnapshot(snapshot,silent);
+}
 function persist(silent){
  if(requestedPublishedGameId){
   if(!project.publishedGameId){setStatus("● 公開作品を読み込み中","var(--warn)");return true;}
@@ -168,8 +243,9 @@ function persist(silent){
   if(i>=0)all[i]=clone(project);else if(requestedLocalProjectId){setStatus("● 保存先プロジェクトなし","#ff9292");if(!silent)toast("保存先が見つかりません。一覧から開き直してください");return false;}else all.unshift(clone(project));
   localStorage.setItem(KEY,JSON.stringify(all));
   localStorage.setItem(KEY+".current",project.id);
-  setStatus("● 保存済み","var(--good)");
-  if(!silent)toast("このブラウザに保存しました");
+  setStatus("● ローカル保存済み・クラウド同期中","var(--warn)");
+  scheduleStudioProjectSave();
+  if(!silent)toast("ローカルに保存しました。クラウドへ同期しています。");
   return true;
  }catch(e){setStatus("● 保存エラー","#ff9292");if(!silent)toast("保存できません。ブラウザの保存容量を確認してください");return false}
 }
@@ -488,7 +564,18 @@ async function updatePublishTagPreview(){const preview=$("publishTagPreview"),st
 async function saveCurrentProject(){
  activeCode()[activeTab]=currentValue();
  if(!requestedPublishedGameId||!project?.publishedGameId){
-  persist(false);
+  if(!persist(true))return;
+  const button=$("saveBtn");
+  if(button)button.disabled=true;
+  setStatus("● Cloudflare D1へ保存中…","var(--warn)");
+  try{
+   await saveStudioProjectNow(false);
+  }catch(error){
+   setStatus("● クラウド保存失敗・ローカル下書き保持中","#ff9292");
+   toast("クラウド保存に失敗しました: "+(error.message||"通信エラー"));
+  }finally{
+   if(button)button.disabled=false;
+  }
   return;
  }
  // Keep a local recovery draft until the authenticated cloud update succeeds.
