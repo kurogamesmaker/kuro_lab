@@ -20,33 +20,35 @@ function tokenFor(userId = USER_ID) {
 function fakeDb({ admin = true, activityRows = [], errorRows = [], auditRows = [], first = null, queryAll = null, writes = [] } = {}) {
   return {
     prepare(sql) {
+      const makeStatement = values => ({
+        first: async () => {
+          const custom = first ? await first(sql, values) : null;
+          if (custom !== null && custom !== undefined) return custom;
+          return /FROM admin_users/i.test(sql)
+            ? (admin ? { user_id: USER_ID, role: "admin" } : null)
+            : null;
+        },
+        all: async () => {
+          if (typeof queryAll === "function") {
+            const result = await queryAll(sql, values);
+            if (result && Array.isArray(result.results)) return result;
+            return { results: Array.isArray(result) ? result : [] };
+          }
+          if (/FROM user_last_activity/i.test(sql)) return { results: activityRows };
+          if (/FROM usage_events/i.test(sql)) return { results: errorRows };
+          if (/FROM admin_audit_logs/i.test(sql)) return { results: auditRows };
+          if (/FROM kuro_security_events/i.test(sql)) return { results: [] };
+          return { results: [] };
+        },
+        run: async () => {
+          writes.push({ sql, values });
+          return { meta: { changes: 1 } };
+        }
+      });
       return {
+        ...makeStatement([]),
         bind(...values) {
-          return {
-            first: async () => {
-              const custom = first ? await first(sql, values) : null;
-              if (custom !== null && custom !== undefined) return custom;
-              return /FROM admin_users/i.test(sql)
-                ? (admin ? { user_id: USER_ID, role: "admin" } : null)
-                : null;
-            },
-            all: async () => {
-              if (typeof queryAll === "function") {
-                const result = await queryAll(sql, values);
-                if (result && Array.isArray(result.results)) return result;
-                return { results: Array.isArray(result) ? result : [] };
-              }
-              if (/FROM user_last_activity/i.test(sql)) return { results: activityRows };
-              if (/FROM usage_events/i.test(sql)) return { results: errorRows };
-              if (/FROM admin_audit_logs/i.test(sql)) return { results: auditRows };
-              if (/FROM kuro_security_events/i.test(sql)) return { results: [] };
-              return { results: [] };
-            },
-            run: async () => {
-              writes.push({ sql, values });
-              return { meta: { changes: 1 } };
-            }
-          };
+          return makeStatement(values);
         }
       };
     }
