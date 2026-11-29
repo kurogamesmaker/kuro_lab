@@ -279,6 +279,12 @@ const TICTACTOE_GAME_ID = "2dbd6773-2684-4f00-973e-c46acbc348e7";
 const PRIME_GAME_ID = "79c9921a-d57a-45b1-8271-1ee7042801dc";
 const SUSHI_GAME_ID = "5c1e658b-f6d3-412a-8b97-61d2c0457e95";
 const DAIFUGO_GAME_ID = "2eb37847-1b7e-43e4-ad98-901d5b830ac4";
+const D1_ROOM_SUPABASE_NATIVE_GAMES = new Set([
+  "faa155cb-2143-4361-9a96-dc759d334e46",
+  "903a4c45-37bb-4a4b-a259-a5a8245de998",
+  "2eb37847-1b7e-43e4-ad98-901d5b830ac4",
+  "4ccccb72-d5db-4098-a7d4-1c28a0755e7b"
+]);
 const NUMBER_LEVELS: Record<string, number> = {
   easy: 10, normal: 30, hard: 100, expert: 300, master: 1000, legend: 10000,
 };
@@ -2776,6 +2782,30 @@ async function handle(req: Request) {
     const user = await getUser(req);
     requirePublished(game);
     requireMultiplayer(settings.features);
+
+    if (!D1_ROOM_SUPABASE_NATIVE_GAMES.has(game.id)) {
+      let upstream: Response;
+      try {
+        upstream = await fetch("https://kurolab.cc.cd/api/kuro-d1/online-room", {
+          method: "POST",
+          headers: {
+            "Authorization": req.headers.get("Authorization") || "",
+            "Content-Type": "application/json",
+            "Accept": "application/json"
+          },
+          body: JSON.stringify({ ...body, action, gameId: game.id }),
+          signal: AbortSignal.timeout(10000)
+        });
+      } catch (_) {
+        throw new HttpError(503, "Cloudflare D1のルームサービスに接続できません。");
+      }
+      const d1Result = await upstream.json().catch(() => ({}));
+      if (!upstream.ok) {
+        const status = upstream.status >= 500 ? 503 : upstream.status;
+        throw new HttpError(status, d1Result?.error || "ルーム操作を完了できませんでした。");
+      }
+      if (d1Result?.useLegacy !== true) return reply(200, d1Result);
+    }
 
     if (action === "room_list") {
       const { data, error } = await admin.from("game_online_rooms")

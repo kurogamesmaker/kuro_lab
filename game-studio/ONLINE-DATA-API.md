@@ -250,6 +250,15 @@ KuroGames.storageはKuroGames.saveの別名であり、別の保存領域では�
 
 ## 5.2 ルーム作成・参加
 
+共通ルームの保存先:
+- 一般ゲームのルーム・参加者・イベント・公開状態はCloudflare D1のGAME ONLINEを使用する。
+- Cloudflare Durable Objectsは接続維持とリアルタイム配信を担当する。チケット発行時の参加確認はD1のメンバー情報を検証する。
+- Supabase Authは引き続き本人確認に使用する。
+- UNON・人狼・大富豪・七並べは専用のサーバー判定／マッチング処理があるため、現時点では既存Supabase RPC経路を維持する。
+- 専用マッチング・勝敗確定・Ready投票のD1移行は、この共通ルーム切替とは別工程とする。
+
+## 5.2 ルーム作成・参加
+
 実装済みAPI:
 
     const room = await KuroGames.multiplayer.createRoom({

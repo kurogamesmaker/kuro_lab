@@ -1076,6 +1076,431 @@ function parseKuroD1JsonArray(value) {
   }
 }
 
+
+const KURO_D1_ONLINE_NATIVE_GAMES = new Set([
+  "faa155cb-2143-4361-9a96-dc759d334e46",
+  "903a4c45-37bb-4a4b-a259-a5a8245de998",
+  "2eb37847-1b7e-43e4-ad98-901d5b830ac4",
+  "4ccccb72-d5db-4098-a7d4-1c28a0755e7b"
+]);
+
+function parseKuroD1OnlineJson(value, fallback = null) {
+  if (value === null || value === undefined || value === "") return fallback;
+  if (typeof value === "object") return value;
+  if (typeof value !== "string") return fallback;
+  try { return JSON.parse(value); } catch (_) { return fallback; }
+}
+
+async function getKuroD1OnlineRoomMembers(db, roomId, includeInactive = false) {
+  const cutoff = new Date(Date.now() - 90000).toISOString();
+  const query = "SELECT m.user_id,m.joined_at,p.kuro_id,p.username,p.display_name,p.avatar_url " +
+    "FROM game_online_room_members m LEFT JOIN profiles p ON p.id=m.user_id " +
+    "WHERE m.room_id=? " + (includeInactive ? "" : "AND m.last_seen_at>=? ") +
+    "ORDER BY m.joined_at ASC,m.user_id ASC";
+  const rows = await db.prepare(query).bind(...(includeInactive ? [roomId] : [roomId, cutoff])).all();
+  const members = (Array.isArray(rows?.results) ? rows.results : []).map(row => {
+    const hasProfile = !!row.username;
+    const suffix = String(row.user_id || "").replace(/-/g, "").slice(0, 4).toUpperCase();
+    const fallback = "旧ゲスト-" + suffix;
+    return {
+      userId: String(row.user_id || ""),
+      joinedAt: row.joined_at || null,
+      user: {
+        kuroId: row.kuro_id || null,
+        username: row.username || fallback,
+        display_name: row.display_name || row.username || fallback,
+        avatar_url: row.avatar_url || null,
+        cosmetics: {},
+        isGuest: !hasProfile
+      }
+    };
+  });
+
+  const ids = members.map(member => member.userId).filter(Boolean);
+  if (ids.length) {
+    try {
+      const url = "https://kurolab.cc.cd/api/kuro-economy/public-cosmetics?userIds=" + encodeURIComponent(ids.join(","));
+      const response = await fetch(url, { headers: { "Accept": "application/json" }, signal: AbortSignal.timeout(5000) });
+      const data = response.ok ? await response.json() : null;
+      if (data?.users && typeof data.users === "object") {
+        for (const member of members) member.user.cosmetics = data.users[member.userId] || {};
+      }
+    } catch (error) {
+      console.warn("KURO D1 room cosmetics lookup failed", error?.message || error);
+    }
+  }
+  return members;
+}
+
+async function removeKuroD1OnlineRoomMember(db, roomId, userId) {
+  const statements = [
+    db.prepare("DELETE FROM game_online_room_members WHERE room_id=? AND user_id=?").bind(roomId, userId),
+    db.prepare("DELETE FROM game_sevens_room_votes WHERE room_id=? AND user_id=?").bind(roomId, userId),
+    db.prepare(
+      "UPDATE game_online_rooms SET " +
+      "player_count=(SELECT COUNT(*) FROM game_online_room_members WHERE room_id=?), " +
+      "status=CASE WHEN NOT EXISTS(SELECT 1 FROM game_online_room_members WHERE room_id=?) THEN 'closed' ELSE status END, " +
+      "host_user_id=CASE WHEN host_user_id=? AND EXISTS(SELECT 1 FROM game_online_room_members WHERE room_id=?) " +
+      "THEN (SELECT user_id FROM game_online_room_members WHERE room_id=? ORDER BY joined_at ASC,user_id ASC LIMIT 1) " +
+      "ELSE host_user_id END WHERE id=?"
+    ).bind(roomId, roomId, userId, roomId, roomId, roomId),
+    db.prepare(
+      "DELETE FROM game_online_matchmaking WHERE room_id=? " +
+      "AND NOT EXISTS(SELECT 1 FROM game_online_room_members WHERE room_id=?)"
+    ).bind(roomId, roomId),
+    db.prepare(
+      "DELETE FROM game_sevens_room_votes WHERE room_id=? " +
+      "AND EXISTS(SELECT 1 FROM game_online_rooms WHERE id=? AND status='waiting')"
+    ).bind(roomId, roomId)
+  ];
+  const results = await db.batch(statements);
+  return Number(results?.[0]?.meta?.changes || 0) > 0;
+}
+
+async function handleKuroD1OnlineRoom(request, env) {
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (Number.isFinite(contentLength) && contentLength > 50000) return json({ error: "request_too_large" }, 413);
+
+  let body;
+  try {
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > 50000) return json({ error: "request_too_large" }, 413);
+    body = JSON.parse(raw || "null");
+  } catch (_) {
+    return json({ error: "invalid_json" }, 400);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "invalid_request" }, 400);
+
+  const gameId = String(body.gameId || "");
+  const action = String(body.action || "");
+  if (!validKuroPublicUserId(gameId)) return json({ error: "invalid_game_id" }, 400);
+
+  const actions = new Set([
+    "room_list", "room_create", "room_join", "room_disband", "room_leave",
+    "room_heartbeat", "room_send", "room_poll", "room_state_get", "room_state_update", "member_check"
+  ]);
+  if (!actions.has(action)) return json({ error: "unsupported_action" }, 400);
+
+  // Keep verified game-specific room lifecycles on their existing server RPCs.
+  if (KURO_D1_ONLINE_NATIVE_GAMES.has(gameId)) return json({ useLegacy: true, source: "supabase-native" });
+
+  const authorization = request.headers.get("Authorization") || "";
+  const token = authorization.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || "";
+  if (!token || token.length > 8192 || token.split(".").length !== 3) return json({ error: "unauthorized" }, 401);
+
+  let authUser;
+  try {
+    const authResponse = await fetch(SUPABASE_URL + "/auth/v1/user", {
+      method: "GET",
+      headers: { authorization: "Bearer " + token, apikey: SUPABASE_KEY, accept: "application/json" },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!authResponse.ok) return json({ error: "unauthorized" }, 401);
+    authUser = await authResponse.json();
+  } catch (_) {
+    return json({ error: "auth_unavailable" }, 503);
+  }
+
+  const userId = typeof authUser?.id === "string" ? authUser.id : "";
+  if (!validKuroPublicUserId(userId) || authUser?.is_anonymous === true) return json({ error: "unauthorized" }, 401);
+
+  const adminDb = env?.KURO_ADMIN_DB;
+  const gameDb = env?.KURO_GAME_DATA_DB;
+  const onlineDb = env?.KURO_GAME_ONLINE_DB;
+  if (!adminDb || !gameDb || !onlineDb) return json({ error: "d1_unavailable" }, 503);
+
+  const now = new Date().toISOString();
+  try {
+    const suspension = await adminDb.prepare(
+      "SELECT id FROM account_suspensions WHERE user_id=? AND revoked_at IS NULL " +
+      "AND datetime(starts_at)<=datetime(?) AND datetime(ends_at)>datetime(?) LIMIT 1"
+    ).bind(userId, now, now).first();
+    if (suspension) return json({ error: "account_suspended" }, 403);
+
+    const game = await gameDb.prepare(
+      "SELECT id,status FROM game_studio_games WHERE id=? LIMIT 1"
+    ).bind(gameId).first();
+    if (!game || game.status !== "published") return json({ error: "game_not_published" }, 404);
+
+    const settingsRow = await onlineDb.prepare(
+      "SELECT features FROM game_online_settings WHERE game_id=? LIMIT 1"
+    ).bind(gameId).first();
+    const features = parseKuroD1JsonObject(settingsRow?.features);
+    if (features.multiplayer !== true) return json({ error: "multiplayer_disabled" }, 403);
+
+    const roomId = String(body.roomId || "");
+    const roomCode = String(body.roomCode || "").trim().toUpperCase();
+    const validRoomId = validKuroPublicUserId(roomId);
+    const fallback = () => json({ useLegacy: true, source: "supabase-fallback" });
+    const findRoom = async () => validRoomId
+      ? onlineDb.prepare("SELECT * FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1").bind(roomId, gameId).first()
+      : null;
+
+    if (action === "room_list") {
+      const rows = await onlineDb.prepare(
+        "SELECT r.id,r.room_code," +
+        "(SELECT COUNT(*) FROM game_online_room_members m WHERE m.room_id=r.id) AS player_count," +
+        "r.max_players,r.created_at FROM game_online_rooms r " +
+        "WHERE r.game_id=? AND r.status='waiting' AND r.expires_at>? " +
+        "AND (SELECT COUNT(*) FROM game_online_room_members m WHERE m.room_id=r.id)<r.max_players " +
+        "ORDER BY r.created_at DESC LIMIT 20"
+      ).bind(gameId, now).all();
+      const rooms = Array.isArray(rows?.results) ? rows.results : [];
+      return rooms.length ? json({ rooms, source: "cloudflare-d1" }) : fallback();
+    }
+
+    if (action === "room_create") {
+      const maxPlayers = Math.max(2, Math.min(35, Math.floor(Number(body.maxPlayers) || 4)));
+      const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const random = new Uint8Array(6);
+        crypto.getRandomValues(random);
+        const code = Array.from(random, byte => alphabet[byte % alphabet.length]).join("");
+        const id = crypto.randomUUID();
+        try {
+          await onlineDb.batch([
+            onlineDb.prepare(
+              "INSERT INTO game_online_rooms(id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at) " +
+              "VALUES(?,?,?,?,?,1,'waiting',?,?)"
+            ).bind(id, gameId, code, userId, maxPlayers, now, expiresAt),
+            onlineDb.prepare(
+              "INSERT INTO game_online_room_members(room_id,user_id,joined_at,last_seen_at) VALUES(?,?,?,?)"
+            ).bind(id, userId, now, now)
+          ]);
+          const created = await onlineDb.prepare(
+            "SELECT id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data " +
+            "FROM game_online_rooms WHERE id=? LIMIT 1"
+          ).bind(id).first();
+          return json({
+            room: { ...created, game_data: null },
+            members: await getKuroD1OnlineRoomMembers(onlineDb, id, true),
+            source: "cloudflare-d1"
+          });
+        } catch (error) {
+          if (attempt === 7) {
+            console.error("KURO D1 room creation failed", error?.message || error);
+            return json({ error: "room_create_failed" }, 503);
+          }
+        }
+      }
+      return json({ error: "room_code_unavailable" }, 503);
+    }
+
+    if (action === "room_join") {
+      if (!/^[A-Z0-9]{6}$/.test(roomCode)) return json({ error: "invalid_room_code" }, 400);
+      const room = await onlineDb.prepare(
+        "SELECT * FROM game_online_rooms WHERE game_id=? AND room_code=? LIMIT 1"
+      ).bind(gameId, roomCode).first();
+      if (!room) return fallback();
+      if (room.status !== "waiting" || String(room.expires_at || "") <= now) {
+        return json({ error: "room_not_found" }, 404);
+      }
+      const staleBefore = new Date(Date.now() - 30000).toISOString();
+      await onlineDb.batch([
+        onlineDb.prepare(
+          "DELETE FROM game_online_room_members WHERE room_id=? AND last_seen_at<?"
+        ).bind(room.id, staleBefore),
+        onlineDb.prepare(
+          "INSERT INTO game_online_room_members(room_id,user_id,joined_at,last_seen_at) " +
+          "SELECT id,?,?,? FROM game_online_rooms r WHERE id=? AND game_id=? AND status='waiting' AND expires_at>? " +
+          "AND (EXISTS(SELECT 1 FROM game_online_room_members WHERE room_id=r.id AND user_id=?) " +
+          "OR (SELECT COUNT(*) FROM game_online_room_members WHERE room_id=r.id)<r.max_players) " +
+          "ON CONFLICT(room_id,user_id) DO UPDATE SET last_seen_at=excluded.last_seen_at"
+        ).bind(userId, now, now, room.id, gameId, now, userId),
+        onlineDb.prepare(
+          "UPDATE game_online_rooms SET " +
+          "player_count=(SELECT COUNT(*) FROM game_online_room_members WHERE room_id=?), " +
+          "host_user_id=CASE WHEN host_user_id IS NULL OR NOT EXISTS(" +
+          "SELECT 1 FROM game_online_room_members WHERE room_id=? AND user_id=host_user_id) " +
+          "THEN (SELECT user_id FROM game_online_room_members WHERE room_id=? ORDER BY joined_at ASC,user_id ASC LIMIT 1) " +
+          "ELSE host_user_id END WHERE id=? AND game_id=?"
+        ).bind(room.id, room.id, room.id, room.id, gameId)
+      ]);
+      const joined = await onlineDb.prepare(
+        "SELECT 1 AS joined FROM game_online_room_members WHERE room_id=? AND user_id=? LIMIT 1"
+      ).bind(room.id, userId).first();
+      if (!joined) return json({ error: "room_full" }, 409);
+      const updatedRoom = await onlineDb.prepare(
+        "SELECT id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data " +
+        "FROM game_online_rooms WHERE id=? LIMIT 1"
+      ).bind(room.id).first();
+      return json({
+        room: { ...updatedRoom, game_data: parseKuroD1OnlineJson(updatedRoom?.game_data, null) },
+        members: await getKuroD1OnlineRoomMembers(onlineDb, room.id),
+        source: "cloudflare-d1"
+      });
+    }
+
+    if (!validRoomId) return json({ error: "invalid_room_id" }, 400);
+    const room = await findRoom();
+    if (!room) return fallback();
+
+    if (action === "member_check") {
+      const member = await onlineDb.prepare(
+        "SELECT 1 AS member FROM game_online_room_members WHERE room_id=? AND user_id=? LIMIT 1"
+      ).bind(roomId, userId).first();
+      if (!member) return json({ error: "room_membership_required" }, 403);
+      return json({
+        roomStatus: room.status,
+        hostUserId: room.host_user_id || null,
+        members: await getKuroD1OnlineRoomMembers(onlineDb, roomId, true),
+        source: "cloudflare-d1"
+      });
+    }
+
+    if (action === "room_disband") {
+      if (room.host_user_id !== userId) return json({ error: "host_required" }, 403);
+      if (room.status !== "closed") {
+        const result = await onlineDb.prepare(
+          "UPDATE game_online_rooms SET status='closed',player_count=0 WHERE id=? AND game_id=? AND host_user_id=?"
+        ).bind(roomId, gameId, userId).run();
+        if (Number(result?.meta?.changes || 0) !== 1) return json({ error: "room_state_conflict" }, 409);
+      }
+      await onlineDb.prepare(
+        "DELETE FROM game_online_matchmaking WHERE game_id=? AND room_id=?"
+      ).bind(gameId, roomId).run();
+      return json({ ok: true, disbanded: true, source: "cloudflare-d1" });
+    }
+
+    if (action === "room_state_get" || action === "room_state_update" ||
+        action === "room_send" || action === "room_poll" || action === "room_heartbeat" || action === "room_leave") {
+      const member = await onlineDb.prepare(
+        "SELECT 1 AS member FROM game_online_room_members WHERE room_id=? AND user_id=? LIMIT 1"
+      ).bind(roomId, userId).first();
+      if (!member) return json({ error: "room_membership_required" }, 403);
+
+      if (action === "room_state_get") {
+        const state = await onlineDb.prepare(
+          "SELECT game_data,game_data_updated_at,status FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+        ).bind(roomId, gameId).first();
+        return json({
+          state: parseKuroD1OnlineJson(state?.game_data, null),
+          updatedAt: state?.game_data_updated_at || null,
+          roomStatus: state?.status || room.status,
+          source: "cloudflare-d1"
+        });
+      }
+
+      if (action === "room_state_update") {
+        if (!body.state || typeof body.state !== "object" || Array.isArray(body.state)) {
+          return json({ error: "invalid_game_state" }, 400);
+        }
+        const serialized = JSON.stringify(body.state);
+        if (new TextEncoder().encode(serialized).byteLength > 131072) return json({ error: "game_state_too_large" }, 413);
+        if (body.hostOnly === true && room.host_user_id !== userId) return json({ error: "host_required" }, 403);
+        const updatedAt = new Date().toISOString();
+        const expected = typeof body.expectedUpdatedAt === "string" ? body.expectedUpdatedAt : null;
+        const sql = "UPDATE game_online_rooms SET game_data=?,game_data_updated_at=? " +
+          "WHERE id=? AND game_id=? AND EXISTS(SELECT 1 FROM game_online_room_members WHERE room_id=? AND user_id=?) " +
+          (expected ? "AND game_data_updated_at=?" : "AND game_data_updated_at IS NULL");
+        const params = expected
+          ? [serialized, updatedAt, roomId, gameId, roomId, userId, expected]
+          : [serialized, updatedAt, roomId, gameId, roomId, userId];
+        const result = await onlineDb.prepare(sql).bind(...params).run();
+        if (Number(result?.meta?.changes || 0) !== 1) return json({ ok: false, conflict: true, source: "cloudflare-d1" });
+        return json({ ok: true, conflict: false, updatedAt, source: "cloudflare-d1" });
+      }
+
+      if (action === "room_send") {
+        const type = typeof body.eventType === "string" ? body.eventType : "";
+        if (!/^[A-Za-z0-9_-]{1,40}$/.test(type)) return json({ error: "invalid_event_type" }, 400);
+        let payload;
+        try { payload = JSON.stringify(Object.prototype.hasOwnProperty.call(body, "payload") ? body.payload : {}); }
+        catch (_) { return json({ error: "invalid_payload" }, 400); }
+        if (new TextEncoder().encode(payload).byteLength > 32768) return json({ error: "message_too_large" }, 413);
+        if (room.status === "closed") return json({ error: "room_closed" }, 410);
+        const result = await onlineDb.prepare(
+          "INSERT INTO game_online_room_messages(id,room_id,sender_user_id,event_type,payload,created_at) " +
+          "VALUES((SELECT COALESCE(MAX(id),0)+1 FROM game_online_room_messages),?,?,?,?,?)"
+        ).bind(roomId, userId, type, payload, now).run();
+        if (Number(result?.meta?.changes || 0) !== 1) return json({ error: "room_message_failed" }, 503);
+        const latest = await onlineDb.prepare(
+          "SELECT id FROM game_online_room_messages WHERE room_id=? AND sender_user_id=? AND event_type=? AND created_at=? ORDER BY id DESC LIMIT 1"
+        ).bind(roomId, userId, type, now).first();
+        return json({ ok: true, messageId: Number(latest?.id || 0), source: "cloudflare-d1" });
+      }
+
+      if (action === "room_poll") {
+        const hasCursor = body.afterId !== null && body.afterId !== undefined;
+        let afterId = hasCursor && Number.isSafeInteger(Number(body.afterId)) && Number(body.afterId) >= 0
+          ? Number(body.afterId) : 0;
+        if (!hasCursor) {
+          const latest = await onlineDb.prepare(
+            "SELECT id FROM game_online_room_messages WHERE room_id=? ORDER BY id DESC LIMIT 1"
+          ).bind(roomId).first();
+          afterId = latest ? Number(latest.id) : 0;
+        }
+        const heartbeat = await onlineDb.prepare(
+          "UPDATE game_online_room_members SET last_seen_at=? WHERE room_id=? AND user_id=?"
+        ).bind(now, roomId, userId).run();
+        if (Number(heartbeat?.meta?.changes || 0) !== 1) return json({ error: "room_membership_required" }, 403);
+
+        const staleBefore = new Date(Date.now() - 30000).toISOString();
+        const stale = await onlineDb.prepare(
+          "SELECT user_id FROM game_online_room_members WHERE room_id=? AND user_id<>? AND last_seen_at<?"
+        ).bind(roomId, userId, staleBefore).all();
+        for (const staleMember of (Array.isArray(stale?.results) ? stale.results : [])) {
+          await removeKuroD1OnlineRoomMember(onlineDb, roomId, String(staleMember.user_id));
+        }
+
+        const currentRoom = await onlineDb.prepare(
+          "SELECT id,host_user_id,status FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+        ).bind(roomId, gameId).first();
+        if (!currentRoom) return json({ error: "room_not_found" }, 404);
+        const [messages, members, votes] = await Promise.all([
+          onlineDb.prepare(
+            "SELECT id,sender_user_id,event_type,payload,created_at FROM game_online_room_messages " +
+            "WHERE room_id=? AND id>? ORDER BY id ASC LIMIT 100"
+          ).bind(roomId, afterId).all(),
+          getKuroD1OnlineRoomMembers(onlineDb, roomId),
+          onlineDb.prepare(
+            "SELECT user_id,ready,start_vote FROM game_sevens_room_votes WHERE room_id=?"
+          ).bind(roomId).all()
+        ]);
+        return json({
+          messages: (Array.isArray(messages?.results) ? messages.results : []).map(message => ({
+            id: Number(message.id),
+            from: message.sender_user_id,
+            type: message.event_type,
+            data: parseKuroD1OnlineJson(message.payload, {}),
+            sentAt: message.created_at
+          })),
+          members,
+          votes: (Array.isArray(votes?.results) ? votes.results : []).map(vote => ({
+            userId: vote.user_id,
+            ready: Number(vote.ready) === 1,
+            start: Number(vote.start_vote) === 1
+          })),
+          roomStatus: currentRoom.status,
+          hostUserId: currentRoom.host_user_id,
+          cursor: afterId,
+          source: "cloudflare-d1"
+        });
+      }
+
+      if (action === "room_heartbeat") {
+        const result = await onlineDb.prepare(
+          "UPDATE game_online_room_members SET last_seen_at=? WHERE room_id=? AND user_id=?"
+        ).bind(now, roomId, userId).run();
+        if (Number(result?.meta?.changes || 0) !== 1) return json({ error: "room_membership_required" }, 403);
+        return json({ ok: true, source: "cloudflare-d1" });
+      }
+
+      if (action === "room_leave") {
+        const left = await removeKuroD1OnlineRoomMember(onlineDb, roomId, userId);
+        return json({ ok: true, left, source: "cloudflare-d1" });
+      }
+    }
+
+    return json({ error: "unsupported_action" }, 400);
+  } catch (error) {
+    console.error("KURO D1 online room request failed", error?.message || error);
+    return json({ error: "online_room_unavailable" }, 503);
+  }
+}
+
 async function handleKuroD1GameSave(request, env) {
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
@@ -1085,7 +1510,7 @@ async function handleKuroD1GameSave(request, env) {
   }
 
   const authorization = request.headers.get("Authorization") || "";
-  const token = authorization.match(/^Bearer\\s+(.+)$/i)?.[1]?.trim() || "";
+  const token = authorization.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || "";
   if (!token || token.length > 8192 || token.split(".").length !== 3) {
     return json({ error: "unauthorized" }, 401);
   }
@@ -2098,6 +2523,15 @@ export default {
       } catch (error) {
         console.error("KURO D1 Security Gate failed", error?.message || error);
         return json({ allowed: false, decision: "error", message: "セキュリティ検証を完了できませんでした。" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-d1/online-room") {
+      try {
+        return await handleKuroD1OnlineRoom(request, env);
+      } catch (error) {
+        console.error("KURO D1 online room endpoint failed", error?.message || error);
+        return json({ error: "online_room_unavailable" }, 503);
       }
     }
 

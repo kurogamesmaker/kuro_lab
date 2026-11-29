@@ -107,6 +107,44 @@ async function getSupabaseUser(env, accessToken) {
   return user && typeof user.id === "string" && user.is_anonymous !== true ? user : null;
 }
 async function verifyRoomMembership(env, accessToken, gameId, roomId, userId) {
+  const nativeGames = new Set([
+    "faa155cb-2143-4361-9a96-dc759d334e46",
+    "903a4c45-37bb-4a4b-a259-a5a8245de998",
+    "2eb37847-1b7e-43e4-ad98-901d5b830ac4",
+    "4ccccb72-d5db-4098-a7d4-1c28a0755e7b"
+  ]);
+
+  if (!nativeGames.has(gameId)) {
+    try {
+      const d1Response = await fetch("https://kurolab.cc.cd/api/kuro-d1/online-room", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer " + accessToken,
+        },
+        body: JSON.stringify({ action: "member_check", gameId, roomId }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (d1Response.ok) {
+        const d1Data = await d1Response.json();
+        if (d1Data && d1Data.useLegacy !== true) {
+          if (d1Data.roomStatus === "closed" || !Array.isArray(d1Data.members) ||
+              typeof d1Data.hostUserId !== "string" || !d1Data.hostUserId) return null;
+          const d1Member = d1Data.members.find(member =>
+            member && String(member.userId || member.user_id || "") === userId
+          );
+          return d1Member
+            ? { ...d1Member, isHost: d1Data.hostUserId === userId, hostUserId: d1Data.hostUserId }
+            : null;
+        }
+      } else if (d1Response.status === 401 || d1Response.status === 403) {
+        return null;
+      }
+    } catch (_) {
+      // A D1 outage falls back to the existing membership authority for older rooms.
+    }
+  }
+
   const response = await fetch(env.SUPABASE_URL.replace(/\/$/, "") + "/functions/v1/" + SUPABASE_FUNCTION, {
     method: "POST",
     headers: {
@@ -122,8 +160,7 @@ async function verifyRoomMembership(env, accessToken, gameId, roomId, userId) {
       typeof data.hostUserId !== "string" || !data.hostUserId) return null;
   const member = data.members.find(member => member && String(member.userId || member.user_id || "") === userId);
   return member ? { ...member, isHost: data.hostUserId === userId, hostUserId: data.hostUserId } : null;
-}
-async function createTicket(request, env) {
+}async function createTicket(request, env) {
   const headers = corsHeaders(request, env);
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
   if (!originAllowed(request, env)) return json({ error: "origin_not_allowed" }, 403, headers);

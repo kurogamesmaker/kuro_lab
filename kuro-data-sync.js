@@ -338,8 +338,9 @@ for (const tableName of SYNC_TABLES) {
 // Legacy favorites events are acknowledged without being copied to D1.
 const RETIRED_SYNC_TABLES = new Set(["portal_favorites"]);
 const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([
-  // Push endpoints and game cloud saves are written only through authenticated D1 APIs.
-  "push_subscriptions", "game_saves"
+  // Push endpoints, cloud saves, and generic multiplayer rooms are written through authenticated Cloudflare D1 APIs.
+  "push_subscriptions", "game_saves",
+  "game_online_rooms", "game_online_room_members", "game_online_room_messages"
 ]);
 
 const D1_AUTHORITATIVE_TABLES = new Set([
