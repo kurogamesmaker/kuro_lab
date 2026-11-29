@@ -207,15 +207,27 @@ function itemArt(item,small=false){
 function status(message,type=""){
  $("storeStatus").textContent=message;$("storeStatus").className="status"+(type?" "+type:"");
 }
-async function invokeStore(body){
- const {data,error}=await storeDb.functions.invoke("kurogames-store",{body});
- if(error){
-  let message=error.message||"ストア処理に失敗しました。";
-  try{const response=error.context;if(response&&typeof response.clone==="function"){const result=await response.clone().json();if(result?.error)message=result.error;}}catch(_){}
-  throw new Error(message);
+async function requestStoreApi(body,accessToken){
+ const headers={Accept:"application/json"};
+ const init={method:body?"POST":"GET",headers,cache:"no-store"};
+ if(body){
+  if(!accessToken)throw new Error("ログイン状態を確認できません。再ログインしてください。");
+  headers["Content-Type"]="application/json";
+  headers.Authorization="Bearer "+accessToken;
+  init.body=JSON.stringify(body);
  }
+ const response=await fetch("/api/kuro-economy/store",init);
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(data?.error||("ストアAPIに接続できません（HTTP "+response.status+"）。"));
  if(data?.error)throw new Error(data.error);
  return data||{};
+}
+async function invokeStore(body){
+ const {data,error}=await storeDb.auth.getSession();
+ if(error)throw error;
+ const session=data?.session;
+ if(!session?.access_token||session.user?.is_anonymous===true)throw new Error("アイテムの取得にはKUROアカウントでのログインが必要です。");
+ return await requestStoreApi(body,session.access_token);
 }
 function ownedIds(){return new Set(inventory.map(row=>row.item_id));}
 function equippedFor(slot){return equipped.find(row=>row.slot===slot)||null;}
@@ -322,19 +334,26 @@ async function refreshStore(){
  const request=++storeLoadSerial;
  status("ストアを読み込んでいます…");
  try{
-  let response;
-  for(let attempt=0;attempt<2;attempt++){
-   response=await storeDb.functions.invoke("kurogames-store",{body:{action:"catalog"}});
-   if(!response.error)break;
-   if(attempt===0)await new Promise(resolve=>setTimeout(resolve,350));
+  const sessionResult=await storeDb.auth.getSession();
+  if(sessionResult.error)throw sessionResult.error;
+  const session=sessionResult.data?.session||null;
+  isLoggedIn=Boolean(session?.access_token&&session?.user&&!session.user.is_anonymous);
+  const publicData=await requestStoreApi(null,null);
+  let data={...publicData,inventory:[],equipped:[],profile:null,coinBalance:null};
+  let personalDataError=null;
+  if(isLoggedIn){
+   try{
+    const personalData=await requestStoreApi({action:"catalog"},session.access_token);
+    data={...data,...personalData,isLoggedIn:true};
+   }catch(error){
+    personalDataError=error;
+    console.warn("KURO store personal D1 data unavailable:",error);
+   }
   }
   if(request!==storeLoadSerial)return;
-  const {data,error}=response;
-  if(error)throw error;if(data?.error)throw new Error(data.error);
   storeItems=Array.isArray(data.items)?data.items:[];
   inventory=Array.isArray(data.inventory)?data.inventory:[];
   equipped=Array.isArray(data.equipped)?data.equipped:[];
-  isLoggedIn=data.isLoggedIn===true;
   const profile=data.profile||{};
   storeProfile=null;storeCosmetics={};
   if(isLoggedIn){
@@ -358,7 +377,12 @@ async function refreshStore(){
   $("storeAccount").textContent=isLoggedIn?(profile.display_name||profile.username||"アカウント"):"ログイン / 登録";
   $("storeAccount").href=isLoggedIn?"/games/mypage/":"/games/?account=1";
   $("storeAccount").title=isLoggedIn?(profile.kuro_id||"KUROアカウント"):"ログイン / 登録";
-  renderCatalog();renderInventory();status("アイテムを表示しています。取得したアイテムはアカウントに保存されます。","success");
+  renderCatalog();renderInventory();
+  if(personalDataError){
+   status("商品一覧を表示しています。所持品情報は取得できませんでした："+(personalDataError.message||personalDataError),"error");
+  }else{
+   status("アイテムを表示しています。取得したアイテムはアカウントに保存されます。","success");
+  }
  }catch(error){
   if(request!==storeLoadSerial)return;
   status("ストアを読み込めませんでした："+(error.message||error),"error");
