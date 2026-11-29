@@ -117,3 +117,12 @@ The broader admin-console action set still contains account administration, Stor
 | `admin_audit_logs` | 365 days | `created_at DESC` |
 
 This checkpoint moves activity collection and selected administrative data paths to D1; it does not claim that every admin mutation or Supabase Auth operation has been replaced.
+
+
+## Additional KURO Admin D1 read paths — 2026-11-29
+
+- The Admin console now reads user reports, admin broadcast messages/read counts, suspension appeals and their message histories, and the per-user temporary-suspension projection from ADMIN D1.
+- The D1 read endpoints re-check the caller's Supabase Auth token and `admin_users` membership; user ID lists are limited to 500 UUIDs, report/message responses are bounded, and query values remain parameterized.
+- The existing Supabase-backed report/appeal/message writers are deliberately retained while user-facing SNS, portal notification, and suspension-support screens still consume those tables directly. Their PostgreSQL outbox updates continue to synchronize into D1 once per minute. The D1 admin views therefore have the mirror's normal synchronization delay for those specific write paths.
+- Read-only pre-cutover validation confirmed matching row counts between Supabase and ADMIN D1 for `sns_user_reports` (0), `account_suspensions` (11), `account_suspension_appeals` (2), `account_suspension_appeal_messages` (9), `admin_messages` (29), `admin_message_reads` (45), `kuro_ip_bans` (0), `kuro_ip_ban_logs` (0), `pro_applications` (0), `pro_invitations` (0), `pro_user_controls` (0), and `admin_users` (1).
+- These are D1-first Admin reads, not a full writer cutover for those tables. Do not add them to the unconditional D1-authoritative replay exclusion until every portal/SNS/support writer and reader has been migrated or intentionally bridged.
