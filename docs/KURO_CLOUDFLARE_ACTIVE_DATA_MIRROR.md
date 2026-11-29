@@ -108,3 +108,17 @@ The direct-message and group-chat tables have moved beyond read mirroring: **Clo
 The nine D1-authoritative tables are `chat_conversations`, `chat_messages`, `chat_message_reads`, `chat_message_hides`, `group_conversations`, `group_chat_members`, `group_chat_messages`, `group_chat_message_reads` and `group_chat_mentions`. The data-sync Worker now acknowledges their legacy Supabase outbox events without applying INSERT/UPDATE/DELETE statements to D1. This prevents older Postgres mirror events from overwriting current D1 chat data. The legacy Supabase rows and capture triggers are retained as rollback/history evidence for this phase; do not treat them as the live chat source.
 
 This does not migrate Supabase Auth, Storage binaries or every remaining Supabase Realtime flow.
+
+
+## D1-authoritative game activity presence — 2026-11-29
+
+Game activity heartbeats and the public play-status summary now use the Cloudflare Worker endpoint `POST /api/kuro-d1/game-activity`.
+
+- The Worker verifies any signed-in account through Supabase Auth, checks temporary suspension state against the ADMIN D1 mirror, and validates that the game is published in GAME DATA D1.
+- Presence upserts and the 75-second expiry cleanup run in GAME ONLINE D1. Guests use a browser-local UUID; registered users are deduplicated by account ID per game.
+- The public summary is computed from GAME DATA + GAME ONLINE D1 and returns only published game labels/icons and aggregate counts. It does not expose presence keys, guest IDs, or user IDs.
+- Both the PC game launcher and the public activity page now call the Cloudflare Worker directly.
+- Legacy Postgres outbox events for `game_activity_presence` are acknowledged but never replayed into D1. D1 is the live presence authority.
+- The shared `user_last_activity` timeline is still written through a narrow authenticated `track-last-activity` action in the existing Edge Function. It is also fed by non-game portal events, so that cross-service timeline will move only after all its sources are handled.
+
+The D1 presence expiry index `idx_kuro_presence_last_seen` has been applied to `kuro-game-online`. The existing `idx_kuro_presence_game_seen` remains in place.
