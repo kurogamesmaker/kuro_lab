@@ -1,0 +1,347 @@
+import { handleKuroD1SecurityGate } from "./kuro-security-d1.js";
+
+const SUPABASE_URL = "https://cprvpphlfpmiegjiutjn.supabase.co";
+const SUPABASE_KEY = "sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{2,47}$/;
+const SOURCE_LIMIT = 1_200_000;
+const GAME_COLUMNS = [
+  "id","owner_id","slug","title","description","category","icon","html_content","status",
+  "created_at","updated_at","published_at","tag_text","categories","tag_style","tag_color",
+  "tag_text_color","search_aliases","search_only","shared_js_content","extra_js_content"
+];
+const UPSERT_SQL =
+  "INSERT INTO game_studio_games (" + GAME_COLUMNS.join(",") + ") VALUES (" +
+  GAME_COLUMNS.map(() => "?").join(",") + ") ON CONFLICT(id) DO UPDATE SET " +
+  GAME_COLUMNS.filter((column) => !["id","created_at"].includes(column))
+    .map((column) => column + "=excluded." + column).join(",");
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }
+  });
+}
+
+function parseArray(value) {
+  if (Array.isArray(value)) return value;
+  try {
+    const parsed = JSON.parse(String(value || "[]"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function cleanText(value, max, fallback = "") {
+  return typeof value === "string" ? value.trim().slice(0, max) : fallback;
+}
+
+function safeColor(value, fallback) {
+  return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
+}
+
+function serializeGameRow(row) {
+  return GAME_COLUMNS.map((column) => row[column]);
+}
+
+function studioView(row) {
+  if (!row) return null;
+  return {
+    ...row,
+    categories: parseArray(row.categories),
+    search_aliases: parseArray(row.search_aliases),
+    search_only: Number(row.search_only || 0) === 1
+  };
+}
+
+async function authorizeStudio(request, env) {
+  const authorization = request.headers.get("Authorization") || "";
+  const token = authorization.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || "";
+  if (!token || token.length > 8192 || token.split(".").length !== 3) {
+    return { response: json({ error: "KUROアカウントでログインしてください。" }, 401) };
+  }
+
+  // Enforce the same risk/automation check used by the Studio entry page.
+  const gateRequest = new Request(request.url, {
+    method: "POST",
+    headers: request.headers,
+    body: JSON.stringify({ action: "check", tool: "game-studio" })
+  });
+  const gateResponse = await handleKuroD1SecurityGate(gateRequest, env);
+  const gate = await gateResponse.json().catch(() => null);
+  if (!gateResponse.ok || gate?.allowed !== true) {
+    return { response: json({ error: gate?.message || "KURO Security Gateでアクセスが拒否されました。" }, gateResponse.status || 403) };
+  }
+
+  let user;
+  try {
+    const response = await fetch(SUPABASE_URL + "/auth/v1/user", {
+      method: "GET",
+      headers: { authorization: "Bearer " + token, apikey: SUPABASE_KEY, accept: "application/json" },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) return { response: json({ error: "ログイン状態を確認できません。再ログインしてください。" }, 401) };
+    user = await response.json();
+  } catch (_) {
+    return { response: json({ error: "認証サーバーに接続できません。" }, 503) };
+  }
+
+  const userId = typeof user?.id === "string" ? user.id : "";
+  if (!UUID_RE.test(userId) || user?.is_anonymous === true) {
+    return { response: json({ error: "KUROアカウントでログインしてください。" }, 401) };
+  }
+
+  const adminDb = env?.KURO_ADMIN_DB;
+  if (!adminDb) return { response: json({ error: "管理データベースに接続できません。" }, 503) };
+  const admin = await adminDb.prepare(
+    "SELECT user_id FROM admin_users WHERE user_id=? LIMIT 1"
+  ).bind(userId).first();
+  if (!admin) return { response: json({ error: "GAME STUDIOを利用する権限がありません。" }, 403) };
+
+  const now = new Date().toISOString();
+  const suspension = await adminDb.prepare(`
+    SELECT id FROM account_suspensions
+    WHERE user_id=? AND revoked_at IS NULL
+      AND datetime(starts_at)<=datetime(?) AND datetime(ends_at)>datetime(?)
+    LIMIT 1
+  `).bind(userId, now, now).first();
+  if (suspension) return { response: json({ error: "アカウントの利用が一時停止されています。" }, 403) };
+
+  return { userId, token };
+}
+
+async function mirrorSupabaseCompatibility(token, action, rowOrId, ownerId) {
+  const headers = {
+    apikey: SUPABASE_KEY,
+    authorization: "Bearer " + token,
+    accept: "application/json",
+    "content-type": "application/json",
+    prefer: "return=minimal"
+  };
+  let method = "PATCH";
+  let url = SUPABASE_URL + "/rest/v1/game_studio_games";
+
+  if (action === "delete") {
+    method = "DELETE";
+    url += "?id=eq." + encodeURIComponent(rowOrId) + "&owner_id=eq." + encodeURIComponent(ownerId);
+  } else if (action === "insert") {
+    method = "POST";
+    url += "?on_conflict=id";
+    headers.prefer = "resolution=merge-duplicates,return=minimal";
+    const pgRow = { ...rowOrId };
+    pgRow.categories = parseArray(pgRow.categories);
+    pgRow.search_aliases = parseArray(pgRow.search_aliases);
+    pgRow.search_only = Number(pgRow.search_only || 0) === 1;
+    rowOrId = pgRow;
+  } else {
+    url += "?id=eq." + encodeURIComponent(rowOrId.id) + "&owner_id=eq." + encodeURIComponent(ownerId);
+  }
+
+  const response = await fetch(url, {
+    method,
+    headers,
+    ...(method === "DELETE" ? {} : { body: JSON.stringify(rowOrId) }),
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) {
+    const detail = (await response.text().catch(() => "")).slice(0, 300);
+    throw new Error("Supabase互換データの更新に失敗しました (" + response.status + "): " + detail);
+  }
+}
+
+async function writeGameToD1(gameDb, storeDb, row) {
+  await gameDb.prepare(UPSERT_SQL).bind(...serializeGameRow(row)).run();
+  const storeRow = {
+    ...row,
+    html_content: "",
+    shared_js_content: "",
+    extra_js_content: ""
+  };
+  await storeDb.prepare(UPSERT_SQL).bind(...serializeGameRow(storeRow)).run();
+}
+
+async function handlePublish(body, auth, env) {
+  const gameDb = env?.KURO_GAME_DATA_DB;
+  const storeDb = env?.KURO_STORE_DB;
+  if (!gameDb || !storeDb) return json({ error: "Cloudflare D1に接続できません。" }, 503);
+
+  const id = body.id ? String(body.id) : crypto.randomUUID();
+  if (!UUID_RE.test(id)) return json({ error: "ゲームIDが正しくありません。" }, 400);
+  const existing = await gameDb.prepare(
+    "SELECT * FROM game_studio_games WHERE id=? AND owner_id=? LIMIT 1"
+  ).bind(id, auth.userId).first();
+  if (body.id && !existing) return json({ error: "作品が見つからないか、編集権限がありません。" }, 404);
+
+  const slug = cleanText(body.slug, 48).toLowerCase();
+  const title = cleanText(body.title, 100);
+  const description = cleanText(body.description, 500);
+  const category = cleanText(body.category, 40, "other") || "other";
+  const categories = parseArray(body.categories).filter((v) => typeof v === "string").slice(0, 12).map((v) => v.trim().slice(0, 40)).filter(Boolean);
+  const html = typeof body.html_content === "string" ? body.html_content : "";
+  const sharedJs = typeof body.shared_js_content === "string" ? body.shared_js_content : "";
+  const extraJs = typeof body.extra_js_content === "string" ? body.extra_js_content : "";
+  const icon = cleanText(body.icon, 450000, "🎮") || "🎮";
+
+  if (!SLUG_RE.test(slug) || !title || !categories.length) {
+    return json({ error: "タイトル・URL用ID・ジャンルを確認してください。" }, 400);
+  }
+  if (!html.trim()) return json({ error: "HTMLソースが空です。" }, 400);
+  if (html.length > 1_000_000 || sharedJs.length > SOURCE_LIMIT || extraJs.length > SOURCE_LIMIT || icon.length > 450000) {
+    return json({ error: "ゲーム素材が上限を超えています。" }, 413);
+  }
+
+  const duplicate = await gameDb.prepare(
+    "SELECT id FROM game_studio_games WHERE slug=? AND id<>? LIMIT 1"
+  ).bind(slug, id).first();
+  if (duplicate) return json({ error: "このURL用IDは既に使われています。" }, 409);
+
+  const now = new Date().toISOString();
+  const aliases = parseArray(body.search_aliases).slice(0, 6).map((value) => typeof value === "string" ? value.slice(0, 300) : null);
+  const row = {
+    id,
+    owner_id: auth.userId,
+    slug,
+    title,
+    description,
+    category,
+    icon,
+    html_content: html,
+    status: "published",
+    created_at: existing?.created_at || now,
+    updated_at: now,
+    published_at: existing?.published_at || now,
+    tag_text: cleanText(body.tag_text, 18),
+    categories: JSON.stringify(categories),
+    tag_style: cleanText(body.tag_style, 32, "classic") || "classic",
+    tag_color: safeColor(body.tag_color, "#ffffff"),
+    tag_text_color: safeColor(body.tag_text_color, "#df6547"),
+    search_aliases: JSON.stringify(aliases),
+    search_only: Number(existing?.search_only || 0),
+    shared_js_content: sharedJs,
+    extra_js_content: extraJs
+  };
+
+  await writeGameToD1(gameDb, storeDb, row);
+  let compatibilityMirrorPending = false;
+  try {
+    await mirrorSupabaseCompatibility(auth.token, existing ? "update" : "insert", row, auth.userId);
+  } catch (error) {
+    compatibilityMirrorPending = true;
+    console.error("KURO Studio Supabase compatibility mirror pending", error?.message || error);
+  }
+  return json({ data: { id, slug, updated_at: now }, source: "cloudflare-d1", compatibilityMirrorPending });
+}
+
+async function handleSave(body, auth, env) {
+  const gameDb = env?.KURO_GAME_DATA_DB;
+  const storeDb = env?.KURO_STORE_DB;
+  if (!gameDb || !storeDb) return json({ error: "Cloudflare D1に接続できません。" }, 503);
+  const id = String(body.id || "");
+  if (!UUID_RE.test(id)) return json({ error: "ゲームIDが正しくありません。" }, 400);
+  const existing = await gameDb.prepare(
+    "SELECT * FROM game_studio_games WHERE id=? AND owner_id=? LIMIT 1"
+  ).bind(id, auth.userId).first();
+  if (!existing) return json({ error: "作品が見つからないか、編集権限がありません。" }, 404);
+
+  const html = typeof body.html_content === "string" ? body.html_content : "";
+  const sharedJs = typeof body.shared_js_content === "string" ? body.shared_js_content : "";
+  const extraJs = typeof body.extra_js_content === "string" ? body.extra_js_content : "";
+  if (!html.trim()) return json({ error: "HTMLソースが空です。" }, 400);
+  if (html.length > 1_000_000 || sharedJs.length > SOURCE_LIMIT || extraJs.length > SOURCE_LIMIT) {
+    return json({ error: "ゲームソースが上限を超えています。" }, 413);
+  }
+
+  const now = new Date().toISOString();
+  const row = { ...existing, html_content: html, shared_js_content: sharedJs, extra_js_content: extraJs, updated_at: now };
+  await writeGameToD1(gameDb, storeDb, row);
+  let compatibilityMirrorPending = false;
+  try {
+    await mirrorSupabaseCompatibility(auth.token, "update", {
+      html_content: html,
+      shared_js_content: sharedJs,
+      extra_js_content: extraJs,
+      updated_at: now,
+      id
+    }, auth.userId);
+  } catch (error) {
+    compatibilityMirrorPending = true;
+    console.error("KURO Studio Supabase compatibility mirror pending", error?.message || error);
+  }
+  return json({ data: { id, updated_at: now }, source: "cloudflare-d1", compatibilityMirrorPending });
+}
+
+async function handleDelete(body, auth, env) {
+  const gameDb = env?.KURO_GAME_DATA_DB;
+  const storeDb = env?.KURO_STORE_DB;
+  if (!gameDb || !storeDb) return json({ error: "Cloudflare D1に接続できません。" }, 503);
+  const id = String(body.id || "");
+  if (!UUID_RE.test(id)) return json({ error: "ゲームIDが正しくありません。" }, 400);
+  const existing = await gameDb.prepare(
+    "SELECT id FROM game_studio_games WHERE id=? AND owner_id=? LIMIT 1"
+  ).bind(id, auth.userId).first();
+  if (!existing) return json({ error: "作品が見つからないか、編集権限がありません。" }, 404);
+
+  await gameDb.prepare("DELETE FROM game_studio_games WHERE id=? AND owner_id=?").bind(id, auth.userId).run();
+  await storeDb.prepare("DELETE FROM game_studio_games WHERE id=? AND owner_id=?").bind(id, auth.userId).run();
+  let compatibilityMirrorPending = false;
+  try {
+    await mirrorSupabaseCompatibility(auth.token, "delete", id, auth.userId);
+  } catch (error) {
+    compatibilityMirrorPending = true;
+    console.error("KURO Studio Supabase compatibility delete pending", error?.message || error);
+  }
+  return json({ data: { id }, source: "cloudflare-d1", compatibilityMirrorPending });
+}
+
+export async function handleKuroD1Studio(request, env) {
+  if (request.method === "OPTIONS") return new Response(null, { status: 204 });
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  const declaredLength = Number(request.headers.get("content-length") || 0);
+  if (Number.isFinite(declaredLength) && declaredLength > 3_600_000) {
+    return json({ error: "ゲームソースが大きすぎます。" }, 413);
+  }
+
+  let body;
+  try {
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > 3_600_000) return json({ error: "ゲームソースが大きすぎます。" }, 413);
+    body = raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return json({ error: "リクエスト形式が正しくありません。" }, 400);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "リクエスト形式が正しくありません。" }, 400);
+
+  try {
+    const auth = await authorizeStudio(request, env);
+    if (auth.response) return auth.response;
+    const gameDb = env?.KURO_GAME_DATA_DB;
+    if (!gameDb) return json({ error: "Cloudflare D1に接続できません。" }, 503);
+    const action = String(body.action || "");
+
+    if (action === "list") {
+      const result = await gameDb.prepare(
+        "SELECT id,slug,title,description,category,icon,status,updated_at FROM game_studio_games WHERE owner_id=? ORDER BY updated_at DESC LIMIT 100"
+      ).bind(auth.userId).all();
+      return json({ data: result?.results || [], source: "cloudflare-d1" });
+    }
+
+    if (action === "get") {
+      const id = String(body.id || "");
+      if (!UUID_RE.test(id)) return json({ error: "ゲームIDが正しくありません。" }, 400);
+      const row = await gameDb.prepare(
+        "SELECT * FROM game_studio_games WHERE id=? AND owner_id=? LIMIT 1"
+      ).bind(id, auth.userId).first();
+      if (!row) return json({ error: "作品が見つからないか、編集権限がありません。" }, 404);
+      return json({ data: studioView(row), source: "cloudflare-d1" });
+    }
+
+    if (action === "publish") return await handlePublish(body, auth, env);
+    if (action === "save") return await handleSave(body, auth, env);
+    if (action === "delete") return await handleDelete(body, auth, env);
+    return json({ error: "Studio操作が正しくありません。" }, 400);
+  } catch (error) {
+    console.error("KURO D1 Studio endpoint failed", error?.message || error);
+    return json({ error: "Studioデータを処理できませんでした。" }, 503);
+  }
+}
