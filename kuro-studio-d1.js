@@ -63,9 +63,13 @@ async function authorizeStudio(request, env) {
   }
 
   // Enforce the same risk/automation check used by the Studio entry page.
+  const gateHeaders = new Headers(request.headers);
+  gateHeaders.delete("content-length");
+  gateHeaders.delete("content-encoding");
+  gateHeaders.set("content-type", "application/json");
   const gateRequest = new Request(request.url, {
     method: "POST",
-    headers: request.headers,
+    headers: gateHeaders,
     body: JSON.stringify({ action: "check", tool: "game-studio" })
   });
   const gateResponse = await handleKuroD1SecurityGate(gateRequest, env);
