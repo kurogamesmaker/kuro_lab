@@ -350,7 +350,7 @@ const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([
   // Real-time game activity now writes directly through the authenticated
   // Worker endpoint; do not replay older Postgres presence events over D1.
   // Portal telemetry and the shared account activity timeline now write directly to ADMIN D1.
-  "usage_events", "user_last_activity",
+  "usage_events", "user_last_activity", "feature_flags",
   "game_activity_presence",
   // Seven's, Daifugo's, and Werewolf's private game state is written by
   // authenticated D1 engines; never replay older PostgreSQL mirror events.
