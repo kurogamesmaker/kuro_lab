@@ -74,11 +74,11 @@ test("Manual Daifugo room creation and code joining both enter the shared lobby"
 });
 
 
-test("Daifugo and Werewolf win-count leaderboard reads prefer Cloudflare D1", () => {
-  assert.match(edge, /D1_WIN_COUNT_RANKING_GAME_IDS/);
-  assert.match(edge, /api\/kuro-d1\/leaderboard/);
-  assert.match(edge, /d1Response\.ok && d1Payload && Array\.isArray\(d1Payload\.scores\)/);
-  assert.match(edge, /\.\.\.d1Payload, source: "cloudflare-d1"/);
+test("Daifugo and Werewolf win-count leaderboard reads use Cloudflare D1", () => {
+  // The legacy Edge Function remains a compatibility bridge for D1 settings;
+  // leaderboard aggregation is now read from the Cloudflare Worker.
+  assert.match(edge, /api\/kuro-d1\/game-settings/);
+  assert.doesNotMatch(edge, /D1_WIN_COUNT_RANKING_GAME_IDS/);
   assert.match(worker, /KURO_RANKING_WEREWOLF_ID/);
   assert.match(worker, /isWinCountRanking \? "wins"/);
   assert.match(sync, /"kuro_game_user_stats": \[\s*"GAME_DATA"\s*\]/);
