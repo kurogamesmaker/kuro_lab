@@ -125,17 +125,21 @@ async function mirrorSupabaseCompatibility(token, action, rowOrId, ownerId) {
   if (action === "delete") {
     method = "DELETE";
     url += "?id=eq." + encodeURIComponent(rowOrId) + "&owner_id=eq." + encodeURIComponent(ownerId);
-  } else if (action === "insert") {
-    method = "POST";
-    url += "?on_conflict=id";
-    headers.prefer = "resolution=merge-duplicates,return=minimal";
-    const pgRow = { ...rowOrId };
-    pgRow.categories = parseArray(pgRow.categories);
-    pgRow.search_aliases = parseArray(pgRow.search_aliases);
-    pgRow.search_only = Number(pgRow.search_only || 0) === 1;
-    rowOrId = pgRow;
   } else {
-    url += "?id=eq." + encodeURIComponent(rowOrId.id) + "&owner_id=eq." + encodeURIComponent(ownerId);
+    if (action === "insert") {
+      method = "POST";
+      url += "?on_conflict=id";
+      headers.prefer = "resolution=merge-duplicates,return=minimal";
+    } else {
+      url += "?id=eq." + encodeURIComponent(rowOrId.id) + "&owner_id=eq." + encodeURIComponent(ownerId);
+    }
+    if (rowOrId && typeof rowOrId === "object") {
+      const pgRow = { ...rowOrId };
+      if (Object.prototype.hasOwnProperty.call(pgRow, "categories")) pgRow.categories = parseArray(pgRow.categories);
+      if (Object.prototype.hasOwnProperty.call(pgRow, "search_aliases")) pgRow.search_aliases = parseArray(pgRow.search_aliases);
+      if (Object.prototype.hasOwnProperty.call(pgRow, "search_only")) pgRow.search_only = Number(pgRow.search_only || 0) === 1;
+      rowOrId = pgRow;
+    }
   }
 
   const response = await fetch(url, {
