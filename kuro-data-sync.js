@@ -372,13 +372,15 @@ const D1_AUTHORITATIVE_TARGETS = Object.freeze({
   "sns_user_reports": new Set(["ADMIN"]),
   "admin_messages": new Set(["ADMIN"]),
   "account_suspension_appeals": new Set(["ADMIN"]),
-  "account_suspension_appeal_messages": new Set(["ADMIN"])
+  "account_suspension_appeal_messages": new Set(["ADMIN"]),
+  "kurogames_home_banners": new Set(["BACKEND"])
 });
 
 const D1_AUTHORITATIVE_TABLES = new Set([
   "kuro_coin_balances", "kuro_coin_game_rewards", "kuro_coin_ledger",
   "kuro_level_coin_reward_claims", "kuro_level_coin_rewards", "kuro_level_game_rewards",
   "kuro_level_ledger", "kuro_level_system_settings", "kuro_level_thresholds", "kuro_level_users",
+  "kuro_store_items", "kuro_store_design_drafts", "kuro_store_studio_members",
   "kuro_store_equipped_items", "kuro_store_user_inventory", "kuro_store_transactions",
   // SNS post data is now written only by the Cloudflare D1 API. Acknowledge but
   // never replay legacy Postgres outbox rows over the authoritative D1 records.
@@ -405,6 +407,9 @@ async function ensureEconomySchema(db) {
     "CREATE UNIQUE INDEX IF NOT EXISTS kuro_coin_ledger_game_award_uq ON kuro_coin_ledger(user_id, source_game_id, source_submission_id) WHERE transaction_type='game_win_reward' AND source_game_id IS NOT NULL AND source_submission_id IS NOT NULL",
     "CREATE UNIQUE INDEX IF NOT EXISTS kuro_level_ledger_submission_uq ON kuro_level_ledger(user_id, source_game_id, source_mode, source_submission_id) WHERE source_submission_id IS NOT NULL",
     "CREATE UNIQUE INDEX IF NOT EXISTS kuro_level_coin_claim_user_level_uq ON kuro_level_coin_reward_claims(user_id, level)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS kuro_store_item_key_uq ON kuro_store_items(item_key)",
+    "CREATE INDEX IF NOT EXISTS kuro_store_drafts_owner_updated_idx ON kuro_store_design_drafts(created_by, updated_at DESC)",
+    "CREATE INDEX IF NOT EXISTS kuro_store_studio_member_active_idx ON kuro_store_studio_members(is_active, role)",
     "CREATE UNIQUE INDEX IF NOT EXISTS kuro_store_inventory_user_item_uq ON kuro_store_user_inventory(user_id, item_id)",
     "CREATE UNIQUE INDEX IF NOT EXISTS kuro_store_transaction_request_uq ON kuro_store_transactions(user_id, request_id) WHERE request_id IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS kuro_notifications_recipient_created_idx ON notifications(recipient_id, created_at DESC)",
