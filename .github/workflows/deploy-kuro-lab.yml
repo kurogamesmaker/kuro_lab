@@ -33,8 +33,24 @@ jobs:
       # wrangler.jsonc bundles the repository root as Worker static assets.
       # Therefore HTML/CSS/JS changes must deploy too, not only worker.js changes.
       # PC game launcher and layout fixes are part of the production static asset bundle.
+      - name: Test D1 game activity aggregation
+        run: node --test tests/game-activity-d1.test.mjs
+
       - name: Deploy to Cloudflare
         run: npx --yes wrangler@4 deploy --config wrangler.jsonc
+
+      - name: Smoke-test Cloudflare game activity API
+        run: |
+          status="$(curl -sS -o /tmp/kuro-game-activity.json -w '%{http_code}' \
+            -X POST 'https://kurolab.cc.cd/api/kuro-d1/game-activity' \
+            -H 'Content-Type: application/json' \
+            --data '{"action":"summary"}')"
+          if [ "$status" != "200" ]; then
+            cat /tmp/kuro-game-activity.json
+            echo "Game activity API returned HTTP $status"
+            exit 1
+          fi
+          node -e "const fs=require('node:fs');const data=JSON.parse(fs.readFileSync('/tmp/kuro-game-activity.json','utf8'));if(!Array.isArray(data.games)||!data.totals||typeof data.totals.humanPlayers!=='number')process.exit(1);console.log('Cloudflare game activity API OK:',data.games.length,'published games')"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
