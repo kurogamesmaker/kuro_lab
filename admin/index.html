@@ -2262,9 +2262,8 @@ async function loadOpsIpBans(){
  const status=$("#opsIpBansStatus"),list=$("#opsIpBanList"),logs=$("#opsIpBanLogs");
  status.textContent="読み込み中…";list.innerHTML='<div class="empty">読み込み中…</div>';logs.innerHTML='<div class="empty">読み込み中…</div>';
  try{
-  const [banResult,logResult]=await Promise.all([db.rpc("kuro_ip_ban_admin_list"),db.rpc("kuro_ip_ban_admin_logs",{p_limit:100})]);
-  if(banResult.error)throw banResult.error;if(logResult.error)throw logResult.error;
-  const bans=Array.isArray(banResult.data)?banResult.data:[],history=Array.isArray(logResult.data)?logResult.data:[],now=Date.now();
+  const data=await opsInvoke({action:"list_ip_bans"});
+  const bans=Array.isArray(data.bans)?data.bans:[],history=Array.isArray(data.logs)?data.logs:[],now=Date.now();
   const current=bans.filter(x=>!x.revoked_at&&(!x.expires_at||Date.parse(x.expires_at)>now));
   $("#opsIpBansActiveCount").textContent=current.length.toLocaleString("ja-JP");
   $("#opsIpBansHistoryCount").textContent=bans.length.toLocaleString("ja-JP");
@@ -2295,8 +2294,8 @@ async function createOpsIpBan(event){
  if(!confirm((scope==="all"?"このネットワークからサイト全体へのアクセスを制限します。":"このネットワークからの書き込み・対戦などの操作を制限します。")+"\n対象："+network+"\n理由："+reason+"\n続行しますか？"))return;
  button.disabled=true;status.textContent="登録中…";
  try{
-  const {error}=await db.rpc("kuro_ip_ban_admin_create",{p_network:network,p_scope:scope,p_reason:reason,p_starts_at:startsAt.toISOString(),p_expires_at:expiresAt?expiresAt.toISOString():null});
-  if(error)throw error;$("#opsIpBanForm").reset();setOpsIpBanDefaultStart();status.textContent="IP BANを登録しました。";await loadOpsIpBans();
+  await opsInvoke({action:"create_ip_ban",network,scope,reason,starts_at:startsAt.toISOString(),expires_at:expiresAt?expiresAt.toISOString():null});
+  $("#opsIpBanForm").reset();setOpsIpBanDefaultStart();status.textContent="IP BANを登録しました。";await loadOpsIpBans();
  }catch(error){status.textContent="登録できませんでした："+(error.message||String(error));}
  finally{button.disabled=false;}
 }
@@ -2307,7 +2306,7 @@ function setOpsIpBanDefaultStart(){
 async function revokeOpsIpBan(id,button){
  if(!confirm("このIP BANを解除しますか？"))return;
  button.disabled=true;
- try{const {error}=await db.rpc("kuro_ip_ban_admin_revoke",{p_id:id});if(error)throw error;await loadOpsIpBans();}
+ try{await opsInvoke({action:"revoke_ip_ban",id});await loadOpsIpBans();}
  catch(error){alert("BANを解除できませんでした："+(error.message||String(error)));button.disabled=false;}
 }
 async function loadSuspensionAppeals(){
