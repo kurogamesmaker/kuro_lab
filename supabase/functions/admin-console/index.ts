@@ -1167,22 +1167,8 @@ Deno.serve(async (req: Request) => {
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(targetUserId)) {
         return reply({ error: "Invalid user ID" }, 400, origin);
       }
-      try {
-        const result = await callD1AdminActivity(req, { action: "user-errors", userId: targetUserId });
-        return reply({ logs: Array.isArray(result.logs) ? result.logs : [], source: "cloudflare-d1" }, 200, origin);
-      } catch (activityError) {
-        console.warn("[admin-console] Cloudflare user error-log read failed; using legacy Supabase read", safeError(activityError));
-        const since = new Date(Date.now() - 30 * 86400000).toISOString();
-        const { data, error } = await admin.from("usage_events")
-          .select("created_at,event_name,page_key,widget_key,service_key,status_code,error_code")
-          .eq("user_id", targetUserId)
-          .in("event_name", ["api_error", "client_error"])
-          .gte("created_at", since)
-          .order("created_at", { ascending: false })
-          .limit(100);
-        if (error) throw error;
-        return reply({ logs: data || [], source: "supabase-fallback" }, 200, origin);
-      }
+      const result = await callD1AdminActivity(req, { action: "user-errors", userId: targetUserId });
+      return reply({ logs: Array.isArray(result.logs) ? result.logs : [], source: "cloudflare-d1" }, 200, origin);
     }
 
     if (action === "list_audit") {
@@ -1887,21 +1873,10 @@ Deno.serve(async (req: Request) => {
       if (suspensionsResult.error) throw suspensionsResult.error;
 
       let activityRows: Array<{user_id:string;last_activity_at:string;last_page_key:string|null;activity_source:string}> = [];
-      let activitySource = "cloudflare-d1";
+      const activitySource = "cloudflare-d1";
       if (ids.length) {
-        try {
-          const activityData = await callD1AdminActivity(req, { action: "users", userIds: ids });
-          activityRows = Array.isArray(activityData.activities) ? activityData.activities : [];
-        } catch (activityError) {
-          // Temporary compatibility fallback while the D1 mirror and auth path complete cutover.
-          console.warn("[admin-console] Cloudflare activity read failed; using legacy Supabase read", safeError(activityError));
-          const fallback = await admin.from("user_last_activity")
-            .select("user_id,last_activity_at,last_page_key,activity_source")
-            .in("user_id", ids);
-          if (fallback.error) throw fallback.error;
-          activityRows = fallback.data || [];
-          activitySource = "supabase-fallback";
-        }
+        const activityData = await callD1AdminActivity(req, { action: "users", userIds: ids });
+        activityRows = Array.isArray(activityData.activities) ? activityData.activities : [];
       }
 
       const profiles = new Map((profilesResult.data || []).map((p) => [p.id, p]));
