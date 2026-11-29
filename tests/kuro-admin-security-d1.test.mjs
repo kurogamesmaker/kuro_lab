@@ -1,3 +1,4 @@
+import { parseKuroIpNetwork, isKuroIpInNetwork, findKuroIpBan } from "../kuro-ip-utils.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleKuroD1AdminActivity, handleKuroD1AdminCheck, handleKuroD1SecurityGate } from "../kuro-security-d1.js";
@@ -51,6 +52,9 @@ function fakeDb({ admin = true, activityRows = [], errorRows = [], auditRows = [
           return makeStatement(values);
         }
       };
+    },
+    async batch(statements) {
+      return Promise.all(statements.map(statement => statement.run()));
     }
   };
 }
@@ -410,5 +414,104 @@ test("Admin D1 queue readers reject invalid and oversized user suspension reques
       userIds: Array.from({length: 501}, () => USER_ID)
     }), { KURO_ADMIN_DB: fakeDb() });
     assert.equal(oversized.status, 400);
+  });
+});
+
+
+test("IP address and CIDR matching handles IPv4, IPv6 and PostgreSQL-style network validation", () => {
+  assert.equal(parseKuroIpNetwork("192.0.2.0/24").prefix, 24);
+  assert.equal(isKuroIpInNetwork("192.0.2.123", "192.0.2.0/24"), true);
+  assert.equal(isKuroIpInNetwork("192.0.3.1", "192.0.2.0/24"), false);
+  assert.equal(isKuroIpInNetwork("2001:db8::1234", "2001:db8::/32"), true);
+  assert.equal(isKuroIpInNetwork("2001:db9::1", "2001:db8::/32"), false);
+  assert.equal(isKuroIpInNetwork("::ffff:192.0.2.1", "0.0.0.0/0"), false);
+  assert.equal(parseKuroIpNetwork("192.0.2.1/24"), null);
+  assert.equal(parseKuroIpNetwork("2001:db8::/129"), null);
+});
+
+test("IP BAN matching preserves all-scope and longest-prefix precedence and expiry", () => {
+  const base = {
+    starts_at: "2026-11-28T00:00:00.000Z",
+    created_at: "2026-11-28T00:00:00.000Z",
+    revoked_at: null
+  };
+  const bans = [
+    { ...base, id: "write", network: "192.0.2.0/24", scope: "write", expires_at: null },
+    { ...base, id: "all-broad", network: "192.0.0.0/16", scope: "all", expires_at: null },
+    { ...base, id: "expired", network: "192.0.2.0/24", scope: "all", expires_at: "2026-11-28T23:59:59.000Z" }
+  ];
+  assert.equal(findKuroIpBan("192.0.2.8", bans, Date.parse("2026-11-29T00:00:00.000Z")).id, "all-broad");
+  const writeOnly = bans.filter(row => row.id === "write");
+  assert.equal(findKuroIpBan("192.0.2.8", writeOnly, Date.parse("2026-11-29T00:00:00.000Z")).id, "write");
+  assert.equal(findKuroIpBan("198.51.100.1", bans, Date.parse("2026-11-29T00:00:00.000Z")), null);
+});
+
+test("D1 IP BAN create, list and revoke use verified administrator identity and atomic audit writes", async () => {
+  await withAuthFetch(async () => {
+    const writes = [];
+    const db = fakeDb({
+      writes,
+      queryAll: async sql => /FROM kuro_ip_bans/i.test(sql)
+        ? [{ id:"dddddddd-dddd-4ddd-8ddd-dddddddddddd", network:"203.0.113.0/24", scope:"write",
+             reason:"test", starts_at:"2026-11-29T00:00:00.000Z", expires_at:null, created_at:"2026-11-29T00:00:00.000Z",
+             created_by:USER_ID, revoked_at:null, revoked_by:null }]
+        : /FROM kuro_ip_ban_logs/i.test(sql)
+          ? [{ id:1, ban_id:"dddddddd-dddd-4ddd-8ddd-dddddddddddd", network:"203.0.113.0/24",
+               scope:"write", reason:"test", action:"created", actor_user_id:USER_ID, created_at:"2026-11-29T00:00:00.000Z" }]
+          : []
+    });
+    const created = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "ip-ban-create", {
+      network:"203.0.113.0/24", scope:"write", reason:"test",
+      starts_at:"2026-11-29T00:00:00.000Z", expires_at:null
+    }), { KURO_ADMIN_DB:db });
+    const createdData = await created.json();
+    assert.equal(created.status, 200);
+    assert.equal(createdData.source, "cloudflare-d1");
+    assert.equal(createdData.ban.created_by, USER_ID);
+    assert.equal(writes.length, 3);
+    assert.match(writes[0].sql, /INSERT INTO kuro_ip_bans/);
+    assert.equal(writes[1].values[4], "created");
+    assert.equal(writes[2].values[2], "moderation.ip_ban.create");
+
+    const listed = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "ip-ban-list"), {
+      KURO_ADMIN_DB:db
+    });
+    assert.equal((await listed.json()).bans.length, 1);
+
+    const revokeDb = fakeDb({
+      writes,
+      first: async sql => /FROM kuro_ip_bans/i.test(sql)
+        ? { id:"dddddddd-dddd-4ddd-8ddd-dddddddddddd", network:"203.0.113.0/24", scope:"write",
+            reason:"test", starts_at:"2026-11-29T00:00:00.000Z", expires_at:null,
+            created_at:"2026-11-29T00:00:00.000Z", created_by:USER_ID, revoked_at:null, revoked_by:null }
+        : null
+    });
+    const revoked = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "ip-ban-revoke", {
+      id:"dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    }), { KURO_ADMIN_DB:revokeDb });
+    const revokedData = await revoked.json();
+    assert.equal(revoked.status, 200);
+    assert.equal(revokedData.revoked, true);
+    assert.match(writes.at(-3).sql, /UPDATE kuro_ip_bans/);
+    assert.match(writes.at(-2).sql, /INSERT INTO kuro_ip_ban_logs/);
+    assert.match(writes.at(-1).sql, /moderation\.ip_ban\.revoke/);
+  });
+});
+
+test("D1 IP BAN create rejects malformed, broad and invalid-period networks", async () => {
+  await withAuthFetch(async () => {
+    const invalid = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "ip-ban-create", {
+      network:"203.0.113.1/24", scope:"all", reason:"test", starts_at:"2026-11-29T00:00:00.000Z"
+    }), { KURO_ADMIN_DB:fakeDb() });
+    assert.equal(invalid.status, 400);
+    const broad = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "ip-ban-create", {
+      network:"10.0.0.0/7", scope:"all", reason:"test", starts_at:"2026-11-29T00:00:00.000Z"
+    }), { KURO_ADMIN_DB:fakeDb() });
+    assert.equal(broad.status, 400);
+    const invalidPeriod = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "ip-ban-create", {
+      network:"203.0.113.0/24", scope:"all", reason:"test",
+      starts_at:"2026-11-29T00:00:00.000Z", expires_at:"2026-11-28T00:00:00.000Z"
+    }), { KURO_ADMIN_DB:fakeDb() });
+    assert.equal(invalidPeriod.status, 400);
   });
 });
