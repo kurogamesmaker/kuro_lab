@@ -17,15 +17,15 @@ function tokenFor(userId = USER_ID) {
   }) + ".test-signature";
 }
 
-function fakeDb({ admin = true, activityRows = [], errorRows = [], auditRows = [], writes = [] } = {}) {
+function fakeDb({ admin = true, activityRows = [], errorRows = [], auditRows = [], first = null, writes = [] } = {}) {
   return {
     prepare(sql) {
       return {
         bind(...values) {
           return {
-            first: async () => /FROM admin_users/i.test(sql)
+            first: async () => first ? first(sql, values) : (/FROM admin_users/i.test(sql)
               ? (admin ? { user_id: USER_ID, role: "admin" } : null)
-              : null,
+              : null),
             all: async () => {
               if (/FROM user_last_activity/i.test(sql)) return { results: activityRows };
               if (/FROM usage_events/i.test(sql)) return { results: errorRows };
