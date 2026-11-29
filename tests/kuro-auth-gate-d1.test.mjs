@@ -92,9 +92,9 @@ test("issue requires a recognized origin and Cloudflare connection IP",async()=>
 
 test("username-auth Edge Function consumes the D1 proof before using Supabase Auth",()=>{
   const source=fs.readFileSync(new URL("../supabase/functions/username-auth/index.ts",import.meta.url),"utf8");
-  assert.match(source,/api\\/kuro-auth\\/gate/);
-  assert.match(source,/operation:\\s*"consume"/);
-  assert.match(source,/gateToken/);
+  assert.ok(source.includes("https://kurolab.cc.cd/api/kuro-auth/gate"));
+  assert.ok(source.includes('operation: "consume"'));
+  assert.ok(source.includes("gateToken"));
   const registerLogin=source.slice(source.indexOf('if (action !== "register"'));
   assert.doesNotMatch(registerLogin,/kuro_username_auth_rate_limit/);
 });
