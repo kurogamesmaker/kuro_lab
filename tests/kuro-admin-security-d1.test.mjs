@@ -319,3 +319,96 @@ test("D1 feature flag save rejects malformed keys and rollout percentages", asyn
     assert.equal(invalid.status, 400);
   });
 });
+
+
+test("Admin moderation, notifications and suspension queues read from D1", async () => {
+  await withAuthFetch(async () => {
+    const reportId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const messageId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    const appealId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    const suspensionId = "99999999-9999-4999-8999-999999999999";
+    const reportRow = {
+      id: reportId, reporter_id: USER_ID, target_user_id: OTHER_ID, target_username: "target",
+      reason: "spam", details: "test", status: "open", admin_note: null, reviewed_by: null,
+      reviewed_at: null, created_at: "2026-11-29T00:00:00.000Z"
+    };
+    const messageRow = {
+      id: messageId, title: "Notice", body: "Body", href: null, audience: "user",
+      recipient_id: OTHER_ID, published: 1, created_at: "2026-11-29T00:00:00.000Z",
+      service_scope: "sns", portal_announcement_id: null
+    };
+    const appealRow = {
+      id: appealId, user_id: USER_ID, suspension_id: suspensionId, subject: "Review",
+      status: "open", created_at: "2026-11-29T00:00:00.000Z", updated_at: "2026-11-29T00:01:00.000Z"
+    };
+    const activeSuspension = {
+      id: suspensionId, user_id: USER_ID, starts_at: "2026-11-28T00:00:00.000Z",
+      ends_at: "2026-12-01T00:00:00.000Z", reason: "test"
+    };
+    const db = fakeDb({
+      queryAll: async (sql) => {
+        if (/FROM sns_user_reports/i.test(sql)) return [reportRow];
+        if (/FROM admin_messages/i.test(sql)) return [messageRow];
+        if (/FROM admin_message_reads/i.test(sql)) return [{ message_id: messageId, read_count: 3 }];
+        if (/FROM account_suspension_appeals/i.test(sql)) return [appealRow];
+        if (/FROM account_suspension_appeal_messages/i.test(sql)) return [{
+          id: "11111111-1111-4111-8111-111111111111", appeal_id: appealId, sender_id: USER_ID,
+          sender_role: "admin", message: "We are reviewing.", created_at: "2026-11-29T00:02:00.000Z"
+        }];
+        if (/FROM account_suspensions/i.test(sql)) return [activeSuspension];
+        if (/FROM profiles/i.test(sql)) return [
+          { id: USER_ID, username: "reporter", display_name: "Reporter" },
+          { id: OTHER_ID, username: "target", display_name: "Target" }
+        ];
+        return [];
+      }
+    });
+
+    const reportsResponse = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "admin-list-reports", {
+      status: "open", limit: 25
+    }), { KURO_ADMIN_DB: db });
+    const reports = await reportsResponse.json();
+    assert.equal(reportsResponse.status, 200);
+    assert.equal(reports.source, "cloudflare-d1");
+    assert.equal(reports.reports[0].reporter.username, "reporter");
+    assert.equal(reports.reports[0].target.username, "target");
+
+    const messagesResponse = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "admin-list-messages", {
+      serviceScope: "sns", limit: 25
+    }), { KURO_ADMIN_DB: db });
+    const messages = await messagesResponse.json();
+    assert.equal(messagesResponse.status, 200);
+    assert.equal(messages.messages[0].published, true);
+    assert.equal(messages.messages[0].read_count, 3);
+    assert.equal(messages.messages[0].recipient.username, "target");
+
+    const appealsResponse = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "admin-list-appeals"), {
+      KURO_ADMIN_DB: db
+    });
+    const appeals = await appealsResponse.json();
+    assert.equal(appealsResponse.status, 200);
+    assert.equal(appeals.appeals[0].profile.username, "reporter");
+    assert.equal(appeals.appeals[0].suspension.id, suspensionId);
+    assert.equal(appeals.appeals[0].messages.length, 1);
+
+    const suspensionsResponse = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "user-suspensions", {
+      userIds: [USER_ID, OTHER_ID]
+    }), { KURO_ADMIN_DB: db });
+    const suspensions = await suspensionsResponse.json();
+    assert.equal(suspensionsResponse.status, 200);
+    assert.equal(suspensions.suspensions[0].user_id, USER_ID);
+  });
+});
+
+test("Admin D1 queue readers reject invalid and oversized user suspension requests", async () => {
+  await withAuthFetch(async () => {
+    const invalid = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "user-suspensions", {
+      userIds: ["not-a-uuid"]
+    }), { KURO_ADMIN_DB: fakeDb() });
+    assert.equal(invalid.status, 400);
+    const oversized = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "user-suspensions", {
+      userIds: Array.from({length: 501}, () => USER_ID)
+    }), { KURO_ADMIN_DB: fakeDb() });
+    assert.equal(oversized.status, 400);
+  });
+});
