@@ -1,5 +1,6 @@
 const ALLOWED_ORIGINS = new Set(["https://kurolab.cc.cd","https://www.kurolab.cc.cd","https://admin.kurolab.cc.cd"]);
 const USERNAME_PATTERN = /^[A-Za-z0-9_]{3,24}$/;
+const EMAIL_PATTERN = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/;
 const AUTH_ACTIONS = new Set(["login","register"]);
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 8;
@@ -50,15 +51,18 @@ export async function handleKuroAuthGate(request,env) {
   const body=bodyResult.value;
   const operation=String(body.operation||"");
   const authAction=String(body.authAction||"");
-  const username=String(body.username||"").trim();
-  if(!AUTH_ACTIONS.has(authAction)||!USERNAME_PATTERN.test(username)) {
+  const identity=String(body.identity||body.username||"").trim();
+  const normalizedIdentity=identity.toLowerCase();
+  const validUsername=USERNAME_PATTERN.test(identity);
+  const validEmail=EMAIL_PATTERN.test(identity)&&identity.length<=254;
+  if(!AUTH_ACTIONS.has(authAction)||!(validUsername||(authAction==="login"&&validEmail))) {
     return json({success:false,error:"invalid_auth_gate_request"},400,origin);
   }
   const database=env?.KURO_BACKEND_DB;
   if(!database) return json({success:false,error:"auth_gate_unavailable"},503,origin);
 
   try {
-    const usernameHash=await sha256("kuro-auth-username:"+username.toLowerCase());
+    const usernameHash=await sha256("kuro-auth-username:"+normalizedIdentity);
     if(operation==="issue") {
       if(!ALLOWED_ORIGINS.has(origin)) return json({success:false,error:"origin_not_allowed"},403,origin);
       // CF-Connecting-IP is set by Cloudflare. Never trust client-supplied forwarding headers.
