@@ -98,3 +98,23 @@ test("username-auth Edge Function consumes the D1 proof before using Supabase Au
   const registerLogin=source.slice(source.indexOf('if (action !== "register"'));
   assert.doesNotMatch(registerLogin,/kuro_username_auth_rate_limit/);
 });
+
+test("email login identities pass the D1 rate-limit gate", async () => {
+  const db = fakeDb();
+  const email = "existing.user@example.com";
+  const issued = await handleKuroAuthGate(makeRequest({
+    operation: "issue", authAction: "login", identity: email
+  }), { KURO_BACKEND_DB: db });
+  assert.equal(issued.status, 200);
+  const payload = await issued.json();
+  assert.equal(payload.success, true);
+  assert.equal(db.tokens.size, 1);
+});
+
+test("malformed email identities are rejected by the D1 gate", async () => {
+  const db = fakeDb();
+  const issued = await handleKuroAuthGate(makeRequest({
+    operation: "issue", authAction: "login", identity: "not-an-email"
+  }), { KURO_BACKEND_DB: db });
+  assert.equal(issued.status, 400);
+});
