@@ -1399,7 +1399,7 @@ window.KURO_GAMES_SET_ACTIVITY("playing", "solo");
 - Presence TTLは75秒。summary更新時に期限切れ行を削除する。
 - 一時停止アカウントはADMIN D1の停止状態を確認し、heartbeatを拒否する。
 - D1の応答にはuserId・guestId・presenceKeyなどの個別識別子を含めない。
-- `user_last_activity` はポータル利用状況とも共有されるため、現時点では認証済みWorkerから既存Edge Functionの `track-last-activity` アクションを呼び出して更新する。
+- `user_last_activity` はADMIN D1へ直接書き込む。ゲームheartbeatは `games`、SNS画面は `sns`、通常ポータルは `portal` の activity_source を保持する。
 
 旧 `kurogames-activity` のsummary/heartbeatは新しい画面・ランチャーから呼び出さない。旧クライアント向け互換処理として残しているが、Presenceの正本はCloudflare D1である。
 
