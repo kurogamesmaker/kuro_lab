@@ -760,6 +760,7 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
     daifugoReadyReturnHandled=false;
     daifugoOnlineReadyBusy=false;
     setDaifugoOnlinePane(false,'ready');
+    $('onlineReadyRoomCode').textContent=(room.room&&room.room.room_code)||'------';
     $('onlineReadyStatus').textContent='対戦ルームに接続しました。準備状態を同期しています。';
     $('onlineReadyCountdown').textContent='';
     const players=room.getPlayers();
@@ -927,8 +928,8 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
     try{
       await prepareDaifugoOnline();
       const rules=daifugoOnlineRulesFromForm();
-      const room=await window.KuroGames.multiplayer.createRoom({maxPlayers:4});
-      await enterDaifugoOnlineLobby(room,rules);
+      const room=await window.KuroGames.multiplayer.createRoom({maxPlayers:2});
+      await enterDaifugoRandomReady(room,rules);
     }catch(error){
       setDaifugoOnlinePane(false);
       setDaifugoOnlineStatus(error&&error.message?error.message:'ルームを作成できませんでした。',true);
@@ -951,7 +952,7 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
     try{
       await prepareDaifugoOnline();
       const room=await window.KuroGames.multiplayer.joinRoom(code);
-      await enterDaifugoOnlineLobby(room,null);
+      await enterDaifugoRandomReady(room,null);
     }catch(error){
       setDaifugoOnlinePane(false);
       setDaifugoOnlineStatus(error&&error.message?error.message:'ルームに参加できませんでした。',true);
@@ -1044,6 +1045,16 @@ $('playBtn').addEventListener('click',()=>{
     void setDaifugoOnlineReady(!stateReady);
   });
   $('onlineReadyLeave').addEventListener('click',leaveDaifugoOnlineRoom);
+  $('onlineReadyCopyCode').addEventListener('click',async function(){
+    const code=$('onlineReadyRoomCode').textContent.trim();
+    try{
+      if(navigator.clipboard&&navigator.clipboard.writeText)await navigator.clipboard.writeText(code);
+      else window.prompt('ルームコードをコピーしてください',code);
+      $('onlineReadyStatus').textContent='ルームコード：'+code;
+    }catch(error){
+      $('onlineReadyStatus').textContent='ルームコード：'+code+'（手動でコピーしてください）';
+    }
+  });
   $('onlineJoinRoom').addEventListener('click',function(){joinDaifugoOnlineRoom($('onlineJoinCode').value);});
   $('onlineJoinCode').addEventListener('input',function(){this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6);});
   $('onlineJoinCode').addEventListener('keydown',function(event){if(event.key==='Enter')joinDaifugoOnlineRoom(this.value);});
