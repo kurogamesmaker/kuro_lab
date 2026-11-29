@@ -34,10 +34,16 @@ jobs:
       # Therefore HTML/CSS/JS changes must deploy too, not only worker.js changes.
       # PC game launcher and layout fixes are part of the production static asset bundle.
       - name: Check Cloudflare and Studio JavaScript syntax
-        run: node --check worker.js && node --check kuro-studio-d1.js && node --check game-studio/kurog-online.js && node --check game-studio/code-core-v4.js
+        run: node --check worker.js && node --check kuro-studio-d1.js && node --check scripts/sync-studio-projects-to-github.mjs && node --check game-studio/kurog-online.js && node --check game-studio/code-core-v4.js
 
       - name: Test D1 game activity aggregation
         run: node --test tests/game-activity-d1.test.mjs tests/kurog-online-room-routing.test.mjs tests/sevens-leaderboard-d1.test.mjs tests/sevens-game-d1.test.mjs tests/daifugo-game-d1.test.mjs tests/werewolf-game-d1.test.mjs tests/native-games-d1-routing.test.mjs tests/kuro-admin-security-d1.test.mjs tests/kuro-usage-events-d1.test.mjs tests/kurog-online-game-save-routing.test.mjs tests/kuro-game-settings-d1.test.mjs
+
+      - name: Apply Game Studio project storage schema
+        run: npx --yes wrangler@4 d1 execute kuro-game-data --remote --file=migrations/20261129_game_studio_projects.sql --yes
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
 
       - name: Deploy to Cloudflare
         run: npx --yes wrangler@4 deploy --config wrangler.jsonc
