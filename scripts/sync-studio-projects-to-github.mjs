@@ -120,4 +120,5 @@ for (const entry of ownerDirectories) {
   if (!remaining.length) await rm(directory, { recursive: false, force: true });
 }
 
+// Keep this job independent of the public, plaintext published-game archive.
 console.log("Encrypted KURO Game Studio project snapshots synchronized:", rows.length, "removed:", removed);
