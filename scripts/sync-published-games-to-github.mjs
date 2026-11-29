@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const ACCOUNT_ID = String(process.env.CLOUDFLARE_ACCOUNT_ID || "").trim();
@@ -6,6 +6,7 @@ const API_TOKEN = String(process.env.CLOUDFLARE_API_TOKEN || "").trim();
 const GAME_DATA_DATABASE_ID = "6fbc5d53-90b7-4961-af95-98a31bb11b6e";
 const OUTPUT_ROOT = path.join("game-source", "published");
 const MAX_FILE_BYTES = 1_200_000;
+const MAX_PUBLISHED_GAMES = 5_000;
 const API_BASE = "https://api.cloudflare.com/client/v4";
 
 if (!ACCOUNT_ID || !API_TOKEN) {
@@ -52,17 +53,29 @@ function safeText(value, field, gameId) {
   return value;
 }
 
-const catalog = await queryD1(
-  "SELECT id,slug,title,description,category,categories,icon,search_aliases," +
-    "tag_text,tag_style,tag_color,tag_text_color,published_at,updated_at " +
-    "FROM game_studio_games WHERE status='published' " +
-    "ORDER BY COALESCE(NULLIF(published_at,''),created_at) DESC LIMIT 250"
-);
-if (catalog.length === 0) {
-  throw new Error("Published-game catalog is empty; refusing to treat a possible outage as a valid sync.");
+// Read counts and the complete catalog before writing or pruning anything.
+// A partially fetched catalog must never cause valid GitHub backups to be deleted.
+const [allCountRows, publishedCountRows, catalog] = await Promise.all([
+  queryD1("SELECT COUNT(*) AS total FROM game_studio_games"),
+  queryD1("SELECT COUNT(*) AS total FROM game_studio_games WHERE status='published'"),
+  queryD1(
+    "SELECT id,slug,title,description,category,categories,icon,search_aliases," +
+      "tag_text,tag_style,tag_color,tag_text_color,published_at,updated_at " +
+      "FROM game_studio_games WHERE status='published' " +
+      "ORDER BY COALESCE(NULLIF(published_at,''),created_at) DESC LIMIT " + MAX_PUBLISHED_GAMES
+  )
+]);
+
+const allGameCount = Number(allCountRows[0]?.total);
+const publishedGameCount = Number(publishedCountRows[0]?.total);
+if (!Number.isSafeInteger(allGameCount) || allGameCount < 1 ||
+    !Number.isSafeInteger(publishedGameCount) || publishedGameCount < 0 ||
+    publishedGameCount > MAX_PUBLISHED_GAMES || catalog.length !== publishedGameCount) {
+  throw new Error("Game catalog is empty, incomplete, or exceeds the safe sync limit; refusing to prune GitHub backups.");
 }
 
 const seen = new Set();
+const activeDirectories = new Set();
 let synced = 0;
 
 for (const item of catalog) {
@@ -93,7 +106,8 @@ for (const item of catalog) {
   }
   const sharedJs = safeText(game.shared_js_content ?? "", "shared_js_content", id);
   const extraJs = safeText(game.extra_js_content ?? "", "extra_js_content", id);
-  const directory = path.join(OUTPUT_ROOT, slug + "--" + id);
+  const directoryName = slug + "--" + id;
+  const directory = path.join(OUTPUT_ROOT, directoryName);
   await mkdir(directory, { recursive: true });
 
   await Promise.all([
@@ -119,7 +133,28 @@ for (const item of catalog) {
       updated_at: item.updated_at || null
     }, null, 2) + "\n", "utf8")
   ]);
+  activeDirectories.add(directoryName);
   synced += 1;
 }
 
-console.log("Published game source snapshots synchronized from GAME DATA D1:", synced);
+// Remove only recognized published-game snapshot directories that are no longer
+// present in the verified D1 catalog. Draft-project backups live elsewhere.
+await mkdir(OUTPUT_ROOT, { recursive: true });
+let removed = 0;
+const existingDirectories = await readdir(OUTPUT_ROOT, { withFileTypes: true });
+for (const entry of existingDirectories) {
+  if (!entry.isDirectory() ||
+      !/^[a-z0-9][a-z0-9-]{0,47}--[0-9a-f-]{36}$/i.test(entry.name) ||
+      activeDirectories.has(entry.name)) {
+    continue;
+  }
+  await rm(path.join(OUTPUT_ROOT, entry.name), { recursive: true, force: true });
+  removed += 1;
+}
+
+console.log(
+  "Published game source snapshots synchronized from GAME DATA D1:",
+  synced,
+  "removed:",
+  removed
+);
