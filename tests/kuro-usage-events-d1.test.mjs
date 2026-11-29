@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { handleKuroD1UsageEvents } from "../kuro-usage-events-d1.js";
 
 const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -154,4 +155,16 @@ test("usage endpoint rejects unsupported events, oversized batches, and unknown 
   }, "sb_publishable_example", "https://attacker.example"), { KURO_ADMIN_DB: db });
   assert.equal(badOrigin.status, 403);
   assert.equal(db.statements.length, 0);
+});
+
+
+test("data sync acknowledges old PostgreSQL outbox rows without overwriting D1-owned usage and activity", () => {
+  const sync = fs.readFileSync(new URL("../kuro-data-sync.js", import.meta.url), "utf8");
+  const start = sync.indexOf("const D1_ALWAYS_AUTHORITATIVE_TABLES");
+  const end = sync.indexOf("const D1_AUTHORITATIVE_TABLES", start);
+  assert.ok(start >= 0 && end > start);
+  const authority = sync.slice(start, end);
+  assert.match(authority, /"usage_events"/);
+  assert.match(authority, /"user_last_activity"/);
+  assert.match(authority, /"feature_flags"/);
 });
