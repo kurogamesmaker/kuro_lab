@@ -2190,6 +2190,9 @@ async function handleKuroD1OnlineRoom(request, env) {
 
       if (action === "room_state_update") {
         if (gameId === werewolfGameId) return json({ error: "server_authoritative_game_state" }, 403);
+        if (gameId === daifugoGameId && room.status !== "waiting") {
+          return json({ error: "room_not_waiting" }, 409);
+        }
         if (!body.state || typeof body.state !== "object" || Array.isArray(body.state)) {
           return json({ error: "invalid_game_state" }, 400);
         }
