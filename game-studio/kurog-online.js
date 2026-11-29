@@ -43,6 +43,47 @@ function requestParentSession() {
   });
 }
 
+const D1_ROOM_ACTIONS = new Set([
+  "room_list", "room_create", "room_join", "room_disband", "room_leave",
+  "room_heartbeat", "room_send", "room_poll", "room_state_get", "room_state_update",
+  "world_join", "world_blocks_get", "world_blocks_save"
+]);
+
+async function tryInvokeD1RoomAction(action, params, gameId, accessToken, fetchImpl = fetch) {
+  if (!D1_ROOM_ACTIONS.has(action)) return { handled: false };
+
+  const body = JSON.stringify(Object.assign({ action: action, gameId: gameId }, params || {}));
+  let response;
+  try {
+    response = await fetchImpl("/api/kuro-d1/online-room", {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "Authorization": "Bearer " + accessToken
+      },
+      body
+    });
+  } catch (_) {
+    throw new Error("Cloudflare D1のルームサービスに接続できません。");
+  }
+
+  let data;
+  try { data = JSON.parse(await response.text()); }
+  catch (_) { throw new Error("Cloudflare D1から正しい応答を受け取れませんでした。"); }
+
+  if (!response.ok || data?.error) {
+    throw new Error(data?.error || "Cloudflare D1のルーム操作に失敗しました。");
+  }
+
+  // Specialized native games and old rooms can still use the existing Edge
+  // Function path. The Worker is the authority that decides when to fall back.
+  if (data?.useLegacy === true) return { handled: false };
+  return { handled: true, data };
+}
+
 async function invoke(action, params) {
   ensureReady();
   const session = await requestParentSession();
@@ -50,6 +91,8 @@ async function invoke(action, params) {
     try { window.parent.postMessage({ type: "kuro-online-login-required", gameId: gameId, action: action }, "*"); } catch (_) {}
     throw new Error("オンライン機能を利用するにはKUROアカウントへのログインが必要です。");
   }
+  const d1Result = await tryInvokeD1RoomAction(action, params, gameId, session.accessToken);
+  if (d1Result.handled) return d1Result.data;
   const path = "/functions/v1/" + FUNCTION_NAME;
   const headers = { "Content-Type": "application/json", "apikey": DEFAULT_KEY, "Authorization": "Bearer " + session.accessToken };
   const body = JSON.stringify(Object.assign({ action: action, gameId: gameId }, params || {}));
