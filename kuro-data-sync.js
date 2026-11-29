@@ -338,8 +338,8 @@ for (const tableName of SYNC_TABLES) {
 // Legacy favorites events are acknowledged without being copied to D1.
 const RETIRED_SYNC_TABLES = new Set(["portal_favorites"]);
 const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([
-  // Push endpoints, cloud saves, and generic multiplayer rooms are written through authenticated Cloudflare D1 APIs.
-  "push_subscriptions", "game_saves", "game_world_blocks",
+  // Push endpoints, cloud saves, Studio game publishing, and generic multiplayer rooms are written through authenticated Cloudflare D1 APIs.
+  "push_subscriptions", "game_saves", "game_world_blocks", "game_studio_games",
   "game_online_rooms", "game_online_room_members", "game_online_room_messages",
   // Direct and group chat are also D1-authoritative. The browser adapter routes every
   // chat-table operation to KURO_SNS_DB; never replay legacy Postgres mirror events
@@ -347,7 +347,7 @@ const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([
   "chat_conversations", "chat_messages", "chat_message_reads", "chat_message_hides",
   "group_conversations", "group_chat_members", "group_chat_messages",
   "group_chat_message_reads", "group_chat_mentions",
-  // Real-time game activity now writes directly through the authenticated
+  // Studio owns game content in GAME DATA D1; STORE receives a direct metadata mirror. Ignore legacy Postgres outbox events.\n  // Real-time game activity now writes directly through the authenticated
   // Worker endpoint; do not replay older Postgres presence events over D1.
   // Portal telemetry and the shared account activity timeline now write directly to ADMIN D1.
   "usage_events", "user_last_activity", "feature_flags",
