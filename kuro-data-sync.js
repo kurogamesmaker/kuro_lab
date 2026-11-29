@@ -347,7 +347,8 @@ const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([
   "chat_conversations", "chat_messages", "chat_message_reads", "chat_message_hides",
   "group_conversations", "group_chat_members", "group_chat_messages",
   "group_chat_message_reads", "group_chat_mentions",
-  // Studio owns game content in GAME DATA D1; STORE receives a direct metadata mirror. Ignore legacy Postgres outbox events.\n  // Real-time game activity now writes directly through the authenticated
+  // Studio game content and online feature settings are D1-authoritative; do not replay legacy Postgres mirror events.
+  // Real-time game activity now writes directly through the authenticated
   // Worker endpoint; do not replay older Postgres presence events over D1.
   // Portal telemetry and the shared account activity timeline now write directly to ADMIN D1.
   "usage_events", "user_last_activity", "feature_flags",
