@@ -152,7 +152,8 @@ if(requestedLocalProjectId&&publishDb){
    }
   }
  }catch(error){
-  if(!localCachedProject)window.__KURO_STUDIO_PROJECT_LOAD_ERROR__=error?.message||"クラウドプロジェクトを読み込めませんでした。";
+  if(localCachedProject)localProjectNeedsCloudSync=true;
+  else window.__KURO_STUDIO_PROJECT_LOAD_ERROR__=error?.message||"クラウドプロジェクトを読み込めませんでした。";
   console.warn("KURO Studio cloud project load failed",error?.message||error);
  }
 }
