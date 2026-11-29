@@ -2672,7 +2672,7 @@ async function handleKuroD1PublishedGames(request, env) {
   }
 }
 
-async function readPublishedGameSourceFromGitHub(slug, gameId) {
+async function readPublishedGameSourceFromGitHub(slug, gameId, expectedUpdatedAt) {
   const safeSlug = String(slug || "");
   if (!/^[a-z0-9][a-z0-9-]{0,47}$/i.test(safeSlug)) return null;
 
@@ -2706,7 +2706,8 @@ async function readPublishedGameSourceFromGitHub(slug, gameId) {
   try { metadata = JSON.parse(metadataText); } catch (_) { return null; }
   if (!metadata || metadata.schemaVersion !== 1 ||
       String(metadata.id || "") !== gameId ||
-      String(metadata.slug || "") !== safeSlug) {
+      String(metadata.slug || "") !== safeSlug ||
+      String(metadata.updated_at || "") !== String(expectedUpdatedAt || "")) {
     return null;
   }
 
@@ -2727,7 +2728,7 @@ async function handleKuroD1PublishedGame(request, env) {
 
   try {
     const game = await database.prepare(`
-      SELECT id, slug, title, description, icon, html_content, shared_js_content, extra_js_content
+      SELECT id, slug, title, description, icon, html_content, shared_js_content, extra_js_content, updated_at
       FROM game_studio_games
       WHERE id = ? AND status = 'published'
       LIMIT 1
@@ -2738,7 +2739,7 @@ async function handleKuroD1PublishedGame(request, env) {
     // GitHub is the primary published-code source. D1 content remains a
     // compatibility fallback until all deployed clients and source snapshots
     // have been verified against the GitHub archive.
-    const githubSource = await readPublishedGameSourceFromGitHub(game.slug, gameId);
+    const githubSource = await readPublishedGameSourceFromGitHub(game.slug, gameId, game.updated_at);
     const code = githubSource || {
       html_content: String(game.html_content || ""),
       shared_js_content: String(game.shared_js_content || ""),
