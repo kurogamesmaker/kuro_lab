@@ -64,3 +64,47 @@ test("email and username both resolve to the same account",async()=>{
  const r=await handleKuroD1Credentials(request({operation:"verify",identity:EMAIL,password:"Kuro-Test-Password-123",gateToken:RAW_TOKEN}),{KURO_BACKEND_DB:db});
  assert.equal(r.status,200);assert.equal((await r.json()).userId,USER_ID);
 });
+
+function recentSessionToken(ageSeconds = 30) {
+ const payload = btoa(JSON.stringify({ auth_time: Math.floor(Date.now() / 1000) - ageSeconds }))
+  .replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+ return "header." + payload + ".signature";
+}
+
+test("a recently authenticated user without a password can set an initial D1 password", async () => {
+ const db = fakeDb();
+ globalThis.fetch = async () => new Response(JSON.stringify({
+  id: USER_ID, email: EMAIL, user_metadata: { username: USERNAME }, is_anonymous: false
+ }), { status: 200 });
+ try {
+  const result = await handleKuroD1Credentials(request({
+   operation: "change-password",
+   currentPassword: "",
+   newPassword: "Kuro-Initial-Password-123"
+  }, recentSessionToken()), { KURO_BACKEND_DB: db });
+  assert.equal(result.status, 200);
+  const payload = await result.json();
+  assert.equal(payload.success, true);
+  assert.equal(db.credentials.get(USER_ID)?.algorithm, "PBKDF2-SHA256");
+ } finally {
+  globalThis.fetch = nativeFetch;
+ }
+});
+
+test("an old session cannot set an initial password without current-password verification", async () => {
+ const db = fakeDb();
+ globalThis.fetch = async () => new Response(JSON.stringify({
+  id: USER_ID, email: EMAIL, user_metadata: { username: USERNAME }, is_anonymous: false
+ }), { status: 200 });
+ try {
+  const result = await handleKuroD1Credentials(request({
+   operation: "change-password",
+   currentPassword: "",
+   newPassword: "Kuro-Initial-Password-123"
+  }, recentSessionToken(1200)), { KURO_BACKEND_DB: db });
+  assert.equal(result.status, 401);
+  assert.equal(db.credentials.has(USER_ID), false);
+ } finally {
+  globalThis.fetch = nativeFetch;
+ }
+});
