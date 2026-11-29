@@ -29,6 +29,13 @@ async function getStudioSession(client){
  return refreshed;
 }
 const publishDb=window.supabase&&window.supabase.createClient?window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{global:{fetch:kuroCloudflareFetch},auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}):null;
+async function callGameSettingsD1(action,session,payload){
+ if(!session?.access_token)throw new Error("ログインしてください。");
+ const response=await fetch("/api/kuro-d1/game-settings",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Authorization":"Bearer "+session.access_token,"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify(Object.assign({action},payload||{}))});
+ const data=await response.json().catch(()=>null);
+ if(!response.ok||data?.error)throw new Error(data?.error||"Cloudflare D1のオンライン設定を取得・保存できませんでした。");
+ return data;
+}
 async function callStudioD1(action,session,payload){
  if(!session?.access_token)throw new Error("ログインしてください。");
  const response=await fetch("/api/kuro-d1/studio",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Authorization":"Bearer "+session.access_token,"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify(Object.assign({action},payload||{}))});
@@ -731,9 +738,12 @@ if(tickerBtn&&requestedPublishedGameId){
   const loadModeSettings=async()=>{
    saveButton.disabled=true;
    try{
-    if(!publishDb||!publishDb.functions)throw new Error("ランキング設定への接続を確認できません。");
-    const {data,error}=await publishDb.functions.invoke("kurogames-online",{body:{action:"leaderboard_modes",gameId}});
-    if(error)throw error;
+    if(!publishDb)throw new Error("KUROアカウントの認証状態を確認できません。");
+    const sessionResult=await getStudioSession(publishDb);
+    if(sessionResult.error)throw sessionResult.error;
+    const session=sessionResult.data?.session;
+    if(!session)throw new Error("ログインしてください。");
+    const data=await callGameSettingsD1("leaderboard_modes",session,{gameId});
     const modes=Array.isArray(data?.modes)?data.modes.filter(mode=>typeof mode==="string"&&/^[A-Za-z0-9_-]{1,40}$/.test(mode)):[];
     const config=data?.showcaseConfig?.modes&&typeof data.showcaseConfig.modes==="object"?data.showcaseConfig.modes:{};
     modeRows=modes.map((mode,index)=>{
@@ -759,9 +769,12 @@ if(tickerBtn&&requestedPublishedGameId){
    });
    saveButton.disabled=true;modeStatus.textContent="ランキング区分を保存しています…";
    try{
-    const {data,error}=await publishDb.functions.invoke("kurogames-online",{body:{action:"ranking_showcase_config_update",gameId,config:modeConfig}});
-    if(error)throw error;
-    if(!data||data.ok!==true)throw new Error("サーバーから保存完了の応答がありません。");
+    const sessionResult=await getStudioSession(publishDb);
+    if(sessionResult.error)throw sessionResult.error;
+    const session=sessionResult.data?.session;
+    if(!session)throw new Error("ログインしてください。");
+    const data=await callGameSettingsD1("ranking_showcase_config_update",session,{gameId,config:modeConfig});
+    if(!data||data.ok!==true)throw new Error("Cloudflare D1から保存完了の応答がありません。");
     close();toast("モード別ランキング掲載設定を保存しました");
    }catch(error){
     modeStatus.textContent="保存できませんでした："+(error&&error.message||"権限・通信を確認してください。");
