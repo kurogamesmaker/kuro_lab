@@ -2652,8 +2652,47 @@ async function handle(req: Request) {
     const user = await getUser(req);
     requirePublished(game);
 
-    // The shared aggregate is the only ranking source; orphaned legacy results
-    // are excluded by the authenticated user foreign key during reconciliation.
+    // D1-first public ranking projection. Fall back to the existing query only
+    // when the D1 read endpoint is temporarily unavailable.
+    try {
+      const rankingUrl = new URL("https://kurolab.cc.cd/api/kuro-d1/leaderboard");
+      rankingUrl.searchParams.set("gameId", game.id);
+      rankingUrl.searchParams.set("mode", "online");
+      rankingUrl.searchParams.set("limit", "100");
+      const d1Response = await fetch(rankingUrl.toString(), {
+        method: "GET",
+        headers: {
+          "Accept": "application/json",
+          "Authorization": req.headers.get("authorization") || ""
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000)
+      });
+      const d1Payload = await d1Response.json().catch(() => null);
+      if (d1Response.ok && Array.isArray(d1Payload?.scores)) {
+        const rows = d1Payload.scores.map((entry: Record<string, unknown>) => {
+          const profile = entry.user && typeof entry.user === "object"
+            ? entry.user as Record<string, unknown>
+            : {};
+          const userId = typeof entry.userId === "string" ? entry.userId : "";
+          return {
+            name: String(profile.display_name || profile.username || "プレイヤー"),
+            userId,
+            wins: Math.max(0, Number(entry.score) || 0)
+          };
+        }).filter((entry) => UUID_RE.test(entry.userId));
+        return reply(200, { rows, myUserId: user.id, period: "all", source: "cloudflare-d1" });
+      }
+      console.warn("[kurogames-online] Sevens D1 leaderboard unavailable; using Supabase fallback", {
+        status: d1Response.status,
+        error: d1Payload?.error || null
+      });
+    } catch (d1Error) {
+      console.warn("[kurogames-online] Sevens D1 leaderboard request failed; using Supabase fallback", d1Error);
+    }
+
+    // Compatibility fallback preserves the existing visibility and sorting
+    // until the D1 mirror is available.
     const { data: stats, error } = await admin.from("kuro_game_user_stats")
       .select("user_id, wins, updated_at")
       .eq("game_id", game.id)
@@ -2681,7 +2720,7 @@ async function handle(req: Request) {
       wins: Number(entry.wins) || 0,
     })).sort((a, b) => b.wins - a.wins || a.name.localeCompare(b.name));
 
-    return reply(200, { rows, myUserId: user.id, period: "all" });
+    return reply(200, { rows, myUserId: user.id, period: "all", source: "supabase-fallback" });
   }
 
   if (action === "daifugo_start" || action === "daifugo_state" || action === "daifugo_action") {

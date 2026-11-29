@@ -191,3 +191,11 @@ The verified chat outbox protection and successful `kuro-data-sync` deployment w
 - At the checkpoint, D1 contained 9 `game_online_settings` rows and 24 profile rows; room/member/message tables contained 0 rows. Supabase also contained 0 active waiting/playing rooms and 0 member/message rows, so no running room was migrated or interrupted.
 - CI ran 13 tests successfully: 7 game activity tests and 6 SDK D1-routing tests. Cloudflare Worker deployment succeeded.
 - This removes the Supabase Edge Function from the normal D1-backed generic room path; the Edge Function remains as a deliberate rollback/legacy compatibility path.
+
+
+### 七並べランキング読み取りD1移行チェックポイント — 2026-11-29
+
+- `sevens_leaderboard` はCloudflare GAME DATA D1の `kuro_game_user_stats` と `profiles` から先に読み取る。
+- 旧Supabaseクエリと同じ `mode='online' AND wins>0`・勝利数降順・更新時刻昇順・最大100件の条件を専用Worker投影に実装した。
+- 本番の読み取り専用比較では、SupabaseとD1の上位3件（勝利数5、1、1）とプロフィール名・順序が一致した。
+- D1読み取りが失敗した場合のSupabase互換フォールバックを残した。書き込み元・対局状態・Ready/Start・勝敗判定は今回変更していない。

@@ -135,3 +135,11 @@ The SDK now sends generic room actions (`room_list`, `room_create`, `room_join`,
 - The D1 room and message tables are already excluded from legacy Postgres outbox replay via `D1_ALWAYS_AUTHORITATIVE_TABLES`.
 
 Read-only checkpoint on 2026-11-29: GAME ONLINE D1 had 9 game settings, 24 profile rows, and 0 room/member/message rows. Supabase also had 0 active waiting rooms, 0 active playing rooms, 0 member rows and 0 message rows. Therefore no in-progress room data was copied or disrupted during this routing change; newly created generic rooms are written to D1.
+
+
+### Seven online leaderboard read path — 2026-11-29
+
+- The `sevens_leaderboard` Edge Function action now reads the published online win leaderboard from the GAME DATA D1 projection first.
+- Its dedicated projection preserves the legacy filter and order: `mode='online'`, `wins > 0`, wins descending, then `updated_at` ascending, capped at 100 rows. Display names prefer `display_name` over `username`.
+- The Edge Function retains the original Supabase query as a temporary fallback for D1 endpoint/network errors. This is a read-path migration only; Seven's ready/start votes, game state/actions, result writes, and leaderboard writes remain on their existing paths.
+- A read-only production comparison returned the same three positive-win rows and player names from Supabase PostgreSQL and GAME DATA D1 at the checkpoint.

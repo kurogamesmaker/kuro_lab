@@ -5,6 +5,7 @@ import { handleKuroD1SnsPosts } from "./kuro-sns-posts-d1.js";
 import { handleKuroD1Chat, handleKuroD1ChatAdminStats, handleKuroD1ChatAccountCleanup } from "./kuro-chat-d1.js";
 import { handleKuroD1Push } from "./kuro-push-d1.js";
 import { handleKuroD1GameActivity } from "./kuro-game-activity-d1.js";
+import { readKuroD1SevensLeaderboard } from "./kuro-sevens-leaderboard-d1.js";
 const FORCE_MARU_ICON_VERSION = "20261122forcefavicon3";
 const FORCE_SECURITY_GATE_VERSION = "20261128gate5";
 
@@ -1039,6 +1040,7 @@ function validKuroPublicUserId(value) {
 const KURO_RANKING_TICTACTOE_ID = "2dbd6773-2684-4f00-973e-c46acbc348e7";
 const KURO_RANKING_UNON_ID = "faa155cb-2143-4361-9a96-dc759d334e46";
 const KURO_RANKING_DAIFUGO_ID = "2eb37847-1b7e-43e4-ad98-901d5b830ac4";
+const KURO_RANKING_SEVENS_ID = "4ccccb72-d5db-4098-a7d4-1c28a0755e7b";
 const KURO_RANKING_NUMBER_ID = "bb466662-5423-48e6-bbcc-d19da50ba818";
 const KURO_RANKING_PRIME_ID = "79c9921a-d57a-45b1-8271-1ee7042801dc";
 const KURO_RANKING_SUSHI_ID = "5c1e658b-f6d3-412a-8b97-61d2c0457e95";
@@ -2485,6 +2487,12 @@ async function handleKuroD1Leaderboard(request, env) {
         unavailableReason: "CPU戦のサーバー検証移行中です。",
         source: "cloudflare-d1"
       });
+    }
+
+    if (gameId === KURO_RANKING_SEVENS_ID) {
+      if (mode !== "online") return json({ error: "invalid_mode" }, 400);
+      const payload = await readKuroD1SevensLeaderboard(database, gameId, limit);
+      return json(payload);
     }
 
     if (gameId === KURO_RANKING_UNON_ID && !["wins-online", "wins-solo"].includes(mode)) {
