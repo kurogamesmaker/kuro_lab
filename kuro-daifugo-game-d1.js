@@ -43,7 +43,7 @@ function sortHand(hand) {
     (order[a.suit] ?? 9) - (order[b.suit] ?? 9)
   );
 }
-function buildDeck(includeJoker) {
+export function buildDeck(includeJoker) {
   const suits = ["♠", "♥", "♦", "♣"];
   const deck = [];
   for (let i = 0; i < 52; i++) {
@@ -74,7 +74,7 @@ function personalSnapshot(state, userId, version) {
   };
 }
 function isCardJoker(card) { return card?.joker === true; }
-function createCombination(cards) {
+export function createCombination(cards) {
   if (!Array.isArray(cards) || !cards.length || cards.length > 4) {
     throw new DaifugoD1Error("DAIFUGO_INVALID_CARD_COUNT", 400);
   }
@@ -98,7 +98,7 @@ function createCombination(cards) {
     hasJoker: jokers > 0
   };
 }
-function beatsCombination(current, previous, revolution, spade3) {
+export function beatsCombination(current, previous, revolution, spade3) {
   if (!previous) return true;
   if (Number(previous.count) !== Number(current.count)) {
     throw new DaifugoD1Error("DAIFUGO_WRONG_CARD_COUNT", 400);
