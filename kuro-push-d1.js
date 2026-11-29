@@ -356,6 +356,22 @@ export async function createVapidJwt(endpoint, env, now = Date.now()) {
   if (signature.length !== 64) {
     throw new KuroPushError(503, "Web Cryptoの署名形式を確認できません。", "VAPID_SIGNATURE_INVALID");
   }
+  const publicVerifyKey = await crypto.subtle.importKey(
+    "raw",
+    config.publicBytes,
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["verify"]
+  );
+  const keyPairMatches = await crypto.subtle.verify(
+    { name: "ECDSA", hash: "SHA-256" },
+    publicVerifyKey,
+    signature,
+    PUSH_TEXT_ENCODER.encode(signingInput)
+  );
+  if (!keyPairMatches) {
+    throw new KuroPushError(503, "CloudflareのVAPID公開鍵と秘密鍵が一致しません。", "VAPID_KEY_MISMATCH");
+  }
   return signingInput + "." + bytesToBase64Url(signature);
 }
 
