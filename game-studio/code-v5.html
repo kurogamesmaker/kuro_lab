@@ -100,15 +100,20 @@
     script.src = sources[index];
     script.async = false;
     script.onload = function() {
-      window.setTimeout(function() {
-        if (window.__KURO_STUDIO_CORE_READY) { window.__KURO_STUDIO_CORE_LOAD_PENDING = false; return; }
-        var stage = window.__KURO_STUDIO_BOOT_STAGE__ || "early";
-        if (index === 0 && (stage === "early" || stage === "loading-core-via-worker")) {
-          load(1);
+      var startedAt = Date.now();
+      function waitForCoreReady() {
+        if (window.__KURO_STUDIO_CORE_READY) {
+          window.__KURO_STUDIO_CORE_LOAD_PENDING = false;
           return;
         }
-        showFailure("スクリプトは取得できましたが、Studio本体の初期化が完了しませんでした。起動段階: " + stage, script.src);
-      }, 0);
+        if (Date.now() - startedAt < 30000) {
+          window.setTimeout(waitForCoreReady, 50);
+          return;
+        }
+        var stage = window.__KURO_STUDIO_BOOT_STAGE__ || "early";
+        showFailure("スクリプトは取得できましたが、Studio本体の初期化が30秒以内に完了しませんでした。起動段階: " + stage, script.src);
+      }
+      window.setTimeout(waitForCoreReady, 0);
     };
     script.onerror = function() {
       if (index === 0) {
