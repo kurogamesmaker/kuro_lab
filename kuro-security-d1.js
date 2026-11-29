@@ -158,8 +158,15 @@ export async function handleKuroD1AdminActivity(request, env) {
       const limit = Math.max(1, Math.min(100000, Number(body.limit) || 1000));
       const offset = Math.max(0, Math.min(100000, Number(body.offset) || 0));
       const result = await db.prepare("SELECT user_id,visitor_id,session_id,event_name,created_at,widget_key,service_key,status_code,error_code,page_key FROM usage_events WHERE created_at >= ? ORDER BY created_at DESC LIMIT ? OFFSET ?")
-        .bind(since, limit, offset).all();
-      return json({ events: result?.results || [], source: "cloudflare-d1", limit, offset }, 200, origin);
+        .bind(since, limit + 1, offset).all();
+      const fetched = result?.results || [];
+      const hasMore = fetched.length > limit;
+      return json({ events: hasMore ? fetched.slice(0, limit) : fetched, hasMore, source: "cloudflare-d1", limit, offset }, 200, origin);
+    }
+
+    if (action === "usage-first-page") {
+      const result = await db.prepare("SELECT created_at FROM usage_events WHERE event_name = 'page_view' ORDER BY created_at ASC LIMIT 1").first();
+      return json({ firstEvent: result || null, source: "cloudflare-d1" }, 200, origin);
     }
 
     if (action === "feature-flags-list") {
