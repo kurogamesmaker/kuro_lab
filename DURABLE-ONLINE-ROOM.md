@@ -25,18 +25,20 @@ All online features require a signed-in KURO account authenticated by Supabase A
 
 ## Runtime flow
 1. The KuroGames SDK obtains the signed-in account session from the game player or Studio parent page.
-2. The SDK calls the `kurogames-online` Edge Function with the Supabase access token.
-3. The Edge Function validates the account, enforces published-game and feature settings, and authorizes room/ranking/save actions.
-4. For Durable Objects WebSocket delivery, the Worker independently validates the Supabase access token and checks room membership.
-5. The Worker signs a short-lived account-only connection ticket and forwards the WebSocket to the room's Durable Object.
-6. The DO derives player identity from trusted Worker headers, never from client-supplied player IDs. It manages connection presence and broadcasts game events.
-7. Generic `room.getState()/room.updateState()` remain on the authenticated Edge Function API for backwards compatibility. UNON lobby metadata still uses `room.updateHostState()`, but game start, turn actions, reconnect snapshots, player departure and UNO timeouts are processed directly by the room Durable Object. Card actions no longer relay through the host browser.
+2. Generic `room_*` actions and shared-world `world_*` actions are sent directly to the same-origin Cloudflare Worker endpoint `/api/kuro-d1/online-room` with the Supabase access token.
+3. The Worker validates the account through Supabase Auth, checks temporary suspension in ADMIN D1, verifies the published game in GAME DATA D1, checks the multiplayer feature in GAME ONLINE D1, and authorizes room membership/host actions before reading or writing GAME ONLINE D1.
+4. When the Worker explicitly returns `useLegacy: true`, the SDK falls back to the existing `kurogames-online` Edge Function. This compatibility path is retained for specialized native games and legacy rooms that have not been materialized in D1.
+5. For Durable Objects WebSocket delivery, the Worker independently validates the Supabase access token and checks room membership.
+6. The Worker signs a short-lived account-only connection ticket and forwards the WebSocket to the room's Durable Object.
+7. The DO derives player identity from trusted Worker headers, never from client-supplied player IDs. It manages connection presence and broadcasts game events. Generic room state and message persistence use D1 for D1-backed rooms. UNON game start, turn actions, reconnect snapshots, player departure and UNO timeouts are processed by the room Durable Object; card actions do not relay through the host browser.
 
 `get_config` remains readable before login so games can discover which online features are configured; every operation that reads or changes a player's online data requires a signed-in account.
 
 ## SDK behavior
-- `game-studio/kurog-online.js` uses this Worker endpoint by default for multiplayer.
-- Generic room-state APIs retain their existing Edge Function persistence behavior. UNON uses the additional `startUnoGame()`, `submitUnoAction()`, `getUnoSnapshot()`, and `removeUnoPlayer()` WebSocket methods.
+- `game-studio/kurog-online.js` sends generic room create/join/list/leave/heartbeat/state/message/poll operations directly to `/api/kuro-d1/online-room`.
+- Shared 3D-world join and block read/write operations also use the D1 Worker endpoint directly.
+- If the Worker returns `useLegacy: true`, the SDK retains the `kurogames-online` Edge Function compatibility path. Native UNON, Werewolf, Daifugo and Seven-specific game-state logic is not switched by this generic room migration.
+- Generic room-state APIs use GAME ONLINE D1 for D1-backed rooms. UNON uses the additional `startUnoGame()`, `submitUnoAction()`, `getUnoSnapshot()`, and `removeUnoPlayer()` WebSocket methods.
 - The Worker derives a signed `host` claim from the authenticated room's `host_user_id`. Only the host ticket can start a game or request removal of a departed player. Every player's turn action is authenticated from the WebSocket ticket and validated inside the DO.
 - The DO stores the authoritative deck and all hands in a server-only `unonGame` record, separate from the room metadata. Generic state responses expose only `state` and `updatedAt`, never the deck, hands, server ECDH private key, or deduplication records.
 - The DO uses an ECDH P-256 key pair to encrypt each player's private hand for that player's published public key. Only the recipient receives their changed hand envelope; the other players receive no private-hand ciphertext for that action.
@@ -68,7 +70,7 @@ SDK cache reference for the published UNON HTML: `/game-studio/kurog-online.js?v
 - A real authenticated multi-browser gameplay and latency test is still required. The deployment can be live while end-to-end card-action latency remains unverified until two signed-in KURO accounts complete an actual match.
 
 ## Remaining migration boundary
-This stage moves multiplayer WebSocket/presence/event delivery to Cloudflare Durable Objects. Generic room-state APIs, account authentication, game configuration, room create/join authorization, rankings, and cloud saves remain on the authenticated Supabase Edge Function API. UNON's opt-in host-authoritative game snapshot path is the exception: it writes directly to the room DO for low-latency card turns.
+Generic room CRUD, membership, shared room state, event messages, polling, and shared 3D-world block storage are D1-first for non-native games. The Supabase Auth service remains the identity provider. Rankings, cloud saves, game configuration writes, and specialized native-game state (UNON, Werewolf, Daifugo, Seven) continue through their existing server-side paths. Durable Objects continue to own low-latency WebSocket delivery and UNON's authoritative turn processing. Old rooms not found in D1 can still use the compatibility Edge Function path; do not remove it until the legacy-room inventory is formally retired.
 
 ## Deployment workflow
 The manual GitHub Actions deploy workflow is gated by repository variable `DEPLOY_DURABLE_OBJECTS=true` and expects `CF_API_TOKEN` and `CF_ACCOUNT_ID` repository secrets. The Worker and secret have already been deployed directly through the connected Cloudflare account.
