@@ -2,30 +2,29 @@
 
 ## Current state
 
-- The current `main` branch is the source of truth for the production KURO Lab Worker.
+- Production code on `main` was not changed.
 - The dedicated `kuro-game-code` D1 remains the primary game-code store; GitHub is the backup/source-control layer.
-- The online room/matchmaking system uses `kuro-game-online` D1 and the existing Durable Object Worker.
-- The existing AI Brain package is archived in this branch and is restored by the verification/deployment workflow.
-- AI registry entry `kuro-ai-main` remains disabled while the integration is being tested.
+- Online matchmaking and game state remain in the existing Cloudflare D1 / Durable Object paths.
+- The Aiven PostgreSQL service is `RUNNING`; its AI registry and session/result tables exist.
+- The registry entry `kuro-ai-main` and `engine_enabled` remain disabled.
+- The proposed connection branch is based on the latest `main` and keeps the old, diverged AI branch out of the merge path.
 
-## Integration boundaries
+## Verification blocker
 
-1. Never accept an AI player ID or decision supplied by a browser.
-2. The server owns AI identity, queue insertion, session IDs, turn execution, and action IDs.
-3. AI decisions use only the AI player's own private hand plus public opponent information.
-4. Existing D1 / Durable Object game handlers remain the final action validators.
-5. Human-only ranking data must remain separate from AI match results.
-6. No change to the dedicated game-code D1 delivery path.
+The archived Brain bundle at `kuro-ai/kuro-ai-source.tar.gz` fails `gzip -t` in GitHub Actions with `invalid compressed data -- format violated`. The AI source modules therefore cannot be restored or smoke-tested from the committed archive. The previous test archive is also not used by the current verification workflow.
 
-## Rollout sequence
+Do not treat the previous local 0.1.1 test report as verification of this branch. The current branch's CI is blocked before module syntax and tests run.
 
-1. Verify the archived Brain package against the current main baseline.
-2. Add an internal, server-only session runner for D1-authoritative games (Seven and Daifugo).
-3. Extend the UNON Durable Object separately; its server-only deck, player-specific encrypted hands, and WebSocket ticket lifecycle must remain authoritative.
-4. Add per-game AI matchmaking eligibility behind an explicit server-side feature flag.
-5. Add session/result persistence to the existing Aiven database only after a secure service connection is configured.
-6. Enable the registry only after end-to-end tests with a real KURO account and the AI participant pass.
+## Required before a live connection
 
-## Not enabled yet
+1. Recover/rebuild valid source files for the AI Brain and its tests; commit plain `.mjs` files rather than relying on the damaged tar archive.
+2. Pass the current-main CI checks and game-rule/action validation tests.
+3. Implement the trusted server-side AI identity, signed internal ticket, matchmaking seat lifecycle, and action runner.
+4. Integrate UNO separately through the Durable Object because its private hands are encrypted per participant; Seven and Daifugo use their current D1-authoritative engines.
+5. Configure the server-only connection to Aiven PostgreSQL and persist sessions/results without exposing credentials to browsers.
+6. Run staged online tests while human-only rankings remain isolated.
+7. Enable the AI registry only after end-to-end tests pass.
 
-This branch deliberately does not enable AI matchmaking, alter human queues, or modify the AI registry state. It prepares and validates the integration without putting incomplete AI seats into live matches.
+## Safety state
+
+No AI matchmaking has been added to live queues. No production Worker, Durable Object, Supabase configuration, D1 production row, Aiven setting, or game-code delivery path was changed by this branch. No production deploy was performed.
