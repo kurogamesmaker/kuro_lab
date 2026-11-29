@@ -122,3 +122,16 @@ Game activity heartbeats and the public play-status summary now use the Cloudfla
 - The shared `user_last_activity` timeline is still written through a narrow authenticated `track-last-activity` action in the existing Edge Function. It is also fed by non-game portal events, so that cross-service timeline will move only after all its sources are handled.
 
 The D1 presence expiry index `idx_kuro_presence_last_seen` has been applied to `kuro-game-online`. The existing `idx_kuro_presence_game_seen` remains in place.
+
+
+## Generic multiplayer rooms — direct D1 SDK routing (2026-11-29)
+
+The SDK now sends generic room actions (`room_list`, `room_create`, `room_join`, `room_disband`, `room_leave`, `room_heartbeat`, `room_send`, `room_poll`, `room_state_get`, `room_state_update`) directly to `POST /api/kuro-d1/online-room`. Shared-world actions (`world_join`, `world_blocks_get`, `world_blocks_save`) use the same Worker endpoint.
+
+- The Worker verifies the Supabase Auth token, checks suspension in ADMIN D1, checks the published game in GAME DATA D1, and verifies the multiplayer flag and room data in GAME ONLINE D1.
+- Room membership and host-only state changes are verified in D1. No user ID supplied in the request body is used as the authenticated identity.
+- `useLegacy: true` is an explicit compatibility signal. The SDK then calls the existing `kurogames-online` Edge Function for native-game room flows or legacy rooms not yet present in D1.
+- This direct routing does not migrate native game rules/actions for UNON, Werewolf, Daifugo or Seven. Their specialized game-state operations remain on the existing server-side paths.
+- The D1 room and message tables are already excluded from legacy Postgres outbox replay via `D1_ALWAYS_AUTHORITATIVE_TABLES`.
+
+Read-only checkpoint on 2026-11-29: GAME ONLINE D1 had 9 game settings, 24 profile rows, and 0 room/member/message rows. Supabase also had 0 active waiting rooms, 0 active playing rooms, 0 member rows and 0 message rows. Therefore no in-progress room data was copied or disrupted during this routing change; newly created generic rooms are written to D1.
