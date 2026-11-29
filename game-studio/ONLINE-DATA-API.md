@@ -1,6 +1,6 @@
 # KUROGAMES 共通オンライン・データ通信仕様
 
-- 仕様書バージョン: 2.5
+- 仕様書バージョン: 2.6
 - 更新日: 2026-11-29
 - 対象: KUROGAMES / KURO Lab のゲームプレイヤー、ゲームスタジオ、共通SDK、オンラインAPI、Cloudflare Workers、Durable Objects、Supabase
 - 目的: ゲームごとの通信実装を統一し、個人データ・ルーム通信・ランキングを安全かつ一貫した方法で利用できるようにする
@@ -15,6 +15,26 @@
 | 一部実装 | 基本機能はあるが、セキュリティ・整合性・テストに不足がある |
 | 今後実装 | 本仕様で定める完成要件。現時点では利用できない |
 | 要確認 | デプロイ済み関数とGitHub上のソースの同期、または本番E2Eテストが未確認 |
+
+## 0.1 2026-11-29 Cloudflare移行状態
+
+| 領域 | 現在の保存・処理先 | 状態 |
+|---|---|---|
+| Studio公開ゲームの一覧・読み込み・公開・更新・削除 | Cloudflare Worker `/api/kuro-d1/studio` → GAME DATA D1 | D1を正本として運用 |
+| Studioのゲーム素材ミラー | STORE D1（素材本文は空欄） | 公開時・保存時に直接同期 |
+| 旧オンラインAPI互換 | Supabase `game_studio_games` | 既存Edge Function互換のための一時ミラー |
+| 公開ゲームのソース保管 | GAME DATA D1 → GitHub `game-source/published` | GitHub Actionsで5分ごとに同期 |
+| 共通SDKの個人クラウドセーブ | Cloudflare Worker `/api/kuro-d1/game-save` → GAME DATA D1 | SDKからD1へ直接接続 |
+| 3D Worldの共有ルーム・プレイヤー位置イベント | Cloudflare Worker / 共通ルーム通信 | D1ルーム基盤で参加者同期 |
+| 3D Worldの地形ブロック | GAME ONLINE D1 `game_world_blocks` | D1保存・再読込 |
+| Studioのランキング・クラウドセーブ・マルチプレイ設定 | 既存 `kurogames-online` Edge Function | 互換維持のため旧経路を継続 |
+| ログイン・本人識別 | Supabase Auth | 今回の移行対象外 |
+
+- Studioが公開・保存・削除するゲーム本文は、Cloudflare GAME DATA D1が正本です。Supabaseの同名行は既存オンラインAPIとの一時的な互換ミラーで、正本として扱いません。
+- D1への保存に成功しても互換ミラーが失敗した場合、APIは `compatibilityMirrorPending: true` を返します。画面ではD1保存成功と互換同期待ちを区別して表示します。
+- Studioの未公開プロジェクトは引き続きブラウザーの `localStorage` に保存されます。複数端末間の下書き同期はまだ対象外です。
+- 3D Worldのプレイヤー位置はリアルタイムイベントとして同期し、永続保存するのは共有地形ブロックです。位置履歴をD1に保存する仕組みではありません。
+- Supabase Authとオンライン設定の旧Edge経路は残っています。これを除去するには、認証基盤と `game_online_settings` の独立した切替・全ゲーム回帰テストが必要です。
 
 ## 1. 基本方針
 
