@@ -274,6 +274,46 @@ async function getRoomMembers(roomId: string, includeInactive = false) {
 }
 
 
+async function requestDaifugoD1Matchmaking(
+  req: Request,
+  gameId: string,
+  operation: "join" | "status" | "cancel" | "ack" | "clear",
+  details: Record<string, unknown> = {}
+) {
+  let upstream: Response;
+  try {
+    upstream = await fetch("https://kurolab.cc.cd/api/kuro-d1/online-room", {
+      method: "POST",
+      headers: {
+        "Authorization": req.headers.get("Authorization") || "",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      body: JSON.stringify({
+        action: "daifugo_matchmaking_" + operation,
+        gameId,
+        ...details
+      }),
+      signal: AbortSignal.timeout(10000)
+    });
+  } catch (_) {
+    throw new HttpError(503, "Cloudflare D1のマッチングサービスに接続できません。");
+  }
+  const result = await upstream.json().catch(() => ({}));
+  if (!upstream.ok) {
+    const messages: Record<string, string> = {
+      unauthorized: "ログイン状態を確認できません。再ログインしてください。",
+      account_suspended: "このアカウントは一時停止中です。",
+      game_not_published: "このゲームは現在公開されていません。",
+      multiplayer_disabled: "このゲームではオンライン対戦が無効になっています。",
+      matchmaking_membership_required: "マッチング予約の参加者ではありません。"
+    };
+    const status = upstream.status >= 500 ? 503 : upstream.status;
+    throw new HttpError(status, messages[String(result?.error)] || "D1マッチングを処理できませんでした。");
+  }
+  return result as Record<string, unknown>;
+}
+
 const NUMBER_GAME_ID = "bb466662-5423-48e6-bbcc-d19da50ba818";
 const TICTACTOE_GAME_ID = "2dbd6773-2684-4f00-973e-c46acbc348e7";
 const PRIME_GAME_ID = "79c9921a-d57a-45b1-8271-1ee7042801dc";
@@ -2691,6 +2731,61 @@ async function handle(req: Request) {
     if (isUnon && !ruleMode) throw new HttpError(400, "マッチングルールが正しくありません。");
 
     if (isJoin || isStatus) {
+      if (!isUnon && game.id === DAIFUGO_GAME_ID) {
+        const queueResult = await requestDaifugoD1Matchmaking(
+          req, game.id, isJoin ? "join" : "status"
+        );
+        if (queueResult.status !== "matched" || typeof queueResult.roomId !== "string" ||
+            !UUID_RE.test(queueResult.roomId)) {
+          return reply(200, {
+            status: queueResult.status === "cancelled" ? "cancelled" : "waiting"
+          });
+        }
+
+        const playerIds = Array.isArray(queueResult.playerIds)
+          ? queueResult.playerIds.filter((id): id is string => typeof id === "string" && UUID_RE.test(id))
+          : [];
+        if (playerIds.length !== 2 || new Set(playerIds).size !== 2 || !playerIds.includes(user.id)) {
+          throw new HttpError(503, "マッチング予約の参加者情報を確認できませんでした。");
+        }
+
+        const { data: materialized, error: materializeError } = await admin.rpc(
+          "kuro_d1_daifugo_materialize_room",
+          {
+            p_game_id: game.id,
+            p_room_id: queueResult.roomId,
+            p_player_ids: playerIds
+          }
+        );
+        if (materializeError || !materialized) {
+          console.error("[kurogames-online] D1 Daifugo room materialization failed", materializeError);
+          throw new HttpError(503, "対戦ルームを作成できませんでした。再試行してください。");
+        }
+        if (materialized.status === "conflict" || materialized.status === "cancelled") {
+          await requestDaifugoD1Matchmaking(req, game.id, "clear", { roomId: queueResult.roomId });
+          return reply(200, { status: "cancelled" });
+        }
+        if (materialized.status !== "matched") {
+          throw new HttpError(503, "対戦ルームの作成状態を確認できませんでした。");
+        }
+
+        const { data: room, error: roomError } = await admin.from("game_online_rooms")
+          .select("id, game_id, room_code, host_user_id, max_players, player_count, status, created_at, game_data")
+          .eq("id", queueResult.roomId).eq("game_id", game.id).maybeSingle();
+        if (roomError || !room) {
+          throw new HttpError(503, "対戦ルームを取得できませんでした。再試行してください。");
+        }
+        if (room.status === "closed") {
+          await requestDaifugoD1Matchmaking(req, game.id, "clear", { roomId: queueResult.roomId });
+          return reply(200, { status: "cancelled" });
+        }
+        const members = await getRoomMembers(String(room.id), true);
+        if (members.length !== 2 || members.some((member) => !playerIds.includes(String(member.userId)))) {
+          throw new HttpError(503, "対戦ルームの参加者を確認できませんでした。再試行してください。");
+        }
+        return reply(200, { status: "matched", room, members });
+      }
+
       const rpcName = isUnon
         ? (isJoin ? "kuro_unon_matchmaking_join" : "kuro_unon_matchmaking_status")
         : (isJoin ? "kuro_daifugo_matchmaking_join" : "kuro_daifugo_matchmaking_status");
@@ -2736,6 +2831,39 @@ async function handle(req: Request) {
     }
 
     if (isCancel) {
+      if (!isUnon && game.id === DAIFUGO_GAME_ID) {
+        const result = await requestDaifugoD1Matchmaking(req, game.id, "cancel");
+        if (result.status !== "matched" || typeof result.roomId !== "string" ||
+            !UUID_RE.test(result.roomId)) {
+          return reply(200, { ok: true, cancelled: result.cancelled === true });
+        }
+
+        const roomId = result.roomId;
+        const { data: room, error: roomError } = await admin.from("game_online_rooms")
+          .select("id, status").eq("id", roomId).eq("game_id", game.id).maybeSingle();
+        if (roomError) throw new HttpError(503, "対戦ルームの状態を確認できませんでした。");
+        if (!room) {
+          // The reservation is retained if room creation is still in flight.
+          return reply(200, { ok: true, cancelled: false });
+        }
+        if (room.status === "playing") {
+          return reply(200, { ok: true, cancelled: false });
+        }
+        if (room.status === "closed") {
+          await requestDaifugoD1Matchmaking(req, game.id, "clear", { roomId });
+          return reply(200, { ok: true, cancelled: true });
+        }
+        const { data: closed, error: closeError } = await admin.rpc(
+          "kuro_d1_daifugo_close_room",
+          { p_game_id: game.id, p_room_id: roomId, p_user_id: user.id }
+        );
+        if (closeError) throw new HttpError(503, "マッチングルームを終了できませんでした。");
+        if (closed === true) {
+          await requestDaifugoD1Matchmaking(req, game.id, "clear", { roomId });
+        }
+        return reply(200, { ok: true, cancelled: closed === true });
+      }
+
       const { data, error } = await admin.rpc(isUnon ? "kuro_unon_matchmaking_cancel" : "kuro_daifugo_matchmaking_cancel", {
         p_game_id: game.id,
         p_user_id: user.id,
@@ -2746,6 +2874,17 @@ async function handle(req: Request) {
 
     const roomId = typeof body.roomId === "string" && UUID_RE.test(body.roomId) ? body.roomId : "";
     if (!roomId) throw new HttpError(400, "roomIdが正しくありません。");
+    if (!isUnon && game.id === DAIFUGO_GAME_ID) {
+      const { data: member, error: memberError } = await admin.from("game_online_room_members")
+        .select("user_id").eq("room_id", roomId).eq("user_id", user.id).maybeSingle();
+      if (memberError) throw new HttpError(503, "ルーム参加状態を確認できませんでした。");
+      if (!member) return reply(200, { ok: true, acknowledged: false });
+      const acknowledged = await requestDaifugoD1Matchmaking(
+        req, game.id, "ack", { roomId }
+      );
+      return reply(200, { ok: true, acknowledged: acknowledged.acknowledged === true });
+    }
+
     const { data, error } = await admin.rpc(isUnon ? "kuro_unon_matchmaking_ack" : "kuro_daifugo_matchmaking_ack", {
       p_game_id: game.id,
       p_user_id: user.id,
