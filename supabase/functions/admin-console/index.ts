@@ -1179,32 +1179,9 @@ Deno.serve(async (req: Request) => {
 
     if (action === "list_admin_messages") {
       const limit = Math.max(1, Math.min(300, Number(body.limit) || 100));
-      let query = admin.from("admin_messages")
-        .select("id,title,body,href,audience,recipient_id,published,created_at,service_scope,portal_announcement_id")
-        .order("created_at", { ascending: false }).limit(limit);
-      const requestedScope = typeof body.serviceScope === "string" ? body.serviceScope : "";
-      if (requestedScope === "sns") query = query.in("service_scope", ["sns", "both"]);
-      else if (requestedScope === "lab") query = query.in("service_scope", ["lab", "both"]);
-      else if (requestedScope === "both") query = query.eq("service_scope", "both");
-      const { data: messages, error } = await query;
-      if (error) throw error;
-      const rows = messages || [];
-      const ids = rows.map((m) => m.id);
-      const recipientIds = [...new Set(rows.map((m) => m.recipient_id).filter(Boolean))];
-      const [readsResult, profilesResult] = ids.length ? await Promise.all([
-        admin.from("admin_message_reads").select("message_id,user_id,read_at").in("message_id", ids),
-        recipientIds.length ? admin.from("profiles").select("id,username,display_name").in("id", recipientIds) : Promise.resolve({ data: [], error: null })
-      ]) : [{ data: [], error: null }, { data: [], error: null }];
-      if (readsResult.error) throw readsResult.error;
-      if (profilesResult.error) throw profilesResult.error;
-      const reads = new Map();
-      (readsResult.data || []).forEach((r) => reads.set(r.message_id, (reads.get(r.message_id) || 0) + 1));
-      const profiles = new Map((profilesResult.data || []).map((p) => [p.id, p]));
-      return reply({ messages: rows.map((m) => ({
-        ...m,
-        read_count: reads.get(m.id) || 0,
-        recipient: m.recipient_id ? (profiles.get(m.recipient_id) || null) : null
-      })) }, 200, origin);
+      const serviceScope = typeof body.serviceScope === "string" ? body.serviceScope : "";
+      const result = await callD1AdminActivity(req, { action: "admin-list-messages", limit, serviceScope });
+      return reply({ messages: Array.isArray(result.messages) ? result.messages : [], source: "cloudflare-d1" }, 200, origin);
     }
 
     if (action === "send_admin_message") {
@@ -1684,24 +1661,8 @@ Deno.serve(async (req: Request) => {
     if (action === "list_user_reports") {
       const status = typeof body.status === "string" ? body.status : "open";
       const limit = Math.max(1, Math.min(300, Number(body.limit) || 250));
-      let query = admin.from("sns_user_reports")
-        .select("id,reporter_id,target_user_id,target_username,reason,details,status,admin_note,reviewed_by,reviewed_at,created_at")
-        .order("created_at", { ascending: false }).limit(limit);
-      if (status !== "all") query = query.eq("status", status);
-      const { data: reports, error } = await query;
-      if (error) throw error;
-      const rows = reports || [];
-      const profileIds = [...new Set(rows.flatMap((r) => [r.reporter_id, r.target_user_id]).filter(Boolean))];
-      const { data: profiles, error: profilesError } = profileIds.length
-        ? await admin.from("profiles").select("id,username,display_name").in("id", profileIds)
-        : { data: [], error: null };
-      if (profilesError) throw profilesError;
-      const profileMap = new Map((profiles || []).map((p) => [p.id, p]));
-      return reply({ reports: rows.map((r) => ({
-        ...r,
-        reporter: r.reporter_id ? (profileMap.get(r.reporter_id) || null) : null,
-        target: r.target_user_id ? (profileMap.get(r.target_user_id) || null) : null
-      })) }, 200, origin);
+      const result = await callD1AdminActivity(req, { action: "admin-list-reports", status, limit });
+      return reply({ reports: Array.isArray(result.reports) ? result.reports : [], source: "cloudflare-d1" }, 200, origin);
     }
 
     if (action === "update_user_report") {
@@ -1856,21 +1817,19 @@ Deno.serve(async (req: Request) => {
       const users = data.users || [];
       const ids = users.map((u) => u.id);
       const nowIso = new Date().toISOString();
-      const [profilesResult, prefsResult, suspensionsResult] = ids.length ? await Promise.all([
+      const [profilesResult, prefsResult, suspensionsData] = ids.length ? await Promise.all([
         admin.from("profiles").select("id,username,display_name").in("id", ids),
         admin.from("portal_preferences").select("user_id,preferences").in("user_id", ids),
-        admin.from("account_suspensions").select("id,user_id,starts_at,ends_at,reason")
-          .in("user_id", ids).is("revoked_at", null)
-          .gt("ends_at", nowIso).order("starts_at", { ascending: false })
+        callD1AdminActivity(req, { action: "user-suspensions", userIds: ids })
       ]) : [
         { data: [], error: null },
         { data: [], error: null },
-        { data: [], error: null }
+        { suspensions: [] }
       ];
 
       if (profilesResult.error) throw profilesResult.error;
       if (prefsResult.error) throw prefsResult.error;
-      if (suspensionsResult.error) throw suspensionsResult.error;
+      const suspensionsRows = Array.isArray(suspensionsData.suspensions) ? suspensionsData.suspensions : [];
 
       let activityRows: Array<{user_id:string;last_activity_at:string;last_page_key:string|null;activity_source:string}> = [];
       const activitySource = "cloudflare-d1";
@@ -1883,7 +1842,7 @@ Deno.serve(async (req: Request) => {
       const activities = new Map(activityRows.map((row) => [row.user_id, row]));
       const prefs = new Map((prefsResult.data || []).map((p) => [p.user_id, p.preferences || {}]));
       const suspensions = new Map();
-      for (const suspension of suspensionsResult.data || []) {
+      for (const suspension of suspensionsRows) {
         if (!suspensions.has(suspension.user_id)) suspensions.set(suspension.user_id, suspension);
       }
       const result = users.filter((u) => !u.is_anonymous).map((u) => {
@@ -2062,39 +2021,8 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "list_suspension_appeals") {
-      const { data: appeals, error: appealsError } = await admin.from("account_suspension_appeals")
-        .select("id,user_id,suspension_id,subject,status,created_at,updated_at")
-        .order("updated_at", { ascending: false }).limit(250);
-      if (appealsError) throw appealsError;
-      const appealIds = (appeals || []).map((x) => x.id);
-      const userIds = Array.from(new Set((appeals || []).map((x) => x.user_id)));
-      if (!appealIds.length) return reply({ appeals: [] }, 200, origin);
-
-      const [profilesResult, suspensionsResult, messagesResult] = await Promise.all([
-        admin.from("profiles").select("id,username,display_name").in("id", userIds),
-        admin.from("account_suspensions").select("id,starts_at,ends_at,reason,revoked_at").in("id", (appeals || []).map((x) => x.suspension_id)),
-        admin.from("account_suspension_appeal_messages")
-          .select("id,appeal_id,sender_id,sender_role,message,created_at")
-          .in("appeal_id", appealIds).order("created_at", { ascending: true })
-      ]);
-      if (profilesResult.error) throw profilesResult.error;
-      if (suspensionsResult.error) throw suspensionsResult.error;
-      if (messagesResult.error) throw messagesResult.error;
-      const profiles = new Map((profilesResult.data || []).map((x) => [x.id, x]));
-      const suspensions = new Map((suspensionsResult.data || []).map((x) => [x.id, x]));
-      const messages = new Map();
-      for (const message of messagesResult.data || []) {
-        if (!messages.has(message.appeal_id)) messages.set(message.appeal_id, []);
-        messages.get(message.appeal_id).push(message);
-      }
-      return reply({
-        appeals: (appeals || []).map((item) => ({
-          ...item,
-          profile: profiles.get(item.user_id) || null,
-          suspension: suspensions.get(item.suspension_id) || null,
-          messages: messages.get(item.id) || []
-        }))
-      }, 200, origin);
+      const result = await callD1AdminActivity(req, { action: "admin-list-appeals" });
+      return reply({ appeals: Array.isArray(result.appeals) ? result.appeals : [], source: "cloudflare-d1" }, 200, origin);
     }
 
     if (action === "reply_suspension_appeal") {
