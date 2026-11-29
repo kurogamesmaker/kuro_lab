@@ -192,10 +192,10 @@ async function setReady(db, roomId, userId, ready) {
 
 async function startGame(db, roomId, userId, body) {
   const { room, members } = await loadContext(db, roomId, userId);
-  if (room.status !== "waiting") throw new DaifugoD1Error("ROOM_NOT_WAITING");
   if (members.length !== 2) throw new DaifugoD1Error("DAIFUGO_REQUIRES_TWO_PLAYERS");
   const existing = await loadSession(db, roomId);
   if (existing) return personalSnapshot(existing.state, userId, existing.version);
+  if (room.status !== "waiting") throw new DaifugoD1Error("ROOM_NOT_WAITING");
 
   const lobby = parseObject(room.game_data, {});
   if (lobby.kind !== "daifugo-random-match" || lobby.phase !== "started") {
