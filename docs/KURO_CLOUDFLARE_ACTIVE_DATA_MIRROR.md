@@ -119,7 +119,7 @@ Game activity heartbeats and the public play-status summary now use the Cloudfla
 - The public summary is computed from GAME DATA + GAME ONLINE D1 and returns only published game labels/icons and aggregate counts. It does not expose presence keys, guest IDs, or user IDs.
 - Both the PC game launcher and the public activity page now call the Cloudflare Worker directly.
 - Legacy Postgres outbox events for `game_activity_presence` are acknowledged but never replayed into D1. D1 is the live presence authority.
-- The shared `user_last_activity` timeline is still written through a narrow authenticated `track-last-activity` action in the existing Edge Function. It is also fed by non-game portal events, so that cross-service timeline will move only after all its sources are handled.
+- The shared `user_last_activity` timeline now writes directly to ADMIN D1 from verified Worker telemetry and game heartbeats. Portal, SNS, and game activity sources are preserved separately. The old `track-last-activity` Edge Function action remains only for legacy clients.
 
 The D1 presence expiry index `idx_kuro_presence_last_seen` has been applied to `kuro-game-online`. The existing `idx_kuro_presence_game_seen` remains in place.
 
