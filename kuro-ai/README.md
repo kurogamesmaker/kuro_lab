@@ -95,7 +95,7 @@ The engine reads the actual `publicState.rules` for Revolution, 8-cut, Joker, an
 
 ## Difficulties
 
-All three games support `easy`, `normal`, `hard`, and `expert`. Difficulty changes strategy, not the legal-move rules. Easy is less strategic; expert evaluates additional hand continuation / retained combinations. Randomness can be made reproducible using `createSeededRandom`.
+All three games support `easy`, `normal`, `hard`, and `expert`. Difficulty changes strategy, not the legal-move rules. Easy is less strategic; expert evaluates additional hand continuation / retained combinations. Randomness can be made reproducible using `createSeededRandom`. The current brain is a rule-based heuristic engine, not a trained ML model or an LLM; its evaluation weights can be tuned later using match data.
 
 ## Test
 
@@ -111,7 +111,7 @@ The engine modules are in `kuro-ai/` (the source archive at `kuro-ai/kuro-ai-sou
 
 ## Integration still required later
 
-The brain is ready to be called by a trusted server-side AI session runner. `createAiSessionContext()` fixes the shared identity to `kuro-ai-main` while enforcing per-match session IDs; it does not create or authenticate that identity. The following are intentionally not implemented here:
+The brain is ready to be called by a trusted server-side AI session runner. `createAiSessionContext()` fixes the logical identity to `kuro-ai-main` and requires match-specific identifiers supplied by the trusted runner; it does not issue, persist, or authenticate those identifiers or create the system account. The following are intentionally not implemented here:
 
 1. Creating/provisioning the single `kuro-ai-main` system identity and trusted server ticket flow.
 2. Joining the existing UNO / Seven / Daifugo matchmaking APIs as a verified system participant.
