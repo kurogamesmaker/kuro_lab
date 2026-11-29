@@ -211,3 +211,13 @@ Cutover checks:
 1. Confirm the Cloudflare private VAPID secret matches the configured public VAPID variable by enabling notifications on a test device and receiving its test push.
 2. Existing subscriptions created with the old public key are automatically rotated when the user next enables notifications.
 3. After a successful device test, the old Edge Function and its relay allowlist entry can be retired separately.
+
+## KURO SNS per-device notification settings — 2026-11-30
+
+- The PC and mobile SNS notification panel now exposes the same per-device controls: enable, status, test, and disable.
+- A bell shortcut is also available from the user's own profile screen.
+- The status display checks browser notification permission and the current origin's Service Worker Push Subscription. A granted browser permission alone is not reported as fully enabled unless a subscription exists.
+- Enable registers or rotates the current device's VAPID subscription and saves it through the authenticated Cloudflare Worker endpoint.
+- Disable removes the current device's endpoint from Backend D1 and unsubscribes the browser subscription. It does not disable other devices on the same account.
+- The test action sends the authenticated test event to all currently registered devices for that account; it does not prove OS-level display until the user confirms receipt on the device.
+- iOS web push still requires an installed Home Screen web app. PC and mobile browsers must each be enabled separately.
