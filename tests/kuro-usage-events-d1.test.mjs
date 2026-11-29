@@ -185,3 +185,16 @@ test("data sync acknowledges old PostgreSQL outbox rows without overwriting D1-o
   assert.match(authority, /"user_last_activity"/);
   assert.match(authority, /"feature_flags"/);
 });
+
+
+test("portal browser telemetry writes to Cloudflare D1 instead of Supabase PostgREST", () => {
+  const portal = fs.readFileSync(new URL("../portal.js", import.meta.url), "utf8");
+  const queueStart = portal.indexOf("function queueUsageEvent(");
+  const trackingEnd = portal.indexOf("function activateUsageTracking(", queueStart);
+  assert.ok(queueStart >= 0 && trackingEnd > queueStart);
+  const implementation = portal.slice(queueStart, trackingEnd);
+  assert.match(implementation, /kuroNativeFetch\(["']\/api\/kuro-d1\/usage-events/);
+  assert.match(implementation, /db\.auth\.getSession\(\)/);
+  assert.doesNotMatch(implementation, /db\.from\(["']usage_events["']\)/);
+  assert.doesNotMatch(implementation, /user_id\s*:/);
+});
