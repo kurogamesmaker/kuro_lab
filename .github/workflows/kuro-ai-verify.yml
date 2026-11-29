@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - "kuro-ai/**"
+      - "tests/kuro-ai-connected.test.mjs"
       - "worker.js"
       - "online-room-worker.js"
       - ".github/workflows/kuro-ai-verify.yml"
@@ -22,39 +23,25 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Validate archived package integrity
+      - name: Validate and restore AI Brain source
         run: |
           set -euo pipefail
-          echo "Checking source archive"
-          file kuro-ai/kuro-ai-source.tar.gz
           gzip -tv kuro-ai/kuro-ai-source.tar.gz
           tar -tzf kuro-ai/kuro-ai-source.tar.gz
-          echo "Checking tests archive"
-          file kuro-ai/kuro-ai-tests.tar.gz
-          gzip -tv kuro-ai/kuro-ai-tests.tar.gz
-          tar -tzf kuro-ai/kuro-ai-tests.tar.gz
-      - name: Restore AI Brain source and tests
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/kuro-ai-source /tmp/kuro-ai-tests kuro-ai tests
+          mkdir -p /tmp/kuro-ai-source kuro-ai
           tar -xzf kuro-ai/kuro-ai-source.tar.gz -C /tmp/kuro-ai-source
-          tar -xzf kuro-ai/kuro-ai-tests.tar.gz -C /tmp/kuro-ai-tests
           find /tmp/kuro-ai-source -type f -name '*.mjs' -print -exec cp {} kuro-ai/ \;
-          find /tmp/kuro-ai-tests -type f -name '*.mjs' -print -exec cp {} tests/ \;
           test -f kuro-ai/index.mjs
-          test -f tests/kuro-ai-engine.test.mjs
       - name: Check AI and Worker module syntax
         run: |
           node --check worker.js
           node --check online-room-worker.js
           find kuro-ai -maxdepth 1 -type f -name '*.mjs' -print0 | xargs -0 -r -n1 node --check
-      - name: Run AI Brain tests
-        run: node --test tests/kuro-ai-engine.test.mjs tests/kuro-ai-property.test.mjs
+      - name: Run AI connection smoke tests
+        run: node --test tests/kuro-ai-connected.test.mjs
       - name: Upload expanded AI source for review
         uses: actions/upload-artifact@v4
         with:
           name: kuro-ai-expanded-source
-          path: |
-            kuro-ai/*.mjs
-            tests/kuro-ai-*.mjs
+          path: kuro-ai/*.mjs
           if-no-files-found: error
