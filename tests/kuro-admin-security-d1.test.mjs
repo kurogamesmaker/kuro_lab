@@ -17,7 +17,7 @@ function tokenFor(userId = USER_ID) {
   }) + ".test-signature";
 }
 
-function fakeDb({ admin = true, activityRows = [], errorRows = [], writes = [] } = {}) {
+function fakeDb({ admin = true, activityRows = [], errorRows = [], auditRows = [], writes = [] } = {}) {
   return {
     prepare(sql) {
       return {
@@ -29,6 +29,7 @@ function fakeDb({ admin = true, activityRows = [], errorRows = [], writes = [] }
             all: async () => {
               if (/FROM user_last_activity/i.test(sql)) return { results: activityRows };
               if (/FROM usage_events/i.test(sql)) return { results: errorRows };
+              if (/FROM admin_audit_logs/i.test(sql)) return { results: auditRows };
               if (/FROM kuro_security_events/i.test(sql)) return { results: [] };
               return { results: [] };
             },
@@ -168,5 +169,80 @@ test("D1 admin-check and security gate both authorize through mirrored admin_use
     const gateData = await gate.json();
     assert.equal(gate.status, 200);
     assert.equal(gateData.allowed, true);
+  });
+});
+
+
+test("D1 admin audit writer records the verified actor and bounded metadata", async () => {
+  await withAuthFetch(async () => {
+    const writes = [];
+    const response = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "audit", {
+      auditAction: "account.test_change",
+      actorUserId: OTHER_ID,
+      targetUserId: OTHER_ID,
+      metadata: { source: "test", values: [1, 2, 3] }
+    }), { KURO_ADMIN_DB: fakeDb({ writes }) });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.ok, true);
+    assert.equal(result.source, "cloudflare-d1");
+    assert.equal(writes.length, 1);
+    assert.match(writes[0].sql, /INSERT INTO admin_audit_logs/);
+    assert.equal(writes[0].values[1], USER_ID);
+    assert.equal(writes[0].values[2], "account.test_change");
+    assert.equal(writes[0].values[3], OTHER_ID);
+    assert.deepEqual(JSON.parse(writes[0].values[4]), { source: "test", values: [1, 2, 3] });
+  });
+});
+
+test("D1 admin audit writer rejects invalid targets and oversized metadata", async () => {
+  await withAuthFetch(async () => {
+    const invalidTarget = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "audit", {
+      auditAction: "account.test_change",
+      targetUserId: "not-a-uuid",
+      metadata: {}
+    }), { KURO_ADMIN_DB: fakeDb() });
+    assert.equal(invalidTarget.status, 400);
+
+    const oversized = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "audit", {
+      auditAction: "account.test_change",
+      metadata: { value: "x".repeat(13000) }
+    }), { KURO_ADMIN_DB: fakeDb() });
+    assert.equal(oversized.status, 413);
+  });
+});
+
+test("D1 admin audit list parses JSON metadata and keeps newest-first query bounded", async () => {
+  await withAuthFetch(async () => {
+    const auditRows = [{
+      id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      actor_user_id: USER_ID,
+      action: "account.test_change",
+      target_user_id: OTHER_ID,
+      metadata: '{"source":"test"}',
+      created_at: "2026-11-29T07:00:00.000Z"
+    }];
+    let captured = null;
+    const db = fakeDb({ auditRows });
+    const originalPrepare = db.prepare.bind(db);
+    db.prepare = sql => {
+      const statement = originalPrepare(sql);
+      return {
+        bind(...values) {
+          captured = { sql, values };
+          return statement.bind(...values);
+        }
+      };
+    };
+    const response = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "audit-list", {
+      limit: 900
+    }), { KURO_ADMIN_DB: db });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.source, "cloudflare-d1");
+    assert.deepEqual(result.logs[0].metadata, { source: "test" });
+    assert.match(captured.sql, /FROM admin_audit_logs/);
+    assert.match(captured.sql, /ORDER BY created_at DESC/);
+    assert.equal(captured.values[0], 300);
   });
 });
