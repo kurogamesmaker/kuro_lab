@@ -1,0 +1,187 @@
+import { handleKuroD1SecurityGate } from "./kuro-security-d1.js";
+
+const SUPABASE_URL = "https://cprvpphlfpmiegjiutjn.supabase.co";
+const SUPABASE_KEY = "sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
+const ALLOWED_ORIGINS = new Set([
+  "https://kurolab.cc.cd",
+  "https://www.kurolab.cc.cd",
+  "https://admin.kurolab.cc.cd"
+]);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function json(body, status = 200, origin = null) {
+  const headers = {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "Vary": "Origin"
+  };
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+    headers["Access-Control-Allow-Headers"] = "authorization, apikey, content-type, x-client-info";
+    headers["Access-Control-Allow-Methods"] = "POST, OPTIONS";
+  }
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
+function fail(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  throw error;
+}
+
+function parseDate(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = new Date(String(value));
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
+}
+
+async function resolveActor(request) {
+  const authorization = request.headers.get("Authorization") || "";
+  const token = authorization.match(/^Bearer\s+(.+)$/i)?.[1] || "";
+  if (!token || token.length > 8192) fail(401, "ログイン状態を確認できません。再ログインしてください。");
+  let response;
+  try {
+    response = await fetch(SUPABASE_URL + "/auth/v1/user", {
+      headers: { "apikey": SUPABASE_KEY, "Authorization": "Bearer " + token, "Accept": "application/json" },
+      signal: AbortSignal.timeout(8000)
+    });
+  } catch (_) {
+    fail(503, "認証サービスに接続できません。");
+  }
+  if (!response.ok) fail(401, "ログイン状態を確認できません。再ログインしてください。");
+  const user = await response.json().catch(() => null);
+  if (!user || !UUID_RE.test(String(user.id || "")) || user.is_anonymous === true) {
+    fail(401, "KUROアカウントでログインしてください。");
+  }
+  return user;
+}
+
+function validateHref(value) {
+  const href = typeof value === "string" ? value.trim() : "";
+  if (!href) return null;
+  if (href.startsWith("/") && !href.startsWith("//")) return href;
+  try {
+    const url = new URL(href);
+    if (url.protocol !== "https:") fail(400, "リンクはHTTPSまたはサイト内パスにしてください。");
+  } catch (error) {
+    if (error?.status) throw error;
+    fail(400, "リンク先URLが正しくありません。");
+  }
+  return href;
+}
+
+async function listBanners(db) {
+  const result = await db.prepare(
+    "SELECT id,name,message,href,enabled,sort_order,text_color,background_color,font_size,speed,icon,is_bold,starts_at,ends_at,created_at,updated_at FROM kurogames_home_banners ORDER BY sort_order ASC,created_at DESC LIMIT 500"
+  ).all();
+  return { banners: result?.results || [], source: "cloudflare-d1" };
+}
+
+async function saveBanner(body, db, actorId) {
+  const id = typeof body.id === "string" ? body.id.trim() : "";
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const message = typeof body.message === "string" ? body.message.trim() : "";
+  const href = validateHref(body.href);
+  const sortOrder = Number(body.sort_order ?? 100);
+  const fontSize = Number(body.font_size ?? 14);
+  const speed = ["slow", "normal", "fast"].includes(body.speed) ? body.speed : "";
+  const textColor = typeof body.text_color === "string" ? body.text_color.trim() : "#ffffff";
+  const backgroundColor = typeof body.background_color === "string" ? body.background_color.trim() : "#2563eb";
+  const icon = typeof body.icon === "string" ? body.icon.trim() : "";
+  const startsAt = parseDate(body.starts_at);
+  const endsAt = parseDate(body.ends_at);
+  if (id && !UUID_RE.test(id)) fail(400, "バナーIDが正しくありません。");
+  if (!name || name.length > 80 || !message || message.length > 500) {
+    fail(400, "バナー名は1〜80文字、表示文章は1〜500文字で入力してください。");
+  }
+  if (!Number.isInteger(sortOrder) || sortOrder < -10000 || sortOrder > 10000) {
+    fail(400, "表示順は-10000〜10000の整数にしてください。");
+  }
+  if (!Number.isInteger(fontSize) || fontSize < 11 || fontSize > 22) fail(400, "文字サイズは11〜22にしてください。");
+  if (!speed) fail(400, "流れる速度を選択してください。");
+  if (!/^#[0-9a-f]{6}$/i.test(textColor) || !/^#[0-9a-f]{6}$/i.test(backgroundColor)) {
+    fail(400, "文字色・背景色の指定が正しくありません。");
+  }
+  if (icon.length > 16) fail(400, "アイコンは16文字以内にしてください。");
+  if (startsAt === undefined || endsAt === undefined) fail(400, "表示期間の日付を確認してください。");
+  const startDate = startsAt || new Date().toISOString();
+  if (endsAt && Date.parse(endsAt) <= Date.parse(startDate)) fail(400, "終了日時は開始日時より後にしてください。");
+  const now = new Date().toISOString();
+  const values = [
+    name, message, href, body.enabled === true ? 1 : 0, sortOrder, textColor, backgroundColor,
+    fontSize, speed, icon || null, body.is_bold === true ? 1 : 0, startDate, endsAt, now
+  ];
+  let savedId = id;
+  if (id) {
+    const result = await db.prepare(
+      "UPDATE kurogames_home_banners SET name=?,message=?,href=?,enabled=?,sort_order=?,text_color=?,background_color=?,font_size=?,speed=?,icon=?,is_bold=?,starts_at=?,ends_at=?,updated_at=? WHERE id=?"
+    ).bind(...values, id).run();
+    if (Number(result?.meta?.changes || 0) < 1) fail(404, "バナーが見つかりません。");
+  } else {
+    savedId = crypto.randomUUID();
+    await db.prepare(
+      "INSERT INTO kurogames_home_banners (id,name,message,href,enabled,sort_order,text_color,background_color,font_size,speed,icon,is_bold,starts_at,ends_at,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+    ).bind(savedId, ...values.slice(0, 13), actorId, now, now).run();
+  }
+  const banner = await db.prepare(
+    "SELECT id,name,message,enabled,sort_order FROM kurogames_home_banners WHERE id=? LIMIT 1"
+  ).bind(savedId).first();
+  if (!banner) fail(503, "バナーの保存結果を確認できませんでした。");
+  return { banner: { ...banner, enabled: !!banner.enabled }, source: "cloudflare-d1" };
+}
+
+async function deleteBanner(body, db) {
+  const id = typeof body.id === "string" ? body.id.trim() : "";
+  if (!UUID_RE.test(id)) fail(400, "バナーIDが正しくありません。");
+  const result = await db.prepare("DELETE FROM kurogames_home_banners WHERE id=?").bind(id).run();
+  if (Number(result?.meta?.changes || 0) < 1) fail(404, "バナーが見つかりません。");
+  return { ok: true, source: "cloudflare-d1" };
+}
+
+export async function handleKuroD1AdminContent(request, env) {
+  const origin = request.headers.get("Origin");
+  if (request.method === "OPTIONS") {
+    if (!origin || !ALLOWED_ORIGINS.has(origin)) return new Response(null, { status: 403 });
+    return new Response(null, { status: 204, headers: {
+      "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Cache-Control": "no-store",
+      "Vary": "Origin"
+    }});
+  }
+  if (request.method !== "POST") return json({ error: "POSTで呼び出してください。" }, 405, origin);
+  if (!origin || !ALLOWED_ORIGINS.has(origin)) return json({ error: "Origin not allowed" }, 403, origin);
+
+  try {
+    const gateRequest = new Request("https://kurolab.cc.cd/api/kuro-d1/security-gate", {
+      method: "POST",
+      headers: request.headers,
+      body: JSON.stringify({ action: "check", tool: "admin" })
+    });
+    const gateResponse = await handleKuroD1SecurityGate(gateRequest, env);
+    const gate = await gateResponse.json().catch(() => ({}));
+    if (!gateResponse.ok || gate?.allowed !== true) {
+      return json({ error: gate?.message || "KURO Security Gateでアクセスが拒否されました。" },
+        gateResponse.status >= 500 ? 503 : (gateResponse.status === 401 ? 401 : 403), origin);
+    }
+
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > 32768) return json({ error: "Request too large" }, 413, origin);
+    let body;
+    try { body = raw ? JSON.parse(raw) : {}; } catch (_) { return json({ error: "Invalid JSON body" }, 400, origin); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Invalid JSON body" }, 400, origin);
+    const action = typeof body.action === "string" ? body.action : "";
+    const actor = await resolveActor(request);
+    const db = env?.KURO_BACKEND_DB;
+    if (!db) return json({ error: "Cloudflare D1に接続できません。" }, 503, origin);
+    if (action === "list_game_banners") return json(await listBanners(db), 200, origin);
+    if (action === "save_game_banner") return json(await saveBanner(body, db, actor.id), 200, origin);
+    if (action === "delete_game_banner") return json(await deleteBanner(body, db), 200, origin);
+    return json({ error: "未対応の管理コンテンツ操作です。" }, 400, origin);
+  } catch (error) {
+    const status = Number(error?.status) || 500;
+    if (status >= 500) console.error("[KURO D1 admin content]", String(error?.message || error).slice(0, 200));
+    return json({ error: error?.message || "管理コンテンツ処理に失敗しました。" }, status, origin);
+  }
+}
