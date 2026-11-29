@@ -161,6 +161,39 @@ The live project reported 14 ACTIVE Edge Functions. Twelve have matching source 
 
 Do not treat those two stubs as unfinished migration work. The remaining active functions with real behavior still need a per-function decision: migrate the application logic to Workers, retain a thin compatibility wrapper where useful, or keep the function on Supabase when it depends on Auth/Storage-specific capabilities.
 
+
+### Edge Function caller and authority audit — 2026-11-29
+
+A live Supabase project inspection found 14 ACTIVE functions. The status below distinguishes a true application dependency from a compatibility endpoint; it does not imply that all listed functions should be deleted.
+
+| Edge Function | Current responsibility | Decision |
+|---|---|---|
+| send-chat-push | Uses D1 to resolve push targets, but still performs Web Push delivery with Supabase-held VAPID secrets | Keep temporarily; move only after the VAPID secrets are configured securely in Cloudflare and a Worker sender passes delivery tests |
+| username-auth | Username-to-account lookup/rate-limit bridge and Supabase Auth session issuance | Keep; Auth remains on Supabase |
+| kuro-security-gate | Compatibility wrapper to the D1 security gate; still used by Supabase-owned Shop Studio actions | Keep as a narrow compatibility bridge for now |
+| delete-account | Supabase Auth account deletion and Supabase Storage object cleanup, plus D1 cleanup | Keep; Auth and Storage intentionally remain on Supabase |
+| admin-console | Mixed D1-forwarded and Supabase Postgres admin actions, reports, user controls, announcements and legacy tables | Partial migration; retain until every action and side effect has D1 parity |
+| kurogames-activity | Game presence is D1-first; the remaining narrow bridge updates shared user_last_activity | Retain only this bridge until the shared account activity timeline is moved |
+| change-password | Changes the Supabase Auth password | Keep; Auth remains on Supabase |
+| kurogames-online | Compatibility/game-specific actions and verified result recording; generic rooms and multiple game engines already use D1 | Partial migration; retain for native/legacy paths and verified-result compatibility |
+| kurogames-store | Supabase catalog/item metadata, Studio drafts, membership and item administration; purchases and inventory use D1 | Partial migration; retain until Store Studio data and transaction parity are complete |
+| kuro-public-coin-balance | Compatibility fallback that forwards to the Cloudflare D1 public-player summary | Keep temporarily while its existing client fallback paths remain |
+| pro-access | Retired endpoint returning HTTP 410 | No port; removed from the main Worker's relay allowlist |
+| kurogames-secret | Retired endpoint returning HTTP 410 | No port; removed from the main Worker's relay allowlist |
+| kurogames-matchmaking | Retired universal matchmaking endpoint returning HTTP 410 | No port; no active source caller found |
+| kuro-avatar-transfer-once | Retired endpoint returning HTTP 404 | No port; no active source caller found |
+
+The two functions without source directories in this repository are kurogames-matchmaking and kuro-avatar-transfer-once; the live deployments were inspected and are retirement stubs, not missing application logic.
+
+#### Security-gate call-path cutover
+
+- The main Cloudflare Worker previously called the Supabase kuro-security-gate Edge Function from its relay protection, migration diagnostics and D1 economy authorization paths.
+- Those Worker-owned call sites now invoke the already-existing handleKuroD1SecurityGate handler in-process, with the original verified Cloudflare client request headers and the same D1 binding. This removes unnecessary Worker → Supabase Edge Function → Worker round trips without changing the access decision logic.
+- The Edge Function remains available as a compatibility bridge for Supabase-owned Shop Studio operations; it is not deleted while that caller still exists.
+- The Worker relay no longer exposes the retired Pro-access and Secret endpoints. The deployed Supabase stubs are left intact so old direct URLs continue to return their retirement responses.
+
+This is a targeted dependency reduction, not a blanket Edge Function shutdown. Auth, Storage, push delivery, mixed admin operations and specialized game compatibility still have explicit Supabase dependencies.
+
 ### Remaining work — ordered by dependency
 
 1. Build the per-feature caller/authority matrix for the remaining active Edge Functions, routines, triggers and RLS policies. Record which are still used, which are already represented in Workers, and which are legacy.
