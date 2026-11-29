@@ -1402,3 +1402,20 @@ window.KURO_GAMES_SET_ACTIVITY("playing", "solo");
 - `user_last_activity` はポータル利用状況とも共有されるため、現時点では認証済みWorkerから既存Edge Functionの `track-last-activity` アクションを呼び出して更新する。
 
 旧 `kurogames-activity` のsummary/heartbeatは新しい画面・ランチャーから呼び出さない。旧クライアント向け互換処理として残しているが、Presenceの正本はCloudflare D1である。
+
+
+## 20. 一般オンラインルームのD1直接通信（2026-11-29）
+
+一般ゲームのルーム操作は、SDKから同一オリジンの `POST /api/kuro-d1/online-room` へ直接送信する。
+
+対象action:
+- `room_list`, `room_create`, `room_join`, `room_disband`, `room_leave`
+- `room_heartbeat`, `room_send`, `room_poll`
+- `room_state_get`, `room_state_update`
+- 共有3Dワールドの `world_join`, `world_blocks_get`, `world_blocks_save`
+
+WorkerはSupabase Authトークンから本人を特定し、ADMIN D1の利用停止、GAME DATA D1の公開状態、GAME ONLINE D1のmultiplayer設定、ルーム参加状態とホスト権限を検証してからD1へ読み書きする。リクエスト本文のuserIdは本人確認に使わない。
+
+Workerが `{ useLegacy: true }` を返した場合のみ、SDKは従来の `kurogames-online` Edge Functionへフォールバックする。この経路は、D1へ未登録の古いルームと、UNON・人狼・大富豪・七並べの専用ゲーム状態処理に限定する。ランキング、クラウドセーブ、設定APIは今回の切替対象外。
+
+2026-11-29時点でGAME ONLINE D1にはゲーム設定9件、profiles24件があり、ルーム・参加者・メッセージは0件。Supabase側も稼働中ルーム0、参加者0、メッセージ0だったため、既存の進行中ルームを移動せずに新規ルームの経路をD1へ切り替えた。
