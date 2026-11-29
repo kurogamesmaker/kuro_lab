@@ -1512,6 +1512,14 @@ async function handleKuroD1OnlineRoom(request, env) {
           "WHERE game_id=? AND user_id=? AND room_id=? AND status='matched' LIMIT 1"
         ).bind(gameId, userId, queueRoomId).first();
         if (!ownMembership) return json({ ok: true, updated: false, source: "cloudflare-d1" });
+        const host = await queue.prepare(
+          "SELECT user_id FROM kuro_d1_matchmaking_queue " +
+          "WHERE game_id=? AND room_id=? AND status='matched' AND match_rule=? " +
+          "ORDER BY created_at ASC,user_id ASC LIMIT 1"
+        ).bind(gameId, queueRoomId, ruleMode).first();
+        if (!host || String(host.user_id) !== userId) {
+          return json({ error: "matchmaking_host_required" }, 403);
+        }
         const nextOpen = queueAction === "lobby_open" ? 1 : 0;
         const updated = await queue.prepare(
           "UPDATE kuro_d1_matchmaking_queue SET lobby_open=? " +
