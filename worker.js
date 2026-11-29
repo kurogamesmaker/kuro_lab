@@ -7,6 +7,8 @@ import { handleKuroD1Push } from "./kuro-push-d1.js";
 import { handleKuroD1GameActivity } from "./kuro-game-activity-d1.js";
 import { SevensD1Error, runKuroD1SevensGameAction, ensureKuroD1SevensMatchRoom } from "./kuro-sevens-game-d1.js";
 import { readKuroD1SevensLeaderboard } from "./kuro-sevens-leaderboard-d1.js";
+import { DaifugoD1Error, runKuroD1DaifugoGameAction } from "./kuro-daifugo-game-d1.js";
+import { WerewolfD1Error, runKuroD1WerewolfAction, initializeKuroD1WerewolfRoom, joinKuroD1WerewolfRoom, syncKuroD1WerewolfRoomMembers, readKuroD1WerewolfState } from "./kuro-werewolf-game-d1.js";
 const FORCE_MARU_ICON_VERSION = "20261122forcefavicon3";
 const FORCE_SECURITY_GATE_VERSION = "20261128gate5";
 
@@ -1204,18 +1206,24 @@ async function handleKuroD1OnlineRoom(request, env) {
     "unon_matchmaking_lobby_close", "unon_matchmaking_lobby_open", "unon_matchmaking_heartbeat",
     "sevens_matchmaking_join", "sevens_matchmaking_status", "sevens_matchmaking_cancel",
     "sevens_matchmaking_ack", "sevens_matchmaking_clear", "sevens_matchmaking_leave",
-    "sevens_room_vote", "sevens_game_start", "sevens_game_state", "sevens_game_action"
+    "sevens_room_vote", "sevens_game_start", "sevens_game_state", "sevens_game_action",
+    "daifugo_ready_set", "daifugo_ready_state", "daifugo_start", "daifugo_state", "daifugo_action",
+    "werewolf_action"
   ]);
   if (!actions.has(action)) return json({ error: "unsupported_action" }, 400);
 
   const daifugoGameId = "2eb37847-1b7e-43e4-ad98-901d5b830ac4";
   const unonGameId = "faa155cb-2143-4361-9a96-dc759d334e46";
   const sevensGameId = "4ccccb72-d5db-4098-a7d4-1c28a0755e7b";
+  const werewolfGameId = "903a4c45-37bb-4a4b-a259-a5a8245de998";
   const isDaifugoMatchmaking = action.startsWith("daifugo_matchmaking_");
   const isUnonMatchmaking = action.startsWith("unon_matchmaking_");
   const isSevensMatchmaking = action.startsWith("sevens_matchmaking_");
   const isSevensGameAction = gameId === sevensGameId &&
     ["sevens_room_vote", "sevens_game_start", "sevens_game_state", "sevens_game_action"].includes(action);
+  const isDaifugoGameAction = gameId === daifugoGameId &&
+    ["daifugo_ready_set", "daifugo_ready_state", "daifugo_start", "daifugo_state", "daifugo_action"].includes(action);
+  const isWerewolfGameAction = gameId === werewolfGameId && action === "werewolf_action";
   const isSevensRoomAction = gameId === sevensGameId &&
     ["room_list", "room_create", "room_join", "room_disband", "room_leave", "room_heartbeat", "room_send", "room_poll"].includes(action);
   const isNativeMatchmaking = isDaifugoMatchmaking || isUnonMatchmaking || isSevensMatchmaking;
@@ -1227,9 +1235,9 @@ async function handleKuroD1OnlineRoom(request, env) {
   if (action.startsWith("world_") && gameId !== KURO_SHARED_WORLD_GAME_ID) {
     return json({ error: "world_game_not_supported" }, 404);
   }
-  // UNON, Werewolf, and Daifugo retain their specialized state handlers.
-  // Seven's room, vote, hand, and turn state now use the authenticated D1 path.
-  if (KURO_D1_ONLINE_NATIVE_GAMES.has(gameId) &&
+  // Daifugo and Werewolf now use the authenticated D1 engine for gameplay.
+  // UNON gameplay stays on its existing native handler path.
+  if (KURO_D1_ONLINE_NATIVE_GAMES.has(gameId) && gameId !== daifugoGameId && gameId !== werewolfGameId &&
       !isNativeMatchmaking && !isSevensGameAction && !isSevensRoomAction) {
     return json({ useLegacy: true, source: "supabase-native" });
   }
@@ -1291,6 +1299,26 @@ async function handleKuroD1OnlineRoom(request, env) {
         return json(result);
       } catch (error) {
         if (error instanceof SevensD1Error) return json({ error: error.code }, error.status);
+        throw error;
+      }
+    }
+
+    if (isDaifugoGameAction) {
+      try {
+        const result = await runKuroD1DaifugoGameAction(onlineDb, userId, action, body);
+        return json(result);
+      } catch (error) {
+        if (error instanceof DaifugoD1Error) return json({ error: error.code }, error.status);
+        throw error;
+      }
+    }
+
+    if (isWerewolfGameAction) {
+      try {
+        const result = await runKuroD1WerewolfAction(onlineDb, userId, action, body);
+        return json(result);
+      } catch (error) {
+        if (error instanceof WerewolfD1Error) return json({ error: error.code }, error.status);
         throw error;
       }
     }
