@@ -1014,6 +1014,7 @@ loadPublishedGameFromCloud();
 window.__KURO_STUDIO_BOOT_STAGE__="starting-preview";
 run();
 if(new URLSearchParams(location.search).get("publish")==="1"){openPublishModal();}
+if(localProjectNeedsCloudSync)scheduleStudioProjectSave();
 window.__KURO_STUDIO_BOOT_STAGE__="studio-ready";
 window.__KURO_STUDIO_CORE_READY=true;
 })();
