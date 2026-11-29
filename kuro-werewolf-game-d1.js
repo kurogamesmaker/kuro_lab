@@ -196,7 +196,7 @@ function publicRoleForPlayer(player, userId, viewerRole, roles, status) {
   else if (viewerRole === "werewolf" && role === "werewolf") visibleRole = "werewolf";
   return { ...player, role: visibleRole };
 }
-function personalizedState(dataValue, privateValue, userId) {
+export function personalizedState(dataValue, privateValue, userId) {
   const data = clone(parseObject(dataValue, {}));
   const privateState = parseObject(privateValue, {});
   const roles = parseObject(privateState.roles, {});
@@ -270,7 +270,7 @@ function normalizedConfig(value) {
     madman: clamp("madman", 0, 0)
   };
 }
-function roleListFromConfig(config, playerCount) {
+export function roleListFromConfig(config, playerCount) {
   const total = config.werewolf + config.seer + config.guard + config.medium + config.madman;
   if (total > playerCount) throw new WerewolfD1Error("ROLE_COUNT_EXCEEDS_PLAYERS");
   const roles = [
@@ -297,7 +297,7 @@ function createPrivateState(players, roles) {
   };
 }
 function livingPlayers(players) { return players.filter(alive); }
-function countFaction(players, roles) {
+export function countFaction(players, roles) {
   let wolves = 0;
   let humans = 0;
   for (const player of livingPlayers(players)) {
