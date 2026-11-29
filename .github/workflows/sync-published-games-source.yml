@@ -1,6 +1,12 @@
 name: Sync published game source to GitHub
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "scripts/sync-published-games-to-github.mjs"
+      - ".github/workflows/sync-published-games-source.yml"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
@@ -24,6 +30,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Validate sync script
+        run: node --check scripts/sync-published-games-to-github.mjs
 
       - name: Fetch published games from Cloudflare D1
         run: node scripts/sync-published-games-to-github.mjs

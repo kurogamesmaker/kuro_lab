@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-const API_BASE = (process.env.KURO_PUBLIC_API_BASE || "https://kurolab.cc.cd").replace(/\\/+$/, "");
+const API_BASE = (process.env.KURO_PUBLIC_API_BASE || "https://kurolab.cc.cd").replace(/\/+$/, "");
 const OUTPUT_ROOT = path.join("game-source", "published");
 const MAX_FILE_BYTES = 1_200_000;
 
