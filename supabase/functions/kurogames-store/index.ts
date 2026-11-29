@@ -53,7 +53,7 @@ async function resolveUser(req: Request, required: boolean) {
 async function requireSecurityGate(req: Request, tool: string) {
   const authorization = req.headers.get("Authorization") || "";
   if (!authorization.startsWith("Bearer ")) throw new HttpError(401, "ログイン状態を確認できません。");
-  const gateResponse = await fetch(`${SUPABASE_URL}/functions/v1/kuro-security-gate`, {
+  const gateResponse = await fetch("https://kurolab.cc.cd/api/kuro-d1/security-gate", {
     method: "POST",
     headers: {
       "Authorization": authorization,
@@ -73,6 +73,22 @@ async function requireSecurityGate(req: Request, tool: string) {
     throw new HttpError(gateResponse.status >= 500 ? 503 : (gateResponse.status === 401 ? 401 : 403),
       gateResult?.message || "KURO Security Gateでアクセスが拒否されました。");
   }
+}
+
+async function callD1PublicStoreCatalog() {
+  let upstream: Response;
+  try {
+    upstream = await fetch("https://kurolab.cc.cd/api/kuro-economy/store", {
+      method: "GET",
+      headers: { "Accept": "application/json" },
+      signal: AbortSignal.timeout(10000)
+    });
+  } catch (_) {
+    throw new HttpError(503, "Cloudflareのストアカタログに接続できません。");
+  }
+  const result = await upstream.json().catch(() => ({}));
+  if (!upstream.ok) throw new HttpError(upstream.status >= 500 ? 503 : upstream.status, result?.error || "ストア商品を取得できませんでした。");
+  return Array.isArray(result?.items) ? result.items : [];
 }
 
 async function callD1Store(req: Request, payload: Record<string, unknown>, studio = false) {
@@ -121,30 +137,49 @@ Deno.serve(async (req: Request) => {
   try {
     const body = await req.json().catch(() => ({}));
     const action = typeof body?.action === "string" ? body.action : "";
+    const d1StudioActions = new Set([
+      "studio_dashboard", "studio_list_drafts", "studio_save_draft", "studio_delete_draft",
+      "studio_save_item", "studio_delete_item", "studio_restore_item", "studio_set_status",
+      "studio_set_member"
+    ]);
+    if (d1StudioActions.has(action)) {
+      const user = await resolveUser(req, true);
+      if (action === "studio_set_member") {
+        const actorMember = await requireStudioMember(user!.id, req);
+        if (actorMember.role !== "owner") throw new HttpError(403, "メンバー管理はShop Studioのownerのみ実行できます。");
+        const d1Result = await callD1Store(req, body, true);
+        const target = d1Result?.profile;
+        const member = d1Result?.member;
+        if (!target?.id || !member) throw new HttpError(503, "D1のメンバー更新結果を確認できませんでした。");
+        const { error: shadowError } = await admin.from("kuro_store_studio_members").upsert({
+          user_id: target.id,
+          role: member.role,
+          is_active: member.is_active === true,
+          created_at: member.created_at || new Date().toISOString(),
+          updated_at: member.updated_at || new Date().toISOString()
+        }, { onConflict: "user_id" });
+        if (shadowError) throw new HttpError(503, "D1では権限を更新しましたが、Storage用の権限情報の同期に失敗しました。管理画面から再確認してください。");
+        return reply(200, { result: d1Result.result, profile: target, source: "cloudflare-d1" });
+      }
+      const result = await callD1Store(req, body, true);
+      return reply(200, result);
+    }
 
     if (action === "catalog") {
       const user = await resolveUser(req, false);
-      const { data: items, error: itemError } = await admin.from("kuro_store_items")
-        .select("id,item_key,name,description,category,icon,image_url,rarity,price_kc,is_free,sort_order")
-        .is("deleted_at", null).eq("is_active", true).order("sort_order", { ascending: true }).order("created_at", { ascending: false });
-      if (itemError) throw itemError;
-
+      const items = await callD1PublicStoreCatalog();
       let inventory: unknown[] = [];
       let equipped: unknown[] = [];
       let profile: Record<string, unknown> | null = null;
       let coinBalance: number | null = null;
       if (user) {
-        const [economy, profileResult] = await Promise.all([
-          callD1Store(req, { action: "catalog" }),
-          admin.from("profiles").select("username,display_name,kuro_id").eq("id", user.id).maybeSingle(),
-        ]);
-        if (profileResult.error) throw profileResult.error;
+        const economy = await callD1Store(req, { action: "catalog" });
         inventory = economy.inventory ?? [];
         equipped = economy.equipped ?? [];
-        profile = profileResult.data ?? null;
+        profile = economy.profile ?? null;
         coinBalance = Number(economy.coinBalance ?? 0);
       }
-      return reply(200, { items: items ?? [], inventory, equipped, profile, isLoggedIn: !!user, coinBalance });
+      return reply(200, { items, inventory, equipped, profile, isLoggedIn: !!user, coinBalance, source: "cloudflare-d1" });
     }
 
     if (action === "claim_free") {
