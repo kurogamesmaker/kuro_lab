@@ -111,7 +111,7 @@ function normalizeSubscription(value) {
   };
 }
 
-async function resolveEvent(db, user, event) {
+async function resolveEvent(snsDb, user, event) {
   if (!event || typeof event !== "object" || Array.isArray(event)) {
     throw new KuroPushError(400, "通知イベントが正しくありません。", "INVALID_EVENT");
   }
@@ -253,8 +253,9 @@ export async function handleKuroD1Push(request, env) {
     try { body = rawBody ? JSON.parse(rawBody) : {}; }
     catch (_) { throw new KuroPushError(400, "JSONが正しくありません。", "INVALID_JSON"); }
 
-    const db = env?.KURO_APP_DB;
-    if (!db) throw new KuroPushError(503, "Cloudflare D1に接続できません。", "D1_UNAVAILABLE");
+    const db = env?.KURO_BACKEND_DB;
+    const snsDb = env?.KURO_SNS_DB;
+    if (!db || !snsDb) throw new KuroPushError(503, "Cloudflare D1に接続できません。", "D1_UNAVAILABLE");
     const action = String(body?.action || "");
 
     if (action === "upsert") {
@@ -284,7 +285,7 @@ export async function handleKuroD1Push(request, env) {
 
     if (action === "targets" || action === "prune") {
       const event = body.event;
-      const resolved = await resolveEvent(db, user, event);
+      const resolved = await resolveEvent(snsDb, user, event);
       if (action === "targets") {
         const subscriptions = await getTargetSubscriptions(db, resolved.recipientIds);
         return json({

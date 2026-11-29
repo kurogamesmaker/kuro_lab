@@ -657,7 +657,7 @@ async function upsertRows(db, table, userId, body) {
 }
 
 async function handleQuery(request,env,user) {
-  const db = env?.KURO_APP_DB;
+  const db = env?.KURO_SNS_DB;
   if (!db) throw new KuroChatError(503,"Cloudflare D1に接続できません。","D1_UNAVAILABLE");
   const length = Number(request.headers.get("content-length") || 0);
   if (length > 65536) throw new KuroChatError(413,"リクエストが大きすぎます。","REQUEST_TOO_LARGE");
@@ -706,8 +706,9 @@ export async function handleKuroD1ChatAccountCleanup(request,env) {
     if (body?.intent !== "delete-account" || body?.confirmation !== "削除する") {
       throw new KuroChatError(400,"アカウント削除の確認が必要です。","CONFIRMATION_REQUIRED");
     }
-    const db = env?.KURO_APP_DB;
-    if (!db) throw new KuroChatError(503,"Cloudflare D1に接続できません。","D1_UNAVAILABLE");
+    const db = env?.KURO_SNS_DB;
+    const backendDb = env?.KURO_BACKEND_DB;
+    if (!db || !backendDb) throw new KuroChatError(503,"Cloudflare D1に接続できません。","D1_UNAVAILABLE");
     const userId = user.id;
     const conversations = await db.prepare("SELECT id FROM chat_conversations WHERE user_a=? OR user_b=?")
       .bind(userId,userId).all();
@@ -723,10 +724,11 @@ export async function handleKuroD1ChatAccountCleanup(request,env) {
       db.prepare("DELETE FROM group_chat_message_reads WHERE reader_id=?").bind(userId),
       db.prepare("DELETE FROM group_chat_mentions WHERE mentioned_user_id=?").bind(userId),
       db.prepare("DELETE FROM group_chat_members WHERE user_id=?").bind(userId),
-      db.prepare("DELETE FROM notifications WHERE recipient_id=? OR actor_id=?").bind(userId,userId),
-      db.prepare("DELETE FROM push_subscriptions WHERE user_id=?").bind(userId)
+      db.prepare("DELETE FROM notifications WHERE recipient_id=? OR actor_id=?").bind(userId,userId)
     ]);
-    const deleted = (results || []).reduce((sum,result)=>sum+(Number(result?.meta?.changes)||0),0);
+    const deletedInSns = (results || []).reduce((sum,result)=>sum+(Number(result?.meta?.changes)||0),0);
+    const pushCleanup = await backendDb.prepare("DELETE FROM push_subscriptions WHERE user_id=?").bind(userId).run();
+    const deleted = deletedInSns + (Number(pushCleanup?.meta?.changes)||0);
     return json({
       success:true,
       direct_conversations:conversationIds.length,
@@ -751,7 +753,7 @@ export async function handleKuroD1ChatAdminStats(request,env) {
   if (request.method !== "GET") return json({error:{message:"GET required",code:"METHOD_NOT_ALLOWED"}},405,origin);
   try {
     const user = await authenticate(request);
-    const db = env?.KURO_APP_DB;
+    const db = env?.KURO_SNS_DB;
     if (!db) throw new KuroChatError(503,"Cloudflare D1に接続できません。","D1_UNAVAILABLE");
     const admin = await db.prepare("SELECT user_id FROM admin_users WHERE user_id=? LIMIT 1").bind(user.id).first();
     if (!admin) throw new KuroChatError(403,"管理者権限が必要です。","ADMIN_REQUIRED");

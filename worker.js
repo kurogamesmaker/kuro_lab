@@ -1108,7 +1108,7 @@ async function handleKuroD1CoinSummary(request, env) {
     return json({ error: "unauthorized" }, 401);
   }
 
-  const database = env?.KURO_APP_DB;
+  const database = env?.KURO_STORE_DB;
   if (!database) return json({ error: "Cloudflare D1 is unavailable." }, 503);
 
   try {
@@ -1163,7 +1163,7 @@ async function handleKuroD1CoinSummary(request, env) {
 
 async function handleKuroD1PublishedGames(request, env) {
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-  const database = env?.KURO_APP_DB;
+  const database = env?.KURO_GAME_DATA_DB;
   if (!database) return json({ error: "Cloudflare D1 is unavailable." }, 503);
 
   try {
@@ -1211,7 +1211,7 @@ async function handleKuroD1PublishedGame(request, env) {
   const gameId = new URL(request.url).searchParams.get("id") || "";
   if (!validKuroPublicUserId(gameId)) return json({ error: "invalid_game_id" }, 400);
 
-  const database = env?.KURO_APP_DB;
+  const database = env?.KURO_GAME_DATA_DB;
   if (!database) return json({ error: "Cloudflare D1 is unavailable." }, 503);
 
   try {
@@ -1259,7 +1259,7 @@ async function handleKuroD1Leaderboard(request, env) {
     return json({ error: "reconciliation_required" }, 409);
   }
 
-  const database = env?.KURO_APP_DB;
+  const database = env?.KURO_GAME_DATA_DB;
   if (!database) return json({ error: "Cloudflare D1 is unavailable." }, 503);
 
   try {
@@ -1458,7 +1458,7 @@ async function handleKuroD1PublicPlayerSummary(request, env) {
   const userId = new URL(request.url).searchParams.get("userId") || "";
   if (!validKuroPublicUserId(userId)) return json({ error: "invalid_user_id" }, 400);
 
-  const database = env?.KURO_APP_DB;
+  const database = env?.KURO_STORE_DB;
   if (!database) return json({ error: "Cloudflare D1 is unavailable." }, 503);
 
   try {
@@ -1517,7 +1517,7 @@ async function handleKuroD1PublicPlayerSummary(request, env) {
 
 async function handleKuroD1LevelLeaderboard(request, env) {
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-  const database = env?.KURO_APP_DB;
+  const database = env?.KURO_STORE_DB;
   if (!database) return json({ error: "Cloudflare D1 is unavailable." }, 503);
 
   try {
@@ -1561,7 +1561,7 @@ async function handleKuroD1HomeBanners(request, env) {
     return json({ error: "Method not allowed" }, 405);
   }
 
-  const database = env?.KURO_APP_DB;
+  const database = env?.KURO_BACKEND_DB;
   if (!database) {
     return json({ error: "Cloudflare D1 is unavailable." }, 503);
   }
@@ -1614,7 +1614,7 @@ async function handleKuroD1PortalHistory(request, env) {
   const userId = typeof authUser?.id === "string" ? authUser.id : "";
   if (!userId) return json({ error: "unauthorized" }, 401);
 
-  const db = env?.KURO_APP_DB;
+  const db = env?.KURO_BACKEND_DB;
   if (!db) return json({ error: "Cloudflare D1 unavailable" }, 503);
   try {
     const result = await db.prepare(`
@@ -1759,8 +1759,8 @@ async function handleOnlineRoom(request) {
 
 
 async function cleanupExpiredReadDmMessages(env) {
-  const db = env?.KURO_APP_DB;
-  if (!db) throw new Error("KURO_APP_DB is not configured for scheduled cleanup.");
+  const db = env?.KURO_SNS_DB;
+  if (!db) throw new Error("KURO_SNS_DB is not configured for scheduled cleanup.");
   const expiredMessageIds = "SELECT m.id FROM chat_messages m WHERE EXISTS (SELECT 1 FROM chat_message_reads r WHERE r.message_id=m.id AND datetime(r.read_at)<=datetime('now','-1 day'))";
   const results = await db.batch([
     db.prepare("DELETE FROM notifications WHERE message_id IN (" + expiredMessageIds + ")"),

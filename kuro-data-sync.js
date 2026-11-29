@@ -36,6 +36,305 @@ const SYNC_TABLES = new Set([
   "user_last_activity"
 ]);
 
+const SYNC_TARGETS = Object.freeze({
+  "profiles": [
+    "BACKEND",
+    "ADMIN",
+    "GAME_DATA",
+    "GAME_ONLINE",
+    "SNS",
+    "STORE"
+  ],
+  "notifications": [
+    "BACKEND",
+    "ADMIN",
+    "SNS",
+    "STORE"
+  ],
+  "account_suspensions": [
+    "ADMIN",
+    "BACKEND",
+    "SNS",
+    "STORE"
+  ],
+  "admin_users": [
+    "ADMIN",
+    "SNS"
+  ],
+  "push_subscriptions": [
+    "BACKEND"
+  ],
+  "game_studio_games": [
+    "GAME_DATA",
+    "STORE"
+  ],
+  "game_online_settings": [
+    "GAME_ONLINE",
+    "GAME_DATA",
+    "STORE"
+  ],
+  "account_suspension_appeal_messages": [
+    "ADMIN"
+  ],
+  "account_suspension_appeals": [
+    "ADMIN"
+  ],
+  "admin_audit_logs": [
+    "ADMIN"
+  ],
+  "admin_email_logs": [
+    "ADMIN"
+  ],
+  "admin_message_reads": [
+    "ADMIN"
+  ],
+  "admin_messages": [
+    "ADMIN"
+  ],
+  "feature_flags": [
+    "ADMIN"
+  ],
+  "kuro_ip_ban_logs": [
+    "ADMIN"
+  ],
+  "kuro_ip_bans": [
+    "ADMIN"
+  ],
+  "kuro_security_events": [
+    "ADMIN"
+  ],
+  "pro_applications": [
+    "ADMIN"
+  ],
+  "pro_invitations": [
+    "ADMIN"
+  ],
+  "pro_user_controls": [
+    "ADMIN"
+  ],
+  "sns_user_reports": [
+    "ADMIN"
+  ],
+  "usage_events": [
+    "ADMIN"
+  ],
+  "user_last_activity": [
+    "ADMIN"
+  ],
+  "game_saves": [
+    "GAME_DATA"
+  ],
+  "game_scores": [
+    "GAME_DATA"
+  ],
+  "game_tictactoe_events_archive": [
+    "GAME_DATA"
+  ],
+  "game_tictactoe_stats_archive": [
+    "GAME_DATA"
+  ],
+  "game_tictactoe_verified_events": [
+    "GAME_DATA"
+  ],
+  "game_tictactoe_verified_stats": [
+    "GAME_DATA"
+  ],
+  "game_verification_sessions": [
+    "GAME_DATA"
+  ],
+  "kuro_game_play_events": [
+    "GAME_DATA"
+  ],
+  "kuro_game_user_stats": [
+    "GAME_DATA"
+  ],
+  "kuro_game_win_events": [
+    "GAME_DATA"
+  ],
+  "game_activity_presence": [
+    "GAME_ONLINE"
+  ],
+  "game_daifugo_private_sessions": [
+    "GAME_ONLINE"
+  ],
+  "game_daifugo_room_ready": [
+    "GAME_ONLINE"
+  ],
+  "game_online_matchmaking": [
+    "GAME_ONLINE"
+  ],
+  "game_online_room_members": [
+    "GAME_ONLINE"
+  ],
+  "game_online_room_messages": [
+    "GAME_ONLINE"
+  ],
+  "game_online_rooms": [
+    "GAME_ONLINE"
+  ],
+  "game_sevens_private_sessions": [
+    "GAME_ONLINE"
+  ],
+  "game_sevens_results": [
+    "GAME_ONLINE"
+  ],
+  "game_sevens_room_votes": [
+    "GAME_ONLINE"
+  ],
+  "game_world_blocks": [
+    "GAME_ONLINE"
+  ],
+  "werewolf_action_receipts": [
+    "GAME_ONLINE"
+  ],
+  "werewolf_chat_messages": [
+    "GAME_ONLINE"
+  ],
+  "werewolf_private_sessions": [
+    "GAME_ONLINE"
+  ],
+  "werewolf_rooms": [
+    "GAME_ONLINE"
+  ],
+  "kuro_username_accounts": [
+    "BACKEND"
+  ],
+  "kuro_username_auth_rate_limits": [
+    "BACKEND"
+  ],
+  "kurogames_home_banners": [
+    "BACKEND"
+  ],
+  "portal_announcements": [
+    "BACKEND"
+  ],
+  "portal_history": [
+    "BACKEND"
+  ],
+  "portal_preferences": [
+    "BACKEND"
+  ],
+  "portal_request_notifications": [
+    "BACKEND"
+  ],
+  "portal_requests": [
+    "BACKEND"
+  ],
+  "chat_conversations": [
+    "SNS"
+  ],
+  "chat_message_hides": [
+    "SNS"
+  ],
+  "chat_message_reads": [
+    "SNS"
+  ],
+  "chat_messages": [
+    "SNS"
+  ],
+  "follows": [
+    "SNS"
+  ],
+  "group_chat_members": [
+    "SNS"
+  ],
+  "group_chat_mentions": [
+    "SNS"
+  ],
+  "group_chat_message_reads": [
+    "SNS"
+  ],
+  "group_chat_messages": [
+    "SNS"
+  ],
+  "group_conversations": [
+    "SNS"
+  ],
+  "post_likes": [
+    "SNS"
+  ],
+  "post_replies": [
+    "SNS"
+  ],
+  "posts": [
+    "SNS"
+  ],
+  "public_chat_daily_stats": [
+    "SNS"
+  ],
+  "public_chat_messages": [
+    "SNS"
+  ],
+  "__kuro_economy_mirror_control": [
+    "STORE"
+  ],
+  "kuro_coin_balances": [
+    "STORE"
+  ],
+  "kuro_coin_game_rewards": [
+    "STORE"
+  ],
+  "kuro_coin_ledger": [
+    "STORE"
+  ],
+  "kuro_coin_verified_game_events": [
+    "STORE"
+  ],
+  "kuro_economy_pending_events": [
+    "STORE"
+  ],
+  "kuro_economy_processed_events": [
+    "STORE"
+  ],
+  "kuro_economy_schema_meta": [
+    "STORE"
+  ],
+  "kuro_level_coin_reward_claims": [
+    "STORE"
+  ],
+  "kuro_level_coin_rewards": [
+    "STORE"
+  ],
+  "kuro_level_game_rewards": [
+    "STORE"
+  ],
+  "kuro_level_ledger": [
+    "STORE"
+  ],
+  "kuro_level_system_settings": [
+    "STORE"
+  ],
+  "kuro_level_thresholds": [
+    "STORE"
+  ],
+  "kuro_level_users": [
+    "STORE"
+  ],
+  "kuro_store_design_drafts": [
+    "STORE"
+  ],
+  "kuro_store_equipped_items": [
+    "STORE"
+  ],
+  "kuro_store_items": [
+    "STORE"
+  ],
+  "kuro_store_studio_members": [
+    "STORE"
+  ],
+  "kuro_store_transactions": [
+    "STORE"
+  ],
+  "kuro_store_user_inventory": [
+    "STORE"
+  ]
+});
+for (const tableName of SYNC_TABLES) {
+  if (!Array.isArray(SYNC_TARGETS[tableName]) || !SYNC_TARGETS[tableName].length) {
+    throw new Error("Missing multi-D1 routing for sync table: " + tableName);
+  }
+}
+
 // Legacy favorites events are acknowledged without being copied to D1.
 const RETIRED_SYNC_TABLES = new Set(["portal_favorites"]);
 const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([
@@ -214,118 +513,90 @@ async function updateSyncState(db, values) {
 }
 
 async function runSync(env, scheduledAt) {
-  const db = env.KURO_APP_DB;
-  if (!db) throw new Error("KURO_APP_DB binding is missing");
-  await ensureStateTable(db);
-  await ensureEconomySchema(db);
-
+  const databases = {
+    ADMIN: env?.KURO_ADMIN_DB,
+    GAME_DATA: env?.KURO_GAME_DATA_DB,
+    GAME_ONLINE: env?.KURO_GAME_ONLINE_DB,
+    BACKEND: env?.KURO_BACKEND_DB,
+    SNS: env?.KURO_SNS_DB,
+    STORE: env?.KURO_STORE_DB
+  };
+  const missing = Object.entries(databases).filter(([, db]) => !db).map(([name]) => name);
+  if (missing.length) throw new Error("Missing D1 bindings: " + missing.join(", "));
+  const stateDb = databases.ADMIN;
+  const storeDb = databases.STORE;
+  await ensureStateTable(stateDb);
+  await ensureEconomySchema(storeDb);
   if (!env.KURO_SYNC_SECRET || env.KURO_SYNC_SECRET.length < 40) {
     console.warn("KURO mirror sync is not activated: KURO_SYNC_SECRET is missing");
     return { skipped: true, reason: "secret_not_configured" };
   }
-
   try {
-    const events = await callSyncRpc(PULL_RPC, env.KURO_SYNC_SECRET, {
-      p_limit: BATCH_SIZE
-    });
+    const events = await callSyncRpc(PULL_RPC, env.KURO_SYNC_SECRET, { p_limit: BATCH_SIZE });
     if (!Array.isArray(events)) throw new Error("Supabase sync pull returned an invalid payload");
-
     if (events.length === 0) {
-      await updateSyncState(db, {
-        lastSuccessAt: new Date().toISOString(),
-        batchSize: 0,
-        totalEvents: 0,
-        error: null
-      });
+      await updateSyncState(stateDb, { lastSuccessAt: new Date().toISOString(), batchSize: 0, totalEvents: 0, error: null });
       return { processed: 0, acknowledged: 0 };
     }
-
-    // Validate the complete batch before touching D1. Event IDs arrive as
-    // decimal strings from Postgres bigint columns.
     const ids = events.map(event => String(event?.event_id ?? ""));
-    if (ids.length !== events.length || ids.some(id => !/^\d+$/.test(id))) {
+    if (ids.length !== events.length || ids.some(id => !/^[0-9]+$/.test(id))) {
       throw new Error("Sync queue contains an invalid event id");
     }
-
-    const authorityRow = await db.prepare(
+    const authorityRow = await storeDb.prepare(
       "SELECT d1_write_authority FROM __kuro_economy_mirror_control WHERE id=1"
     ).first();
     const d1OwnsEconomy = Number(authorityRow?.d1_write_authority || 0) === 1;
-
-    const statements = [];
+    const statementsByTarget = new Map(Object.keys(databases).map(name => [name, []]));
     for (const event of events) {
       if (!event || typeof event !== "object") throw new Error("Sync queue contains an invalid event");
       const tableName = String(event.table_name || "");
       const operation = String(event.operation || "").toUpperCase();
-      if (RETIRED_SYNC_TABLES.has(tableName) || D1_ALWAYS_AUTHORITATIVE_TABLES.has(tableName) || (d1OwnsEconomy && D1_AUTHORITATIVE_TABLES.has(tableName))) {
-        if (operation !== "INSERT" && operation !== "UPDATE" && operation !== "DELETE") {
-          throw new Error("Sync queue contains an unsupported operation");
-        }
+      if (RETIRED_SYNC_TABLES.has(tableName) || D1_ALWAYS_AUTHORITATIVE_TABLES.has(tableName) ||
+          (d1OwnsEconomy && D1_AUTHORITATIVE_TABLES.has(tableName))) {
+        if (!["INSERT", "UPDATE", "DELETE"].includes(operation)) throw new Error("Sync queue contains an unsupported operation");
         continue;
       }
       if (!SYNC_TABLES.has(tableName)) throw new Error("Sync queue contains a table outside the allowlist");
-
-      if (tableName === "kuro_economy_pending_events") {
-        // Pending economy events are immutable, append-only work items. Never
-        // replace/delete-and-reinsert them: an outbox retry must not replay XP/KC.
-        if (operation === "INSERT" || operation === "UPDATE") {
-          statements.push(makeUpsertStatement(db, tableName, event.row_data));
-        } else if (operation === "DELETE") {
-          statements.push(makeDeleteStatement(db, tableName, event.old_pk));
-        } else {
-          throw new Error("Sync queue contains an unsupported operation");
+      const targets = SYNC_TARGETS[tableName];
+      if (!Array.isArray(targets) || !targets.length) throw new Error("Sync queue table has no D1 destination: " + tableName);
+      if (!["INSERT", "UPDATE", "DELETE"].includes(operation)) throw new Error("Sync queue contains an unsupported operation");
+      for (const target of targets) {
+        const db = databases[target];
+        if (!db) throw new Error("Sync route references a missing database: " + target);
+        const statements = statementsByTarget.get(target);
+        if (tableName === "kuro_economy_pending_events") {
+          statements.push(operation === "DELETE"
+            ? makeDeleteStatement(db, tableName, event.old_pk)
+            : makeUpsertStatement(db, tableName, event.row_data));
+          continue;
         }
-        continue;
-      }
-      if (operation === "UPDATE" || operation === "DELETE") {
-        statements.push(makeDeleteStatement(db, tableName, event.old_pk));
-      }
-      if (operation === "INSERT" || operation === "UPDATE") {
-        statements.push(makeUpsertStatement(db, tableName, event.row_data));
-      }
-      if (operation !== "INSERT" && operation !== "UPDATE" && operation !== "DELETE") {
-        throw new Error("Sync queue contains an unsupported operation");
+        if (operation === "UPDATE" || operation === "DELETE") statements.push(makeDeleteStatement(db, tableName, event.old_pk));
+        if (operation === "INSERT" || operation === "UPDATE") statements.push(makeUpsertStatement(db, tableName, event.row_data));
       }
     }
-
-    // D1 batch is transactional and executes statements in order. The queue is
-    // acknowledged only after this succeeds, so a failure is safely retried.
-    if (statements.length) await db.batch(statements);
-
-    await callSyncRpc(ACK_RPC, env.KURO_SYNC_SECRET, {
-      p_event_ids: ids
-    });
-
+    // The outbox is acknowledged only after every destination batch succeeds.
+    const applied = {};
+    for (const [target, statements] of statementsByTarget) {
+      if (!statements.length) continue;
+      await databases[target].batch(statements);
+      applied[target] = statements.length;
+    }
+    await callSyncRpc(ACK_RPC, env.KURO_SYNC_SECRET, { p_event_ids: ids });
     const lastEventId = ids[ids.length - 1];
-    await updateSyncState(db, {
-      lastSuccessAt: new Date().toISOString(),
-      lastEventId,
-      batchSize: events.length,
-      totalEvents: events.length,
-      error: null
+    await updateSyncState(stateDb, { lastSuccessAt: new Date().toISOString(), lastEventId, batchSize: events.length, totalEvents: events.length, error: null });
+    console.log("KURO Cloudflare multi-D1 mirror sync completed", {
+      processed: events.length, acknowledged: ids.length, destinations: applied, lastEventId, scheduledAt: scheduledAt || null
     });
-
-    console.log("KURO Cloudflare mirror sync completed", {
-      processed: events.length,
-      acknowledged: ids.length,
-      lastEventId,
-      scheduledAt: scheduledAt || null
-    });
-    return { processed: events.length, acknowledged: ids.length, lastEventId };
+    return { processed: events.length, acknowledged: ids.length, lastEventId, destinations: applied };
   } catch (error) {
     try {
-      await updateSyncState(db, {
-        batchSize: 0,
-        totalEvents: 0,
-        error: error?.message || "sync_failed"
-      });
-    } catch (_) {
-      // Preserve the original sync error.
-    }
-    console.error("KURO Cloudflare mirror sync failed", error?.message || "unknown_error");
+      await updateSyncState(stateDb, { batchSize: 0, totalEvents: 0, error: error?.message || "sync_failed" });
+    } catch (_) { /* Preserve the original sync error. */ }
+    console.error("KURO Cloudflare multi-D1 mirror sync failed", error?.message || "unknown_error");
     throw error;
   }
 }
+
 
 export default {
   async scheduled(controller, env) {
@@ -335,11 +606,11 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/health" && (request.method === "GET" || request.method === "HEAD")) {
-      if (!env?.KURO_APP_DB) return json({ ok: false, code: "d1_binding_missing" }, 503);
+      if (!env?.KURO_ADMIN_DB || !env?.KURO_STORE_DB) return json({ ok: false, code: "d1_binding_missing" }, 503);
       try {
-        await ensureStateTable(env.KURO_APP_DB);
-        await ensureEconomySchema(env.KURO_APP_DB);
-        const state = await env.KURO_APP_DB.prepare(
+        await ensureStateTable(env.KURO_ADMIN_DB);
+        await ensureEconomySchema(env.KURO_STORE_DB);
+        const state = await env.KURO_ADMIN_DB.prepare(
           "SELECT last_attempt_at, last_success_at, last_event_id, last_batch_size, total_events, last_error FROM __kuro_cloudflare_sync_state WHERE id = 1"
         ).first();
         return json({ ok: true, worker: "kuro-data-sync", syncConfigured: Boolean(env.KURO_SYNC_SECRET), state });

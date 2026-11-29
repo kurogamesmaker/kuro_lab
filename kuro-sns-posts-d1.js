@@ -499,7 +499,7 @@ export async function handleKuroD1SnsPosts(request, env) {
     return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
   }
   if (origin && !ALLOWED_ORIGINS.has(origin)) return json({ error: "Origin not allowed" }, 403);
-  const db = env?.KURO_APP_DB;
+  const db = env?.KURO_SNS_DB;
   if (!db) return json({ error: "Cloudflare D1に接続できません。" }, 503, origin);
 
   try {

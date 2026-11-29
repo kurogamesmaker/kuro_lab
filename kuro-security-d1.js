@@ -60,12 +60,14 @@ async function authenticate(request) {
   return { user, claims, token };
 }
 
-async function getToolRole(db, tool, userId) {
+async function getToolRole(db, tool, userId, env) {
   if (["admin", "center", "security-monitor", "game-studio"].includes(tool)) {
     return await db.prepare("SELECT user_id, role FROM admin_users WHERE user_id = ? LIMIT 1").bind(userId).first();
   }
   if (tool === "shop-studio") {
-    return await db.prepare("SELECT user_id, role FROM kuro_store_studio_members WHERE user_id = ? AND is_active = 1 LIMIT 1").bind(userId).first();
+    const storeDb = env?.KURO_STORE_DB;
+    if (!storeDb) return null;
+    return await storeDb.prepare("SELECT user_id, role FROM kuro_store_studio_members WHERE user_id = ? AND is_active = 1 LIMIT 1").bind(userId).first();
   }
   return null;
 }
@@ -76,7 +78,7 @@ export async function handleKuroD1AdminCheck(request, env) {
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405, origin);
   const auth = await authenticate(request);
   if (auth.error) return auth.error;
-  const db = env?.KURO_APP_DB;
+  const db = env?.KURO_ADMIN_DB;
   if (!db) return json({ error: "Cloudflare D1に接続できません。" }, 503, origin);
   try {
     const admin = await db.prepare("SELECT user_id, role FROM admin_users WHERE user_id = ? LIMIT 1").bind(auth.user.id).first();
@@ -139,7 +141,7 @@ async function decideAccess(db, env, request, user, claims, tool) {
     return json({allowed:false,decision:"deny",risk_score:100,message:"KUROアカウントでログインしてください。"},200,origin);
   }
 
-  const permission = await getToolRole(db, tool, user.id);
+  const permission = await getToolRole(db, tool, user.id, env);
   if (!permission) {
     await recordEvent(db, {
       userId:user.id,tool,decision:"deny",riskScore:100,
@@ -219,7 +221,7 @@ export async function handleKuroD1SecurityGate(request, env) {
   if (!origin || !ALLOWED_ORIGINS.has(origin)) return json({error:"Origin not allowed"},403,origin);
   const auth = await authenticate(request);
   if (auth.error) return auth.error;
-  const db = env?.KURO_APP_DB;
+  const db = env?.KURO_ADMIN_DB;
   if (!db) return json({allowed:false,decision:"error",message:"Cloudflare D1に接続できません。"},503,origin);
 
   let body;
@@ -238,7 +240,7 @@ export async function handleKuroD1SecurityGate(request, env) {
   try {
     if (action==="events") {
       if (tool!=="security-monitor") return json({error:"この操作は許可されていません。"},403,origin);
-      const permission=await getToolRole(db,tool,auth.user.id);
+      const permission=await getToolRole(db,tool,auth.user.id,env);
       if (!permission) return json({error:"このアカウントには管理者権限がありません。"},403,origin);
       const result=await db.prepare("SELECT id,user_id,tool,decision,risk_score,reasons,created_at FROM kuro_security_events ORDER BY created_at DESC LIMIT 100").all();
       const events=(result?.results||[]).map(row=>({...row,reasons:(()=>{try{return JSON.parse(row.reasons||"[]")}catch(_){return []}})()}));

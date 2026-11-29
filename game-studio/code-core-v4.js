@@ -460,6 +460,51 @@ async function updatePublishTagPreview(){const preview=$("publishTagPreview"),st
   publishAllowed=true;$("confirmPublish").disabled=false;$("publishStatus").textContent="管理者として認証済み。公開前にタイトル・説明・ジャンルを確認してください。";
  }catch(e){$("publishStatus").textContent="確認エラー: "+(e.message||"Supabaseへの接続に失敗しました");}
 }
+async function saveCurrentProject(){
+ activeCode()[activeTab]=currentValue();
+ if(!requestedPublishedGameId||!project?.publishedGameId){
+  persist(false);
+  return;
+ }
+ // Keep a local recovery draft until the authenticated cloud update succeeds.
+ if(!persist(true))return;
+ const button=$("saveBtn");
+ if(button)button.disabled=true;
+ setStatus("● クラウドへ保存中…","var(--warn)");
+ try{
+  if(!publishDb)throw new Error("Supabaseに接続できません。");
+  const {data:{session},error:sessionError}=await getStudioSession(publishDb);
+  if(sessionError)throw sessionError;
+  if(!session)throw new Error("ログインしてください。");
+  const {data:gateData,error:gateError}=await publishDb.functions.invoke("kuro-security-gate",{body:{action:"check",tool:"admin"}});
+  if(gateError)throw gateError;
+  if(!gateData||gateData.allowed!==true)throw new Error(gateData?.message||"管理者認証が必要です。");
+  const {data:admin,error:adminError}=await publishDb.from("admin_users").select("user_id").eq("user_id",session.user.id).maybeSingle();
+  if(adminError)throw adminError;
+  if(!admin)throw new Error("公開作品を更新する権限がありません。");
+  const html=makeDocument(activeCode(),"pc",false);
+  if(html.length>1000000)throw new Error("HTMLが大きすぎます（上限約1MB）。");
+  const now=new Date().toISOString();
+  const {data,error}=await publishDb.from("game_studio_games")
+   .update({html_content:html,shared_js_content:project.sharedJs||"",extra_js_content:project.extraJs||"",updated_at:now})
+   .eq("id",project.publishedGameId)
+   .eq("owner_id",session.user.id)
+   .select("id,updated_at")
+   .single();
+  if(error)throw error;
+  if(!data||data.id!==project.publishedGameId)throw new Error("保存先ゲームを確認できませんでした。");
+  try{localStorage.removeItem("kuroGameStudio.publishedDraft."+requestedPublishedGameId);}catch(_){}
+  project.updatedAt=Date.now();
+  setStatus("● クラウド保存済み・GitHub自動バックアップ待ち","var(--good)");
+  toast("クラウドに保存しました。GitHubへも自動バックアップされます。");
+ }catch(error){
+  setStatus("● クラウド保存失敗・下書き保持中","#ff9292");
+  toast("クラウド保存に失敗しました。下書きはこのブラウザに保持しています。");
+  console.error("KURO Studio cloud save failed",error?.message||error);
+ }finally{
+  if(button)button.disabled=false;
+ }
+}
 async function publishCurrentGame(){
  if(!publishAllowed||!publishUser||!publishDb)return;
  const title=$("publishTitle").value.trim(),slug=$("publishSlug").value.trim().toLowerCase(),description=$("publishDescription").value.trim(),categories=[...$("publishCategories").querySelectorAll("input:checked")].map(input=>input.value),category=categories[0]==="none"?"other":(categories[0]||"other"),icon=publishIconData||$("publishIcon").value.trim()||"🎮";
@@ -715,7 +760,7 @@ $("projectName").addEventListener("input",()=>{project.name=$("projectName").val
 $("codeEditor").addEventListener("input",editCurrent);
 $("codeEditor").addEventListener("scroll",()=>$("gutter").scrollTop=$("codeEditor").scrollTop);
 document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>{activeCode()[activeTab]=currentValue();showTab(b.dataset.tab);}));
-$("saveBtn").addEventListener("click",()=>{activeCode()[activeTab]=currentValue();persist(false)});
+$("saveBtn").addEventListener("click",saveCurrentProject);
 
 $("runBtn").addEventListener("click",()=>{activeCode()[activeTab]=currentValue();run();});
 $("refreshBtn").addEventListener("click",()=>{activeCode()[activeTab]=currentValue();run()});
@@ -838,7 +883,7 @@ window.addEventListener("message",async event=>{
  else if(msg.type==="kuro-studio-console"){writeConsole(msg.level,msg.values||[]);}
 });
 document.addEventListener("keydown",e=>{
- if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"){e.preventDefault();activeCode()[activeTab]=currentValue();persist(false)}
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"){e.preventDefault();saveCurrentProject()}
  if((e.ctrlKey||e.metaKey)&&e.key==="Enter"){e.preventDefault();activeCode()[activeTab]=currentValue();run()}
  if(e.key==="Tab"&&document.activeElement===$("codeEditor")){e.preventDefault();const el=$("codeEditor"),start=el.selectionStart,end=el.selectionEnd,value=el.value;el.value=value.slice(0,start)+"  "+value.slice(end);el.selectionStart=el.selectionEnd=start+2;editCurrent()}
 });

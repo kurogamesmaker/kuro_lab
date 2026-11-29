@@ -21,7 +21,7 @@ export async function handleKuroD1PublicProfiles(request, env) {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
 
-  const db = env?.KURO_APP_DB;
+  const db = env?.KURO_SNS_DB;
   if (!db) return json({ error: "Cloudflare D1に接続できません。" }, 503);
 
   const url = new URL(request.url);

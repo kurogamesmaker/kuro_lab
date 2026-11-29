@@ -102,9 +102,10 @@ async function getAll(statement) {
   return rows(await statement.all());
 }
 
-async function requireDb(env) {
-  if (!env?.KURO_APP_DB) throw new KuroEconomyError(503, "Cloudflare D1に接続できません。");
-  return env.KURO_APP_DB;
+async function requireDb(env, bindingName = "KURO_STORE_DB") {
+  const db = env?.[bindingName];
+  if (!db) throw new KuroEconomyError(503, "Cloudflare D1に接続できません（" + bindingName + "）。");
+  return db;
 }
 
 const ADMIN_WRITE_ACTIONS = new Set([
@@ -629,7 +630,6 @@ export async function handleKuroEconomyRequest(request, env) {
   }
 
   try {
-    const db = await requireDb(env);
     const url = new URL(request.url);
     const isAdmin = url.pathname === "/api/kuro-economy/admin";
     const isStore = url.pathname === "/api/kuro-economy/store";
@@ -637,6 +637,7 @@ export async function handleKuroEconomyRequest(request, env) {
     const isLevelActivity = url.pathname === "/api/kuro-economy/level-activity";
     const isPublicCosmetics = url.pathname === "/api/kuro-economy/public-cosmetics";
     if (!isAdmin && !isStore && !isNotifications && !isLevelActivity && !isPublicCosmetics) throw new KuroEconomyError(404, "not_found");
+    const db = await requireDb(env, isNotifications ? "KURO_BACKEND_DB" : "KURO_STORE_DB");
 
     if (isPublicCosmetics) {
       if (request.method !== "GET") throw new KuroEconomyError(405, "GET required");
