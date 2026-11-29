@@ -14,6 +14,22 @@ function ensureReady() {
   if (!gameId) throw new Error("先に KuroGames.init({ gameId }) を実行してください。");
 }
 
+function createActionId() {
+  if (window.crypto && typeof window.crypto.randomUUID === "function") {
+    return window.crypto.randomUUID();
+  }
+  if (!window.crypto || typeof window.crypto.getRandomValues !== "function") {
+    throw new Error("安全な操作IDを生成できません。ブラウザーを更新してください。");
+  }
+  const bytes = new Uint8Array(16);
+  window.crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
+  return hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) +
+    "-" + hex.slice(16, 20) + "-" + hex.slice(20);
+}
+
 function requestParentSession() {
   if (window.parent === window) {
     return Promise.reject(new Error("KUROGAMESのゲームプレイヤーまたはスタジオプレビュー内で実行してください。"));
@@ -947,6 +963,7 @@ const KuroGames = {
         roomId: roomId,
         gameAction: action,
         cardIds: Array.isArray(cardIds) ? cardIds : [],
+        actionId: createActionId(),
       });
     },
     async findRandomMatch() {
