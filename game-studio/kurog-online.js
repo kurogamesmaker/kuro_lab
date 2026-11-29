@@ -100,6 +100,49 @@ async function tryInvokeD1RoomAction(action, params, gameId, accessToken, fetchI
   return { handled: true, data };
 }
 
+const D1_GAME_SAVE_ACTIONS = new Map([
+  ["save_get", "get"],
+  ["save_set", "set"],
+  ["save_delete", "delete"],
+  ["save_list", "list"]
+]);
+
+async function tryInvokeD1GameSaveAction(action, params, gameId, accessToken, fetchImpl = fetch) {
+  const saveAction = D1_GAME_SAVE_ACTIONS.get(action);
+  if (!saveAction) return { handled: false };
+
+  const body = JSON.stringify(Object.assign({ action: saveAction, gameId: gameId }, params || {}));
+  let response;
+  try {
+    response = await fetchImpl("/api/kuro-d1/game-save", {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "Authorization": "Bearer " + accessToken
+      },
+      body
+    });
+  } catch (_) {
+    throw new Error("Cloudflare D1のクラウドセーブに接続できません。");
+  }
+
+  let data;
+  try { data = JSON.parse(await response.text()); }
+  catch (_) { throw new Error("Cloudflare D1から正しいセーブ応答を受け取れませんでした。"); }
+  if (!response.ok || data?.error) {
+    const messages = {
+      cloud_save_disabled: "このゲームではクラウドセーブがOFFになっています。",
+      game_not_published: "公開中のゲームではないため保存できません。",
+      account_suspended: "アカウントの利用が一時停止されています。"
+    };
+    throw new Error(messages[data?.error] || data?.error || "クラウドセーブに失敗しました。");
+  }
+  return { handled: true, data };
+}
+
 async function invoke(action, params) {
   ensureReady();
   const session = await requestParentSession();
@@ -109,6 +152,8 @@ async function invoke(action, params) {
   }
   const d1Result = await tryInvokeD1RoomAction(action, params, gameId, session.accessToken);
   if (d1Result.handled) return d1Result.data;
+  const saveResult = await tryInvokeD1GameSaveAction(action, params, gameId, session.accessToken);
+  if (saveResult.handled) return saveResult.data;
   const path = "/functions/v1/" + FUNCTION_NAME;
   const headers = { "Content-Type": "application/json", "apikey": DEFAULT_KEY, "Authorization": "Bearer " + session.accessToken };
   const body = JSON.stringify(Object.assign({ action: action, gameId: gameId }, params || {}));
