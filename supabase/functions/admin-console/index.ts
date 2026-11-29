@@ -125,6 +125,32 @@ async function callD1AdminActivity(req: Request, payload: Record<string, unknown
   return result;
 }
 
+async function callD1AdminContent(req: Request, payload: Record<string, unknown>) {
+  const authorization = req.headers.get("Authorization") || "";
+  if (!authorization.startsWith("Bearer ")) throw new Error("ログイン状態を確認できません。");
+  let upstream: Response;
+  try {
+    const headers = new Headers({
+      "Authorization": authorization,
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Origin": req.headers.get("Origin") || "https://admin.kurolab.cc.cd"
+    });
+    for (const name of ["User-Agent", "Sec-CH-UA-Platform", "Accept-Language", "X-Real-IP", "CF-Connecting-IP"]) {
+      const value = req.headers.get(name);
+      if (value) headers.set(name, value);
+    }
+    upstream = await fetch("https://kurolab.cc.cd/api/kuro-d1/admin-content", {
+      method: "POST", headers, body: JSON.stringify(payload), signal: AbortSignal.timeout(10000)
+    });
+  } catch (_) {
+    throw new Error("Cloudflareの管理コンテンツAPIに接続できません。");
+  }
+  const result = await upstream.json().catch(() => ({}));
+  if (!upstream.ok) throw new Error(result?.error || "Cloudflareの管理コンテンツ処理に失敗しました。");
+  return result;
+}
+
 async function writeD1AdminAudit(req: Request, payload: Record<string, unknown>) {
   try {
     const result = await callD1AdminActivity(req, {
@@ -207,11 +233,32 @@ Deno.serve(async (req: Request) => {
 
     const body = await req.json().catch(() => ({}));
     const action = typeof body?.action === "string" ? body.action : "";
+
+    const d1AdminContentActions = new Set(["list_game_banners", "save_game_banner", "delete_game_banner"]);
+    if (d1AdminContentActions.has(action)) {
+      const result = await callD1AdminContent(req, body);
+      return reply(result, 200, origin);
+    }
     const retiredPlanActions = new Set(["list_pro_management","review_pro_application","create_pro_invitation","update_pro_invitation","update_pro_membership","set_pro_user_control","set_user_plan"]);
     if (retiredPlanActions.has(action)) {
       return reply({ error: "KURO Labのプラン区分は終了しました。すべての利用者が共通機能を利用できます。" }, 410, origin);
     }
 
+
+    const d1StoreAdminActions = new Set(["get_store_items", "save_store_item", "deactivate_store_item"]);
+    if (d1StoreAdminActions.has(action)) {
+      const result = await callD1Economy(req, body);
+      if (action === "save_store_item" || action === "deactivate_store_item") {
+        const item = result?.item || {};
+        const { error: auditError } = await writeD1AdminAudit(req, {
+          actor_user_id: caller.id,
+          action: action === "save_store_item" ? "kuro_store.item_admin_save" : "kuro_store.item_admin_deactivate",
+          metadata: item
+        });
+        if (auditError) throw auditError;
+      }
+      return reply(result, 200, origin);
+    }
 
     const d1EconomyActions = new Set([
       "get_level_system", "save_level_settings", "save_level_game_reward",
@@ -273,97 +320,6 @@ Deno.serve(async (req: Request) => {
     }
 
 
-
-    if (action === "get_store_items") {
-      const { data, error } = await admin.from("kuro_store_items")
-        .select("id,item_key,name,description,category,icon,image_url,rarity,price_kc,is_free,is_active,sort_order,created_at,updated_at")
-        .order("sort_order", { ascending: true })
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return reply({ items: data || [] }, 200, origin);
-    }
-
-    if (action === "save_store_item") {
-      const itemId = typeof body.id === "string" ? body.id.trim() : "";
-      const itemKey = typeof body.itemKey === "string" ? body.itemKey.trim().toLowerCase() : "";
-      const name = typeof body.name === "string" ? body.name.trim() : "";
-      const description = typeof body.description === "string" ? body.description.trim() : "";
-      const category = typeof body.category === "string" ? body.category : "";
-      const icon = typeof body.icon === "string" ? body.icon.trim() : "";
-      const imageInput = typeof body.imageUrl === "string" ? body.imageUrl.trim() : "";
-      const rarity = typeof body.rarity === "string" ? body.rarity : "common";
-      const sortOrder = Number(body.sortOrder ?? 100);
-      const isActive = body.isActive !== false;
-      const validCategories = new Set(["avatar", "frame", "background", "theme", "other"]);
-      const validRarities = new Set(["common", "rare", "epic", "legendary"]);
-      if (itemId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(itemId)) {
-        return reply({ error: "商品IDが正しくありません。" }, 400, origin);
-      }
-      if (!/^[a-z0-9][a-z0-9_-]{1,47}$/.test(itemKey)) return reply({ error: "商品キーは小文字英数字・_・-の2〜48文字で入力してください。" }, 400, origin);
-      if (!name || name.length > 60) return reply({ error: "商品名は1〜60文字で入力してください。" }, 400, origin);
-      if (description.length > 500) return reply({ error: "説明は500文字以内で入力してください。" }, 400, origin);
-      if (!validCategories.has(category)) return reply({ error: "カテゴリーが正しくありません。" }, 400, origin);
-      if (!icon || Array.from(icon).length > 12) return reply({ error: "アイコンは1〜12文字で入力してください。" }, 400, origin);
-      if (imageInput.length > 500 || (imageInput && !(imageInput.startsWith("/") && !imageInput.startsWith("//")) && !/^https:\/\//i.test(imageInput))) {
-        return reply({ error: "画像URLはサイト内パスまたはHTTPSのURLを指定してください。" }, 400, origin);
-      }
-      if (!validRarities.has(rarity)) return reply({ error: "レア度が正しくありません。" }, 400, origin);
-      if (!Number.isSafeInteger(sortOrder) || sortOrder < 0 || sortOrder > 9999) return reply({ error: "表示順は0〜9999で指定してください。" }, 400, origin);
-
-      const values = {
-        item_key: itemKey, name, description, category, icon,
-        image_url: imageInput || null, rarity,
-        price_kc: 0, is_free: true, is_active: isActive,
-        sort_order: sortOrder, updated_at: new Date().toISOString()
-      };
-      let saved;
-      if (itemId) {
-        const { data, error } = await admin.from("kuro_store_items")
-          .update(values).eq("id", itemId)
-          .select("id,item_key,name,category,is_active").maybeSingle();
-        if (error) {
-          if (error.code === "23505") return reply({ error: "同じ商品キーがすでに登録されています。" }, 409, origin);
-          throw error;
-        }
-        if (!data) return reply({ error: "商品が見つかりません。" }, 404, origin);
-        saved = data;
-      } else {
-        const { data, error } = await admin.from("kuro_store_items")
-          .insert({ ...values, created_by: caller.id })
-          .select("id,item_key,name,category,is_active").single();
-        if (error) {
-          if (error.code === "23505") return reply({ error: "同じ商品キーがすでに登録されています。" }, 409, origin);
-          throw error;
-        }
-        saved = data;
-      }
-      const { error: auditError } = await writeD1AdminAudit(req, {
-        actor_user_id: caller.id,
-        action: itemId ? "kuro_store.item_update" : "kuro_store.item_create",
-        metadata: saved
-      });
-      if (auditError) throw auditError;
-      return reply({ item: saved }, 200, origin);
-    }
-
-    if (action === "deactivate_store_item") {
-      const itemId = typeof body.id === "string" ? body.id.trim() : "";
-      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(itemId)) {
-        return reply({ error: "商品IDが正しくありません。" }, 400, origin);
-      }
-      const { data, error } = await admin.from("kuro_store_items")
-        .update({ is_active: false, updated_at: new Date().toISOString() })
-        .eq("id", itemId).select("id,item_key,name,is_active").maybeSingle();
-      if (error) throw error;
-      if (!data) return reply({ error: "商品が見つかりません。" }, 404, origin);
-      const { error: auditError } = await writeD1AdminAudit(req, {
-        actor_user_id: caller.id,
-        action: "kuro_store.item_deactivate",
-        metadata: data
-      });
-      if (auditError) throw auditError;
-      return reply({ item: data }, 200, origin);
-    }
 
     if (action === "get_level_system") {
       const [settingsResult, rewardsResult, thresholdsResult, coinRewardsResult, gamesResult, usersResult, ledgerResult] = await Promise.all([
@@ -1339,124 +1295,6 @@ Deno.serve(async (req: Request) => {
       return reply({ ok: true }, 200, origin);
     }
 
-
-    if (action === "list_game_banners") {
-      const { data, error } = await admin.from("kurogames_home_banners")
-        .select("id,name,message,href,enabled,sort_order,text_color,background_color,font_size,speed,icon,is_bold,starts_at,ends_at,created_at,updated_at")
-        .order("sort_order", { ascending: true })
-        .order("created_at", { ascending: false })
-        .limit(500);
-      if (error) throw error;
-      return reply({ banners: data || [] }, 200, origin);
-    }
-
-    if (action === "save_game_banner") {
-      const id = typeof body.id === "string" ? body.id.trim() : "";
-      const name = typeof body.name === "string" ? body.name.trim() : "";
-      const message = typeof body.message === "string" ? body.message.trim() : "";
-      const href = typeof body.href === "string" ? body.href.trim() : "";
-      const sortOrder = Number(body.sort_order ?? 100);
-      const fontSize = Number(body.font_size ?? 14);
-      const speed = body.speed === "slow" || body.speed === "fast" ? body.speed : body.speed === "normal" ? "normal" : "";
-      const textColor = typeof body.text_color === "string" ? body.text_color.trim() : "#ffffff";
-      const backgroundColor = typeof body.background_color === "string" ? body.background_color.trim() : "#2563eb";
-      const icon = typeof body.icon === "string" ? body.icon.trim() : "";
-      const startsAt = kuroSecretDate(body.starts_at);
-      const endsAt = kuroSecretDate(body.ends_at);
-      if (id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
-        return reply({ error: "バナーIDが正しくありません。" }, 400, origin);
-      }
-      if (!name || name.length > 80 || !message || message.length > 500) {
-        return reply({ error: "バナー名は1〜80文字、表示文章は1〜500文字で入力してください。" }, 400, origin);
-      }
-      if (href) {
-        if (href.startsWith("/") && !href.startsWith("//")) {
-          // Safe same-site relative path.
-        } else {
-          try {
-            if (new URL(href).protocol !== "https:") return reply({ error: "リンクはHTTPSまたはサイト内パスにしてください。" }, 400, origin);
-          } catch {
-            return reply({ error: "リンク先URLが正しくありません。" }, 400, origin);
-          }
-        }
-      }
-      if (!Number.isInteger(sortOrder) || sortOrder < -10000 || sortOrder > 10000) {
-        return reply({ error: "表示順は-10000〜10000の整数にしてください。" }, 400, origin);
-      }
-      if (!Number.isInteger(fontSize) || fontSize < 11 || fontSize > 22) {
-        return reply({ error: "文字サイズは11〜22にしてください。" }, 400, origin);
-      }
-      if (!["slow", "normal", "fast"].includes(speed)) {
-        return reply({ error: "流れる速度を選択してください。" }, 400, origin);
-      }
-      if (!/^#[0-9a-f]{6}$/i.test(textColor) || !/^#[0-9a-f]{6}$/i.test(backgroundColor)) {
-        return reply({ error: "文字色・背景色の指定が正しくありません。" }, 400, origin);
-      }
-      if (icon.length > 16) return reply({ error: "アイコンは16文字以内にしてください。" }, 400, origin);
-      if (startsAt === undefined || endsAt === undefined) {
-        return reply({ error: "表示期間の日付を確認してください。" }, 400, origin);
-      }
-      const startDate = startsAt || new Date().toISOString();
-      if (endsAt && new Date(endsAt).getTime() <= new Date(startDate).getTime()) {
-        return reply({ error: "終了日時は開始日時より後にしてください。" }, 400, origin);
-      }
-      const record = {
-        name,
-        message,
-        href: href || null,
-        enabled: body.enabled === true,
-        sort_order: sortOrder,
-        text_color: textColor,
-        background_color: backgroundColor,
-        font_size: fontSize,
-        speed,
-        icon: icon || null,
-        is_bold: body.is_bold === true,
-        starts_at: startDate,
-        ends_at: endsAt,
-        updated_at: new Date().toISOString()
-      };
-      let saved;
-      if (id) {
-        const { data, error } = await admin.from("kurogames_home_banners")
-          .update(record).eq("id", id)
-          .select("id,name,message,enabled,sort_order").maybeSingle();
-        if (error) throw error;
-        if (!data) return reply({ error: "バナーが見つかりません。" }, 404, origin);
-        saved = data;
-      } else {
-        const { data, error } = await admin.from("kurogames_home_banners")
-          .insert({ ...record, created_by: caller.id })
-          .select("id,name,message,enabled,sort_order").single();
-        if (error) throw error;
-        saved = data;
-      }
-      const { error: auditError } = await writeD1AdminAudit(req, {
-        actor_user_id: caller.id,
-        action: id ? "kurogames.home_banner.update" : "kurogames.home_banner.create",
-        metadata: saved
-      });
-      if (auditError) throw auditError;
-      return reply({ banner: saved }, 200, origin);
-    }
-
-    if (action === "delete_game_banner") {
-      const id = typeof body.id === "string" ? body.id.trim() : "";
-      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
-        return reply({ error: "バナーIDが正しくありません。" }, 400, origin);
-      }
-      const { data, error } = await admin.from("kurogames_home_banners")
-        .delete().eq("id", id).select("id,name").maybeSingle();
-      if (error) throw error;
-      if (!data) return reply({ error: "バナーが見つかりません。" }, 404, origin);
-      const { error: auditError } = await writeD1AdminAudit(req, {
-        actor_user_id: caller.id,
-        action: "kurogames.home_banner.delete",
-        metadata: data
-      });
-      if (auditError) throw auditError;
-      return reply({ ok: true }, 200, origin);
-    }
 
     if (action === "list_pro_management") {
       const [appsResult, membersResult, invitesResult, controlsResult] = await Promise.all([

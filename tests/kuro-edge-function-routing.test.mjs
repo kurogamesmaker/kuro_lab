@@ -30,3 +30,58 @@ test("retired Pro and Secret Edge Function stubs are no longer exposed through t
   assert.match(worker, /["']\/functions\/v1\/username-auth["']/);
   assert.match(worker, /["']\/functions\/v1\/send-chat-push["']/);
 });
+
+
+test("Shop Studio management and public Store catalogue route through Cloudflare D1", () => {
+  const economy = read("kuro-economy-d1.js");
+  const studio = read("kuro-store-studio-d1.js");
+  const edge = read("supabase/functions/kurogames-store/index.ts");
+  const page = read("shop-studio/index.html");
+  for (const action of [
+    "studio_dashboard", "studio_list_drafts", "studio_save_draft", "studio_delete_draft",
+    "studio_save_item", "studio_delete_item", "studio_restore_item", "studio_set_status", "studio_set_member"
+  ]) {
+    assert.match(studio, new RegExp(action));
+  }
+  assert.match(economy, /handleKuroD1StoreStudioAction\(action, body, db, user\)/);
+  assert.match(studio, /export const KURO_D1_STORE_STUDIO_ACTIONS/);
+  assert.match(edge, /d1StudioActions\.has\(action\)/);
+  assert.match(edge, /callD1PublicStoreCatalog\(\)/);
+  assert.match(page, /fetch\("\/api\/kuro-economy\/store"/);
+  assert.match(page, /X-KURO-Store-Tool/);
+  assert.match(page, /if\(action==="studio_set_member"\)/);
+});
+
+test("Shop Studio membership uses D1 as authority and keeps only a Storage RLS compatibility projection", () => {
+  const studio = read("kuro-store-studio-d1.js");
+  const edge = read("supabase/functions/kurogames-store/index.ts");
+  assert.match(studio, /role='owner' AND is_active=1/);
+  assert.match(studio, /最後のowner/);
+  assert.match(studio, /FROM account_suspensions/);
+  assert.match(edge, /D1 is the permission source of truth/);
+  assert.match(edge, /admin\.from\("kuro_store_studio_members"\)\.upsert/);
+  assert.doesNotMatch(edge, /admin\.rpc\("kuro_store_studio_set_member"/);
+});
+
+test("Admin home banner management writes Backend D1 through the authenticated Worker API", () => {
+  const worker = read("worker.js");
+  const content = read("kuro-admin-content-d1.js");
+  const admin = read("supabase/functions/admin-console/index.ts");
+  const sync = read("kuro-data-sync.js");
+  assert.match(worker, /import \{ handleKuroD1AdminContent \} from "\.\/kuro-admin-content-d1\.js"/);
+  assert.match(worker, /url\.pathname === "\/api\/kuro-d1\/admin-content"/);
+  assert.match(worker, /handleKuroD1AdminContent\(request, env\)/);
+  assert.match(content, /handleKuroD1SecurityGate\(gateRequest, env\)/);
+  assert.match(content, /env\?\.KURO_BACKEND_DB/);
+  assert.match(content, /INSERT INTO admin_audit_logs/);
+  assert.match(admin, /callD1AdminContent\(req, body\)/);
+  assert.doesNotMatch(admin, /admin\.from\("kurogames_home_banners"\)/);
+  assert.match(sync, /"kurogames_home_banners": new Set\(\["BACKEND"\]\)/);
+});
+
+test("Store metadata and Shop Studio D1 writes are protected from old Postgres outbox replay", () => {
+  const sync = read("kuro-data-sync.js");
+  assert.match(sync, /"kuro_store_items", "kuro_store_design_drafts", "kuro_store_studio_members"/);
+  assert.match(sync, /kuro_store_item_key_uq/);
+  assert.match(sync, /kuro_store_drafts_owner_updated_idx/);
+});

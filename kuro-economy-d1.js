@@ -1,4 +1,5 @@
 import { handleKuroD1SecurityGate } from "./kuro-security-d1.js";
+import { handleKuroD1StoreStudioAction, KURO_D1_STORE_STUDIO_ACTIONS } from "./kuro-store-studio-d1.js";
 const SUPABASE_URL = "https://cprvpphlfpmiegjiutjn.supabase.co";
 const SUPABASE_KEY = "sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -104,9 +105,14 @@ async function requireDb(env, bindingName = "KURO_STORE_DB") {
 
 const ADMIN_WRITE_ACTIONS = new Set([
   "save_level_settings", "save_level_game_reward", "save_level_thresholds",
-  "save_level_coin_rewards", "adjust_level_xp", "update_coin_reward", "adjust_coin_balance"
+  "save_level_coin_rewards", "adjust_level_xp", "update_coin_reward", "adjust_coin_balance",
+  "save_store_item", "deactivate_store_item"
 ]);
 const STORE_WRITE_ACTIONS = new Set(["claim_free", "purchase", "discard_item", "equip"]);
+const STORE_STUDIO_WRITE_ACTIONS = new Set([
+  "studio_save_draft", "studio_delete_draft", "studio_save_item",
+  "studio_delete_item", "studio_restore_item", "studio_set_status", "studio_set_member"
+]);
 
 async function requireD1WriteAuthority(db) {
   let control;
@@ -123,6 +129,69 @@ async function requireD1WriteAuthority(db) {
 }
 
 async function handleAdmin(action, body, db, user) {
+  if (action === "get_store_items") {
+    const items = await getAll(db.prepare(
+      "SELECT id,item_key,name,description,category,icon,image_url,rarity,price_kc,is_free,is_active,sort_order,created_at,updated_at,deleted_at,frame_layer_mode FROM kuro_store_items ORDER BY sort_order ASC,created_at DESC"
+    ));
+    return { items: items.map(row => ({ ...row, is_free: !!row.is_free, is_active: !!row.is_active })) };
+  }
+
+  if (action === "save_store_item") {
+    const itemId = typeof body.id === "string" ? body.id.trim() : "";
+    const itemKey = typeof body.itemKey === "string" ? body.itemKey.trim().toLowerCase() : "";
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    const description = typeof body.description === "string" ? body.description.trim() : "";
+    const category = typeof body.category === "string" ? body.category : "";
+    const icon = typeof body.icon === "string" ? body.icon.trim() : "";
+    const imageInput = typeof body.imageUrl === "string" ? body.imageUrl.trim() : "";
+    const rarity = typeof body.rarity === "string" ? body.rarity : "common";
+    const sortOrder = Number(body.sortOrder ?? 100);
+    const isActive = body.isActive !== false;
+    if (itemId && !UUID_RE.test(itemId)) throw new KuroEconomyError(400, "商品IDが正しくありません。");
+    if (!/^[a-z0-9][a-z0-9_-]{1,47}$/.test(itemKey)) throw new KuroEconomyError(400, "商品キーは小文字英数字・_・-の2〜48文字で入力してください。");
+    if (!name || name.length > 60) throw new KuroEconomyError(400, "商品名は1〜60文字で入力してください。");
+    if (description.length > 500) throw new KuroEconomyError(400, "説明は500文字以内で入力してください。");
+    if (!["avatar", "frame", "background", "theme", "other"].includes(category)) throw new KuroEconomyError(400, "カテゴリーが正しくありません。");
+    if (!icon || Array.from(icon).length > 12) throw new KuroEconomyError(400, "アイコンは1〜12文字で入力してください。");
+    if (imageInput.length > 500 || (imageInput && !(imageInput.startsWith("/") && !imageInput.startsWith("//")) && !/^https:\/\//i.test(imageInput))) {
+      throw new KuroEconomyError(400, "画像URLはサイト内パスまたはHTTPSのURLを指定してください。");
+    }
+    if (!["common", "rare", "epic", "legendary"].includes(rarity)) throw new KuroEconomyError(400, "レア度が正しくありません。");
+    if (!Number.isSafeInteger(sortOrder) || sortOrder < 0 || sortOrder > 9999) throw new KuroEconomyError(400, "表示順は0〜9999で指定してください。");
+    const duplicate = await db.prepare("SELECT id FROM kuro_store_items WHERE item_key=? AND id<>? LIMIT 1").bind(itemKey, itemId || "").first();
+    if (duplicate) throw new KuroEconomyError(409, "同じ商品キーがすでに登録されています。");
+    const now = isoNow();
+    let savedId = itemId;
+    if (itemId) {
+      const current = await db.prepare("SELECT id FROM kuro_store_items WHERE id=? LIMIT 1").bind(itemId).first();
+      if (!current) throw new KuroEconomyError(404, "商品が見つかりません。");
+      await db.prepare(
+        "UPDATE kuro_store_items SET item_key=?,name=?,description=?,category=?,icon=?,image_url=?,rarity=?,price_kc=0,is_free=1,is_active=?,sort_order=?,updated_at=? WHERE id=?"
+      ).bind(itemKey, name, description, category, icon, imageInput || null, rarity, isActive ? 1 : 0, sortOrder, now, itemId).run();
+    } else {
+      savedId = uuid();
+      await db.prepare(
+        "INSERT INTO kuro_store_items (id,item_key,name,description,category,icon,image_url,rarity,price_kc,is_free,is_active,sort_order,metadata,created_by,created_at,updated_at,deleted_at,frame_layer_mode) VALUES (?,?,?,?,?,?,?, ?,0,1,?,?, '{}',?,?,?,NULL,'over')"
+      ).bind(savedId, itemKey, name, description, category, icon, imageInput || null, rarity, isActive ? 1 : 0, sortOrder, user.id, now, now).run();
+    }
+    const item = await db.prepare(
+      "SELECT id,item_key,name,category,is_active FROM kuro_store_items WHERE id=? LIMIT 1"
+    ).bind(savedId).first();
+    if (!item) throw new KuroEconomyError(503, "商品を保存できませんでした。");
+    return { item: { ...item, is_active: !!item.is_active }, source: "cloudflare-d1" };
+  }
+
+  if (action === "deactivate_store_item") {
+    const itemId = typeof body.id === "string" ? body.id.trim() : "";
+    if (!UUID_RE.test(itemId)) throw new KuroEconomyError(400, "商品IDが正しくありません。");
+    const result = await db.prepare(
+      "UPDATE kuro_store_items SET is_active=0,updated_at=? WHERE id=? AND deleted_at IS NULL"
+    ).bind(isoNow(), itemId).run();
+    if (Number(result?.meta?.changes || 0) < 1) throw new KuroEconomyError(404, "商品が見つかりません。");
+    const item = await db.prepare("SELECT id,item_key,name,is_active FROM kuro_store_items WHERE id=? LIMIT 1").bind(itemId).first();
+    return { item: { ...item, is_active: !!item.is_active }, source: "cloudflare-d1" };
+  }
+
   if (action === "get_level_system") {
     const [settings, rewards, thresholds, coinRewards, games, users, ledger] = await Promise.all([
       db.prepare("SELECT enabled, default_win_xp, updated_at FROM kuro_level_system_settings WHERE singleton = 1").first(),
@@ -381,13 +450,19 @@ async function handleAdmin(action, body, db, user) {
 }
 
 async function handleStore(action, body, db, user) {
+  if (KURO_D1_STORE_STUDIO_ACTIONS.has(action)) {
+    return await handleKuroD1StoreStudioAction(action, body, db, user);
+  }
+
   if (action === "catalog") {
-    const [items, inventory, equipped, balance] = await Promise.all([
-      getAll(db.prepare("SELECT id,item_key,name,description,category,icon,image_url,rarity,price_kc,is_free,sort_order FROM kuro_store_items WHERE is_active=1 AND deleted_at IS NULL ORDER BY sort_order,created_at DESC")),
+    const [itemsResult, inventory, equipped, balance, profile] = await Promise.all([
+      db.prepare("SELECT id,item_key,name,description,category,icon,image_url,rarity,price_kc,is_free,sort_order FROM kuro_store_items WHERE is_active=1 AND deleted_at IS NULL ORDER BY sort_order,created_at DESC").all(),
       getAll(db.prepare("SELECT inv.id,inv.item_id,inv.source,inv.acquired_at,i.id AS joined_id,i.item_key,i.name,i.description,i.category,i.icon,i.image_url,i.rarity,i.price_kc,i.is_free,i.sort_order FROM kuro_store_user_inventory inv JOIN kuro_store_items i ON i.id=inv.item_id WHERE inv.user_id=? ORDER BY inv.acquired_at DESC").bind(user.id)),
       getAll(db.prepare("SELECT e.slot,e.item_id,e.updated_at,i.item_key,i.name,i.category,i.icon,i.image_url,i.rarity FROM kuro_store_equipped_items e JOIN kuro_store_items i ON i.id=e.item_id WHERE e.user_id=?").bind(user.id)),
-      db.prepare("SELECT balance FROM kuro_coin_balances WHERE user_id=?").bind(user.id).first()
+      db.prepare("SELECT balance FROM kuro_coin_balances WHERE user_id=?").bind(user.id).first(),
+      db.prepare("SELECT username,display_name,kuro_id FROM profiles WHERE id=? LIMIT 1").bind(user.id).first()
     ]);
+    const items = (itemsResult?.results || []).map(row => ({ ...row, is_free: !!row.is_free }));
     const mappedInventory = inventory.map(row => ({
       id: row.id, item_id: row.item_id, source: row.source, acquired_at: row.acquired_at,
       item: { id: row.joined_id, item_key: row.item_key, name: row.name, description: row.description, category: row.category,
@@ -397,7 +472,14 @@ async function handleStore(action, body, db, user) {
       slot: row.slot, item_id: row.item_id, updated_at: row.updated_at,
       item: { item_key: row.item_key, name: row.name, category: row.category, icon: row.icon, image_url: row.image_url, rarity: row.rarity }
     }));
-    return { inventory: mappedInventory, equipped: mappedEquipped, coinBalance: Number(balance?.balance ?? 0) };
+    return {
+      items,
+      inventory: mappedInventory,
+      equipped: mappedEquipped,
+      profile: profile || null,
+      coinBalance: Number(balance?.balance ?? 0),
+      source: "cloudflare-d1"
+    };
   }
 
   if (action === "claim_free") {
@@ -675,6 +757,13 @@ export async function handleKuroEconomyRequest(request, env) {
       return response(data, 200, origin);
     }
 
+    if (isStore && request.method === "GET") {
+      const rows = await getAll(db.prepare(
+        "SELECT id,item_key,name,description,category,icon,image_url,rarity,price_kc,is_free,sort_order FROM kuro_store_items WHERE is_active=1 AND deleted_at IS NULL ORDER BY sort_order ASC,created_at DESC"
+      ));
+      return response({ items: rows.map(row => ({ ...row, is_free: !!row.is_free })), source: "cloudflare-d1" }, 200, origin);
+    }
+
     const user = await authenticate(request, db, env, {
       adminTool: isAdmin,
       studioTool: isStore && request.method === "POST" && (request.headers.get("X-KURO-Store-Tool") === "shop-studio")
@@ -697,7 +786,8 @@ export async function handleKuroEconomyRequest(request, env) {
     try { body = raw ? JSON.parse(raw) : {}; } catch (_) { throw new KuroEconomyError(400, "JSONが正しくありません。"); }
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new KuroEconomyError(400, "JSONが正しくありません。");
     const action = typeof body.action === "string" ? body.action : "";
-    const requiresD1Authority = (isAdmin && ADMIN_WRITE_ACTIONS.has(action)) || (isStore && STORE_WRITE_ACTIONS.has(action));
+    const requiresD1Authority = (isAdmin && ADMIN_WRITE_ACTIONS.has(action)) ||
+      (isStore && (STORE_WRITE_ACTIONS.has(action) || STORE_STUDIO_WRITE_ACTIONS.has(action)));
     if (requiresD1Authority) await requireD1WriteAuthority(db);
     const data = isAdmin
       ? await handleAdmin(action, body, db, user)

@@ -168,15 +168,15 @@ A live Supabase project inspection found 14 ACTIVE functions. The status below d
 
 | Edge Function | Current responsibility | Decision |
 |---|---|---|
-| send-chat-push | Uses D1 to resolve push targets, but still performs Web Push delivery with Supabase-held VAPID secrets | Keep temporarily; move only after the VAPID secrets are configured securely in Cloudflare and a Worker sender passes delivery tests |
+| send-chat-push | Legacy Supabase delivery implementation retained for rollback; current SNS clients send directly through the Cloudflare Worker/D1 Web Push sender | No new migration needed; retire only after a real-device delivery check and rollback window |
 | username-auth | Username-to-account lookup/rate-limit bridge and Supabase Auth session issuance | Keep; Auth remains on Supabase |
-| kuro-security-gate | Compatibility wrapper to the D1 security gate; still used by Supabase-owned Shop Studio actions | Keep as a narrow compatibility bridge for now |
+| kuro-security-gate | Compatibility wrapper around the D1 Security Gate; current Worker and Shop Studio paths call the D1 handler directly | No active Shop Studio caller remains in the current source; retain only as a rollback/old-client bridge until external callers are ruled out |
 | delete-account | Supabase Auth account deletion and Supabase Storage object cleanup, plus D1 cleanup | Keep; Auth and Storage intentionally remain on Supabase |
-| admin-console | Mixed D1-forwarded and Supabase Postgres admin actions, reports, user controls, announcements and legacy tables | Partial migration; retain until every action and side effect has D1 parity |
-| kurogames-activity | Game presence is D1-first; the remaining narrow bridge updates shared user_last_activity | Retain only this bridge until the shared account activity timeline is moved |
+| admin-console | Store item management and home-banner CRUD now route to D1; Auth Admin actions and portal-announcement compatibility writes remain on Supabase | Partial migration; retain for Auth Admin and notification-reader compatibility |
+| kurogames-activity | New game presence and shared account activity are Worker/D1-first; summary/heartbeat and track-last-activity actions remain only for legacy clients | Keep temporarily as a legacy-client bridge; no new launcher/activity-page dependency |
 | change-password | Changes the Supabase Auth password | Keep; Auth remains on Supabase |
 | kurogames-online | Compatibility/game-specific actions and verified result recording; generic rooms and multiple game engines already use D1 | Partial migration; retain for native/legacy paths and verified-result compatibility |
-| kurogames-store | Supabase catalog/item metadata, Studio drafts, membership and item administration; purchases and inventory use D1 | Partial migration; retain until Store Studio data and transaction parity are complete |
+| kurogames-store | Store catalog and purchase/inventory operations use D1; Shop Studio and Admin item operations route to D1; membership writes retain a Postgres Storage-RLS shadow row | Keep as a compatibility/Auth wrapper while older store clients and Storage RLS use it |
 | kuro-public-coin-balance | Compatibility fallback that forwards to the Cloudflare D1 public-player summary | Keep temporarily while its existing client fallback paths remain |
 | pro-access | Retired endpoint returning HTTP 410 | No port; removed from the main Worker's relay allowlist |
 | kurogames-secret | Retired endpoint returning HTTP 410 | No port; removed from the main Worker's relay allowlist |
@@ -189,7 +189,7 @@ The two functions without source directories in this repository are kurogames-ma
 
 - The main Cloudflare Worker previously called the Supabase kuro-security-gate Edge Function from its relay protection, migration diagnostics and D1 economy authorization paths.
 - Those Worker-owned call sites now invoke the already-existing handleKuroD1SecurityGate handler in-process, with the original verified Cloudflare client request headers and the same D1 binding. This removes unnecessary Worker → Supabase Edge Function → Worker round trips without changing the access decision logic.
-- The Edge Function remains available as a compatibility bridge for Supabase-owned Shop Studio operations; it is not deleted while that caller still exists.
+- Shop Studio now calls the authenticated Cloudflare D1 Store API directly for dashboard, draft, item and member operations. The legacy `kurogames-store` Edge Function forwards the same actions to D1 for older clients and writes a narrow Postgres membership shadow solely for existing Supabase Storage RLS policies.
 - The Worker relay no longer exposes the retired Pro-access and Secret endpoints. The deployed Supabase stubs are left intact so old direct URLs continue to return their retirement responses.
 
 This is a targeted dependency reduction, not a blanket Edge Function shutdown. Auth, Storage, push delivery, mixed admin operations and specialized game compatibility still have explicit Supabase dependencies.
@@ -265,4 +265,18 @@ The verified chat outbox protection and successful `kuro-data-sync` deployment w
 - Supabase Auth remains the account identity provider. The Supabase `game_online_settings` table is retained as old compatibility data and is no longer the active source of feature settings.
 - The nine existing settings rows were present in GAME ONLINE, GAME DATA and STORE before cutover. No settings were reset as part of this change.
 - Automated helper/routing tests and signed-in end-to-end switching tests are separate checks; live multi-account UI testing remains required.
+
+
+
+
+### Shop Studio and KURO Admin Store/banner D1 cutover — 2026-11-30
+
+- Shop Studio dashboard, drafts, item create/update, soft-delete, restore, status, and membership administration now execute through `POST /api/kuro-economy/store` on the Cloudflare Worker. D1 derives the authenticated account from Supabase Auth, checks the D1 Security Gate and active Shop Studio membership, enforces owner-only membership changes, prevents removal/demotion of the last active owner, and checks account suspension before granting membership.
+- Store item and draft tables (`kuro_store_items`, `kuro_store_design_drafts`, `kuro_store_studio_members`) are D1-authoritative when the existing Store D1 write-authority flag is enabled. The sync Worker creates the corresponding uniqueness/lookup indexes and acknowledges old Postgres outbox events instead of replaying them over those Store D1 records.
+- Supabase Auth remains the identity provider. A compatibility row is still upserted to Postgres `kuro_store_studio_members` after a successful D1 membership change because existing Supabase Storage RLS checks that projection. The D1 membership record is the decision source; the Postgres row is not used to authorize Shop Studio writes.
+- Shop Studio image uploads and media reads remain on Supabase Storage. Product image binaries are not moved into D1.
+- The Admin Console's Store item list/save/deactivate actions now use the D1 economy handler. Home-banner list/save/delete actions use the authenticated Worker route `POST /api/kuro-d1/admin-content`, write to Backend D1, pass the D1 Security Gate, and record an Admin D1 audit event.
+- The outbox sync route skips the Backend target for `kurogames_home_banners`, so an older PostgreSQL event cannot overwrite newer D1 banner edits. The public homepage banner reader already reads Backend D1.
+- Portal announcements remain on Supabase for now: existing notification-center, KURO SNS and Games notification surfaces still read that table directly. Do not switch announcement writes alone until their user-facing read paths and compatibility projection are moved together.
+- Automated tests now cover Shop Studio D1 ownership/suspension/last-owner rules, draft ownership, item metadata preservation and soft-delete, plus Admin banner authorization, validation, D1 writes and audit logging. CI syntax/tests are configured to run before Cloudflare deployment.
 

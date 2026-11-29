@@ -279,14 +279,34 @@ let items=[],currentImageUrl=null,previewObjectUrl=null;
 function note(message,type=""){const el=$("studioNotice");el.textContent=message;el.className="notice"+(type?" "+type:"");}
 function formNote(message,type=""){const el=$("formNotice");el.textContent=message;el.className="notice"+(type?" "+type:"");}
 async function api(action,payload={}){
- const {data,error}=await db.functions.invoke("kurogames-store",{body:{action,...payload}});
- if(error){
-  let message=error.message||"リクエストに失敗しました。";
-  try{const response=error.context;if(response&&typeof response.clone==="function"){const body=await response.clone().json();if(body?.error)message=body.error;}}catch(_){}
-  throw new Error(message);
+ if(action==="studio_set_member"){
+  const {data,error}=await db.functions.invoke("kurogames-store",{body:{action,...payload}});
+  if(error){
+   let message=error.message||"リクエストに失敗しました。";
+   try{const response=error.context;if(response&&typeof response.clone==="function"){const body=await response.clone().json();if(body?.error)message=body.error;}}catch(_){}
+   throw new Error(message);
+  }
+  if(data?.error)throw new Error(data.error);
+  return data||{};
  }
- if(data?.error)throw new Error(data.error);
- return data||{};
+ const {data,error}=await db.auth.getSession();
+ if(error)throw error;
+ const token=data?.session?.access_token;
+ if(!token)throw new Error("ログイン状態を確認できません。再ログインしてください。");
+ const response=await fetch("/api/kuro-economy/store",{
+  method:"POST",credentials:"same-origin",cache:"no-store",
+  headers:{
+   "Authorization":"Bearer "+token,
+   "Content-Type":"application/json",
+   "Accept":"application/json",
+   "X-KURO-Store-Tool":"shop-studio"
+  },
+  body:JSON.stringify({action,...payload})
+ });
+ const result=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(result?.error||"Shop StudioのD1処理に失敗しました。");
+ if(result?.error)throw new Error(result.error);
+ return result||{};
 }
 function renderMembers(members){
  const rows=Array.isArray(members)?members:[];
