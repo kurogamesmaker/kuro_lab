@@ -733,7 +733,7 @@ async function sevensSubmitAction(action,card){
   render();
   try{
     var packet=await sevensRequest('sevens_game_action',{
-      roomId:SEVENS_ROOM.id,actionId:crypto.randomUUID(),gameAction:action,
+      roomId:SEVENS_ROOM.id,gameAction:action,
       suit:action==='play'?Number(card.s):null,
       rank:action==='play'?Number(card.r):null
     });

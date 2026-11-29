@@ -421,7 +421,7 @@
         </div>
       </div>
       <div class="online-main-actions">
-        <button class="online-action" id="onlineCreateRoom" type="button">ルームを作成（2人対戦）</button>
+        <button class="online-action" id="onlineCreateRoom" type="button">ルームを作成（最大4人）</button>
         <div class="online-join-row"><input class="online-code-input" id="onlineJoinCode" maxlength="6" placeholder="6文字コード" autocomplete="off" aria-label="ルームコード"><button class="online-action" id="onlineJoinRoom" type="button">コードで参加</button></div>
         <button class="online-action secondary" id="onlineQuickMatch" type="button">ランダムマッチ</button>
         <button class="online-action secondary" id="onlineBackHome" type="button">ホームへ戻る</button>
@@ -430,7 +430,7 @@
     </div>
     <div class="online-pane" id="onlineLobbyPane" hidden>
       <div class="online-room-code"><div><small>ROOM CODE</small><strong id="onlineRoomCodeDisplay">------</strong></div><button class="online-copy" id="onlineCopyCode" type="button">コードをコピー</button></div>
-      <div class="online-list-head"><span>参加プレイヤー</span><span id="onlinePlayerCount">0 / 2</span></div>
+      <div class="online-list-head"><span>参加プレイヤー</span><span id="onlinePlayerCount">0 / 4</span></div>
       <div class="online-player-list" id="onlinePlayerList"></div>
       <div class="online-lobby-rules" id="onlineLobbyRules">ルールを読み込んでいます。</div>
       <div class="online-lobby-status" id="onlineLobbyStatus" aria-live="polite">ルームに接続しています。</div>
@@ -454,7 +454,6 @@
         <h2 class="online-ready-title">対戦相手が見つかりました！</h2>
         <p class="online-ready-sub">2人とも準備完了すると対戦開始します。</p>
       </div>
-      <div class="online-room-code online-ready-room-code"><div><small>ROOM CODE</small><strong id="onlineReadyRoomCode">------</strong></div><button class="online-copy" id="onlineReadyCopyCode" type="button">コードをコピー</button></div>
       <div class="online-ready-list" id="onlineReadyPlayers"></div>
       <div class="online-lobby-rules" id="onlineReadyRules">対戦ルール：標準ルール</div>
       <div class="online-ready-status" id="onlineReadyStatus" aria-live="polite">ロビーに接続しています。</div>
@@ -553,5 +552,5 @@
 </div>
 
 
-<script src="/game-studio/kurog-online.js?v=20261129-d1-actions1"></script><!-- JavaScriptをgame.jsへ分離 --><!-- JavaScriptをgame.jsへ分離 --></body>
+<script src="/game-studio/kurog-online.js?v=20261126-daifugo-ranking-status2"></script><!-- JavaScriptをgame.jsへ分離 --><!-- JavaScriptをgame.jsへ分離 --></body>
 </html>
