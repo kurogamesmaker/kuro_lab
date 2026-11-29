@@ -246,3 +246,58 @@ test("D1 admin audit list parses JSON metadata and keeps newest-first query boun
     assert.equal(captured.values[0], 300);
   });
 });
+
+
+test("D1 feature flag list, save, and delete are bounded and normalize booleans", async () => {
+  await withAuthFetch(async () => {
+    const writes = [];
+    const db = fakeDb({ writes });
+    const saved = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "feature-flag-save", {
+      key: "sample_flag",
+      label: "Sample flag",
+      description: "A test flag",
+      enabled: true,
+      rollout_percentage: 25,
+      allowed_user_ids: [USER_ID, "not-a-uuid"]
+    }), { KURO_ADMIN_DB: db });
+    const savedData = await saved.json();
+    assert.equal(saved.status, 200);
+    assert.equal(savedData.flag.enabled, true);
+    assert.equal(savedData.flag.rollout_percentage, 25);
+    assert.deepEqual(savedData.flag.allowed_user_ids, [USER_ID]);
+    assert.match(writes[0].sql, /INSERT INTO feature_flags/);
+    assert.equal(writes[0].values[0], "sample_flag");
+    assert.equal(writes[0].values[3], 1);
+    assert.equal(writes[0].values[4], 25);
+
+    const listedDb = fakeDb({all: async sql => /FROM feature_flags/i.test(sql) ? [
+      { key:"sample_flag", label:"Sample flag", description:"A test flag", enabled:1, rollout_percentage:25,
+        allowed_user_ids:"[\\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\\"]", created_at:"2026-11-29T00:00:00.000Z",
+        updated_at:"2026-11-29T00:01:00.000Z", updated_by:USER_ID }
+    ] : []});
+    const listed = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "feature-flags-list"), {
+      KURO_ADMIN_DB: listedDb
+    });
+    const listedData = await listed.json();
+    assert.equal(listed.status, 200);
+    assert.equal(listedData.flags[0].enabled, true);
+    assert.deepEqual(listedData.flags[0].allowed_user_ids, [USER_ID]);
+
+    const deleteDb = fakeDb({first: async sql => /FROM feature_flags/i.test(sql) ? {key:"sample_flag",label:"Sample flag"} : null});
+    const deleted = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "feature-flag-delete", {
+      key:"sample_flag"
+    }), { KURO_ADMIN_DB: deleteDb });
+    const deletedData = await deleted.json();
+    assert.equal(deleted.status, 200);
+    assert.equal(deletedData.flag.key, "sample_flag");
+  });
+});
+
+test("D1 feature flag save rejects malformed keys and rollout percentages", async () => {
+  await withAuthFetch(async () => {
+    const invalid = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "feature-flag-save", {
+      key: "bad key", label:"Invalid", description:"", enabled:true, rollout_percentage:200
+    }), { KURO_ADMIN_DB: fakeDb() });
+    assert.equal(invalid.status, 400);
+  });
+});
