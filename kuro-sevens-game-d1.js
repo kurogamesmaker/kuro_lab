@@ -559,6 +559,9 @@ async function performAction(db, roomId, userId, body) {
   await requireMember(db, roomId, userId);
   const session = await loadSession(db, roomId);
   if (!session) throw new SevensD1Error("SEVENS_GAME_NOT_STARTED");
+  if (room.status === "closed" && session.state.public.phase === "playing") {
+    throw new SevensD1Error("SEVENS_GAME_FINISHED");
+  }
   const action = body.gameAction === "play" || body.gameAction === "pass" ? body.gameAction : "";
   if (!action) throw new SevensD1Error("SEVENS_INVALID_ACTION", 400);
   const transition = applySevensAction(session.state, userId, action, body.suit, body.rank, session.version + 1);
@@ -623,7 +626,10 @@ async function performLeave(db, roomId, userId) {
     db.prepare("DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND user_id=? AND room_id=?")
       .bind(SEVENS_D1_GAME_ID, userId, roomId)
   ]);
-  return { ok: true, left: true, roomStatus: "closed", completedResults: [] };
+  const remaining = await first(db,
+    "SELECT status FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1",
+    [roomId, SEVENS_D1_GAME_ID]);
+  return { ok: true, left: true, roomStatus: remaining?.status || "closed", completedResults: [] };
 }
 
 export async function runKuroD1SevensGameAction(db, userId, action, body = {}) {
@@ -682,6 +688,13 @@ export async function ensureKuroD1SevensMatchRoom(db, roomId, playerIds, now = n
         await db.batch(statements);
         created = true;
       } catch (error) {
+        const racedRoom = await first(db,
+          "SELECT id FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1",
+          [roomId, SEVENS_D1_GAME_ID]);
+        if (racedRoom) {
+          created = true;
+          break;
+        }
         if (attempt === 7) throw new SevensD1Error("sevens_room_create_failed", 503);
       }
     }
