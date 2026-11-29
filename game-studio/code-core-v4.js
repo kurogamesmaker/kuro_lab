@@ -40,7 +40,12 @@ async function callStudioD1(action,session,payload){
  if(!session?.access_token)throw new Error("ログインしてください。");
  const response=await fetch("/api/kuro-d1/studio",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Authorization":"Bearer "+session.access_token,"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify(Object.assign({action},payload||{}))});
  const data=await response.json().catch(()=>null);
- if(!response.ok||data?.error)throw new Error(data?.error||"Cloudflare D1との通信に失敗しました。");
+ if(!response.ok||data?.error){
+  const error=new Error(data?.error||"Cloudflare D1との通信に失敗しました。");
+  error.status=response.status;
+  error.code=data?.error||"";
+  throw error;
+ }
  return data;
 }
 const clone=x=>JSON.parse(JSON.stringify(x));
@@ -141,8 +146,16 @@ if(requestedLocalProjectId&&publishDb){
      }
     }
    }catch(remoteError){
-    if(localCachedProject){
-     // Import older browser-only projects into the authenticated Cloudflare store.
+    if(remoteError?.status===410||remoteError?.code==="project_deleted"){
+     const all=JSON.parse(localStorage.getItem(KEY)||"[]");
+     localStorage.setItem(KEY,JSON.stringify(all.filter(item=>item?.id!==requestedLocalProjectId)));
+     if(localStorage.getItem(KEY+".current")===requestedLocalProjectId)localStorage.removeItem(KEY+".current");
+     project=null;
+     throw remoteError;
+    }
+    if(remoteError?.status===404&&remoteError?.code==="project_not_found"&&localCachedProject){
+     // Import only a genuinely missing legacy browser-only project. Never
+     // restore a deleted project or recreate one after an authorization error.
      const saved=await callStudioD1("project_save",session,{project:localCachedProject});
      if(!saved?.data?.id)throw new Error("ローカルプロジェクトをクラウドへ移行できませんでした。");
      project=localCachedProject;
@@ -152,7 +165,7 @@ if(requestedLocalProjectId&&publishDb){
    }
   }
  }catch(error){
-  if(localCachedProject)localProjectNeedsCloudSync=true;
+  if(localCachedProject&&error?.status!==410&&error?.code!=="project_deleted")localProjectNeedsCloudSync=true;
   else window.__KURO_STUDIO_PROJECT_LOAD_ERROR__=error?.message||"クラウドプロジェクトを読み込めませんでした。";
   console.warn("KURO Studio cloud project load failed",error?.message||error);
  }
