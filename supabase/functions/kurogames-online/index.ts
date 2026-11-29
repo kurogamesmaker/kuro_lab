@@ -356,6 +356,121 @@ async function requestNativeD1Matchmaking(
   return result as Record<string, unknown>;
 }
 
+async function requestSevensD1Action(
+  req: Request,
+  gameId: string,
+  action: string,
+  details: Record<string, unknown> = {}
+): Promise<Record<string, unknown>> {
+  const payload = { ...details };
+  delete payload.action;
+  delete payload.gameId;
+  let upstream: Response;
+  try {
+    upstream = await fetch("https://kurolab.cc.cd/api/kuro-d1/online-room", {
+      method: "POST",
+      headers: {
+        "Authorization": req.headers.get("Authorization") || "",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      body: JSON.stringify({ ...payload, action, gameId }),
+      signal: AbortSignal.timeout(10000)
+    });
+  } catch (_) {
+    throw new HttpError(503, "Cloudflare D1の七並べサービスに接続できません。");
+  }
+  const result = await upstream.json().catch(() => ({}));
+  if (!upstream.ok) {
+    const messages: Record<string, string> = {
+      unauthorized: "ログイン状態を確認できません。再ログインしてください。",
+      account_suspended: "このアカウントは一時停止中です。",
+      game_not_published: "このゲームは現在公開されていません。",
+      multiplayer_disabled: "このゲームではオンライン対戦が無効になっています。",
+      ROOM_NOT_FOUND: "ルームが見つかりません。",
+      ROOM_MEMBERSHIP_REQUIRED: "このルームの参加者ではありません。",
+      SEVENS_REQUIRES_TWO_TO_FOUR_PLAYERS: "2〜4人で参加してから開始してください。",
+      SEVENS_READY_REQUIRED: "先に「準備OK」を押してください。",
+      SEVENS_NOT_ALL_READY: "全員の準備OKと開始がそろっていません。",
+      SEVENS_GAME_NOT_STARTED: "対戦はまだ開始されていません。",
+      SEVENS_GAME_FINISHED: "この対戦は終了しています。",
+      SEVENS_NOT_YOUR_TURN: "今はあなたの手番ではありません。",
+      SEVENS_INVALID_ACTION: "操作内容が正しくありません。",
+      SEVENS_INVALID_ACTION_ID: "操作IDが正しくありません。再読み込みしてください。",
+      SEVENS_INVALID_CARD: "カードの指定が正しくありません。",
+      SEVENS_CARD_NOT_IN_HAND: "そのカードはあなたの手札にありません。",
+      SEVENS_CARD_ALREADY_PLAYED: "そのカードはすでに場に出ています。",
+      SEVENS_CARD_NOT_PLAYABLE: "そのカードは今は出せません。",
+      SEVENS_PASS_WHEN_PLAYABLE: "出せるカードがあるためパスできません。",
+      SEVENS_STATE_CONFLICT: "対局状態が更新されました。画面を同期してください。",
+      SEVENS_STATE_INVALID: "対局データを読み取れませんでした。",
+      room_full: "このルームは満員です。",
+      room_not_found: "ルームが見つからないか、参加を締め切っています。",
+      host_required: "ルームを解散できるのはホストだけです。"
+    };
+    const code = String(result?.error || "");
+    const status = upstream.status >= 500 ? 503 : upstream.status;
+    throw new HttpError(status, messages[code] || "七並べのオンライン処理に失敗しました。");
+  }
+  return result as Record<string, unknown>;
+}
+
+async function persistSevensCompletedResults(roomId: string, completedResults: unknown) {
+  if (!Array.isArray(completedResults) || completedResults.length === 0) return;
+  if (!UUID_RE.test(roomId) || completedResults.length < 2 || completedResults.length > 4) {
+    throw new HttpError(503, "七並べの最終結果を確認できませんでした。");
+  }
+  const seenUsers = new Set<string>();
+  const seenPlacements = new Set<number>();
+  const playerCount = completedResults.length;
+  const rows = completedResults.map((entry: unknown) => {
+    const item = entry && typeof entry === "object" && !Array.isArray(entry)
+      ? entry as Record<string, unknown>
+      : {};
+    const userId = typeof item.userId === "string" ? item.userId : "";
+    const placement = Number(item.placement);
+    const ratingDelta = Number(item.ratingDelta);
+    const expectedDelta = playerCount === 2
+      ? (placement === 1 ? 24 : -24)
+      : playerCount === 3
+        ? (placement === 1 ? 24 : placement === 2 ? 0 : -24)
+        : (placement === 1 ? 24 : placement === 2 ? 8 : placement === 3 ? -8 : -24);
+    if (!UUID_RE.test(userId) || seenUsers.has(userId) ||
+        !Number.isInteger(placement) || placement < 1 || placement > playerCount ||
+        seenPlacements.has(placement) || ratingDelta !== expectedDelta) {
+      throw new HttpError(503, "七並べの最終結果データが正しくありません。");
+    }
+    seenUsers.add(userId);
+    seenPlacements.add(placement);
+    return {
+      game_id: SEVENS_GAME_ID,
+      room_id: roomId,
+      user_id: userId,
+      placement,
+      rating_delta: ratingDelta
+    };
+  });
+  if (seenPlacements.size !== playerCount) {
+    throw new HttpError(503, "七並べの最終順位が不足しています。");
+  }
+  // This insert intentionally remains on PostgreSQL: its existing INSERT
+  // triggers create the verified win event and aggregate win/loss records.
+  // ON CONFLICT DO NOTHING makes retries safe after a D1 state commit.
+  const { error } = await admin.from("game_sevens_results")
+    .upsert(rows, { onConflict: "room_id,user_id", ignoreDuplicates: true });
+  if (error) {
+    console.error("[kurogames-online] Seven result trigger sink failed", error);
+    throw new HttpError(503, "七並べの勝敗記録を確定できませんでした。もう一度同期してください。");
+  }
+}
+
+async function finalizeSevensResult(roomId: string, result: Record<string, unknown>) {
+  await persistSevensCompletedResults(roomId, result.completedResults);
+  const { completedResults: _completedResults, ...safeResult } = result;
+  return safeResult;
+}
+
+
 const NUMBER_GAME_ID = "bb466662-5423-48e6-bbcc-d19da50ba818";
 const TICTACTOE_GAME_ID = "2dbd6773-2684-4f00-973e-c46acbc348e7";
 const PRIME_GAME_ID = "79c9921a-d57a-45b1-8271-1ee7042801dc";
@@ -2456,100 +2571,43 @@ async function handle(req: Request) {
           !UUID_RE.test(result.roomId)) {
         return reply(200, { status: result.status === "cancelled" ? "cancelled" : "waiting" });
       }
-
       const playerIds = Array.isArray(result.playerIds)
         ? result.playerIds.filter((id): id is string => typeof id === "string" && UUID_RE.test(id))
         : [];
+      const room = result.room && typeof result.room === "object"
+        ? result.room as Record<string, unknown>
+        : null;
+      const members = Array.isArray(result.members) ? result.members as Array<Record<string, unknown>> : [];
       if (playerIds.length < 2 || playerIds.length > 4 ||
-          new Set(playerIds).size !== playerIds.length || !playerIds.includes(user.id)) {
-        throw new HttpError(503, "七並べのマッチング予約を確認できませんでした。");
+          new Set(playerIds).size !== playerIds.length || !playerIds.includes(user.id) ||
+          !room || room.id !== result.roomId || room.game_id !== game.id || room.status !== "waiting" ||
+          members.length !== playerIds.length ||
+          members.some((member) => typeof member.userId !== "string" || !playerIds.includes(member.userId))) {
+        throw new HttpError(503, "七並べのD1対戦ルームを確認できませんでした。再試行してください。");
       }
-
-      const { data: materialized, error: materializeError } = await admin.rpc(
-        "kuro_d1_native_match_materialize_room",
-        {
-          p_game_id: game.id,
-          p_room_id: result.roomId,
-          p_player_ids: playerIds,
-          p_match_rule: "official"
-        }
-      );
-      if (materializeError || !materialized) {
-        console.error("[kurogames-online] D1 Sevens room materialization failed", materializeError);
-        throw new HttpError(503, "七並べの対戦ルームを作成できませんでした。再試行してください。");
-      }
-      if (materialized.status === "conflict" || materialized.status === "cancelled") {
-        await requestNativeD1Matchmaking(req, game.id, "sevens", "clear", { roomId: result.roomId });
-        return reply(200, { status: "cancelled" });
-      }
-      if (materialized.status !== "matched") {
-        throw new HttpError(503, "七並べのルーム状態を確認できませんでした。");
-      }
-
-      const { data: room, error: roomError } = await admin.from("game_online_rooms")
-        .select("id, game_id, room_code, host_user_id, max_players, player_count, status, created_at, game_data")
-        .eq("id", result.roomId).eq("game_id", game.id).maybeSingle();
-      if (roomError || !room || room.status !== "waiting") {
-        await requestNativeD1Matchmaking(req, game.id, "sevens", "clear", { roomId: result.roomId });
-        return reply(200, { status: "cancelled" });
-      }
-
-      const { data: touchedMember, error: touchError } = await admin.from("game_online_room_members")
-        .update({ last_seen_at: new Date().toISOString() })
-        .eq("room_id", room.id).eq("user_id", user.id)
-        .select("user_id").maybeSingle();
-      if (touchError) throw new HttpError(500, "七並べのルーム接続を更新できませんでした。");
-      if (!touchedMember) return reply(200, { status: "cancelled" });
-
-      const members = await getRoomMembers(String(room.id));
-      if (members.length < 2 || members.length > 4 ||
-          members.length !== Number(room.player_count) ||
-          members.some((member) => !playerIds.includes(String(member.userId)))) {
-        return reply(200, { status: "waiting" });
-      }
-      return reply(200, { status: "matched", room, members });
+      return reply(200, { status: "matched", room, members, source: "cloudflare-d1" });
     }
 
     if (action === "sevens_matchmaking_cancel") {
       const result = await requestNativeD1Matchmaking(req, game.id, "sevens", "cancel");
-      if (result.status !== "matched" || typeof result.roomId !== "string" ||
-          !UUID_RE.test(result.roomId)) {
-        return reply(200, { ok: true, cancelled: result.cancelled === true });
-      }
-      const roomId = result.roomId;
-      const { data: room, error: roomError } = await admin.from("game_online_rooms")
-        .select("id, status").eq("id", roomId).eq("game_id", game.id).maybeSingle();
-      if (roomError) throw new HttpError(503, "七並べのルーム状態を確認できませんでした。");
-      if (!room) return reply(200, { ok: true, cancelled: false });
-      if (room.status === "playing") return reply(200, { ok: true, cancelled: false });
-      if (room.status === "closed") {
-        await requestNativeD1Matchmaking(req, game.id, "sevens", "clear", { roomId });
-        return reply(200, { ok: true, cancelled: true });
-      }
-      const { data: closed, error: closeError } = await admin.rpc(
-        "kuro_d1_native_match_close_room",
-        { p_game_id: game.id, p_room_id: roomId, p_user_id: user.id }
-      );
-      if (closeError) throw new HttpError(503, "七並べの待機ルームを終了できませんでした。");
-      if (closed === true) {
-        await requestNativeD1Matchmaking(req, game.id, "sevens", "clear", { roomId });
-      }
-      return reply(200, { ok: true, cancelled: closed === true });
+      return reply(200, {
+        ok: true,
+        cancelled: result.cancelled === true,
+        status: typeof result.status === "string" ? result.status : (result.cancelled === true ? "cancelled" : "matched"),
+        source: "cloudflare-d1"
+      });
     }
 
     const roomId = typeof body.roomId === "string" && UUID_RE.test(body.roomId) ? body.roomId : "";
     if (!roomId) throw new HttpError(400, "roomIdが正しくありません。");
-    const { data: member, error: memberError } = await admin.from("game_online_room_members")
-      .select("user_id").eq("room_id", roomId).eq("user_id", user.id).maybeSingle();
-    if (memberError) throw new HttpError(500, "七並べのルーム参加状態を確認できませんでした。");
-    if (!member) return reply(200, { ok: true, acknowledged: false });
     const acknowledged = await requestNativeD1Matchmaking(
       req, game.id, "sevens", "ack", { roomId }
     );
     return reply(200, {
       ok: true,
       acknowledged: acknowledged.acknowledged === true,
-      allAcknowledged: acknowledged.allAcknowledged === true
+      allAcknowledged: acknowledged.allAcknowledged === true,
+      source: "cloudflare-d1"
     });
   }
 
@@ -2562,27 +2620,8 @@ async function handle(req: Request) {
     const vote = body.vote === "ready" || body.vote === "start" ? body.vote : "";
     if (!roomId) throw new HttpError(400, "roomIdが正しくありません。");
     if (!vote) throw new HttpError(400, "投票内容が正しくありません。");
-    const { data, error } = await admin.rpc("kuro_sevens_room_vote", {
-      p_game_id: game.id, p_room_id: roomId, p_user_id: user.id, p_vote: vote,
-    });
-    if (error || !data) {
-      const message = error?.message || "";
-      if (message.includes("SEVENS_READY_REQUIRED")) throw new HttpError(409, "先に「準備OK」を押してください。");
-      if (message.includes("SEVENS_REQUIRES_TWO_TO_FOUR_PLAYERS")) throw new HttpError(409, "2〜4人で参加してから開始してください。");
-      if (message.includes("ROOM_MEMBERSHIP_REQUIRED")) throw new HttpError(403, "このルームの参加者ではありません。");
-      if (message.includes("ROOM_NOT_FOUND")) throw new HttpError(404, "ルームが見つかりません。");
-      if (message.includes("SEVENS_INVALID_VOTE")) throw new HttpError(400, "投票内容が正しくありません。");
-      console.error("[kurogames-online] Sevens room vote failed", error);
-      throw new HttpError(500, "準備・開始状態を保存できませんでした。");
-    }
-    if (data.started === true) {
-      try {
-        await requestNativeD1Matchmaking(req, game.id, "sevens", "clear", { roomId });
-      } catch (cleanupError) {
-        console.warn("[kurogames-online] Sevens D1 reservation cleanup after start failed", cleanupError);
-      }
-    }
-    return reply(200, data);
+    const result = await requestSevensD1Action(req, game.id, action, { roomId, vote });
+    return reply(200, { ...result, source: "cloudflare-d1" });
   }
 
   if (
@@ -2592,60 +2631,28 @@ async function handle(req: Request) {
     const user = await getUser(req);
     requirePublished(game);
     requireMultiplayer(settings.features);
+    if (game.id !== SEVENS_GAME_ID) throw new HttpError(404, "この操作は七並べ専用です。");
     const roomId = typeof body.roomId === "string" && UUID_RE.test(body.roomId) ? body.roomId : "";
     if (!roomId) throw new HttpError(400, "roomIdが正しくありません。");
-
-    const errorText = (error: { message?: string } | null) => {
-      const message = error?.message || "";
-      const rules: Array<[string, number, string]> = [
-        ["ROOM_NOT_FOUND",404,"対戦ルームが見つかりません。"],
-        ["ROOM_MEMBERSHIP_REQUIRED",403,"このルームの参加者ではありません。"],
-        ["SEVENS_HOST_REQUIRED",403,"対戦を開始できるのはルームホストだけです。"],
-        ["SEVENS_REQUIRES_FOUR_PLAYERS",409,"4人がそろってから対戦を開始してください。"],
-        ["SEVENS_REQUIRES_TWO_TO_FOUR_PLAYERS",409,"2〜4人で参加してから開始してください。"],
-        ["SEVENS_NOT_ALL_READY",409,"全員の準備OKと開始がそろっていません。"],
-        ["SEVENS_GAME_NOT_STARTED",409,"対戦はまだ開始されていません。"],
-        ["SEVENS_GAME_FINISHED",409,"この対戦は終了しています。"],
-        ["SEVENS_NOT_YOUR_TURN",409,"今はあなたの手番ではありません。"],
-        ["SEVENS_INVALID_ACTION",400,"操作内容が正しくありません。"],
-        ["SEVENS_INVALID_CARD",400,"カードの指定が正しくありません。"],
-        ["SEVENS_CARD_NOT_IN_HAND",409,"そのカードはあなたの手札にありません。"],
-        ["SEVENS_CARD_ALREADY_PLAYED",409,"そのカードはすでに場に出ています。"],
-        ["SEVENS_CARD_NOT_PLAYABLE",409,"そのカードは今は出せません。"],
-        ["SEVENS_PASS_WHEN_PLAYABLE",409,"出せるカードがあるためパスできません。"],
-      ];
-      const match = rules.find(([code]) => message.includes(code));
-      if (match) throw new HttpError(match[1],match[2]);
-      console.error("[kurogames-online] Sevens RPC failed",error);
-      throw new HttpError(500,"七並べの対局処理に失敗しました。");
-    };
-
-    if (action === "sevens_game_start" || action === "sevens_game_state") {
-      const sinceVersion = Number(body.sinceVersion);
-      const useDeltaSync = action === "sevens_game_state" &&
-        Number.isSafeInteger(sinceVersion) && sinceVersion >= 0;
-      const rpcName = action === "sevens_game_start"
-        ? "kuro_sevens_game_start"
-        : useDeltaSync ? "kuro_sevens_game_sync" : "kuro_sevens_game_state";
-      const rpcArgs: Record<string, unknown> = {
-        p_game_id: game.id, p_room_id: roomId, p_user_id: user.id,
-      };
-      if (useDeltaSync) rpcArgs.p_since_version = sinceVersion;
-      const { data, error } = await admin.rpc(rpcName, rpcArgs);
-      if (error || !data) errorText(error);
-      return reply(200,data);
+    if (action === "sevens_game_action" &&
+        body.actionId !== undefined && body.actionId !== null &&
+        (typeof body.actionId !== "string" || !UUID_RE.test(body.actionId))) {
+      throw new HttpError(400, "操作IDが正しくありません。再読み込みしてください。");
     }
 
-    const gameAction = body.gameAction === "play" || body.gameAction === "pass" ? body.gameAction : "";
-    if (!gameAction) throw new HttpError(400,"カード操作の指定が正しくありません。");
-    const suit = gameAction === "play" ? Number(body.suit) : null;
-    const rank = gameAction === "play" ? Number(body.rank) : null;
-    const { data, error } = await admin.rpc("kuro_sevens_game_action", {
-      p_game_id: game.id, p_room_id: roomId, p_user_id: user.id,
-      p_action: gameAction, p_suit: suit, p_rank: rank,
+    const result = await requestSevensD1Action(req, game.id, action, {
+      roomId,
+      ...(action === "sevens_game_state" && Number.isSafeInteger(Number(body.sinceVersion)) && Number(body.sinceVersion) >= 0
+        ? { sinceVersion: Number(body.sinceVersion) } : {}),
+      ...(action === "sevens_game_action" ? {
+        gameAction: body.gameAction,
+        suit: body.gameAction === "play" ? Number(body.suit) : null,
+        rank: body.gameAction === "play" ? Number(body.rank) : null,
+        ...(typeof body.actionId === "string" ? { actionId: body.actionId } : {})
+      } : {})
     });
-    if (error || !data) errorText(error);
-    return reply(200,data);
+    const safeResult = await finalizeSevensResult(roomId, result);
+    return reply(200, { ...safeResult, source: "cloudflare-d1" });
   }
 
   if (action === "sevens_leaderboard") {
@@ -3243,6 +3250,20 @@ async function handle(req: Request) {
     const user = await getUser(req);
     requirePublished(game);
     requireMultiplayer(settings.features);
+
+    if (game.id === SEVENS_GAME_ID) {
+      const d1Result = await requestSevensD1Action(req, game.id, action, body);
+      if (d1Result.useLegacy === true) {
+        if (action === "room_list") return reply(200, { rooms: [], source: "cloudflare-d1" });
+        if (action === "room_join") throw new HttpError(404, "ルームが見つからないか、参加を締め切っています。");
+        throw new HttpError(404, "七並べのルームが見つかりません。");
+      }
+      const roomId = typeof body.roomId === "string" ? body.roomId : "";
+      const safeResult = action === "room_leave"
+        ? await finalizeSevensResult(roomId, d1Result)
+        : d1Result;
+      return reply(200, { ...safeResult, source: "cloudflare-d1" });
+    }
 
     if (!D1_ROOM_SUPABASE_NATIVE_GAMES.has(game.id)) {
       let upstream: Response;
