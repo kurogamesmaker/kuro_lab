@@ -1,0 +1,112 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+
+const sdkSource = fs.readFileSync(new URL("../game-studio/kurog-online.js", import.meta.url), "utf8");
+const start = sdkSource.indexOf("const D1_ROOM_ACTIONS = new Set([");
+const end = sdkSource.indexOf("async function invoke(action, params)", start);
+assert.ok(start >= 0 && end > start, "SDK D1 room routing helper must exist");
+
+const sandbox = { fetch: async () => { throw new Error("Unexpected default fetch"); } };
+vm.createContext(sandbox);
+vm.runInContext(
+  sdkSource.slice(start, end) + "\nthis.__routing = { D1_ROOM_ACTIONS, tryInvokeD1RoomAction };",
+  sandbox
+);
+const { D1_ROOM_ACTIONS, tryInvokeD1RoomAction } = sandbox.__routing;
+
+const GAME_ID = "11111111-1111-4111-8111-111111111111";
+const ACCESS_TOKEN = "header.payload.signature";
+
+function response(data, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    async text() { return JSON.stringify(data); }
+  };
+}
+
+test("generic room and shared-world actions are marked for direct D1 routing", () => {
+  for (const action of [
+    "room_list", "room_create", "room_join", "room_disband", "room_leave",
+    "room_heartbeat", "room_send", "room_poll", "room_state_get", "room_state_update",
+    "world_join", "world_blocks_get", "world_blocks_save"
+  ]) {
+    assert.equal(D1_ROOM_ACTIONS.has(action), true, action);
+  }
+  assert.equal(D1_ROOM_ACTIONS.has("get_config"), false);
+  assert.equal(D1_ROOM_ACTIONS.has("ranking_submit"), false);
+  assert.equal(D1_ROOM_ACTIONS.has("daifugo_action"), false);
+  assert.equal(D1_ROOM_ACTIONS.has("unon_matchmaking_join"), false);
+  assert.equal(D1_ROOM_ACTIONS.has("sevens_matchmaking_join"), false);
+});
+
+test("D1 room request carries the verified access token and exact action payload", async () => {
+  let called = null;
+  const result = await tryInvokeD1RoomAction(
+    "room_create",
+    { maxPlayers: 6 },
+    GAME_ID,
+    ACCESS_TOKEN,
+    async (url, options) => {
+      called = { url, options };
+      return response({ room: { id: "room-1" }, members: [], source: "cloudflare-d1" });
+    }
+  );
+
+  assert.equal(result.handled, true);
+  assert.equal(result.data.source, "cloudflare-d1");
+  assert.equal(called.url, "/api/kuro-d1/online-room");
+  assert.equal(called.options.method, "POST");
+  assert.equal(called.options.credentials, "same-origin");
+  assert.equal(called.options.cache, "no-store");
+  assert.equal(called.options.headers.Authorization, "Bearer " + ACCESS_TOKEN);
+  assert.equal(called.options.headers["Content-Type"], "application/json");
+  assert.deepEqual(JSON.parse(called.options.body), {
+    action: "room_create",
+    gameId: GAME_ID,
+    maxPlayers: 6
+  });
+});
+
+test("Worker useLegacy response falls back to the existing Edge Function path", async () => {
+  const result = await tryInvokeD1RoomAction(
+    "room_poll",
+    { roomId: "legacy-room", afterId: null },
+    GAME_ID,
+    ACCESS_TOKEN,
+    async () => response({ useLegacy: true, source: "supabase-fallback" })
+  );
+  assert.equal(result.handled, false);
+});
+
+test("D1 errors are not silently sent to the legacy backend", async () => {
+  await assert.rejects(
+    () => tryInvokeD1RoomAction("room_join", { roomCode: "ABC234" }, GAME_ID, ACCESS_TOKEN,
+      async () => response({ error: "room_full" }, 409)),
+    /room_full/
+  );
+});
+
+test("D1 network failures are surfaced without duplicate legacy writes", async () => {
+  let calls = 0;
+  await assert.rejects(
+    () => tryInvokeD1RoomAction("room_create", {}, GAME_ID, ACCESS_TOKEN, async () => {
+      calls++;
+      throw new Error("network unavailable");
+    }),
+    /Cloudflare D1/
+  );
+  assert.equal(calls, 1);
+});
+
+test("non-room actions keep using their existing API path without a D1 request", async () => {
+  let calls = 0;
+  const result = await tryInvokeD1RoomAction("ranking_get", {}, GAME_ID, ACCESS_TOKEN, async () => {
+    calls++;
+    return response({});
+  });
+  assert.equal(result.handled, false);
+  assert.equal(calls, 0);
+});
