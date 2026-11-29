@@ -93,3 +93,18 @@ Client code retains the previous Supabase read path as an automatic fallback if 
 - It does not delete or alter any Supabase data.
 - It does not copy auth credentials or media binaries.
 - It does not claim that the snapshot stays synchronized automatically.
+
+
+## D1-authoritative chat clarification — verified 2026-11-29
+
+The direct-message and group-chat tables have moved beyond read mirroring: **Cloudflare D1 in `KURO_SNS_DB` is their live application authority**.
+
+- `kuro-chat-d1-client.js` intercepts all nine direct/group chat tables and sends reads and writes to `/api/kuro-d1/chat`.
+- The Worker validates the Supabase Auth session, derives the user identity from the verified account, and enforces conversation/group membership and write permissions in D1.
+- Account deletion calls `/api/kuro-d1/chat-account-cleanup` before deleting the Auth identity.
+- The D1 chat handler creates direct-message and group-mention notification rows in D1.
+- Verified live D1 counts at this checkpoint: 9 conversations, 44 direct messages, 24 read receipts, 1 group conversation and 1 group member. Legacy Supabase still has 37 direct-message rows at the time of the check; this is not a reason to replay its older state over D1.
+
+The nine D1-authoritative tables are `chat_conversations`, `chat_messages`, `chat_message_reads`, `chat_message_hides`, `group_conversations`, `group_chat_members`, `group_chat_messages`, `group_chat_message_reads` and `group_chat_mentions`. The data-sync Worker now acknowledges their legacy Supabase outbox events without applying INSERT/UPDATE/DELETE statements to D1. This prevents older Postgres mirror events from overwriting current D1 chat data. The legacy Supabase rows and capture triggers are retained as rollback/history evidence for this phase; do not treat them as the live chat source.
+
+This does not migrate Supabase Auth, Storage binaries or every remaining Supabase Realtime flow.
