@@ -127,3 +127,47 @@ Do not port `SECURITY DEFINER` routines as ordinary SQL without preserving their
 5. Only after a feature passes all checks, consider a guarded production traffic switch.
 
 **Current status:** staging-only; production cutover prohibited.
+
+
+## Fresh live catalog and Cloudflare authority audit — 2026-11-29
+
+The 2026-11-28 catalog above is a historical snapshot. A fresh read-only query of the live Supabase `public` schema on 2026-11-29 returned:
+
+| Object | Live count |
+|---|---:|
+| Public base tables | 93 |
+| Public routines (functions/procedures) | 101 |
+| User-defined public triggers | 190 |
+| Public RLS policies | 136 |
+| Public views | 1 |
+
+These counts are inventory totals, **not** a list of items that should all be ported verbatim. Some behaviors have already moved to Workers or D1, some remain intentionally on Supabase Auth/Storage, and some routines are legacy or feature-specific. Every remaining routine, trigger and policy must be mapped to its active caller and side effects before it is replaced.
+
+### Current verified Cloudflare migration state
+
+- The six product D1 databases (Admin, Game Data, Game Online, Backend, SNS and Store) are deployed alongside the app-data mirror and the isolated migration-copy database.
+- The dedicated `kuro-data-sync` Worker is deployed with a one-minute Cron schedule. The live Supabase outbox had 0 pending events at the audit checkpoint.
+- The production economy authority marker remains `d1_write_authority=1`. KC, XP/level and Store inventory/equipment/transaction writes must remain D1-authoritative; never re-enable their legacy Supabase write triggers as an informal rollback.
+- SNS post/like/reply writes, direct/group chat data, push subscription handling, cloud saves, shared world blocks and generic online-room records already have D1-side authoritative handlers or client routing.
+- Daifugo, UNON and Seven native-game matchmaking reservations are handled by D1. The actual game-room state/actions for each game are not automatically considered migrated just because its matchmaking queue is in D1.
+- Direct/group chat now has explicit outbox replay protection: all nine chat tables are D1-authoritative and legacy Supabase outbox changes are acknowledged without being applied to D1.
+
+### Supabase Edge Function inventory
+
+The live project reported 14 ACTIVE Edge Functions. Twelve have matching source directories in this repository. The other two were inspected directly in the live project and are inactive compatibility behavior rather than business logic requiring a port:
+
+- `kurogames-matchmaking`: returns HTTP 410 and explains that the former universal matchmaking service has ended.
+- `kuro-avatar-transfer-once`: returns HTTP 404.
+
+Do not treat those two stubs as unfinished migration work. The remaining active functions with real behavior still need a per-function decision: migrate the application logic to Workers, retain a thin compatibility wrapper where useful, or keep the function on Supabase when it depends on Auth/Storage-specific capabilities.
+
+### Remaining work — ordered by dependency
+
+1. Build the per-feature caller/authority matrix for the remaining active Edge Functions, routines, triggers and RLS policies. Record which are still used, which are already represented in Workers, and which are legacy.
+2. Complete one feature group at a time: D1 schema/constraints, Worker identity verification, authorization, transaction boundaries, trigger side effects, idempotency and negative/concurrency tests must all be covered before changing its writer.
+3. Move remaining read surfaces to D1 only where row visibility and fallback behavior are proven equivalent.
+4. Plan Auth separately. Supabase Auth currently validates identities and sessions; active tokens/password hashes must not be copied into D1 as part of a database-table migration.
+5. Keep Storage binaries in Supabase for this phase, as chosen for the hybrid architecture. GitHub remains the source for game code and static assets.
+6. Keep a staged rollback path per feature. Do not perform a single global Supabase shutdown while any application path still depends on Supabase Auth, Storage, Realtime or unported server operations.
+
+The verified chat outbox protection and successful `kuro-data-sync` deployment were applied on 2026-11-29. This is a per-feature migration checkpoint, **not** a claim that the entire Supabase backend has been replaced.
