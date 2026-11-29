@@ -81,7 +81,7 @@ test("Worker and Edge Function route the Seven leaderboard through D1 first", ()
   const edge = fs.readFileSync(new URL("../supabase/functions/kurogames-online/index.ts", import.meta.url), "utf8");
   assert.match(worker, /readKuroD1SevensLeaderboard\(database, gameId, limit\)/);
   const start = edge.indexOf('if (action === "sevens_leaderboard")');
-  const end = edge.indexOf('if (action === "daifugo_start"', start);
+  const end = edge.indexOf('if (action === "daifugo_ready_set"', start);
   assert.ok(start >= 0 && end > start);
   const route = edge.slice(start, end);
   assert.match(route, /\/api\/kuro-d1\/leaderboard/);
