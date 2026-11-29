@@ -350,9 +350,11 @@ const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([
   // Real-time game activity now writes directly through the authenticated
   // Worker endpoint; do not replay older Postgres presence events over D1.
   "game_activity_presence",
-  // Seven's private hands and ready/start votes are written by the dedicated
-  // authenticated D1 game engine; do not replay old PostgreSQL mirror events.
-  "game_sevens_private_sessions", "game_sevens_room_votes"
+  // Seven's, Daifugo's, and Werewolf's private game state is written by
+  // authenticated D1 engines; never replay older PostgreSQL mirror events.
+  "game_sevens_private_sessions", "game_sevens_room_votes",
+  "game_daifugo_private_sessions", "game_daifugo_room_ready",
+  "werewolf_private_sessions", "werewolf_action_receipts"
 ]);
 
 const D1_AUTHORITATIVE_TABLES = new Set([
