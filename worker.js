@@ -1,4 +1,5 @@
 import { handleKuroEconomyRequest } from "./kuro-economy-d1.js";
+import { findKuroIpBan } from "./kuro-ip-utils.js";
 import { handleKuroD1AdminActivity, handleKuroD1AdminCheck, handleKuroD1SecurityGate } from "./kuro-security-d1.js";
 import { handleKuroD1UsageEvents } from "./kuro-usage-events-d1.js";
 import { handleKuroD1PublicProfiles } from "./kuro-sns-read-d1.js";
@@ -361,24 +362,28 @@ async function handleWebSearch(request, env) {
 
 const ipBanStatusCache = new Map();
 const IP_BAN_CACHE_MS = 3000;
-async function checkActiveIpBan(ip, edgeKey) {
+let ipBanRulesCache = { rows: null, expiresAt: 0 };
+async function checkActiveIpBan(ip, db) {
   const normalized = typeof ip === "string" ? ip.trim() : "";
-  if (!edgeKey) throw new Error("IP BAN edge secret is not configured.");
   if (!normalized || normalized.length > 64 || normalized.includes("/")) return null;
+  if (!db) throw new Error("KURO_ADMIN_DB is not configured for IP BAN checks.");
   const cached = ipBanStatusCache.get(normalized);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
-  const response = await fetch(SUPABASE_URL + "/rest/v1/rpc/kuro_ip_ban_check", {
-    method: "POST",
-    headers: { apikey: SUPABASE_KEY, authorization: "Bearer " + SUPABASE_KEY, "content-type": "application/json" },
-    body: JSON.stringify({ p_ip: normalized, p_edge_key: edgeKey })
-  });
-  if (!response.ok) throw new Error("IP BAN status lookup failed: " + response.status);
-  const result = await response.json();
-  const value = result && result.blocked === true
-    ? { scope: result.scope === "all" ? "all" : "write", expiresAt: typeof result.expires_at === "string" ? result.expires_at : null }
+
+  const now = Date.now();
+  if (!ipBanRulesCache.rows || ipBanRulesCache.expiresAt <= now) {
+    const nowIso = new Date(now).toISOString();
+    const result = await db.prepare("SELECT id,network,scope,reason,starts_at,expires_at,created_at,revoked_at FROM kuro_ip_bans WHERE revoked_at IS NULL AND starts_at <= ? AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at DESC LIMIT 5000")
+      .bind(nowIso, nowIso).all();
+    ipBanRulesCache = { rows: result?.results || [], expiresAt: now + IP_BAN_CACHE_MS };
+  }
+
+  const match = findKuroIpBan(normalized, ipBanRulesCache.rows, now);
+  const value = match
+    ? { scope: match.scope === "all" ? "all" : "write", expiresAt: typeof match.expires_at === "string" ? match.expires_at : null }
     : null;
   if (ipBanStatusCache.size > 1000) ipBanStatusCache.clear();
-  ipBanStatusCache.set(normalized, { value, expiresAt: Date.now() + IP_BAN_CACHE_MS });
+  ipBanStatusCache.set(normalized, { value, expiresAt: now + IP_BAN_CACHE_MS });
   return value;
 }
 function isIpBanRecoveryRequest(pathname, method) {
@@ -388,8 +393,18 @@ function isIpBanRecoveryRequest(pathname, method) {
     (pathname === "/rest/v1/admin_users" && ["GET", "HEAD"].includes(verb)) ||
     (pathname.startsWith("/rest/v1/rpc/kuro_ip_ban_admin_") && verb === "POST");
 }
-function isIpBanBlocked(ban, pathname, method, webSocket = false) {
-  if (!ban || isIpBanRecoveryRequest(pathname, method)) return false;
+const IP_BAN_ADMIN_RECOVERY_ACTIONS = new Set(["list_ip_bans", "create_ip_ban", "revoke_ip_ban"]);
+async function isIpBanAdminRecoveryRequest(request, pathname, method) {
+  if (pathname !== "/functions/v1/admin-console" || String(method || "").toUpperCase() !== "POST") return false;
+  try {
+    const body = await request.clone().json();
+    return IP_BAN_ADMIN_RECOVERY_ACTIONS.has(String(body?.action || ""));
+  } catch (_) {
+    return false;
+  }
+}
+function isIpBanBlocked(ban, pathname, method, webSocket = false, adminRecovery = false) {
+  if (!ban || adminRecovery || isIpBanRecoveryRequest(pathname, method)) return false;
   if (ban.scope === "all") return true;
   return webSocket || !["GET", "HEAD", "OPTIONS"].includes(String(method || "GET").toUpperCase());
 }
@@ -411,15 +426,16 @@ function isIpBanAdminPage(pathname) {
   return pathname === "/admin" || pathname === "/admin/" || pathname === "/admin/index.html" ||
     pathname.startsWith("/assets/brand/logo/");
 }
-async function checkIncomingIpBan(request, url, edgeKey) {
+async function checkIncomingIpBan(request, url, db) {
   const ip = request.headers.get("CF-Connecting-IP");
   if (!ip) return null;
-  const ban = await checkActiveIpBan(ip, edgeKey);
+  const ban = await checkActiveIpBan(ip, db);
+  const adminRecovery = await isIpBanAdminRecoveryRequest(request, url.pathname, request.method);
   if (!ban || url.pathname === "/api/cloudflare-relay") return null;
   if (ban.scope === "all" && isIpBanAdminPage(url.pathname)) return null;
   if (url.pathname === "/api/web-search" && ban.scope === "write") return null;
   if (isIpBanBlocked(ban, url.pathname, request.method,
-      (request.headers.get("Upgrade") || "").toLowerCase() === "websocket")) {
+      (request.headers.get("Upgrade") || "").toLowerCase() === "websocket", adminRecovery)) {
     return new Response(JSON.stringify({
       code: "IP_BANNED",
       error: "このネットワークからのアクセスまたは操作は制限されています。",
@@ -625,7 +641,7 @@ async function handleRelay(request, env) {
   const url = new URL(request.url);
   if (request.method === "GET") {
     try {
-      const ipBan = await checkActiveIpBan(request.headers.get("CF-Connecting-IP"), env?.IP_BAN_EDGE_KEY);
+      const ipBan = await checkActiveIpBan(request.headers.get("CF-Connecting-IP"), env?.KURO_ADMIN_DB);
       if (isIpBanBlocked(ipBan, "/api/cloudflare-relay", "GET")) {
         const blocked = ipBanBlockedResult(ipBan);
         return new Response(blocked.bodyText, { status: blocked.status, headers: blocked.headers });
@@ -3309,7 +3325,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
-      const ipBanResponse = await checkIncomingIpBan(request, url, env?.IP_BAN_EDGE_KEY);
+      const ipBanResponse = await checkIncomingIpBan(request, url, env?.KURO_ADMIN_DB);
       if (ipBanResponse) return ipBanResponse;
     } catch (error) {
       console.error("KURO IP BAN lookup failed", error?.message || error);
