@@ -121,14 +121,12 @@ test("heartbeat verifies the account, checks suspension, and writes only the ver
   const originalFetch = globalThis.fetch;
   const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const writes = [];
+  const activityWrites = [];
   const requests = [];
   globalThis.fetch = async (url, options = {}) => {
     requests.push(String(url));
     if (String(url).endsWith("/auth/v1/user")) {
       return new Response(JSON.stringify({ id: USER_ID, is_anonymous: false }), { status: 200 });
-    }
-    if (String(url).endsWith("/functions/v1/kurogames-activity")) {
-      return new Response(JSON.stringify({ ok: true }), { status: 200 });
     }
     throw new Error("Unexpected fetch target");
   };
@@ -146,7 +144,10 @@ test("heartbeat verifies the account, checks suspension, and writes only the ver
         opponentType: "bot"
       })
     }), {
-      KURO_ADMIN_DB: fakeDb({ first: async () => null }),
+      KURO_ADMIN_DB: fakeDb({
+        first: async () => null,
+        run: async (sql, values) => { activityWrites.push({ sql, values }); return { meta: { changes: 1 } }; }
+      }),
       KURO_GAME_DATA_DB: fakeDb({ first: async () => ({ id: GAME_A }) }),
       KURO_GAME_ONLINE_DB: fakeDb({
         run: async (sql, values) => { writes.push({ sql, values }); return { meta: { changes: 1 } }; }
@@ -165,7 +166,11 @@ test("heartbeat verifies the account, checks suspension, and writes only the ver
     assert.equal(writes[0].values[4], "waiting");
     assert.equal(writes[0].values[5], "bot");
     assert.ok(requests.some(url => url.endsWith("/auth/v1/user")));
-    assert.ok(requests.some(url => url.endsWith("/functions/v1/kurogames-activity")));
+    assert.equal(activityWrites.length, 1);
+    assert.match(activityWrites[0].sql, /INSERT INTO user_last_activity/);
+    assert.equal(activityWrites[0].values[0], USER_ID);
+    assert.equal(activityWrites[0].values[2], "games");
+    assert.equal(activityWrites[0].values[3], "games");
   } finally {
     globalThis.fetch = originalFetch;
   }
