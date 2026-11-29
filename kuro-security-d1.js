@@ -116,6 +116,42 @@ export async function handleKuroD1AdminActivity(request, env) {
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Invalid JSON body" }, 400, origin);
 
     const action = typeof body.action === "string" ? body.action : "";
+    if (action === "audit") {
+      const auditAction = typeof body.auditAction === "string" ? body.auditAction.trim().slice(0, 120) : "";
+      const targetUserId = body.targetUserId == null || body.targetUserId === ""
+        ? null : (typeof body.targetUserId === "string" ? body.targetUserId.trim() : "");
+      if (!auditAction) return json({ error: "監査アクションが指定されていません。" }, 400, origin);
+      if (targetUserId !== null && !UUID_RE.test(targetUserId)) {
+        return json({ error: "対象ユーザーIDが正しくありません。" }, 400, origin);
+      }
+      const metadata = body.metadata == null ? {} : body.metadata;
+      if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+        return json({ error: "監査メタデータが正しくありません。" }, 400, origin);
+      }
+      const encodedMetadata = JSON.stringify(metadata);
+      if (new TextEncoder().encode(encodedMetadata).byteLength > 12000) {
+        return json({ error: "監査メタデータが大きすぎます。" }, 413, origin);
+      }
+      const id = crypto.randomUUID();
+      const createdAt = new Date().toISOString();
+      await db.prepare("INSERT INTO admin_audit_logs (id,actor_user_id,action,target_user_id,metadata,created_at) VALUES (?,?,?,?,?,?)")
+        .bind(id, auth.user.id, auditAction, targetUserId, encodedMetadata, createdAt).run();
+      return json({ ok: true, id, source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "audit-list") {
+      const limit = Math.max(1, Math.min(300, Number(body.limit) || 100));
+      const result = await db.prepare("SELECT id,actor_user_id,action,target_user_id,metadata,created_at FROM admin_audit_logs ORDER BY created_at DESC LIMIT ?")
+        .bind(limit).all();
+      const logs = (result?.results || []).map(row => ({
+        ...row,
+        metadata: (() => {
+          try { return JSON.parse(row.metadata || "{}"); }
+          catch (_) { return {}; }
+        })()
+      }));
+      return json({ logs, source: "cloudflare-d1" }, 200, origin);
+    }
     if (action === "users") {
       if (!Array.isArray(body.userIds) || body.userIds.length > 500) {
         return json({ error: "ユーザー一覧の指定が正しくありません。" }, 400, origin);
