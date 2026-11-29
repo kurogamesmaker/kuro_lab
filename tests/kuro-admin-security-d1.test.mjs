@@ -523,7 +523,10 @@ test("Worker Supabase relay uses the ADMIN D1 binding for IP BAN checks", async 
   assert.match(source, /checkActiveIpBan\(clientIp, adminDb\)/);
   assert.match(source, /isIpBanAdminRecoveryPayload\(payload, target\)/);
   assert.doesNotMatch(source, /checkActiveIpBan\(clientIp, edgeKey\)/);
-  assert.match(source, /env\?\.KURO_ADMIN_DB, request\)/);
+  assert.match(source, /async function proxy\(payload, clientIp = null, env = null, clientRequest = null\)/);
+  assert.match(source, /const adminDb = env\?\.KURO_ADMIN_DB/);
+  assert.match(source, /proxy\(await request\.json\(\), request\.headers\.get\("CF-Connecting-IP"\), env, request\)/);
+  assert.match(source, /proxy\(payload, request\.headers\.get\("CF-Connecting-IP"\), env, request\)/);
 });
 
 test("Game Studio publishing relies on the D1 Security Gate rather than a second Postgres admin_users lookup", async () => {
