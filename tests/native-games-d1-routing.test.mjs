@@ -66,11 +66,11 @@ test("Werewolf duplicate concurrent actions cannot overwrite newer private state
   assert.match(werewolfEngine, /DELETE FROM werewolf_private_sessions WHERE room_id=\? AND changes\(\)=1/);
 });
 
-test("Manual Daifugo room creation and code joining both enter the Ready flow", () => {
-  assert.match(daifugoClient, /createRoom\(\{maxPlayers:2\}\);\s*await enterDaifugoRandomReady\(room,rules\)/);
-  assert.match(daifugoClient, /joinRoom\(code\);\s*await enterDaifugoRandomReady\(room,null\)/);
-  assert.ok(daifugoHtml.includes('id="onlineReadyRoomCode"'));
-  assert.ok(daifugoHtml.includes('id="onlineReadyCopyCode"'));
+test("Manual Daifugo room creation and code joining both enter the shared lobby", () => {
+  assert.match(daifugoClient, /createRoom\(\{maxPlayers:4\}\);\s*await enterDaifugoOnlineLobby\(room,rules\)/);
+  assert.match(daifugoClient, /joinRoom\(code\);\s*await enterDaifugoOnlineLobby\(room,null\)/);
+  assert.ok(daifugoHtml.includes('id="onlineRoomCodeDisplay"'));
+  assert.ok(daifugoHtml.includes('id="onlineCopyCode"'));
 });
 
 
