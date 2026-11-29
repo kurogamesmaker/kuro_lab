@@ -93,10 +93,8 @@ const SUPABASE_KEY = "sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
 const ALLOWED_PREFIXES = ["/rest/v1/", "/auth/v1/", "/storage/v1/"];
 const ALLOWED_FUNCTIONS = new Set([
   "/functions/v1/admin-console",
-  "/functions/v1/pro-access",
   "/functions/v1/send-chat-push",
   "/functions/v1/kurogames-online",
-  "/functions/v1/kurogames-secret",
   "/functions/v1/username-auth",
   "/functions/v1/kurogames-activity",
   "/functions/v1/kurogames-store",
@@ -532,7 +530,24 @@ function isSuspensionAllowedRequest(pathname, method) {
   return false;
 }
 
-async function proxy(payload, clientIp = null, adminDb = null, clientRequest = null) {
+async function runKuroD1SecurityGate(sourceRequest, env, authorization, tool, clientIp = null, origin = "https://kurolab.cc.cd") {
+  const gateHeaders = new Headers(sourceRequest?.headers || {});
+  gateHeaders.set("authorization", authorization);
+  gateHeaders.set("origin", origin);
+  gateHeaders.set("content-type", "application/json");
+  if (clientIp) {
+    // clientIp comes from Cloudflare's outer request, never from the relayed payload.
+    gateHeaders.set("cf-connecting-ip", clientIp);
+    gateHeaders.set("x-real-ip", clientIp);
+  }
+  const gateRequest = new Request("https://kurolab.cc.cd/api/kuro-d1/security-gate", {
+    method: "POST", headers: gateHeaders, body: JSON.stringify({ action: "check", tool })
+  });
+  return handleKuroD1SecurityGate(gateRequest, env);
+}
+
+async function proxy(payload, clientIp = null, env = null, clientRequest = null) {
+  const adminDb = env?.KURO_ADMIN_DB;
   const target = targetFor(payload.path);
   const method = String(payload.method || "GET").toUpperCase();
   if (!METHODS.has(method)) throw Object.assign(new Error("Method not allowed"), { status: 405 });
@@ -555,25 +570,9 @@ async function proxy(payload, clientIp = null, adminDb = null, clientRequest = n
         service: "KURO Security Gate"
       };
     }
-    const gateHeaders = new Headers({
-      "authorization": authorization,
-      "apikey": requestHeaders.get("apikey") || SUPABASE_KEY,
-      "content-type": "application/json",
-      "origin": "https://kurolab.cc.cd"
-    });
-    if (clientIp) gateHeaders.set("x-real-ip", clientIp);
-    const userAgent = clientRequest?.headers.get("user-agent") || "";
-    const platform = clientRequest?.headers.get("sec-ch-ua-platform") || "";
-    const language = clientRequest?.headers.get("accept-language") || "";
-    if (userAgent) gateHeaders.set("user-agent", userAgent);
-    if (platform) gateHeaders.set("sec-ch-ua-platform", platform);
-    if (language) gateHeaders.set("accept-language", language);
-
-    const gateResponse = await fetch(SUPABASE_URL + "/functions/v1/kuro-security-gate", {
-      method: "POST",
-      headers: gateHeaders,
-      body: JSON.stringify({ action: "check", tool: protectedTool })
-    });
+    const gateResponse = await runKuroD1SecurityGate(
+      clientRequest, env, authorization, protectedTool, clientIp, "https://kurolab.cc.cd"
+    );
     const gateResult = await gateResponse.json().catch(() => ({}));
     if (!gateResponse.ok || gateResult?.allowed !== true) {
       const status = gateResponse.status >= 500 ? 503 : (gateResponse.status === 401 ? 401 : 403);
@@ -698,7 +697,7 @@ async function handleRelay(request, env) {
   }
 
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
-  return json(await proxy(await request.json(), request.headers.get("CF-Connecting-IP"), env?.KURO_ADMIN_DB, request));
+  return json(await proxy(await request.json(), request.headers.get("CF-Connecting-IP"), env, request));
 }
 
 
@@ -737,7 +736,7 @@ async function handleStorageRelay(request, env) {
   if (!target.pathname.startsWith("/storage/v1/")) {
     return json({ error: "Only Supabase Storage operations are allowed" }, 403);
   }
-  return json(await proxy(payload, request.headers.get("CF-Connecting-IP"), env?.KURO_ADMIN_DB, request));
+  return json(await proxy(payload, request.headers.get("CF-Connecting-IP"), env, request));
 }
 
 
@@ -760,7 +759,7 @@ const KURO_POSTGRES_SCHEMA_BASELINE = Object.freeze({
   userTriggers: 119
 });
 
-async function requireMigrationAdmin(request) {
+async function requireMigrationAdmin(request, env) {
   const authorization = request.headers.get("authorization") || "";
   if (!/^Bearer\s+\S+/i.test(authorization)) {
     return json({ error: "管理者ログインが必要です。" }, 401);
@@ -768,25 +767,9 @@ async function requireMigrationAdmin(request) {
 
   let gateResponse;
   try {
-    const gateHeaders = new Headers({
-      authorization,
-      apikey: SUPABASE_KEY,
-      "content-type": "application/json",
-      origin: "https://kurolab.cc.cd"
-    });
-    const clientIp = request.headers.get("CF-Connecting-IP");
-    const userAgent = request.headers.get("user-agent") || "";
-    const platform = request.headers.get("sec-ch-ua-platform") || "";
-    const language = request.headers.get("accept-language") || "";
-    if (clientIp) gateHeaders.set("x-real-ip", clientIp);
-    if (userAgent) gateHeaders.set("user-agent", userAgent);
-    if (platform) gateHeaders.set("sec-ch-ua-platform", platform);
-    if (language) gateHeaders.set("accept-language", language);
-    gateResponse = await fetch(SUPABASE_URL + "/functions/v1/kuro-security-gate", {
-      method: "POST",
-      headers: gateHeaders,
-      body: JSON.stringify({ action: "check", tool: "admin" })
-    });
+    gateResponse = await runKuroD1SecurityGate(
+      request, env, authorization, "admin", request.headers.get("CF-Connecting-IP"), "https://kurolab.cc.cd"
+    );
   } catch (_) {
     return json({ error: "管理者権限の確認サービスに接続できません。" }, 503);
   }
@@ -802,7 +785,7 @@ async function requireMigrationAdmin(request) {
 async function handleMigrationHealth(request, env) {
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
 
-  const adminError = await requireMigrationAdmin(request);
+  const adminError = await requireMigrationAdmin(request, env);
   if (adminError) return adminError;
 
   const database = env?.KURO_MIGRATION_DB;
@@ -874,7 +857,7 @@ async function handleMigrationHealth(request, env) {
 async function handleMigrationStructure(request, env) {
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
 
-  const adminError = await requireMigrationAdmin(request);
+  const adminError = await requireMigrationAdmin(request, env);
   if (adminError) return adminError;
 
   const database = env?.KURO_MIGRATION_DB;
@@ -1011,7 +994,7 @@ function migrationLevelForXp(xpValue, thresholds) {
 async function handleMigrationLevelPreview(request, env) {
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
 
-  const adminError = await requireMigrationAdmin(request);
+  const adminError = await requireMigrationAdmin(request, env);
   if (adminError) return adminError;
 
   const database = env?.KURO_MIGRATION_DB;
