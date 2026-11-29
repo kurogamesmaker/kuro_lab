@@ -205,7 +205,7 @@
     const gateResponse = await fetch("/api/kuro-auth/gate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ operation: "issue", authAction: "login", username })
+      body: JSON.stringify({ operation: "issue", authAction: "login", identity: username })
     });
     const gatePayload = await gateResponse.json().catch(() => ({}));
     if (!gateResponse.ok || !gatePayload.success || !gatePayload.token) {
@@ -217,7 +217,7 @@
         "Content-Type": "application/json",
         "apikey": PUBLISHABLE_KEY
       },
-      body: JSON.stringify({ action: "login", username, password, gateToken: gatePayload.token })
+      body: JSON.stringify({ action: "login", identity: username, username, password, gateToken: gatePayload.token })
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok || !payload.session) {
@@ -243,13 +243,7 @@
     setStatus("accountLoginStatus", "", "");
     try {
       let authenticatedUser = null;
-      if (identity.includes("@")) {
-        const result = await client.auth.signInWithPassword({ email: identity, password });
-        if (result.error) throw result.error;
-        authenticatedUser = result.data && result.data.user ? result.data.user : null;
-      } else {
-        authenticatedUser = await signInWithUsername(identity, password);
-      }
+      authenticatedUser = await signInWithUsername(identity, password);
       $("accountLoginPassword").value = "";
       await loadAccount(authenticatedUser);
       if (!currentUser) throw new Error("ログインは完了しましたが、アカウント情報を確認できませんでした。ページを再読み込みしてください。");
