@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
-import { createVapidJwt, encryptWebPushPayload, sendWebPush } from "../kuro-push-d1.js";
+import { createVapidJwt, encryptWebPushPayload, handleKuroD1Push, sendWebPush } from "../kuro-push-d1.js";
 
 if (!globalThis.crypto?.subtle) {
   Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
@@ -134,4 +134,118 @@ test("Web Push encryption rejects malformed subscription keys", async () => {
     }, "test"),
     /Invalid base64url|invalid/i
   );
+});
+
+
+test("VAPID creation detects a public/private key mismatch", async () => {
+  const first = await makeVapidConfig();
+  const second = await makeVapidConfig();
+  first.env.VAPID_PRIVATE_KEY = second.env.VAPID_PRIVATE_KEY;
+  await assert.rejects(
+    createVapidJwt("https://fcm.googleapis.com/fcm/send/test-endpoint", first.env),
+    error => error && error.code === "VAPID_KEY_MISMATCH"
+  );
+});
+
+test("Cloudflare send action resolves a direct-message recipient from SNS D1 and delivers the push", async () => {
+  const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const RECIPIENT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const MESSAGE_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const SUBSCRIPTION_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  const { env: vapidEnv } = await makeVapidConfig();
+  const subscription = await makeSubscription();
+  const backendQueries = [];
+  const snsQueries = [];
+  const providerCalls = [];
+  const backendDb = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          backendQueries.push({ sql, values });
+          return {
+            async all() {
+              return {
+                results: [{
+                  id: SUBSCRIPTION_ID,
+                  user_id: RECIPIENT_ID,
+                  subscription: JSON.stringify(subscription)
+                }]
+              };
+            },
+            async run() {
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const snsDb = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          snsQueries.push({ sql, values });
+          return {
+            async first() {
+              if (sql.includes("FROM chat_messages")) {
+                return {
+                  id: MESSAGE_ID,
+                  conversation_id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+                  sender_id: USER_ID,
+                  content: "テストメッセージ"
+                };
+              }
+              if (sql.includes("FROM chat_conversations")) {
+                return { user_a: USER_ID, user_b: RECIPIENT_ID };
+              }
+              return null;
+            }
+          };
+        }
+      };
+    }
+  };
+
+  const payloadPart = toBase64Url(encoder.encode(JSON.stringify({ sub: USER_ID })));
+  const token = "e30." + payloadPart + ".signature";
+  const request = new Request("https://kurolab.cc.cd/api/kuro-d1/push", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + token,
+      Origin: "https://kurolab.cc.cd",
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ action: "send", event: { messageId: MESSAGE_ID } })
+  });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, options) => {
+    const url = String(input);
+    if (url.endsWith("/auth/v1/user")) {
+      return new Response(JSON.stringify({ id: USER_ID, is_anonymous: false }), { status: 200 });
+    }
+    providerCalls.push({ url, options });
+    return new Response(null, { status: 201 });
+  };
+  try {
+    const response = await handleKuroD1Push(request, {
+      KURO_BACKEND_DB: backendDb,
+      KURO_SNS_DB: snsDb,
+      ...vapidEnv
+    });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.success, true);
+    assert.equal(result.sent, 1);
+    assert.equal(result.registered, 1);
+    assert.equal(result.source, "cloudflare-worker");
+    assert.equal(snsQueries.length, 2);
+    assert.match(snsQueries[0].sql, /FROM chat_messages/);
+    assert.match(snsQueries[1].sql, /FROM chat_conversations/);
+    assert.match(backendQueries[0].sql, /FROM push_subscriptions/);
+    assert.ok(backendQueries[0].values.includes(RECIPIENT_ID));
+    assert.equal(providerCalls.length, 1);
+    assert.equal(providerCalls[0].url, subscription.endpoint);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
