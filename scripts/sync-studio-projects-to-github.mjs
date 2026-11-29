@@ -101,11 +101,9 @@ for (const row of rows) {
   activeFiles.add(path.posix.join(ownerDir, projectId + ".json"));
 }
 
+await mkdir(OUTPUT_ROOT, { recursive: true });
 let removed = 0;
-let ownerDirectories = [];
-try { ownerDirectories = await readdir(OUTPUT_ROOT, { withFileTypes: true }); } catch (error) {
-  if (error?.code !== "ENOENT") throw error;
-}
+const ownerDirectories = await readdir(OUTPUT_ROOT, { withFileTypes: true });
 for (const entry of ownerDirectories) {
   if (!entry.isDirectory() || !/^[0-9a-f]{32}$/.test(entry.name)) continue;
   const directory = path.join(OUTPUT_ROOT, entry.name);
@@ -122,5 +120,4 @@ for (const entry of ownerDirectories) {
   if (!remaining.length) await rm(directory, { recursive: false, force: true });
 }
 
-if (rows.length) await mkdir(OUTPUT_ROOT, { recursive: true });
 console.log("Encrypted KURO Game Studio project snapshots synchronized:", rows.length, "removed:", removed);
