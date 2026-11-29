@@ -2709,11 +2709,13 @@ async function handleKuroD1PublishedGame(request, env) {
   if (!validKuroPublicUserId(gameId)) return json({ error: "invalid_game_id" }, 400);
 
   const database = env?.KURO_GAME_DATA_DB;
+  const codeDatabase = env?.KURO_GAME_CODE_DB;
   if (!database) return json({ error: "Cloudflare D1 is unavailable." }, 503);
 
   try {
     const game = await database.prepare(`
-      SELECT id, slug, title, description, icon, html_content, shared_js_content, extra_js_content, updated_at
+      SELECT id, slug, title, description, icon, html_content, shared_js_content,
+             extra_js_content, updated_at
       FROM game_studio_games
       WHERE id = ? AND status = 'published'
       LIMIT 1
@@ -2721,11 +2723,15 @@ async function handleKuroD1PublishedGame(request, env) {
 
     if (!game) return json({ error: "game_not_published" }, 404);
 
-    // GitHub is the primary published-code source. D1 content remains a
-    // compatibility fallback until all deployed clients and source snapshots
-    // have been verified against the GitHub archive.
+    // GitHub remains the preferred public delivery source. The dedicated code D1
+    // is the immediate fallback; legacy GAME DATA columns remain a final rollback path.
     const githubSource = await readPublishedGameSourceFromGitHub(game.slug, gameId, game.updated_at);
-    const code = githubSource || {
+    const dedicatedSource = codeDatabase
+      ? await codeDatabase.prepare(
+          "SELECT html_content,shared_js_content,extra_js_content FROM game_code WHERE game_id=? LIMIT 1"
+        ).bind(gameId).first()
+      : null;
+    const code = githubSource || dedicatedSource || {
       html_content: String(game.html_content || ""),
       shared_js_content: String(game.shared_js_content || ""),
       extra_js_content: String(game.extra_js_content || "")
@@ -2742,10 +2748,10 @@ async function handleKuroD1PublishedGame(request, env) {
         description: String(game.description || ""),
         icon: String(game.icon || ""),
         html_content: applyKuroOnlineSdkVersion(code.html_content),
-        shared_js_content: code.shared_js_content,
-        extra_js_content: code.extra_js_content
+        shared_js_content: String(code.shared_js_content || ""),
+        extra_js_content: String(code.extra_js_content || "")
       },
-      source: githubSource ? "github" : "cloudflare-d1-fallback"
+      source: githubSource ? "github" : dedicatedSource ? "cloudflare-game-code-d1" : "cloudflare-legacy-game-data-fallback"
     });
   } catch (error) {
     console.error("KURO D1 published game content read failed", error?.message || error);

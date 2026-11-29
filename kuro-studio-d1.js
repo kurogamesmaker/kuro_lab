@@ -45,6 +45,51 @@ function serializeGameRow(row) {
   return GAME_COLUMNS.map((column) => row[column]);
 }
 
+export async function writeKuroGameCodeToD1(database, row, source = "studio-save") {
+  if (!database || typeof database.prepare !== "function") {
+    throw new Error("KURO_GAME_CODE_DB is unavailable.");
+  }
+  const gameId = String(row?.id || "");
+  const html = typeof row?.html_content === "string" ? row.html_content : "";
+  const sharedJs = typeof row?.shared_js_content === "string" ? row.shared_js_content : "";
+  const extraJs = typeof row?.extra_js_content === "string" ? row.extra_js_content : "";
+  if (!UUID_RE.test(gameId) || !html.trim()) {
+    throw new Error("Invalid game source record.");
+  }
+
+  const sourceBytes = new TextEncoder().encode(
+    html + String.fromCharCode(0) + sharedJs + String.fromCharCode(0) + extraJs
+  );
+  const digest = await crypto.subtle.digest("SHA-256", sourceBytes);
+  const contentHash = Array.from(new Uint8Array(digest), value =>
+    value.toString(16).padStart(2, "0")
+  ).join("");
+  const updatedAt = String(row.updated_at || new Date().toISOString());
+  const saved = await database.prepare(`
+    INSERT INTO game_code (
+      game_id, html_content, shared_js_content, extra_js_content,
+      version, content_hash, updated_at
+    ) VALUES (?, ?, ?, ?, 1, ?, ?)
+    ON CONFLICT(game_id) DO UPDATE SET
+      html_content = excluded.html_content,
+      shared_js_content = excluded.shared_js_content,
+      extra_js_content = excluded.extra_js_content,
+      version = CASE
+        WHEN game_code.content_hash <> excluded.content_hash THEN game_code.version + 1
+        ELSE game_code.version
+      END,
+      content_hash = excluded.content_hash,
+      updated_at = excluded.updated_at
+    RETURNING version
+  `).bind(gameId, html, sharedJs, extraJs, contentHash, updatedAt).first();
+
+  const version = Math.max(1, Math.floor(Number(saved?.version) || 1));
+  await database.prepare(
+    "INSERT OR IGNORE INTO game_code_versions (game_id,version,content_hash,recorded_at,source) VALUES (?,?,?,?,?)"
+  ).bind(gameId, version, contentHash, updatedAt, String(source || "studio-save").slice(0, 40)).run();
+  return { gameId, version, contentHash, updatedAt };
+}
+
 function studioView(row) {
   if (!row) return null;
   return {
@@ -158,21 +203,23 @@ async function mirrorSupabaseCompatibility(token, action, rowOrId, ownerId) {
   }
 }
 
-async function writeGameToD1(gameDb, storeDb, row) {
-  await gameDb.prepare(UPSERT_SQL).bind(...serializeGameRow(row)).run();
-  const storeRow = {
+async function writeGameToD1(gameDb, codeDb, storeDb, row, source) {
+  await writeKuroGameCodeToD1(codeDb, row, source);
+  const metadataRow = {
     ...row,
     html_content: "",
     shared_js_content: "",
     extra_js_content: ""
   };
-  await storeDb.prepare(UPSERT_SQL).bind(...serializeGameRow(storeRow)).run();
+  await gameDb.prepare(UPSERT_SQL).bind(...serializeGameRow(metadataRow)).run();
+  await storeDb.prepare(UPSERT_SQL).bind(...serializeGameRow(metadataRow)).run();
 }
 
 async function handlePublish(body, auth, env) {
   const gameDb = env?.KURO_GAME_DATA_DB;
+  const codeDb = env?.KURO_GAME_CODE_DB;
   const storeDb = env?.KURO_STORE_DB;
-  if (!gameDb || !storeDb) return json({ error: "Cloudflare D1に接続できません。" }, 503);
+  if (!gameDb || !codeDb || !storeDb) return json({ error: "Cloudflare D1に接続できません。" }, 503);
 
   const id = body.id ? String(body.id) : crypto.randomUUID();
   if (!UUID_RE.test(id)) return json({ error: "ゲームIDが正しくありません。" }, 400);
@@ -230,7 +277,7 @@ async function handlePublish(body, auth, env) {
     extra_js_content: extraJs
   };
 
-  await writeGameToD1(gameDb, storeDb, row);
+  await writeGameToD1(gameDb, codeDb, storeDb, row, "studio-publish");
   let compatibilityMirrorPending = false;
   try {
     await mirrorSupabaseCompatibility(auth.token, existing ? "update" : "insert", row, auth.userId);
@@ -243,8 +290,9 @@ async function handlePublish(body, auth, env) {
 
 async function handleSave(body, auth, env) {
   const gameDb = env?.KURO_GAME_DATA_DB;
+  const codeDb = env?.KURO_GAME_CODE_DB;
   const storeDb = env?.KURO_STORE_DB;
-  if (!gameDb || !storeDb) return json({ error: "Cloudflare D1に接続できません。" }, 503);
+  if (!gameDb || !codeDb || !storeDb) return json({ error: "Cloudflare D1に接続できません。" }, 503);
   const id = String(body.id || "");
   if (!UUID_RE.test(id)) return json({ error: "ゲームIDが正しくありません。" }, 400);
   const existing = await gameDb.prepare(
@@ -262,7 +310,7 @@ async function handleSave(body, auth, env) {
 
   const now = new Date().toISOString();
   const row = { ...existing, html_content: html, shared_js_content: sharedJs, extra_js_content: extraJs, updated_at: now };
-  await writeGameToD1(gameDb, storeDb, row);
+  await writeGameToD1(gameDb, codeDb, storeDb, row, "studio-save");
   let compatibilityMirrorPending = false;
   try {
     await mirrorSupabaseCompatibility(auth.token, "update", {
@@ -281,8 +329,9 @@ async function handleSave(body, auth, env) {
 
 async function handleDelete(body, auth, env) {
   const gameDb = env?.KURO_GAME_DATA_DB;
+  const codeDb = env?.KURO_GAME_CODE_DB;
   const storeDb = env?.KURO_STORE_DB;
-  if (!gameDb || !storeDb) return json({ error: "Cloudflare D1に接続できません。" }, 503);
+  if (!gameDb || !codeDb || !storeDb) return json({ error: "Cloudflare D1に接続できません。" }, 503);
   const id = String(body.id || "");
   if (!UUID_RE.test(id)) return json({ error: "ゲームIDが正しくありません。" }, 400);
   const existing = await gameDb.prepare(
@@ -290,6 +339,7 @@ async function handleDelete(body, auth, env) {
   ).bind(id, auth.userId).first();
   if (!existing) return json({ error: "作品が見つからないか、編集権限がありません。" }, 404);
 
+  await codeDb.prepare("DELETE FROM game_code WHERE game_id=?").bind(id).run();
   await gameDb.prepare("DELETE FROM game_studio_games WHERE id=? AND owner_id=?").bind(id, auth.userId).run();
   await storeDb.prepare("DELETE FROM game_studio_games WHERE id=? AND owner_id=?").bind(id, auth.userId).run();
   let compatibilityMirrorPending = false;
@@ -374,7 +424,7 @@ async function readStudioProjectGitHubBackup(ownerId, projectId, env) {
 }
 
 async function handleStudioProjectList(body, auth, env) {
-  const database = env?.KURO_GAME_DATA_DB;
+  const database = env?.KURO_GAME_CODE_DB;
   if (!database) return json({ error: "Cloudflare D1に接続できません。" }, 503);
   const result = await database.prepare(
     "SELECT id,name,project_type,created_at,updated_at FROM game_studio_projects " +
@@ -394,7 +444,7 @@ async function handleStudioProjectList(body, auth, env) {
 }
 
 async function handleStudioProjectGet(body, auth, env) {
-  const database = env?.KURO_GAME_DATA_DB;
+  const database = env?.KURO_GAME_CODE_DB;
   if (!database) return json({ error: "Cloudflare D1に接続できません。" }, 503);
   const id = String(body.id || "");
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(id)) return json({ error: "プロジェクトIDが正しくありません。" }, 400);
@@ -435,7 +485,7 @@ async function handleStudioProjectGet(body, auth, env) {
 }
 
 async function handleStudioProjectSave(body, auth, env) {
-  const database = env?.KURO_GAME_DATA_DB;
+  const database = env?.KURO_GAME_CODE_DB;
   if (!database) return json({ error: "Cloudflare D1に接続できません。" }, 503);
   const project = body.project;
   if (!project || typeof project !== "object" || Array.isArray(project)) {
@@ -486,7 +536,7 @@ async function handleStudioProjectSave(body, auth, env) {
 }
 
 async function handleStudioProjectDelete(body, auth, env) {
-  const database = env?.KURO_GAME_DATA_DB;
+  const database = env?.KURO_GAME_CODE_DB;
   if (!database) return json({ error: "Cloudflare D1に接続できません。" }, 503);
   const id = String(body.id || "");
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(id)) return json({ error: "プロジェクトIDが正しくありません。" }, 400);
@@ -522,7 +572,8 @@ export async function handleKuroD1Studio(request, env) {
     const auth = await authorizeStudio(request, env);
     if (auth.response) return auth.response;
     const gameDb = env?.KURO_GAME_DATA_DB;
-    if (!gameDb) return json({ error: "Cloudflare D1に接続できません。" }, 503);
+    const codeDb = env?.KURO_GAME_CODE_DB;
+    if (!gameDb || !codeDb) return json({ error: "Cloudflare D1に接続できません。" }, 503);
     const action = String(body.action || "");
 
     if (action === "list") {
@@ -539,7 +590,10 @@ export async function handleKuroD1Studio(request, env) {
         "SELECT * FROM game_studio_games WHERE id=? AND owner_id=? LIMIT 1"
       ).bind(id, auth.userId).first();
       if (!row) return json({ error: "作品が見つからないか、編集権限がありません。" }, 404);
-      return json({ data: studioView(row), source: "cloudflare-d1" });
+      const code = await codeDb.prepare(
+        "SELECT html_content,shared_js_content,extra_js_content FROM game_code WHERE game_id=? LIMIT 1"
+      ).bind(id).first();
+      return json({ data: studioView({ ...row, ...(code || {}) }), source: "cloudflare-d1" });
     }
 
     if (action === "project_list") return await handleStudioProjectList(body, auth, env);

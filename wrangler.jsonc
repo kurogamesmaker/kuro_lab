@@ -32,6 +32,11 @@
       "database_id": "6fbc5d53-90b7-4961-af95-98a31bb11b6e"
     },
     {
+      "binding": "KURO_GAME_CODE_DB",
+      "database_name": "kuro-game-code",
+      "database_id": "ed3d70d7-8533-4977-b831-dc0c0475e38e"
+    },
+    {
       "binding": "KURO_GAME_ONLINE_DB",
       "database_name": "kuro-game-online",
       "database_id": "1006e4db-3804-43bd-9cea-82e62ee1ae0b"
@@ -68,6 +73,10 @@
       },
       {
         "binding": "KURO_GAME_DATA_DB",
+        "database_id": "40a4610e-548c-4e02-b7b0-53c25d0de8c0"
+      },
+      {
+        "binding": "KURO_GAME_CODE_DB",
         "database_id": "40a4610e-548c-4e02-b7b0-53c25d0de8c0"
       },
       {

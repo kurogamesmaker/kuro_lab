@@ -4,6 +4,7 @@ import path from "node:path";
 const ACCOUNT_ID = String(process.env.CLOUDFLARE_ACCOUNT_ID || "").trim();
 const API_TOKEN = String(process.env.CLOUDFLARE_API_TOKEN || "").trim();
 const GAME_DATA_DATABASE_ID = "6fbc5d53-90b7-4961-af95-98a31bb11b6e";
+const GAME_CODE_DATABASE_ID = "ed3d70d7-8533-4977-b831-dc0c0475e38e";
 const OUTPUT_ROOT = path.join("game-source", "published");
 const MAX_FILE_BYTES = 1_200_000;
 const MAX_PUBLISHED_GAMES = 5_000;
@@ -13,10 +14,10 @@ if (!ACCOUNT_ID || !API_TOKEN) {
   throw new Error("Cloudflare API credentials are required for the GitHub source backup.");
 }
 
-async function queryD1(sql, params = []) {
+async function queryD1(sql, params = [], databaseId = GAME_DATA_DATABASE_ID) {
   const response = await fetch(
     API_BASE + "/accounts/" + encodeURIComponent(ACCOUNT_ID) +
-      "/d1/database/" + GAME_DATA_DATABASE_ID + "/query",
+      "/d1/database/" + databaseId + "/query",
     {
       method: "POST",
       headers: {
@@ -57,7 +58,7 @@ function safeText(value, field, gameId) {
 // A partially fetched catalog must never cause valid GitHub backups to be deleted.
 const [allCountRows, studioProjectCountRows, publishedCountRows, catalog] = await Promise.all([
   queryD1("SELECT COUNT(*) AS total FROM game_studio_games"),
-  queryD1("SELECT COUNT(*) AS total FROM game_studio_projects"),
+  queryD1("SELECT COUNT(*) AS total FROM game_studio_projects", [], GAME_CODE_DATABASE_ID),
   queryD1("SELECT COUNT(*) AS total FROM game_studio_games WHERE status='published'"),
   queryD1(
     "SELECT id,slug,title,description,category,categories,icon,search_aliases," +
@@ -97,7 +98,8 @@ for (const item of catalog) {
   const details = await queryD1(
     "SELECT id,html_content,shared_js_content,extra_js_content " +
       "FROM game_studio_games WHERE id=? AND status='published' LIMIT 1",
-    [id]
+    [id],
+    GAME_CODE_DATABASE_ID
   );
   const game = details[0];
   if (!game || String(game.id || "") !== id) {
@@ -120,7 +122,7 @@ for (const item of catalog) {
     writeFile(path.join(directory, "extra.js"), extraJs, "utf8"),
     writeFile(path.join(directory, "metadata.json"), JSON.stringify({
       schemaVersion: 1,
-      source: "Cloudflare D1 GAME DATA",
+      source: "Cloudflare D1 GAME CODE",
       id,
       slug,
       title: String(item.title || ""),
