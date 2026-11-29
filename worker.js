@@ -1500,10 +1500,19 @@ async function handleKuroD1OnlineRoom(request, env) {
             "SELECT 1 AS member FROM game_online_room_members WHERE room_id=? AND user_id=? LIMIT 1"
           ).bind(queueRoomId, userId).first();
           if (membership) {
+            const cancelAt = new Date().toISOString();
             await queue.batch([
-              queue.prepare("UPDATE game_online_rooms SET status='closed',player_count=0 WHERE id=? AND game_id=? AND status='waiting'")
-                .bind(queueRoomId, gameId),
-              queue.prepare("DELETE FROM game_online_room_members WHERE room_id=?").bind(queueRoomId),
+              queue.prepare("DELETE FROM game_online_room_members WHERE room_id=? AND user_id=?")
+                .bind(queueRoomId, userId),
+              queue.prepare(
+                "UPDATE game_online_rooms SET status='closed'," +
+                "player_count=(SELECT COUNT(*) FROM game_online_room_members WHERE room_id=?) " +
+                "WHERE id=? AND game_id=? AND status='waiting'"
+              ).bind(queueRoomId, queueRoomId, gameId),
+              queue.prepare(
+                "INSERT INTO game_online_room_messages(room_id,sender_user_id,event_type,payload,created_at) " +
+                "VALUES(?,?,?,?,?)"
+              ).bind(queueRoomId, userId, "room-state-updated", JSON.stringify({ type: "player-left" }), cancelAt),
               queue.prepare("DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=? AND status='matched'")
                 .bind(gameId, queueRoomId)
             ]);
@@ -2238,13 +2247,9 @@ async function handleKuroD1OnlineRoom(request, env) {
           await removeKuroD1OnlineRoomMember(onlineDb, roomId, String(staleMember.user_id));
         }
         if (gameId === daifugoGameId && Array.isArray(stale?.results) && stale.results.length) {
-          await onlineDb.batch([
-            onlineDb.prepare("UPDATE game_online_rooms SET status='closed',player_count=0 WHERE id=? AND game_id=?")
-              .bind(roomId, gameId),
-            onlineDb.prepare("DELETE FROM game_online_room_members WHERE room_id=?").bind(roomId),
-            onlineDb.prepare("DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=?")
-              .bind(gameId, roomId)
-          ]);
+          await onlineDb.prepare(
+            "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=?"
+          ).bind(gameId, roomId).run();
         }
         if (gameId === werewolfGameId && Array.isArray(stale?.results) && stale.results.length) {
           await syncKuroD1WerewolfRoomMembers(onlineDb, roomId);
@@ -2308,10 +2313,19 @@ async function handleKuroD1OnlineRoom(request, env) {
             "SELECT 1 AS member FROM game_online_room_members WHERE room_id=? AND user_id=? LIMIT 1"
           ).bind(roomId, userId).first();
           if (!membership) return json({ error: "room_membership_required" }, 403);
+          const nowLeft = new Date().toISOString();
           await onlineDb.batch([
-            onlineDb.prepare("UPDATE game_online_rooms SET status='closed',player_count=0 WHERE id=? AND game_id=?")
-              .bind(roomId, gameId),
-            onlineDb.prepare("DELETE FROM game_online_room_members WHERE room_id=?").bind(roomId),
+            onlineDb.prepare("DELETE FROM game_online_room_members WHERE room_id=? AND user_id=?")
+              .bind(roomId, userId),
+            onlineDb.prepare(
+              "UPDATE game_online_rooms SET status='closed'," +
+              "player_count=(SELECT COUNT(*) FROM game_online_room_members WHERE room_id=?) " +
+              "WHERE id=? AND game_id=?"
+            ).bind(roomId, roomId, gameId),
+            onlineDb.prepare(
+              "INSERT INTO game_online_room_messages(room_id,sender_user_id,event_type,payload,created_at) " +
+              "VALUES(?,?,?,?,?)"
+            ).bind(roomId, userId, "room-state-updated", JSON.stringify({ type: "player-left" }), nowLeft),
             onlineDb.prepare("DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=?")
               .bind(gameId, roomId)
           ]);
