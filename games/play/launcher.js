@@ -777,9 +777,6 @@ function kuroGameAvatarDisplayUrl(value){
     if(!/^[A-Za-z0-9_]{3,24}$/.test(username))throw new Error("ユーザーネームは半角英数字と_の3〜24文字で入力してください。");
     if(pass.length<8||pass.length>72)throw new Error("パスワードは8〜72文字で入力してください。");
     result=await usernameAuth("register",username,pass);
-   }else if(username.includes("@")){
-    result=await authClient.auth.signInWithPassword({email:username,password:pass});
-    if(result.error)throw result.error;
    }else{
     result=await usernameAuth("login",username,pass);
    }
