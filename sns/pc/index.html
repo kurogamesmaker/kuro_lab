@@ -1589,58 +1589,11 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
 
         // 初回ログイン時に公式アカウントを自動フォロー。一度処理した人の解除を次回ログインで戻さない。
         async function ensureOfficialAccountFollow(userId) {
-            if (!userId) return;
-            try {
-                const { data: ownProfile, error: ownProfileError } = await supabaseClient
-                    .from('profiles')
-                    .select('official_follow_initialized')
-                    .eq('id', userId)
-                    .maybeSingle();
-                if (ownProfileError) throw ownProfileError;
-                if (!ownProfile || ownProfile.official_follow_initialized) return;
-
-                const { data: officialProfile, error: officialError } = await supabaseClient
-                    .from('profiles')
-                    .select('id')
-                    .eq('username', 'kuro_creator')
-                    .maybeSingle();
-                if (officialError) throw officialError;
-
-                // 公式プロフィールがまだ作成されていない場合は未処理のままにし、次回ログイン時に再確認する。
-                if (!officialProfile?.id) {
-                    console.info('KURO official account not found yet; auto-follow will retry after it is created.');
-                    return;
-                }
-
-                if (officialProfile.id !== userId) {
-                    const { data: existingFollow, error: followReadError } = await supabaseClient
-                        .from('follows')
-                        .select('follower_id')
-                        .eq('follower_id', userId)
-                        .eq('following_id', officialProfile.id)
-                        .maybeSingle();
-                    if (followReadError) throw followReadError;
-
-                    if (!existingFollow) {
-                        const { error: followInsertError } = await supabaseClient
-                            .from('follows')
-                            .insert({ follower_id: userId, following_id: officialProfile.id });
-                        if (followInsertError && followInsertError.code !== '23505') throw followInsertError;
-                    }
-                }
-
-                const { error: markError } = await supabaseClient
-                    .from('profiles')
-                    .update({ official_follow_initialized: true })
-                    .eq('id', userId);
-                if (markError) throw markError;
-                if (officialProfile.id !== userId) {
-                    console.info('KURO official account auto-follow initialized.');
-                }
-            } catch (error) {
-                // 自動フォローの失敗でログイン自体を妨げない。未処理なら次回の同期で再試行する。
-                console.warn('KURO official account auto-follow:', error);
-            }
+            if(!userId||currentUser?.id!==userId)return;
+            try{
+                const result=await kuroSNSSocialRequest('ensure-official-follow',{targetUsername:'kuro_creator'},'POST');
+                if(result.initialized)console.info('KURO official account follow checked in Cloudflare D1.');
+            }catch(error){console.warn('KURO D1 official account auto-follow:',error);}
         }
 
         let kuroTempSuspensionCheckedUserId = null;
@@ -1669,8 +1622,17 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
             currentUser = { id:user.id, email:user.email, name:fallbackUsername, handle:fallbackUsername, kuroId:'', bio:'', avatarUrl:'' };
             renderUserProfile();
             let profile = null;
-            const { data: existingProfile, error: readError } = await supabaseClient.from('profiles')
-                .select('id, username, kuro_id, bio, avatar_url').eq('id', user.id).maybeSingle();
+            let existingProfile=null,readError=null;
+            try{
+                const result=await kuroSNSSocialRequest('my-profile',{},'GET');
+                existingProfile=result.profile||null;
+            }catch(error){console.warn('KURO D1 profile read fallback:',error);}
+            if(!existingProfile){
+                const fallback=await supabaseClient.from('profiles')
+                    .select('id,username,kuro_id,bio,avatar_url').eq('id',user.id).maybeSingle();
+                existingProfile=fallback.data||null;
+                readError=fallback.error||null;
+            }
             if (readError) { console.error('KURO profile read error:', readError); showToast('プロフィールを読み込めませんでした'); }
             else if (existingProfile) profile = existingProfile;
             else {
@@ -2006,19 +1968,9 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
                     avatarUrl = null;
                 }
 
-                const { data, error } = await supabaseClient
-                    .from('profiles')
-                    .update({
-                        username,
-                        bio,
-                        avatar_url: avatarUrl,
-                        updated_at: new Date().toISOString()
-                    })
-                    .eq('id', userId)
-                    .select('id, username, kuro_id, bio, avatar_url')
-                    .single();
-
-                if (error) throw error;
+                const updateResult=await kuroSNSSocialRequest('update-profile',{username,bio,avatar_url:avatarUrl},'POST');
+                const data=updateResult.profile;
+                if(!data)throw new Error('Cloudflare D1からプロフィール更新結果を確認できませんでした。');
 
                 currentUser = {
                     ...currentUser,
@@ -2043,7 +1995,7 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
             } catch (error) {
                 console.error('KURO save profile error:', error);
                 showToast(
-                    error.code === '23505'
+                    error.code === '23505' || error.code === 'USERNAME_TAKEN'
                         ? 'そのユーザーIDは使用済みです'
                         : error.message || 'プロフィールを保存できませんでした'
                 );
@@ -2636,6 +2588,24 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
             return result;
         }
 
+        async function kuroSNSSocialRequest(action,payload={},method='GET') {
+            const session=await supabaseClient.auth.getSession();
+            if(session?.error)throw session.error;
+            const token=session?.data?.session?.access_token;
+            if(!token)throw new Error('ログイン状態を確認できません。再ログインしてください。');
+            const headers={accept:'application/json',Authorization:'Bearer '+token};
+            let url='/api/kuro-d1/social';
+            const options={method,credentials:'same-origin',cache:'no-store',headers};
+            if(method==='GET'){
+                const params=new URLSearchParams({action:String(action||'')});
+                Object.entries(payload||{}).forEach(([key,value])=>{if(value!==undefined&&value!==null)params.set(key,String(value));});
+                url+='?'+params.toString();
+            }else{headers['Content-Type']='application/json';options.body=JSON.stringify({...payload,action:String(action||'')});}
+            const response=await fetch(url,options),result=await response.json().catch(()=>({}));
+            if(!response.ok){const error=new Error(result?.error||'Cloudflare D1の処理に失敗しました。');error.code=result?.code||'';throw error;}
+            return result;
+        }
+
         let kuroPostsLoadPromise = null;
         async function loadPostsFromSupabase() {
             if (kuroPostsLoadPromise) return kuroPostsLoadPromise;
@@ -3144,72 +3114,53 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
             return false;
         }
         async function refreshFollowCounts() {
-            if (!currentUser?.id) return;
-            const [following, followers] = await Promise.all([
-                supabaseClient.from('follows').select('following_id').eq('follower_id', currentUser.id),
-                supabaseClient.from('follows').select('follower_id').eq('following_id', currentUser.id)
-            ]);
-            if (following.error || followers.error) { console.warn('KURO follow counts', following.error || followers.error); return; }
-            followCache.following = new Set((following.data || []).map(x => x.following_id));
-            followCache.followers = new Set((followers.data || []).map(x => x.follower_id));
-            const fc = document.getElementById('myProfileFollowerCount'); if (fc) fc.textContent = String(followCache.followers.size);
-            const gc = document.getElementById('myProfileFollowingCount'); if (gc) gc.textContent = String(followCache.following.size);
+            if(!currentUser?.id)return;
+            try{
+                const result=await kuroSNSSocialRequest('follow-data',{},'GET');
+                followCache.following=new Set(Array.isArray(result.following)?result.following:[]);
+                followCache.followers=new Set(Array.isArray(result.followers)?result.followers:[]);
+                const fc=document.getElementById('myProfileFollowerCount');if(fc)fc.textContent=String(followCache.followers.size);
+                const gc=document.getElementById('myProfileFollowingCount');if(gc)gc.textContent=String(followCache.following.size);
+            }catch(error){console.warn('KURO D1 follow data:',error);}
         }
         async function toggleFollow(targetId) {
-            if (!await requireSocialLogin()) return;
-            if (!targetId || targetId === currentUser.id) { showToast('自分自身はフォローできません'); return; }
-            try {
-                const {data: existing, error: findError} = await supabaseClient.from('follows').select('follower_id').eq('follower_id', currentUser.id).eq('following_id', targetId).maybeSingle();
-                if (findError) throw findError;
-                if (existing) {
-                    const {error} = await supabaseClient.from('follows').delete().eq('follower_id', currentUser.id).eq('following_id', targetId);
-                    if (error) throw error;
-                } else {
-                    const {error} = await supabaseClient.from('follows').insert({follower_id: currentUser.id, following_id: targetId});
-                    if (error) throw error;
-                    // 相手が以前から自分をフォローしていたら、相手に「フォローバック」として通知する。
-                    const {data: targetAlreadyFollowsMe, error: backCheckError} = await supabaseClient
-                        .from('follows').select('follower_id')
-                        .eq('follower_id', targetId).eq('following_id', currentUser.id).maybeSingle();
-                    if (backCheckError) throw backCheckError;
-                    const notificationType = targetAlreadyFollowsMe ? 'follow_back' : 'follow';
-                    const {error: noticeError} = await supabaseClient.from('notifications').insert({
-                        recipient_id: targetId, actor_id: currentUser.id, type: notificationType
-                    });
-                    if (noticeError) console.warn('Follow notification failed:', noticeError.message);
-                    // Send a web push after the follow row is committed.
-                    supabaseClient.functions.invoke('send-chat-push', {body:{type:'follow',targetUserId:targetId}})
-                        .then(({error: pushError, data}) => { if (pushError) console.warn('KURO follow push failed:', pushError); else if (data?.sent === 0) console.warn('KURO follow push not delivered:', data); })
-                        .catch(pushError => console.warn('KURO follow push invoke failed:', pushError));
+            if(!await requireSocialLogin())return;
+            if(!targetId||targetId===currentUser.id){showToast('自分自身はフォローできません');return;}
+            try{
+                const result=await kuroSNSSocialRequest('toggle-follow',{targetId:String(targetId)},'POST');
+                if(result.following){
+                    supabaseClient.functions.invoke('send-chat-push',{body:{type:'follow',targetUserId:String(targetId)}})
+                        .then(({error:pushError,data})=>{if(pushError)console.warn('KURO follow push failed:',pushError);else if(data?.sent===0)console.warn('KURO follow push not delivered:',data);})
+                        .catch(pushError=>console.warn('KURO follow push invoke failed:',pushError));
                 }
-                await refreshFollowCounts(); await loadNotifications(); renderPosts(document.getElementById('postSearchInput')?.value ? textPosts.filter(p => (p.content||'').toLowerCase().includes(document.getElementById('postSearchInput').value.toLowerCase())) : textPosts);
-                showToast(existing ? 'フォローを解除したよ' : 'フォローしたよ！');
-            } catch (e) { console.error('KURO follow error:', e); showToast('フォローに失敗: ' + (e?.message || '権限設定を確認してね')); }
+                await refreshFollowCounts();await loadNotifications();
+                const search=document.getElementById('postSearchInput')?.value||'';
+                renderPosts(search?textPosts.filter(post=>(post.content||'').toLowerCase().includes(search.toLowerCase())):textPosts);
+                showToast(result.following?'フォローしたよ！':'フォローを解除したよ');
+            }catch(error){console.error('KURO D1 follow error:',error);showToast(error?.message||'フォローに失敗しました。');}
         }
-        async function toggleFollowAndRefreshList(userId, kind) {
+                async function toggleFollowAndRefreshList(userId, kind) {
             await toggleFollow(userId);
             await showFollowList(kind);
         }
         async function showFollowList(kind) {
-            if (!await requireSocialLogin()) return;
-            const modal = document.getElementById('followListModal');
-            const box = document.getElementById('followListItems');
-            document.getElementById('followListTitle').textContent = kind === 'followers' ? 'フォロワー' : 'フォロー中';
-            box.innerHTML = '<p class="text-sm text-gray-500">読み込み中…</p>';
+            if(!await requireSocialLogin())return;
+            const modal=document.getElementById('followListModal');
+            const box=document.getElementById('followListItems');
+            document.getElementById('followListTitle').textContent=kind==='followers'?'フォロワー':'フォロー中';
+            box.innerHTML='<p class="text-sm text-gray-500">読み込み中…</p>';
             modal.classList.remove('hidden');
-            try {
-                const col = kind === 'followers' ? 'follower_id' : 'following_id';
-                const match = kind === 'followers' ? 'following_id' : 'follower_id';
-                const {data, error} = await supabaseClient.from('follows').select(col).eq(match, currentUser.id);
-                if (error) throw error;
-                const ids = (data || []).map(x => x[col]);
-                if (!ids.length) { box.innerHTML = `<p class="text-sm text-gray-500 text-center py-8">${kind === 'followers' ? 'フォロワーはまだいないよ' : 'まだ誰もフォローしていないよ'}</p>`; return; }
-                const {data: profiles, error: pe} = await supabaseClient.from('profiles').select('id, username, display_name, avatar_url').in('id', ids);
-                if (pe) throw pe;
-                box.innerHTML = (profiles || []).map(p => `<div class="flex items-center gap-3 p-2 rounded-xl hover:bg-kuro-900">${kuroSnsAvatarHostMarkup(p.id,p.avatar_url ? `<img src="${socialEscape(kuroCloudflarePublicUrl(p.avatar_url))}" class="w-full h-full object-cover" alt="">` : '<i class="fa-regular fa-user text-gray-400"></i>','w-10 h-10 kuro-sns-avatar-small-frame')}<div class="min-w-0 flex-1"><p class="text-sm font-semibold truncate">${socialEscape(p.display_name || p.username || 'KUROユーザー')}</p><p class="text-xs text-gray-500 truncate">@${socialEscape(p.username || 'user')}</p></div>${p.id !== currentUser.id ? `<button type="button" onclick="toggleFollow('${socialEscape(p.id)}')" class="px-3 py-2 rounded-lg text-xs font-semibold ${followCache.following.has(p.id) ? 'border border-kuro-700 text-gray-300' : 'bg-white text-black'}">${followCache.following.has(p.id) ? 'フォロー中' : 'フォロー'}</button>` : ''}</div>`).join('');
-            } catch(e) { console.error(e); box.innerHTML = '<p class="text-sm text-red-300">一覧を読み込めませんでした。SQL設定を確認してね。</p>'; }
+            try{
+                const result=await kuroSNSSocialRequest('follow-list',{type:kind,userId:currentUser.id},'GET');
+                const profiles=Array.isArray(result.rows)?result.rows:[];
+                if(!profiles.length){box.innerHTML='<p class="text-sm text-gray-500 text-center py-8">'+(kind==='followers'?'フォロワーはまだいないよ':'まだ誰もフォローしていないよ')+'</p>';return;}
+                box.innerHTML=profiles.map(p=>'<div class="flex items-center gap-3 p-2 rounded-xl hover:bg-kuro-900">'+
+                    kuroSnsAvatarHostMarkup(p.id,p.avatar_url?'<img src="'+socialEscape(kuroCloudflarePublicUrl(p.avatar_url))+'" class="w-full h-full object-cover" alt="">':'<i class="fa-regular fa-user text-gray-400"></i>','w-10 h-10 kuro-sns-avatar-small-frame')+
+                    '<div class="min-w-0 flex-1"><p class="text-sm font-semibold truncate">'+socialEscape(p.display_name||p.username||'KUROユーザー')+'</p><p class="text-xs text-gray-500 truncate">@'+socialEscape(p.username||'user')+'</p></div>'+
+                    (p.id!==currentUser.id?'<button type="button" onclick="toggleFollow(\''+socialEscape(p.id)+'\')" class="px-3 py-2 rounded-lg text-xs font-semibold '+(followCache.following.has(p.id)?'border border-kuro-700 text-gray-300':'bg-white text-black')+'">'+(followCache.following.has(p.id)?'フォロー中':'フォロー')+'</button>':'')+'</div>').join('');
+            }catch(error){console.error('KURO D1 follow list:',error);box.innerHTML='<p class="text-sm text-red-300">一覧を読み込めませんでした。通信を確認して再読み込みしてください。</p>';}
         }
-        // Serialize notification refreshes so a stale request cannot redraw deleted rows.
+                // Serialize notification refreshes so a stale request cannot redraw deleted rows.
         let kuroNotificationLoadQueue = Promise.resolve();
         function loadNotifications() {
             const task = kuroNotificationLoadQueue.catch(() => {}).then(loadNotificationsImpl);
@@ -3263,58 +3214,29 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
                     };
                 }
             }
-            const {data, error} = await supabaseClient.from('notifications')
-                .select('id, type, actor_id, created_at, read_at, group_id, message_id')
-                .eq('recipient_id', currentUser.id)
-                .order('created_at', {ascending:false}).limit(50);
-            if (error) {
-                list.innerHTML = '<p class="text-sm text-red-300">通知を読み込めませんでした。通信状態とRLS設定を確認してね。</p>';
-                console.warn('KURO notifications:', error);
-                showToast('通知の読み込みに失敗しました');
-                return;
+            let rows=[];
+            try{
+                const result=await kuroSNSSocialRequest('notifications',{limit:50},'GET');
+                rows=Array.isArray(result.notifications)?result.notifications:[];
+            }catch(error){
+                list.innerHTML='<p class="text-sm text-red-300">通知を読み込めませんでした。通信状態を確認してね。</p>';
+                console.warn('KURO D1 notifications:',error);showToast('通知の読み込みに失敗しました');return;
             }
-
-            let rows = data || [];
-            // Clear all notification cards currently being viewed. Chat messages themselves are untouched.
-            const panelIsOpen = !document.getElementById('notificationsModal')?.classList.contains('hidden');
-            if (panelIsOpen) {
-                const viewedIds = rows.filter(n => n.type !== 'mention' && !n.read_at).map(n => n.id);
-                if (viewedIds.length) {
-                    const readAt = new Date().toISOString();
-                    const {data: viewedRows, error: readError} = await supabaseClient.from('notifications')
-                        .update({read_at:readAt})
-                        .eq('recipient_id', currentUser.id)
-                        .in('id', viewedIds)
-                        .select('id');
-                    if (readError) {
-                        console.warn('KURO mark viewed notifications read:', readError);
-                        showToast('通知を既読にできなかったよ');
-                    } else {
-                        const viewedSet = new Set((viewedRows || []).map(n => String(n.id)));
-                        rows = rows.map(n => viewedSet.has(String(n.id)) ? {...n, read_at:readAt} : n);
-                    }
-                }
-
-                // Mark the remaining message/reply notices as read separately.
-                const unreadIds = rows.filter(n => !n.read_at).map(n => n.id);
-                if (unreadIds.length) {
-                    const readAt = new Date().toISOString();
-                    const {data: updatedRows, error: readError} = await supabaseClient.from('notifications')
-                        .update({read_at:readAt})
-                        .in('id', unreadIds)
-                        .eq('recipient_id', currentUser.id)
-                        .select('id');
-                    if (readError) {
-                        console.warn('KURO mark notifications read:', readError);
-                        showToast('通知を既読にできなかったよ');
-                    } else {
-                        const updatedIds = new Set((updatedRows || []).map(n => String(n.id)));
-                        rows = rows.map(n => updatedIds.has(String(n.id)) ? {...n, read_at:readAt} : n);
-                    }
+            // SNS notification read receipts are stored in Cloudflare D1 and copied to active mirrors.
+            const panelIsOpen=!document.getElementById('notificationsModal')?.classList.contains('hidden');
+            if(panelIsOpen){
+                const unreadIds=rows.filter(n=>!n.read_at).map(n=>n.id);
+                if(unreadIds.length){
+                    const readAt=new Date().toISOString();
+                    try{
+                        await kuroSNSSocialRequest('mark-notifications-read',{ids:unreadIds},'POST');
+                        const updated=new Set(unreadIds.map(String));
+                        rows=rows.map(n=>updated.has(String(n.id))?{...n,read_at:readAt}:n);
+                    }catch(error){console.warn('KURO D1 mark notifications read:',error);showToast('通知を既読にできなかったよ');}
                 }
             }
 
-            const adminUnreadCount = adminMessages.filter(m => !adminMessageReads.some(r => r.message_id === m.id)).length;
+                        const adminUnreadCount = adminMessages.filter(m => !adminMessageReads.some(r => r.message_id === m.id)).length;
             const unread = rows.filter(n => !n.read_at).length + adminUnreadCount;
             if (badge) {
                 badge.textContent = String(unread);
@@ -3325,12 +3247,9 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
                 return;
             }
 
-            const ids = [...new Set(rows.map(x => x.actor_id).filter(Boolean))];
-            const {data: profiles, error: profileError} = ids.length
-                ? await supabaseClient.from('profiles').select('id, username, display_name, avatar_url').in('id', ids)
-                : {data:[], error:null};
-            if (profileError) console.warn('KURO notification profiles:', profileError.message);
-            const map = Object.fromEntries((profiles || []).map(p => [p.id,p]));
+            const map=Object.fromEntries(rows.filter(n=>n.actor_id).map(n=>[n.actor_id,{
+                id:n.actor_id,username:n.actor_username||'',display_name:n.actor_display_name||'',avatar_url:n.actor_avatar_url||''
+            }]));
             list.innerHTML = rows.map(n => {
                 const p = map[n.actor_id] || {};
                 const handle = p.username || 'user';
@@ -4274,8 +4193,7 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
                     target?.scrollIntoView({behavior:'smooth', block:'center'});
                 }
                 if (notificationId) {
-                    const {error: deleteError} = await supabaseClient.from('notifications').delete().eq('id', notificationId).eq('recipient_id', currentUser.id);
-                    if (deleteError) console.warn('Mention notification cleanup failed:', deleteError);
+                    await kuroSNSSocialRequest('delete-notification',{id:notificationId},'POST');
                     await loadNotifications();
                 }
             } catch (error) {

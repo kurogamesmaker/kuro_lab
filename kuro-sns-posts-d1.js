@@ -1,5 +1,6 @@
 const SUPABASE_URL = "https://cprvpphlfpmiegjiutjn.supabase.co";
 const SUPABASE_KEY = "sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
+import { mirrorKuroSnsNotification } from "./kuro-sns-notifications-d1.js";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ALLOWED_ORIGINS = new Set([
   "https://kurolab.cc.cd",
@@ -336,7 +337,7 @@ async function createPost(db, user, body) {
   return { post: posts[0] || { id, user_id: user.id, content, hashtags, created_at: createdAt, media, like_count: 0, liked_by_me: false, replies: [] } };
 }
 
-async function toggleLike(db, user, body) {
+async function toggleLike(db, user, body, env) {
   const postId = String(body.postId || "");
   if (!UUID_RE.test(postId) || typeof body.liked !== "boolean") {
     throw new KuroSnsError(400, "いいねの指定が正しくありません。");
@@ -357,7 +358,10 @@ async function toggleLike(db, user, body) {
         WHERE p.id=? AND p.user_id<>? AND changes()>0
       `).bind(notificationId, user.id, now, postId, postId, user.id)
     ]);
-    void results;
+    if(Number(results?.[1]?.meta?.changes||0)>0) await mirrorKuroSnsNotification(env,{
+      id:notificationId,recipient_id:ownerId,actor_id:user.id,type:"like",created_at:now,read_at:null,group_id:null,message_id:null,
+      notification_details:JSON.stringify({post_id:postId,source:"post_like"})
+    });
   } else {
     await db.prepare("DELETE FROM post_likes WHERE post_id=? AND user_id=?").bind(postId, user.id).run();
   }
@@ -368,7 +372,7 @@ async function toggleLike(db, user, body) {
   return { liked: Boolean(existing), like_count: Number(count?.total || 0) };
 }
 
-async function createReply(db, user, body) {
+async function createReply(db, user, body, env) {
   const postId = String(body.postId || "");
   const content = typeof body.content === "string" ? body.content.trim() : "";
   const parentReplyId = body.parentReplyId == null || body.parentReplyId === "" ? null : String(body.parentReplyId);
@@ -416,6 +420,14 @@ async function createReply(db, user, body) {
   if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
     throw new KuroSnsError(409, "投稿または返信先のコメントを確認できません。ページを更新してください。");
   }
+  if(Number(results?.[1]?.meta?.changes||0)>0) await mirrorKuroSnsNotification(env,{
+    id:postNoticeId,recipient_id:String(post.user_id),actor_id:user.id,type:"reply",created_at:createdAt,read_at:null,group_id:null,message_id:null,
+    notification_details:JSON.stringify({post_id:postId,reply_id:id,parent_reply_id:parentReplyId,source:parentReplyId?"reply_to_reply":"post_reply"})
+  });
+  if(Number(results?.[2]?.meta?.changes||0)>0&&parentOwnerId) await mirrorKuroSnsNotification(env,{
+    id:parentNoticeId,recipient_id:parentOwnerId,actor_id:user.id,type:"reply",created_at:createdAt,read_at:null,group_id:null,message_id:null,
+    notification_details:JSON.stringify({post_id:postId,reply_id:id,parent_reply_id:parentReplyId,source:"reply_to_reply"})
+  });
   const profile = await db.prepare("SELECT username,display_name,avatar_url FROM profiles WHERE id=? LIMIT 1").bind(user.id).first();
   return {
     reply: {
@@ -530,8 +542,8 @@ export async function handleKuroD1SnsPosts(request, env) {
     let data;
     if (action === "create-post") data = await createPost(db, user, body);
     else if (action === "delete-post") data = await deletePost(db, user, body);
-    else if (action === "like") data = await toggleLike(db, user, body);
-    else if (action === "create-reply") data = await createReply(db, user, body);
+    else if (action === "like") data = await toggleLike(db, user, body, env);
+    else if (action === "create-reply") data = await createReply(db, user, body, env);
     else if (action === "delete-reply") data = await deleteReply(db, user, body);
     else if (action === "admin-delete-post") data = await adminDeletePost(db, user, body);
     else if (action === "admin-delete-reply") data = await adminDeleteReply(db, user, body);

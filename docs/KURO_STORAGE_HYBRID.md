@@ -140,3 +140,12 @@ The admin-only `GET /api/migration/level-preview` route:
 - Does not write D1 or Supabase data and does not change any production route.
 
 The preview is not a replacement for XP award/ledger routines. Those writes remain on Supabase until their trigger, transaction, and authorization semantics are ported and tested.
+
+
+## KURO SNS profile, follows and notifications cutover — 2026-11-29
+
+- KURO SNS profile editing and authenticated profile reads now use Cloudflare D1. The Worker verifies the current Supabase Auth session, derives the user ID from that session, checks temporary account suspension, enforces the existing username and bio limits, and updates the legacy `display_name` alias with `username`.
+- Profile edits propagate to all six active D1 profile mirrors. Case-insensitive username uniqueness is enforced by indexes on all six D1 databases. Supabase outbox replay compares `updated_at` to prevent an older profile event from reverting a newer D1 edit.
+- Follow/unfollow, follow counts/lists and first-login official-account follow now use the authenticated Cloudflare social API. Supabase follow events are no longer replayed over the SNS D1 follow table.
+- Notifications are read, marked read and deleted from SNS D1. New follow, post-like, reply, direct-message and group-mention notifications are copied with the same ID to Backend, Admin and Store D1. Read/delete changes are applied to those mirrors too.
+- Supabase Auth remains the identity provider. Supabase Storage remains the existing file store for profile avatars and all other image binaries. Existing image upload/removal behavior and media paths were left unchanged.

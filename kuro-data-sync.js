@@ -352,6 +352,8 @@ const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([
   // Portal telemetry and the shared account activity timeline now write directly to ADMIN D1.
   "usage_events", "user_last_activity", "feature_flags",
   "game_activity_presence",
+  // The SNS D1 API owns follow edges; do not replay older Postgres follow events.
+  "follows",
   // Seven's, Daifugo's, and Werewolf's private game state is written by
   // authenticated D1 engines; never replay older PostgreSQL mirror events.
   "game_sevens_private_sessions", "game_sevens_room_votes",
@@ -482,13 +484,16 @@ function makeUpsertStatement(db, tableName, row) {
   const columns = entries.map(([column]) => quoteIdentifier(column)).join(", ");
   const placeholders = entries.map(() => "?").join(", ");
   const values = entries.map(([, value]) => toD1Value(value));
-  const conflictAction = tableName === "kuro_economy_pending_events"
-    ? "INSERT OR IGNORE INTO "
-    : "INSERT OR REPLACE INTO ";
-  return db.prepare(
-    conflictAction + quoteIdentifier(tableName) +
-    " (" + columns + ") VALUES (" + placeholders + ")"
-  ).bind(...values);
+  if (tableName === "profiles") {
+    const assignments = entries.filter(([column]) => column !== "id").map(([column]) => quoteIdentifier(column) + " = excluded." + quoteIdentifier(column)).join(", ");
+    return db.prepare(
+      "INSERT INTO " + quoteIdentifier(tableName) + " (" + columns + ") VALUES (" + placeholders + ")" +
+      " ON CONFLICT(" + quoteIdentifier("id") + ") DO UPDATE SET " + assignments +
+      " WHERE julianday(excluded." + quoteIdentifier("updated_at") + ") > julianday(" + quoteIdentifier(tableName) + "." + quoteIdentifier("updated_at") + ")"
+    ).bind(...values);
+  }
+  const conflictAction = tableName === "kuro_economy_pending_events" ? "INSERT OR IGNORE INTO " : "INSERT OR REPLACE INTO ";
+  return db.prepare(conflictAction + quoteIdentifier(tableName) + " (" + columns + ") VALUES (" + placeholders + ")").bind(...values);
 }
 
 async function callSyncRpc(path, secret, body) {
@@ -587,7 +592,9 @@ async function runSync(env, scheduledAt) {
             : makeUpsertStatement(db, tableName, event.row_data));
           continue;
         }
-        if (operation === "UPDATE" || operation === "DELETE") statements.push(makeDeleteStatement(db, tableName, event.old_pk));
+        if ((operation === "UPDATE" || operation === "DELETE") && !(tableName === "profiles" && operation === "UPDATE")) {
+          statements.push(makeDeleteStatement(db, tableName, event.old_pk));
+        }
         if (operation === "INSERT" || operation === "UPDATE") {
           // STORE needs the published-game catalog metadata, not the game source.
           // Published HTML/JS is archived in GitHub and read from there at runtime.

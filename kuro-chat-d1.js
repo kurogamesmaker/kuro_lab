@@ -1,5 +1,6 @@
 const SUPABASE_URL = "https://cprvpphlfpmiegjiutjn.supabase.co";
 const SUPABASE_KEY = "sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
+import { mirrorKuroSnsNotification } from "./kuro-sns-notifications-d1.js";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ALLOWED_ORIGINS = new Set([
   "https://kurolab.cc.cd",
@@ -426,7 +427,7 @@ async function executeSelect(db, table, userId, body) {
   return parseJsonColumns(result?.results || [],table);
 }
 
-async function insertRows(db, table, userId, body) {
+async function insertRows(db, table, userId, body, env) {
   const items = Array.isArray(body.payload) ? body.payload : [body.payload];
   if (!items.length || items.length > 500) throw new KuroChatError(400,"保存件数が正しくありません。","INVALID_BODY");
   await authorizeWrite(db,table,"insert",items,userId);
@@ -465,16 +466,26 @@ async function insertRows(db, table, userId, body) {
         const conversation = await requireConversation(db,row.conversation_id,userId);
         const recipientId = conversation.user_a === userId ? conversation.user_b : conversation.user_a;
         const noticeId = crypto.randomUUID();
-        await db.prepare("INSERT INTO notifications (id,recipient_id,actor_id,type,created_at,read_at,group_id,message_id,notification_details) VALUES (?,?,?,?,?,NULL,NULL,?,?)")
-          .bind(noticeId,recipientId,userId,"message",row.created_at,row.id,JSON.stringify({conversation_id:row.conversation_id})).run();
+        const details=JSON.stringify({conversation_id:row.conversation_id});
+        const notice=await db.prepare("INSERT INTO notifications (id,recipient_id,actor_id,type,created_at,read_at,group_id,message_id,notification_details) VALUES (?,?,?,?,?,NULL,NULL,?,?)")
+          .bind(noticeId,recipientId,userId,"message",row.created_at,row.id,details).run();
+        if(Number(notice?.meta?.changes||0)>0)await mirrorKuroSnsNotification(env,{
+          id:noticeId,recipient_id:recipientId,actor_id:userId,type:"message",created_at:row.created_at,
+          read_at:null,group_id:null,message_id:row.id,notification_details:details
+        });
       } catch (error) {
         console.warn("[kuro-chat-d1] direct message notification skipped:",error?.message || error);
       }
     } else if (table === "group_chat_mentions") {
       try {
         const noticeId = crypto.randomUUID();
-        await db.prepare("INSERT INTO notifications (id,recipient_id,actor_id,type,created_at,read_at,group_id,message_id,notification_details) VALUES (?,?,?,?,?,NULL,?,?,?)")
-          .bind(noticeId,row.mentioned_user_id,userId,"mention",row.created_at,row.group_id,row.message_id,JSON.stringify({group_id:row.group_id,message_id:row.message_id})).run();
+        const details=JSON.stringify({group_id:row.group_id,message_id:row.message_id});
+        const notice=await db.prepare("INSERT INTO notifications (id,recipient_id,actor_id,type,created_at,read_at,group_id,message_id,notification_details) VALUES (?,?,?,?,?,NULL,?,?,?)")
+          .bind(noticeId,row.mentioned_user_id,userId,"mention",row.created_at,row.group_id,row.message_id,details).run();
+        if(Number(notice?.meta?.changes||0)>0)await mirrorKuroSnsNotification(env,{
+          id:noticeId,recipient_id:row.mentioned_user_id,actor_id:userId,type:"mention",created_at:row.created_at,
+          read_at:null,group_id:row.group_id,message_id:row.message_id,notification_details:details
+        });
       } catch (error) {
         console.warn("[kuro-chat-d1] group mention notification skipped:",error?.message || error);
       }
@@ -673,7 +684,7 @@ async function handleQuery(request,env,user) {
   if (operation !== "select") await ensureActiveAccount(db,user.id);
   let data = null;
   if (operation === "select") data = await executeSelect(db,table,user.id,body);
-  else if (operation === "insert") data = await insertRows(db,table,user.id,body);
+  else if (operation === "insert") data = await insertRows(db,table,user.id,body,env);
   else if (operation === "update") data = await updateRows(db,table,user.id,body);
   else if (operation === "delete") data = await deleteRows(db,table,user.id,body);
   else data = await upsertRows(db,table,user.id,body);

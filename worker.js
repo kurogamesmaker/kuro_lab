@@ -2,6 +2,7 @@ import { handleKuroEconomyRequest } from "./kuro-economy-d1.js";
 import { handleKuroD1AdminActivity, handleKuroD1AdminCheck, handleKuroD1SecurityGate } from "./kuro-security-d1.js";
 import { handleKuroD1UsageEvents } from "./kuro-usage-events-d1.js";
 import { handleKuroD1PublicProfiles } from "./kuro-sns-read-d1.js";
+import { handleKuroD1Social } from "./kuro-sns-social-d1.js";
 import { handleKuroD1SnsPosts } from "./kuro-sns-posts-d1.js";
 import { handleKuroD1Chat, handleKuroD1ChatAdminStats, handleKuroD1ChatAccountCleanup } from "./kuro-chat-d1.js";
 import { handleKuroD1Push } from "./kuro-push-d1.js";
@@ -3353,6 +3354,8 @@ export default {
         return json({ code: "SEARCH_INTERNAL_ERROR", message: "検索処理に失敗しました。" }, 500);
       }
     }
+
+    if (url.pathname === "/api/kuro-d1/social") return await handleKuroD1Social(request, env);
 
     if (url.pathname === "/api/kuro-d1/sns-posts") {
       try {
