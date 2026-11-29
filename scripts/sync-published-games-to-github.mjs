@@ -96,8 +96,8 @@ for (const item of catalog) {
   seen.add(id);
 
   const details = await queryD1(
-    "SELECT id,html_content,shared_js_content,extra_js_content " +
-      "FROM game_studio_games WHERE id=? AND status='published' LIMIT 1",
+    "SELECT game_id AS id,html_content,shared_js_content,extra_js_content " +
+      "FROM game_code WHERE game_id=? LIMIT 1",
     [id],
     GAME_CODE_DATABASE_ID
   );
