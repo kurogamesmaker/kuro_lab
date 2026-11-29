@@ -77,7 +77,7 @@ test("Manual Daifugo room creation and code joining both enter the shared lobby"
 test("Daifugo and Werewolf win-count leaderboard reads prefer Cloudflare D1", () => {
   // Online settings are handled by the D1 Studio endpoint; win-count leaderboard
   // data is fetched from the D1 leaderboard route and passed through unchanged.
-  assert.match(edge, /api\/kuro-d1\/studio/);
+  assert.match(edge, /api\/kuro-d1\/game-settings/);
   assert.match(edge, /D1_WIN_COUNT_RANKING_GAME_IDS/);
   assert.match(edge, /api\/kuro-d1\/leaderboard/);
   assert.match(edge, /d1Response\.ok && d1Payload && Array\.isArray\(d1Payload\.scores\)/);
