@@ -258,7 +258,7 @@ test("D1 feature flag list, save, and delete are bounded and normalize booleans"
       description: "A test flag",
       enabled: true,
       rollout_percentage: 25,
-        allowed_user_ids:'["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]', created_at:"2026-11-29T00:00:00.000Z",
+        allowed_user_ids:JSON.stringify([USER_ID]), created_at:"2026-11-29T00:00:00.000Z",
     }), { KURO_ADMIN_DB: db });
     const savedData = await saved.json();
     assert.equal(saved.status, 200);
