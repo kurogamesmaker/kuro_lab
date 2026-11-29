@@ -94,3 +94,26 @@ Do not add this table back to ordinary mirror writes. The account-wide `user_las
 ### Remaining admin-backend cutover
 
 The broader admin-console action set still contains account administration, Store/moderation/settings mutations and legacy Auth Admin API calls that are not all ported to Cloudflare. Do not disable the Supabase Edge Function or remove its service-role secret yet. Port those action families individually, verify their D1 write-authority and audit behavior, then retire the compatibility layer only after parity tests.
+
+
+## Admin telemetry, audit and feature-flag D1 authority — 2026-11-29
+
+- Browser telemetry now POSTs event batches directly to the authenticated-by-session Cloudflare Worker route `/api/kuro-d1/usage-events`; the Worker verifies any supplied Supabase Auth token before associating a user ID. Guest and anonymous events remain anonymous and client-supplied user IDs are ignored.
+- The Worker writes `usage_events` and the shared account activity projection `user_last_activity` to ADMIN D1 in a single D1 batch. Game heartbeat activity also writes `user_last_activity` directly to ADMIN D1 after token verification and the existing temporary-suspension check.
+- ADMIN D1 is now the live write authority for `usage_events`, `user_last_activity`, and `feature_flags`. Legacy PostgreSQL outbox rows for those tables are acknowledged without replaying them over D1. Supabase snapshots remain for compatibility/history but are no longer live write sources for these tables.
+- Admin realtime monitoring, overview analytics, usage analytics, user activity, and individual error-log reads now query D1. The admin-console code contains no direct PostgREST reads/writes for `usage_events`, `user_last_activity`, or `feature_flags`.
+- The admin-console Edge Function sends its 37 admin-audit insert sites to the authenticated D1 audit endpoint; `list_audit` reads D1. Existing database-side RPC audit writes that still originate in Postgres remain synchronized through the legacy outbox until those RPC writers are individually moved.
+- Added D1 indexes for `usage_events(created_at DESC)`, `usage_events(user_id, created_at DESC)`, `user_last_activity(last_activity_at DESC)`, and `admin_audit_logs(created_at DESC)`.
+- The `kuro-lab` Worker scheduled cleanup now retains `usage_events` for 90 days and `admin_audit_logs` for 365 days, matching the documented retention periods. The existing production Cron Trigger runs every 15 minutes; the separate `kuro-data-sync` mirror runs every minute.
+- Automated tests cover the verified-user/guest telemetry distinction, event allowlist and batch limits, D1 activity upserts, D1 audit writes/reads, feature-flag validation, and protection against old outbox replay.
+- Supabase Auth remains the identity provider. Operations that require Auth Admin (account deletion, email changes, password-reset delivery, and account-wide ban/session control) remain on the existing authenticated admin-console path for a later dedicated migration. Do not remove the Auth service or Edge Function secrets as part of this checkpoint.
+
+### D1 telemetry retention and indexes
+
+| Table | Retention | Supporting index |
+|---|---:|---|
+| `usage_events` | 90 days | `created_at DESC`, `user_id, created_at DESC` |
+| `user_last_activity` | current row per account | `last_activity_at DESC` |
+| `admin_audit_logs` | 365 days | `created_at DESC` |
+
+This checkpoint moves activity collection and selected administrative data paths to D1; it does not claim that every admin mutation or Supabase Auth operation has been replaced.
