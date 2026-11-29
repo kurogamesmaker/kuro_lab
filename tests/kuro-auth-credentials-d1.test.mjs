@@ -67,10 +67,9 @@ test("email and username both resolve to the same account",async()=>{
 
 function recentSessionToken(ageSeconds = 30) {
  const payload = btoa(JSON.stringify({ auth_time: Math.floor(Date.now() / 1000) - ageSeconds }))
-  .replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+  .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
  return "header." + payload + ".signature";
 }
-
 test("a recently authenticated user without a password can set an initial D1 password", async () => {
  const db = fakeDb();
  globalThis.fetch = async () => new Response(JSON.stringify({
