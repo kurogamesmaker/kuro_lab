@@ -1,6 +1,6 @@
 const ALLOWED_ORIGINS = new Set(["https://kurolab.cc.cd","https://www.kurolab.cc.cd","https://admin.kurolab.cc.cd"]);
 const USERNAME_PATTERN = /^[A-Za-z0-9_]{3,24}$/;
-const EMAIL_PATTERN = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const AUTH_ACTIONS = new Set(["login","register"]);
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 8;
