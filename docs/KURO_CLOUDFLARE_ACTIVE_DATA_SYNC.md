@@ -70,3 +70,12 @@ The nine direct/group chat tables are now listed in `D1_ALWAYS_AUTHORITATIVE_TAB
 When legacy Postgres outbox events arrive for these tables, the sync Worker validates the event operation and acknowledges the event IDs after processing the batch, but deliberately does not apply the INSERT/UPDATE/DELETE to any D1 database. This is important because the live D1 chat data can be newer than the retained Supabase rows. The direct/group chat rows are not to be re-synchronized from Postgres.
 
 This protection is separate from the economy authority flag: chat-table exclusion is unconditional, while economy and Store table exclusion continues to depend on the verified `d1_write_authority=1` setting.
+
+
+## Game activity presence authority — 2026-11-29
+
+`game_activity_presence` is now in `D1_ALWAYS_AUTHORITATIVE_TABLES`. The KURO game launcher writes its heartbeat directly to `/api/kuro-d1/game-activity`, and the public play-status page reads the D1 aggregate from the same endpoint. Legacy Postgres outbox events for this table are acknowledged without being applied to D1.
+
+The Worker checks the Supabase Auth token when a registered account is present, checks temporary account suspension from the ADMIN D1 mirror, and verifies that the game is published in GAME DATA D1 before accepting a heartbeat. Guest sessions remain browser-local UUIDs. The 75-second TTL is enforced by cleanup in GAME ONLINE D1.
+
+Do not add this table back to ordinary mirror writes. The account-wide `user_last_activity` table remains a shared activity projection and is still updated through the authenticated `track-last-activity` Edge Function action until its other portal/usage-event sources are migrated.
