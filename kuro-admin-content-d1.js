@@ -70,6 +70,20 @@ function validateHref(value) {
   return href;
 }
 
+async function writeAudit(env, actorId, action, metadata) {
+  const db = env?.KURO_ADMIN_DB;
+  if (!db) return false;
+  try {
+    await db.prepare(
+      "INSERT INTO admin_audit_logs (id,actor_user_id,action,target_user_id,metadata,created_at) VALUES (?,?,?,?,?,?)"
+    ).bind(crypto.randomUUID(), actorId, action, null, JSON.stringify(metadata || {}), new Date().toISOString()).run();
+    return true;
+  } catch (error) {
+    console.error("[KURO D1 admin content] audit write failed", { action, message: String(error?.message || error).slice(0, 160) });
+    return false;
+  }
+}
+
 async function listBanners(db) {
   const result = await db.prepare(
     "SELECT id,name,message,href,enabled,sort_order,text_color,background_color,font_size,speed,icon,is_bold,starts_at,ends_at,created_at,updated_at FROM kurogames_home_banners ORDER BY sort_order ASC,created_at DESC LIMIT 500"
@@ -77,7 +91,7 @@ async function listBanners(db) {
   return { banners: result?.results || [], source: "cloudflare-d1" };
 }
 
-async function saveBanner(body, db, actorId) {
+async function saveBanner(body, db, env, actorId) {
   const id = typeof body.id === "string" ? body.id.trim() : "";
   const name = typeof body.name === "string" ? body.name.trim() : "";
   const message = typeof body.message === "string" ? body.message.trim() : "";
@@ -127,15 +141,19 @@ async function saveBanner(body, db, actorId) {
     "SELECT id,name,message,enabled,sort_order FROM kurogames_home_banners WHERE id=? LIMIT 1"
   ).bind(savedId).first();
   if (!banner) fail(503, "バナーの保存結果を確認できませんでした。");
-  return { banner: { ...banner, enabled: !!banner.enabled }, source: "cloudflare-d1" };
+  const audited = await writeAudit(env, actorId, id ? "kurogames.home_banner.update" : "kurogames.home_banner.create", banner);
+  return { banner: { ...banner, enabled: !!banner.enabled }, source: "cloudflare-d1", auditLogged: audited };
 }
 
-async function deleteBanner(body, db) {
+async function deleteBanner(body, db, env, actorId) {
   const id = typeof body.id === "string" ? body.id.trim() : "";
   if (!UUID_RE.test(id)) fail(400, "バナーIDが正しくありません。");
+  const existing = await db.prepare("SELECT id,name FROM kurogames_home_banners WHERE id=? LIMIT 1").bind(id).first();
+  if (!existing) fail(404, "バナーが見つかりません。");
   const result = await db.prepare("DELETE FROM kurogames_home_banners WHERE id=?").bind(id).run();
   if (Number(result?.meta?.changes || 0) < 1) fail(404, "バナーが見つかりません。");
-  return { ok: true, source: "cloudflare-d1" };
+  const audited = await writeAudit(env, actorId, "kurogames.home_banner.delete", existing);
+  return { ok: true, source: "cloudflare-d1", auditLogged: audited };
 }
 
 export async function handleKuroD1AdminContent(request, env) {
@@ -154,9 +172,18 @@ export async function handleKuroD1AdminContent(request, env) {
   if (!origin || !ALLOWED_ORIGINS.has(origin)) return json({ error: "Origin not allowed" }, 403, origin);
 
   try {
+    const gateHeaders = new Headers({
+      "Authorization": request.headers.get("Authorization") || "",
+      "Origin": origin,
+      "Content-Type": "application/json"
+    });
+    for (const name of ["User-Agent", "Sec-CH-UA-Platform", "Accept-Language", "X-Real-IP", "CF-Connecting-IP"]) {
+      const value = request.headers.get(name);
+      if (value) gateHeaders.set(name, value);
+    }
     const gateRequest = new Request("https://kurolab.cc.cd/api/kuro-d1/security-gate", {
       method: "POST",
-      headers: request.headers,
+      headers: gateHeaders,
       body: JSON.stringify({ action: "check", tool: "admin" })
     });
     const gateResponse = await handleKuroD1SecurityGate(gateRequest, env);
@@ -176,8 +203,8 @@ export async function handleKuroD1AdminContent(request, env) {
     const db = env?.KURO_BACKEND_DB;
     if (!db) return json({ error: "Cloudflare D1に接続できません。" }, 503, origin);
     if (action === "list_game_banners") return json(await listBanners(db), 200, origin);
-    if (action === "save_game_banner") return json(await saveBanner(body, db, actor.id), 200, origin);
-    if (action === "delete_game_banner") return json(await deleteBanner(body, db), 200, origin);
+    if (action === "save_game_banner") return json(await saveBanner(body, db, env, actor.id), 200, origin);
+    if (action === "delete_game_banner") return json(await deleteBanner(body, db, env, actor.id), 200, origin);
     return json({ error: "未対応の管理コンテンツ操作です。" }, 400, origin);
   } catch (error) {
     const status = Number(error?.status) || 500;
