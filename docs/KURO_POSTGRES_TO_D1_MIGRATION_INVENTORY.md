@@ -126,7 +126,7 @@ Do not port `SECURITY DEFINER` routines as ordinary SQL without preserving their
 4. Functional, negative-authorization, concurrency, and rollback tests in staging.
 5. Only after a feature passes all checks, consider a guarded production traffic switch.
 
-**Current status:** staging-only; production cutover prohibited.
+**Status at the original inventory snapshot (historical):** staging-only; subsequent feature-specific production cutovers are recorded in the dated checkpoints below.
 
 
 ## Fresh live catalog and Cloudflare authority audit — 2026-11-29
@@ -149,7 +149,7 @@ These counts are inventory totals, **not** a list of items that should all be po
 - The dedicated `kuro-data-sync` Worker is deployed with a one-minute Cron schedule. The live Supabase outbox had 0 pending events at the audit checkpoint.
 - The production economy authority marker remains `d1_write_authority=1`. KC, XP/level and Store inventory/equipment/transaction writes must remain D1-authoritative; never re-enable their legacy Supabase write triggers as an informal rollback.
 - SNS post/like/reply writes, direct/group chat data, push subscription handling, cloud saves, shared world blocks and generic online-room records already have D1-side authoritative handlers or client routing.
-- Daifugo, UNON and Seven native-game matchmaking reservations are handled by D1. The actual game-room state/actions for each game are not automatically considered migrated just because its matchmaking queue is in D1.
+- Daifugo, UNON and Seven matchmaking reservations are D1-backed. Since the later 2026-11-29 cutovers, Daifugo, Seven and Werewolf online room/game state and game actions are D1-authoritative. UNON retains its existing native/Durable Objects gameplay path.
 - Direct/group chat now has explicit outbox replay protection: all nine chat tables are D1-authoritative and legacy Supabase outbox changes are acknowledged without being applied to D1.
 
 ### Supabase Edge Function inventory
@@ -187,7 +187,7 @@ The verified chat outbox protection and successful `kuro-data-sync` deployment w
 - `game-studio/kurog-online.js` now sends generic `room_*` and shared-world `world_*` operations directly to `/api/kuro-d1/online-room`.
 - The Worker validates the Supabase Auth token, suspension state in ADMIN D1, published-game state in GAME DATA D1, multiplayer feature state in GAME ONLINE D1, and room membership/host privileges before D1 writes.
 - `useLegacy: true` is the only compatibility fallback signal. The SDK calls the existing `kurogames-online` Edge Function only for legacy rooms or specialized native-game paths.
-- UNON, Werewolf, Daifugo and Seven specialized game-state/rule engines were not migrated as part of this change.
+- At this checkpoint, UNON, Werewolf, Daifugo and Seven specialized game-state/rule engines were not yet migrated as part of the generic-room change. Later 2026-11-29 checkpoints below record the Daifugo, Seven and Werewolf cutovers.
 - At the checkpoint, D1 contained 9 `game_online_settings` rows and 24 profile rows; room/member/message tables contained 0 rows. Supabase also contained 0 active waiting/playing rooms and 0 member/message rows, so no running room was migrated or interrupted.
 - CI ran 13 tests successfully: 7 game activity tests and 6 SDK D1-routing tests. Cloudflare Worker deployment succeeded.
 - This removes the Supabase Edge Function from the normal D1-backed generic room path; the Edge Function remains as a deliberate rollback/legacy compatibility path.
@@ -207,3 +207,14 @@ The verified chat outbox protection and successful `kuro-data-sync` deployment w
 - 七並べのマッチング成立後のD1ルーム生成、Ready/Start、対局開始、手札分離、カード・パス判定、4回目のパス失格、順位・レーティング差分、退出者の失格処理をCloudflare Workerへ移行。
 - 結果の勝敗・KC報酬トリガーはSupabase `game_sevens_results` への冪等INSERTで維持。認証・公開状態・利用停止・multiplayer権限はWorker側でも検証する。
 - これは七並べのオンライン対局処理の切替であり、他の専用ゲームの状態処理は対象外。Supabase Authと結果トリガーは継続利用する。
+
+### Daifugo & Werewolf online game D1 migration checkpoint — 2026-11-29
+
+- Daifugo `2eb37847-1b7e-43e4-ad98-901d5b830ac4`: added `kuro-daifugo-game-d1.js` and switched D1 room, Ready, hands, card actions, legal-move validation and completion routing. Matchmaking room materialization now happens in D1; the legacy PostgreSQL room-creation RPC is no longer used on the normal path.
+- Werewolf `903a4c45-37bb-4a4b-a259-a5a8245de998`: added `kuro-werewolf-game-d1.js` and switched lobby, player synchronization, role assignment, all game phases/actions and personalized state reads to D1.
+- Werewolf roles, votes, night actions, seer logs and medium logs are stored in private D1 sessions. The personalized response limits each viewer to the information allowed for their role; all roles are disclosed only after game over.
+- Supabase Auth remains the identity provider. Only server-verified outcomes are sent idempotently to the existing Supabase win/loss and KC reward trigger path.
+- `kuro-data-sync.js` marks Daifugo/Werewolf private sessions and action receipts as D1-authoritative to prevent older PostgreSQL outbox events from overwriting them.
+- The Worker is deployed to Cloudflare at 100% traffic. `kurogames-online` Edge Function is ACTIVE v145 with `verify_jwt=true` and now acts as the compatibility/result-recording bridge for these game actions.
+- At cutover, both Supabase and D1 had zero active rooms/game sessions for these two games; no in-progress match was moved or interrupted.
+- Automated tests were added for Daifugo rules, Werewolf role privacy/faction checks and D1 routing. Signed-in two-browser gameplay E2E has not yet been performed and should be checked separately with real accounts.
