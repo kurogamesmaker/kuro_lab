@@ -35,10 +35,10 @@ jobs:
       # Therefore HTML/CSS/JS changes must deploy too, not only worker.js changes.
       # PC game launcher and layout fixes are part of the production static asset bundle.
       - name: Check Cloudflare and Studio JavaScript syntax
-        run: node --check worker.js && node --check kuro-push-d1.js && node --check kuro-auth-gate-d1.js && node --check kuro-auth-credentials-d1.js && node --check kuro-studio-d1.js && node --check scripts/sync-studio-projects-to-github.mjs && node --check game-studio/kurog-online.js && node --check game-studio/code-core-v4.js
+        run: node --check worker.js && node --check kuro-push-d1.js && node --check kuro-auth-gate-d1.js && node --check kuro-auth-credentials-d1.js && node --check kuro-studio-d1.js && node --check kuro-store-studio-d1.js && node --check kuro-admin-content-d1.js && node --check scripts/sync-studio-projects-to-github.mjs && node --check game-studio/kurog-online.js && node --check game-studio/code-core-v4.js
 
       - name: Test D1 game activity aggregation
-        run: node --test tests/game-code-d1.test.mjs tests/game-activity-d1.test.mjs tests/kurog-online-room-routing.test.mjs tests/sevens-leaderboard-d1.test.mjs tests/sevens-game-d1.test.mjs tests/daifugo-game-d1.test.mjs tests/werewolf-game-d1.test.mjs tests/native-games-d1-routing.test.mjs tests/kuro-admin-security-d1.test.mjs tests/kuro-usage-events-d1.test.mjs tests/kurog-online-game-save-routing.test.mjs tests/kuro-game-settings-d1.test.mjs tests/kuro-auth-gate-d1.test.mjs tests/kuro-auth-credentials-d1.test.mjs tests/kuro-push-d1.test.mjs tests/kuro-push-ui.test.mjs tests/kuro-edge-function-routing.test.mjs
+        run: node --test tests/game-code-d1.test.mjs tests/game-activity-d1.test.mjs tests/kurog-online-room-routing.test.mjs tests/sevens-leaderboard-d1.test.mjs tests/sevens-game-d1.test.mjs tests/daifugo-game-d1.test.mjs tests/werewolf-game-d1.test.mjs tests/native-games-d1-routing.test.mjs tests/kuro-admin-security-d1.test.mjs tests/kuro-usage-events-d1.test.mjs tests/kurog-online-game-save-routing.test.mjs tests/kuro-game-settings-d1.test.mjs tests/kuro-auth-gate-d1.test.mjs tests/kuro-auth-credentials-d1.test.mjs tests/kuro-push-d1.test.mjs tests/kuro-push-ui.test.mjs tests/kuro-edge-function-routing.test.mjs tests/kuro-store-studio-d1.test.mjs tests/kuro-admin-content-d1.test.mjs
 
       - name: Apply dedicated game code database schema
         run: npx --yes wrangler@4 d1 execute kuro-game-code --remote --file=migrations/20261130_game_code_d1.sql --yes
