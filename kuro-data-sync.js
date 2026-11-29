@@ -346,7 +346,10 @@ const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([
   // over the newer D1 chat records.
   "chat_conversations", "chat_messages", "chat_message_reads", "chat_message_hides",
   "group_conversations", "group_chat_members", "group_chat_messages",
-  "group_chat_message_reads", "group_chat_mentions"
+  "group_chat_message_reads", "group_chat_mentions",
+  // Real-time game activity now writes directly through the authenticated
+  // Worker endpoint; do not replay older Postgres presence events over D1.
+  "game_activity_presence"
 ]);
 
 const D1_AUTHORITATIVE_TABLES = new Set([
