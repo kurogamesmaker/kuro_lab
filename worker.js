@@ -2,7 +2,7 @@ import { handleKuroEconomyRequest } from "./kuro-economy-d1.js";
 import { findKuroIpBan } from "./kuro-ip-utils.js";
 import { handleKuroD1AdminActivity, handleKuroD1AdminCheck, handleKuroD1SecurityGate } from "./kuro-security-d1.js";
 import { handleKuroD1UsageEvents } from "./kuro-usage-events-d1.js";
-import { handleKuroD1Studio, handleKuroD1GameSettings } from "./kuro-studio-d1.js";
+import { handleKuroD1Studio } from "./kuro-studio-d1.js";
 import { handleKuroD1PublicProfiles } from "./kuro-sns-read-d1.js";
 import { handleKuroD1Social } from "./kuro-sns-social-d1.js";
 import { handleKuroD1SnsPosts } from "./kuro-sns-posts-d1.js";
@@ -474,63 +474,55 @@ const PROTECTED_CLIENT_TOOLS = new Map([
 
 const suspensionStatusCache = new Map();
 
-async function checkActiveSuspension(headers) {
+async function checkActiveSuspension(headers, adminDb) {
   const authorization = headers.get("authorization") || "";
-  const bearer = authorization.match(/^Bearer\s+(.+)$/i);
+  const bearer = authorization.match(/^Bearer\\s+(.+)$/i);
   if (!bearer) return null;
+  const token = bearer[1].trim();
+  if (!token || token.length > 8192) return null;
+  const tokenDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const cacheKey = Array.from(new Uint8Array(tokenDigest), byte => byte.toString(16).padStart(2, "0")).join("");
+  const cachedStatus = suspensionStatusCache.get(cacheKey);
+  if (cachedStatus && cachedStatus.expiresAt > Date.now()) return cachedStatus.value;
 
-  // The JWT subject is used only to form the lookup. Supabase verifies the
-  // bearer token and applies RLS to the query before returning any row.
-  let claims;
+  // Authenticate with Supabase Auth before trusting the subject for a D1 lookup.
+  let claims, user;
   try {
-    const part = bearer[1].split(".")[1];
+    const part = token.split(".")[1];
     if (!part) return null;
     const base64 = part.replace(/-/g, "+").replace(/_/g, "/");
     claims = JSON.parse(atob(base64 + "=".repeat((4 - base64.length % 4) % 4)));
-  } catch (_) {
-    return null;
+    const authResponse = await fetch(SUPABASE_URL + "/auth/v1/user", {
+      headers: {
+        apikey: headers.get("apikey") || SUPABASE_KEY,
+        authorization: "Bearer " + token,
+        accept: "application/json"
+      },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (authResponse.status === 401) return null;
+    if (!authResponse.ok) throw Object.assign(new Error("認証サービスに接続できません。"), { status: 503 });
+    user = await authResponse.json();
+  } catch (error) {
+    if (error?.status) throw error;
+    throw Object.assign(new Error("アカウントの認証状態を確認できません。"), { status: 503 });
   }
-  const userId = typeof claims?.sub === "string" ? claims.sub : "";
-  if (!userId || claims?.is_anonymous) return null;
-  const cachedStatus = suspensionStatusCache.get(userId);
-  if (cachedStatus && cachedStatus.expiresAt > Date.now()) return cachedStatus.value;
+  const userId = typeof user?.id === "string" ? user.id : "";
+  if (!userId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId) ||
+      claims?.sub !== userId || claims?.is_anonymous || user?.is_anonymous) return null;
+  if (!adminDb) throw Object.assign(new Error("Cloudflare D1で利用状態を確認できません。"), { status: 503 });
 
-  const authHeaders = new Headers({
-    apikey: headers.get("apikey") || SUPABASE_KEY,
-    authorization
-  });
   const now = new Date().toISOString();
-  const query = new URLSearchParams({
-    select: "id,ends_at",
-    user_id: "eq." + userId,
-    revoked_at: "is.null",
-    starts_at: "lte." + now,
-    ends_at: "gt." + now,
-    limit: "1"
-  });
-  const statusResponse = await fetch(
-    SUPABASE_URL + "/rest/v1/account_suspensions?" + query.toString(),
-    { headers: authHeaders }
-  );
-  if (statusResponse.status === 401) return null;
-  if (!statusResponse.ok) {
-    throw Object.assign(
-      new Error("アカウントの利用状態を確認できません。時間をおいて再度お試しください。"),
-      { status: 503 }
-    );
-  }
-  const rows = await statusResponse.json().catch(() => []);
-  const suspension = Array.isArray(rows) && rows.length ? rows[0] : null;
+  const suspension = await adminDb.prepare(
+    "SELECT id,ends_at FROM account_suspensions WHERE user_id = ? AND revoked_at IS NULL AND starts_at <= ? AND ends_at > ? ORDER BY starts_at DESC LIMIT 1"
+  ).bind(userId, now, now).first();
   if (suspensionStatusCache.size > 500) suspensionStatusCache.clear();
-  suspensionStatusCache.set(userId, { value: suspension, expiresAt: Date.now() + 4000 });
-  return suspension;
+  suspensionStatusCache.set(cacheKey, { value: suspension || null, expiresAt: Date.now() + 4000 });
+  return suspension || null;
 }
-
 function isSuspensionAllowedRequest(pathname, method) {
-  // Only these endpoints are needed by the dedicated suspension support page.
-  if (pathname === "/rest/v1/account_suspensions" && ["GET", "HEAD"].includes(method)) return true;
-  if (pathname === "/rest/v1/account_suspension_appeals" && ["GET", "HEAD", "POST"].includes(method)) return true;
-  if (pathname === "/rest/v1/account_suspension_appeal_messages" && ["GET", "HEAD", "POST"].includes(method)) return true;
+  // Suspension status, appeals, and appeal messages are served by the authenticated D1 API.
+  // Legacy PostgREST access is no longer exempt from the Worker suspension guard.
   if (pathname === "/rest/v1/admin_message_reads" && ["POST", "PATCH", "DELETE"].includes(method)) return true;
   if (pathname === "/rest/v1/usage_events" && method === "POST") return true;
   if (pathname === "/functions/v1/change-password" && method === "POST") return true;
@@ -606,7 +598,7 @@ async function proxy(payload, clientIp = null, adminDb = null, clientRequest = n
     (target.pathname.startsWith("/rest/v1/") || target.pathname.startsWith("/functions/v1/")) &&
     !isSuspensionAllowedRequest(target.pathname, method)
   ) {
-    const suspension = await checkActiveSuspension(requestHeaders);
+    const suspension = await checkActiveSuspension(requestHeaders, adminDb);
     if (suspension) {
       return {
         status: 403,
@@ -2445,8 +2437,7 @@ async function handleKuroD1GameSave(request, env) {
 
   const adminDb = env?.KURO_ADMIN_DB;
   const gameDb = env?.KURO_GAME_DATA_DB;
-  const onlineDb = env?.KURO_GAME_ONLINE_DB;
-  if (!adminDb || !gameDb || !onlineDb) return json({ error: "d1_unavailable" }, 503);
+  if (!adminDb || !gameDb) return json({ error: "d1_unavailable" }, 503);
 
   const now = new Date().toISOString();
   try {
@@ -2468,7 +2459,7 @@ async function handleKuroD1GameSave(request, env) {
     ).bind(gameId).first();
     if (!game || game.status !== "published") return json({ error: "game_not_published" }, 404);
 
-    const setting = await onlineDb.prepare(
+    const setting = await gameDb.prepare(
       "SELECT features FROM game_online_settings WHERE game_id=? LIMIT 1"
     ).bind(gameId).first();
     let features = {};
@@ -3494,15 +3485,6 @@ export default {
       } catch (error) {
         console.error("KURO D1 game save endpoint failed", error?.message || error);
         return json({ error: "game_save_unavailable" }, 503);
-      }
-    }
-
-    if (url.pathname === "/api/kuro-d1/game-settings") {
-      try {
-        return await handleKuroD1GameSettings(request, env);
-      } catch (error) {
-        console.error("KURO D1 game settings endpoint failed", error?.message || error);
-        return json({ error: "game_settings_unavailable" }, 503);
       }
     }
 

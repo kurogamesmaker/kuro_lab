@@ -18,15 +18,16 @@ function tokenFor(userId = USER_ID) {
   }) + ".test-signature";
 }
 
-function fakeDb({ admin = true, activityRows = [], errorRows = [], auditRows = [], first = null, queryAll = null, writes = [] } = {}) {
+function fakeDb({ admin = true, adminRole = "admin", activityRows = [], errorRows = [], auditRows = [], first = null, queryAll = null, writes = [] } = {}) {
   return {
     prepare(sql) {
       const makeStatement = values => ({
         first: async () => {
           const custom = first ? await first(sql, values) : null;
+          if (custom === false) return null;
           if (custom !== null && custom !== undefined) return custom;
           return /FROM admin_users/i.test(sql)
-            ? (admin ? { user_id: USER_ID, role: "admin" } : null)
+            ? (admin ? { user_id: USER_ID, role: adminRole } : null)
             : null;
         },
         all: async () => {
@@ -530,4 +531,86 @@ test("Game Studio publishing relies on the D1 Security Gate rather than a second
   const source = await fs.readFile(new URL("../game-studio/code-core-v4.js", import.meta.url), "utf8");
   assert.match(source, /verifyKuroAdminAccess\(session\)/);
   assert.doesNotMatch(source, /from\(["']admin_users["']\)/);
+});
+
+
+test("D1 accepts user reports from verified identity and ignores caller-supplied reporter IDs", async () => {
+  await withAuthFetch(async () => {
+    const writes = [];
+    const db = fakeDb({
+      admin: false,
+      writes,
+      first: async sql => {
+        if (/FROM profiles/i.test(sql)) return { username: "target-user" };
+        return null;
+      }
+    });
+    const response = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "report-create", {
+      reporterId: OTHER_ID,
+      targetUserId: OTHER_ID,
+      reason: "spam",
+      details: "test report"
+    }), { KURO_ADMIN_DB: db });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.source, "cloudflare-d1");
+    assert.equal(writes.length, 1);
+    assert.match(writes[0].sql, /INSERT INTO sns_user_reports/);
+    assert.equal(writes[0].values[1], USER_ID);
+    assert.equal(writes[0].values[2], OTHER_ID);
+  });
+});
+
+test("D1 suspension support creates an appeal and first message for the authenticated user only", async () => {
+  await withAuthFetch(async () => {
+    const writes = [];
+    const db = fakeDb({
+      admin: false,
+      writes,
+      first: async sql => {
+        if (/FROM account_suspensions/i.test(sql)) return { id: SESSION_ID };
+        if (/FROM account_suspension_appeals/i.test(sql)) return null;
+        return null;
+      }
+    });
+    const response = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "support-create-appeal", {
+      suspensionId: SESSION_ID,
+      userId: OTHER_ID,
+      subject: "利用停止について",
+      message: "内容を確認してください。"
+    }), { KURO_ADMIN_DB: db });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.appeal.user_id, USER_ID);
+    assert.equal(writes.length, 2);
+    assert.match(writes[0].sql, /INSERT INTO account_suspension_appeals/);
+    assert.equal(writes[0].values[1], USER_ID);
+    assert.match(writes[1].sql, /INSERT INTO account_suspension_appeal_messages/);
+    assert.equal(writes[1].values[2], USER_ID);
+  });
+});
+
+test("Only the D1 owner can assign admin roles, and owner role cannot be changed", async () => {
+  await withAuthFetch(async () => {
+    const writes = [];
+    const db = fakeDb({
+      admin: true,
+      adminRole: "owner",
+      writes,
+      first: async (sql, values) => {
+        if (/FROM admin_users/i.test(sql) && values?.[0] !== USER_ID) return false;
+        return null;
+      }
+    });
+    const response = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "admin-role-set", {
+      userId: OTHER_ID,
+      role: "admin"
+    }), { KURO_ADMIN_DB: db });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.role, "admin");
+    assert.match(writes[0].sql, /INSERT INTO admin_users/);
+    assert.equal(writes[0].values[0], OTHER_ID);
+    assert.equal(writes[0].values[1], USER_ID);
+  });
 });

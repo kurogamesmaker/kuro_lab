@@ -1608,14 +1608,21 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
         async function redirectIfTemporarilySuspended(user) {
             if (!user || location.pathname.startsWith('/account/suspension/')) return false;
             try {
-                const now = new Date().toISOString();
-                const { data, error } = await supabaseClient.from('account_suspensions').select('id')
-                    .eq('user_id', user.id).is('revoked_at', null).lte('starts_at', now).gt('ends_at', now).limit(1);
-                if (error) throw error;
-                if (data && data.length) { location.replace('/account/suspension/'); return true; }
+                const { data: sessionData, error: sessionError } = await supabaseClient.auth.getSession();
+                if (sessionError) throw sessionError;
+                const accessToken = sessionData?.session?.access_token || '';
+                if (!accessToken) return false;
+                const response = await fetch('/api/kuro-d1/admin-activity', {
+                    method: 'POST', credentials: 'same-origin', cache: 'no-store',
+                    headers: { 'Authorization': 'Bearer ' + accessToken, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    body: JSON.stringify({ action: 'suspension-check' })
+                });
+                if (!response.ok) throw new Error('D1 suspension status returned ' + response.status);
+                const result = await response.json();
+                if (result?.suspended === true) { location.replace('/account/suspension/'); return true; }
             } catch (error) {
                 console.warn('KURO temporary suspension check failed:', error);
-                kuroTempSuspensionCheckedUserId = null;
+                 
             }
             return false;
         }

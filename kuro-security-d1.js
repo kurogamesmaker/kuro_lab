@@ -103,9 +103,6 @@ export async function handleKuroD1AdminActivity(request, env) {
   if (!db) return json({ error: "Cloudflare D1に接続できません。" }, 503, origin);
 
   try {
-    const permission = await getToolRole(db, "admin", auth.user.id, env);
-    if (!permission) return json({ error: "Administrator access required" }, 403, origin);
-
     const raw = await request.text();
     if (new TextEncoder().encode(raw).byteLength > 32768) return json({ error: "Request too large" }, 413, origin);
     let body;
@@ -115,8 +112,271 @@ export async function handleKuroD1AdminActivity(request, env) {
       return json({ error: "Invalid JSON body" }, 400, origin);
     }
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Invalid JSON body" }, 400, origin);
-
     const action = typeof body.action === "string" ? body.action : "";
+    const publicAccountActions = new Set(["suspension-check", "support-overview", "support-create-appeal", "support-reply", "report-create"]);
+    const permission = await getToolRole(db, "admin", auth.user.id, env);
+    if (!permission && !publicAccountActions.has(action)) return json({ error: "Administrator access required" }, 403, origin);
+
+    if (action === "suspension-check") {
+      const now = new Date().toISOString();
+      const suspension = await db.prepare("SELECT id,user_id,starts_at,ends_at,reason,revoked_at FROM account_suspensions WHERE user_id = ? AND revoked_at IS NULL AND starts_at <= ? AND ends_at > ? ORDER BY starts_at DESC LIMIT 1")
+        .bind(auth.user.id, now, now).first();
+      return json({ suspension: suspension || null, suspended: Boolean(suspension), source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "support-overview") {
+      const suspension = await db.prepare("SELECT id,user_id,starts_at,ends_at,reason,revoked_at FROM account_suspensions WHERE user_id = ? ORDER BY starts_at DESC,created_at DESC LIMIT 1")
+        .bind(auth.user.id).first();
+      if (!suspension) return json({ suspension: null, appeal: null, messages: [], source: "cloudflare-d1" }, 200, origin);
+      const appeal = await db.prepare("SELECT id,user_id,suspension_id,subject,status,created_at,updated_at FROM account_suspension_appeals WHERE user_id = ? AND suspension_id = ? LIMIT 1")
+        .bind(auth.user.id, suspension.id).first();
+      const messageResult = appeal
+        ? await db.prepare("SELECT id,appeal_id,sender_id,sender_role,message,created_at FROM account_suspension_appeal_messages WHERE appeal_id = ? ORDER BY created_at ASC LIMIT 200")
+          .bind(appeal.id).all()
+        : { results: [] };
+      return json({ suspension, appeal: appeal || null, messages: messageResult?.results || [], source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "support-create-appeal") {
+      const suspensionId = typeof body.suspensionId === "string" ? body.suspensionId.trim() : "";
+      const subject = typeof body.subject === "string" ? body.subject.trim() : "";
+      const message = typeof body.message === "string" ? body.message.trim() : "";
+      if (!UUID_RE.test(suspensionId) || !subject || subject.length > 120 || !message || message.length > 4000) {
+        return json({ error: "件名と問い合わせ内容を確認してください。" }, 400, origin);
+      }
+      const now = new Date().toISOString();
+      const suspension = await db.prepare("SELECT id FROM account_suspensions WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND starts_at <= ? AND ends_at > ? LIMIT 1")
+        .bind(suspensionId, auth.user.id, now, now).first();
+      if (!suspension) return json({ error: "現在有効な一時停止が見つかりません。" }, 409, origin);
+      const existing = await db.prepare("SELECT id FROM account_suspension_appeals WHERE suspension_id = ? LIMIT 1")
+        .bind(suspensionId).first();
+      if (existing) return json({ error: "この一時停止についての問い合わせはすでに存在します。" }, 409, origin);
+      const appealId = crypto.randomUUID();
+      const messageId = crypto.randomUUID();
+      const appeal = { id: appealId, user_id: auth.user.id, suspension_id: suspensionId, subject, status: "open", created_at: now, updated_at: now };
+      await db.batch([
+        db.prepare("INSERT INTO account_suspension_appeals (id,user_id,suspension_id,subject,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)")
+          .bind(appealId, auth.user.id, suspensionId, subject, "open", now, now),
+        db.prepare("INSERT INTO account_suspension_appeal_messages (id,appeal_id,sender_id,sender_role,message,created_at) VALUES (?,?,?,?,?,?)")
+          .bind(messageId, appealId, auth.user.id, "user", message, now)
+      ]);
+      return json({ ok: true, appeal, source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "support-reply") {
+      const appealId = typeof body.appealId === "string" ? body.appealId.trim() : "";
+      const message = typeof body.message === "string" ? body.message.trim() : "";
+      if (!UUID_RE.test(appealId) || !message || message.length > 4000) return json({ error: "返信内容を確認してください。" }, 400, origin);
+      const appeal = await db.prepare("SELECT id,status FROM account_suspension_appeals WHERE id = ? AND user_id = ? LIMIT 1")
+        .bind(appealId, auth.user.id).first();
+      if (!appeal) return json({ error: "問い合わせが見つかりません。" }, 404, origin);
+      if (appeal.status === "closed") return json({ error: "対応完了済みの問い合わせです。" }, 409, origin);
+      const now = new Date().toISOString();
+      const messageId = crypto.randomUUID();
+      await db.batch([
+        db.prepare("INSERT INTO account_suspension_appeal_messages (id,appeal_id,sender_id,sender_role,message,created_at) VALUES (?,?,?,?,?,?)")
+          .bind(messageId, appealId, auth.user.id, "user", message, now),
+        db.prepare("UPDATE account_suspension_appeals SET status = 'open', updated_at = ? WHERE id = ? AND user_id = ?")
+          .bind(now, appealId, auth.user.id)
+      ]);
+      return json({ ok: true, source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "report-create") {
+      const targetUserId = typeof body.targetUserId === "string" ? body.targetUserId.trim() : "";
+      const reason = typeof body.reason === "string" ? body.reason : "other";
+      const details = typeof body.details === "string" ? body.details.trim() : "";
+      if (!UUID_RE.test(targetUserId) || targetUserId === auth.user.id) return json({ error: "通報対象を確認してください。" }, 400, origin);
+      if (!["harassment", "spam", "impersonation", "inappropriate", "privacy", "other"].includes(reason) || details.length > 1000) {
+        return json({ error: "通報内容を確認してください。" }, 400, origin);
+      }
+      const now = new Date().toISOString();
+      const blocked = await db.prepare("SELECT id FROM account_suspensions WHERE user_id = ? AND revoked_at IS NULL AND starts_at <= ? AND ends_at > ? LIMIT 1")
+        .bind(auth.user.id, now, now).first();
+      if (blocked) return json({ error: "一時停止中は通報を送信できません。" }, 403, origin);
+      const target = await db.prepare("SELECT username FROM profiles WHERE id = ? LIMIT 1").bind(targetUserId).first();
+      if (!target) return json({ error: "通報対象のユーザーが見つかりません。" }, 404, origin);
+      const duplicate = await db.prepare("SELECT id FROM sns_user_reports WHERE reporter_id = ? AND target_user_id = ? AND status IN ('open','reviewing') LIMIT 1")
+        .bind(auth.user.id, targetUserId).first();
+      if (duplicate) return json({ error: "この利用者への未対応の通報はすでに送信されています。" }, 409, origin);
+      const id = crypto.randomUUID();
+      await db.prepare("INSERT INTO sns_user_reports (id,reporter_id,target_user_id,target_username,reason,details,status,admin_note,reviewed_by,reviewed_at,created_at) VALUES (?,?,?,?,?,?, 'open',NULL,NULL,NULL,?)")
+        .bind(id, auth.user.id, targetUserId, String(target.username || ""), reason, details, now).run();
+      return json({ ok: true, reportId: id, source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "admin-role-list") {
+      const result = await db.prepare("SELECT user_id,role,added_by,created_at FROM admin_users ORDER BY created_at ASC").all();
+      return json({ roles: result?.results || [], currentRole: permission?.role || null, canManageAdmins: permission?.role === "owner", source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "admin-role-set") {
+      if (permission?.role !== "owner") return json({ error: "管理者権限の変更はオーナーのみ実行できます。" }, 403, origin);
+      const targetUserId = typeof body.userId === "string" ? body.userId.trim() : "";
+      const role = body.role === "admin" ? "admin" : "none";
+      if (!UUID_RE.test(targetUserId) || targetUserId === auth.user.id) return json({ error: "対象ユーザーを確認してください。" }, 400, origin);
+      const existing = await db.prepare("SELECT user_id,role FROM admin_users WHERE user_id = ? LIMIT 1").bind(targetUserId).first();
+      if (existing?.role === "owner") return json({ error: "オーナー権限はこの画面から変更できません。" }, 409, origin);
+      const now = new Date().toISOString();
+      const auditId = crypto.randomUUID();
+      const metadata = JSON.stringify({ user_id: targetUserId, role });
+      if (role === "admin") {
+        await db.batch([
+          db.prepare("INSERT INTO admin_users (user_id,role,added_by,created_at) VALUES (?,'admin',?,?) ON CONFLICT(user_id) DO UPDATE SET role='admin',added_by=excluded.added_by")
+            .bind(targetUserId, auth.user.id, now),
+          db.prepare("INSERT INTO admin_audit_logs (id,actor_user_id,action,target_user_id,metadata,created_at) VALUES (?,?,?,?,?,?)")
+            .bind(auditId, auth.user.id, "admin.role.grant", targetUserId, metadata, now)
+        ]);
+      } else if (existing) {
+        await db.batch([
+          db.prepare("DELETE FROM admin_users WHERE user_id = ? AND role = 'admin'").bind(targetUserId),
+          db.prepare("INSERT INTO admin_audit_logs (id,actor_user_id,action,target_user_id,metadata,created_at) VALUES (?,?,?,?,?,?)")
+            .bind(auditId, auth.user.id, "admin.role.revoke", targetUserId, metadata, now)
+        ]);
+      }
+      return json({ ok: true, userId: targetUserId, role, source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "report-update") {
+      const reportId = typeof body.reportId === "string" ? body.reportId.trim() : "";
+      const status = typeof body.status === "string" ? body.status : "";
+      const adminNote = typeof body.adminNote === "string" ? body.adminNote.trim().slice(0, 1000) : "";
+      if (!UUID_RE.test(reportId) || !["open", "reviewing", "resolved", "dismissed"].includes(status)) {
+        return json({ error: "通報状態またはIDが正しくありません。" }, 400, origin);
+      }
+      const existing = await db.prepare("SELECT id FROM sns_user_reports WHERE id = ? LIMIT 1").bind(reportId).first();
+      if (!existing) return json({ error: "通報が見つかりません。" }, 404, origin);
+      const now = new Date().toISOString();
+      await db.batch([
+        db.prepare("UPDATE sns_user_reports SET status = ?,admin_note = ?,reviewed_by = ?,reviewed_at = ? WHERE id = ?")
+          .bind(status, adminNote || null, auth.user.id, now, reportId),
+        db.prepare("INSERT INTO admin_audit_logs (id,actor_user_id,action,target_user_id,metadata,created_at) VALUES (?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(), auth.user.id, "sns_report.update", null, JSON.stringify({ report_id: reportId, status }), now)
+      ]);
+      return json({ ok: true, report: { id: reportId, status }, source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "suspension-create") {
+      const targetUserId = typeof body.userId === "string" ? body.userId.trim() : "";
+      const startsAtDate = body.startsAt ? new Date(String(body.startsAt)) : null;
+      const endsAtDate = body.endsAt ? new Date(String(body.endsAt)) : null;
+      const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 1000) : "";
+      const nowMs = Date.now();
+      if (!UUID_RE.test(targetUserId) || targetUserId === auth.user.id) return json({ error: "対象ユーザーIDが正しくありません。" }, 400, origin);
+      if (!startsAtDate || !endsAtDate || !Number.isFinite(startsAtDate.getTime()) || !Number.isFinite(endsAtDate.getTime()) ||
+          endsAtDate <= startsAtDate || endsAtDate.getTime() <= nowMs || startsAtDate.getTime() > nowMs + 365 * 86400000 ||
+          endsAtDate.getTime() - startsAtDate.getTime() > 365 * 86400000) return json({ error: "一時停止期間を確認してください。" }, 400, origin);
+      const targetAdmin = await db.prepare("SELECT user_id FROM admin_users WHERE user_id = ? LIMIT 1").bind(targetUserId).first();
+      if (targetAdmin) return json({ error: "管理者アカウントは一時停止できません。" }, 409, origin);
+      const startsAt = startsAtDate.toISOString();
+      const endsAt = endsAtDate.toISOString();
+      const now = new Date().toISOString();
+      const id = crypto.randomUUID();
+      const noticeId = crypto.randomUUID();
+      const auditId = crypto.randomUUID();
+      const noticeBody = reason ? "アカウントが一時停止されました。理由：" + reason + "。解除予定：" + endsAt : "アカウントが一時停止されました。解除予定：" + endsAt;
+      const statements = [
+        db.prepare("UPDATE account_suspensions SET revoked_at = ?,revoked_by = ? WHERE user_id = ? AND revoked_at IS NULL").bind(now, auth.user.id, targetUserId),
+        db.prepare("INSERT INTO account_suspensions (id,user_id,starts_at,ends_at,reason,created_by,created_at,revoked_at,revoked_by) VALUES (?,?,?,?,?,?,?,NULL,NULL)")
+          .bind(id, targetUserId, startsAt, endsAt, reason, auth.user.id, now),
+        db.prepare("INSERT INTO admin_messages (id,title,body,href,audience,recipient_id,created_by,published,created_at,service_scope,portal_announcement_id) VALUES (?,?,?,?,?,?,?,?,?,?,NULL)")
+          .bind(noticeId, "アカウントの一時停止について", noticeBody, "https://kurolab.cc.cd/account/suspension/", "user", targetUserId, auth.user.id, 1, now, "both"),
+        db.prepare("INSERT INTO admin_audit_logs (id,actor_user_id,action,target_user_id,metadata,created_at) VALUES (?,?,?,?,?,?)")
+          .bind(auditId, auth.user.id, "account.temporary_suspend", targetUserId, JSON.stringify({ starts_at: startsAt, ends_at: endsAt, reason }), now)
+      ];
+      await db.batch(statements);
+      return json({ ok: true, suspension: { id, user_id: targetUserId, starts_at: startsAt, ends_at: endsAt, reason, created_by: auth.user.id, created_at: now, revoked_at: null, revoked_by: null }, noticeId, revokedAt: now, source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "suspension-revoke") {
+      const suspensionId = typeof body.suspensionId === "string" ? body.suspensionId.trim() : "";
+      if (!UUID_RE.test(suspensionId)) return json({ error: "一時停止IDが正しくありません。" }, 400, origin);
+      const suspension = await db.prepare("SELECT id,user_id,ends_at FROM account_suspensions WHERE id = ? AND revoked_at IS NULL LIMIT 1").bind(suspensionId).first();
+      if (!suspension) return json({ error: "有効な一時停止が見つかりません。" }, 404, origin);
+      const now = new Date().toISOString();
+      const noticeId = crypto.randomUUID();
+      await db.batch([
+        db.prepare("UPDATE account_suspensions SET revoked_at = ?,revoked_by = ? WHERE id = ? AND revoked_at IS NULL").bind(now, auth.user.id, suspensionId),
+        db.prepare("INSERT INTO admin_messages (id,title,body,href,audience,recipient_id,created_by,published,created_at,service_scope,portal_announcement_id) VALUES (?,?,?,?,?,?,?,?,?,?,NULL)")
+          .bind(noticeId, "アカウントの一時停止が解除されました", "管理者により一時停止が解除されました。すべてのサービスを通常どおり利用できます。", "https://kurolab.cc.cd/", "user", suspension.user_id, auth.user.id, 1, now, "both"),
+        db.prepare("INSERT INTO admin_audit_logs (id,actor_user_id,action,target_user_id,metadata,created_at) VALUES (?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(), auth.user.id, "account.temporary_unsuspend", suspension.user_id, JSON.stringify({ suspension_id: suspensionId }), now)
+      ]);
+      return json({ ok: true, revoked: true, id: suspensionId, userId: suspension.user_id, noticeId, revokedAt: now, source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "admin-message-create") {
+      const title = typeof body.title === "string" ? body.title.trim() : "";
+      const content = typeof body.content === "string" ? body.content.trim() : "";
+      const href = typeof body.href === "string" ? body.href.trim() : "";
+      const audience = body.audience === "user" ? "user" : "all";
+      const serviceScope = ["all", "lab", "sns", "both", "games"].includes(body.serviceScope) ? body.serviceScope : "all";
+      const recipientId = typeof body.recipientId === "string" ? body.recipientId : null;
+      const portalAnnouncementId = typeof body.portalAnnouncementId === "string" ? body.portalAnnouncementId : null;
+      if (!title || title.length > 120 || !content || content.length > 8000) return json({ error: "通知のタイトル・本文を確認してください。" }, 400, origin);
+      if (href) { try { if (new URL(href).protocol !== "https:") return json({ error: "通知リンクはHTTPSにしてください。" }, 400, origin); } catch (_) { return json({ error: "通知リンクが正しくありません。" }, 400, origin); } }
+      if (audience === "user" && (!recipientId || !UUID_RE.test(recipientId))) return json({ error: "通知先ユーザーを確認してください。" }, 400, origin);
+      const now = new Date().toISOString();
+      const id = crypto.randomUUID();
+      const message = { id, title, body: content, href: href || null, audience, recipient_id: recipientId, created_by: auth.user.id, published: 1, created_at: now, service_scope: serviceScope, portal_announcement_id: portalAnnouncementId };
+      await db.batch([
+        db.prepare("INSERT INTO admin_messages (id,title,body,href,audience,recipient_id,created_by,published,created_at,service_scope,portal_announcement_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+          .bind(id, title, content, href || null, audience, recipientId, auth.user.id, 1, now, serviceScope, portalAnnouncementId),
+        db.prepare("INSERT INTO admin_audit_logs (id,actor_user_id,action,target_user_id,metadata,created_at) VALUES (?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(), auth.user.id, "admin_message.send", recipientId, JSON.stringify({ message_id: id, title, audience, service_scope: serviceScope }), now)
+      ]);
+      return json({ ok: true, message, source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "admin-message-unpublish") {
+      const id = typeof body.id === "string" ? body.id.trim() : "";
+      if (!UUID_RE.test(id)) return json({ error: "通知IDが正しくありません。" }, 400, origin);
+      const existing = await db.prepare("SELECT id,title,portal_announcement_id FROM admin_messages WHERE id = ? LIMIT 1").bind(id).first();
+      if (!existing) return json({ error: "通知が見つかりません。" }, 404, origin);
+      const now = new Date().toISOString();
+      await db.batch([
+        db.prepare("UPDATE admin_messages SET published = 0 WHERE id = ?").bind(id),
+        db.prepare("INSERT INTO admin_audit_logs (id,actor_user_id,action,target_user_id,metadata,created_at) VALUES (?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(), auth.user.id, "admin_message.unpublish", null, JSON.stringify({ message_id: id, title: existing.title }), now)
+      ]);
+      return json({ ok: true, message: existing, source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "admin-appeal-reply") {
+      const appealId = typeof body.appealId === "string" ? body.appealId.trim() : "";
+      const message = typeof body.message === "string" ? body.message.trim() : "";
+      if (!UUID_RE.test(appealId) || !message || message.length > 4000) return json({ error: "問い合わせと返信内容を確認してください。" }, 400, origin);
+      const appeal = await db.prepare("SELECT id,user_id,status FROM account_suspension_appeals WHERE id = ? LIMIT 1").bind(appealId).first();
+      if (!appeal) return json({ error: "問い合わせが見つかりません。" }, 404, origin);
+      if (appeal.status === "closed") return json({ error: "対応完了済みの問い合わせです。" }, 409, origin);
+      const now = new Date().toISOString();
+      const noticeId = crypto.randomUUID();
+      await db.batch([
+        db.prepare("INSERT INTO account_suspension_appeal_messages (id,appeal_id,sender_id,sender_role,message,created_at) VALUES (?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(), appealId, auth.user.id, "admin", message, now),
+        db.prepare("UPDATE account_suspension_appeals SET status = 'answered',updated_at = ? WHERE id = ?").bind(now, appealId),
+        db.prepare("INSERT INTO admin_messages (id,title,body,href,audience,recipient_id,created_by,published,created_at,service_scope,portal_announcement_id) VALUES (?,?,?,?,?,?,?,?,?,?,NULL)")
+          .bind(noticeId, "一時停止について管理者から返信が届きました", "問い合わせBOXを開いて管理者からの返信を確認してください。", "https://kurolab.cc.cd/account/suspension/", "user", appeal.user_id, auth.user.id, 1, now, "both"),
+        db.prepare("INSERT INTO admin_audit_logs (id,actor_user_id,action,target_user_id,metadata,created_at) VALUES (?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(), auth.user.id, "account.suspension_appeal.reply", appeal.user_id, JSON.stringify({ appeal_id: appealId }), now)
+      ]);
+      return json({ ok: true, userId: appeal.user_id, noticeId, source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "admin-appeal-status") {
+      const appealId = typeof body.appealId === "string" ? body.appealId.trim() : "";
+      const status = ["open", "answered", "closed"].includes(body.status) ? body.status : "";
+      if (!UUID_RE.test(appealId) || !status) return json({ error: "問い合わせ状態が正しくありません。" }, 400, origin);
+      const existing = await db.prepare("SELECT id FROM account_suspension_appeals WHERE id = ? LIMIT 1").bind(appealId).first();
+      if (!existing) return json({ error: "問い合わせが見つかりません。" }, 404, origin);
+      const now = new Date().toISOString();
+      await db.batch([
+        db.prepare("UPDATE account_suspension_appeals SET status = ?,updated_at = ? WHERE id = ?").bind(status, now, appealId),
+        db.prepare("INSERT INTO admin_audit_logs (id,actor_user_id,action,target_user_id,metadata,created_at) VALUES (?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(), auth.user.id, "account.suspension_appeal.status", null, JSON.stringify({ appeal_id: appealId, status }), now)
+      ]);
+      return json({ ok: true, status, source: "cloudflare-d1" }, 200, origin);
+    }
     if (action === "ip-ban-list") {
       const result = await db.prepare("SELECT id,network,scope,reason,starts_at,expires_at,created_at,created_by,revoked_at,revoked_by FROM kuro_ip_bans ORDER BY created_at DESC LIMIT ?")
         .bind(500).all();

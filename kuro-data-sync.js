@@ -339,7 +339,7 @@ for (const tableName of SYNC_TABLES) {
 const RETIRED_SYNC_TABLES = new Set(["portal_favorites"]);
 const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([
   // Push endpoints, cloud saves, Studio game publishing, and generic multiplayer rooms are written through authenticated Cloudflare D1 APIs.
-  "push_subscriptions", "game_saves", "game_world_blocks", "game_studio_games", "game_online_settings",
+  "push_subscriptions", "game_saves", "game_world_blocks", "game_studio_games",
   "game_online_rooms", "game_online_room_members", "game_online_room_messages",
   // Direct and group chat are also D1-authoritative. The browser adapter routes every
   // chat-table operation to KURO_SNS_DB; never replay legacy Postgres mirror events
@@ -347,7 +347,7 @@ const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([
   "chat_conversations", "chat_messages", "chat_message_reads", "chat_message_hides",
   "group_conversations", "group_chat_members", "group_chat_messages",
   "group_chat_message_reads", "group_chat_mentions",
-  // Studio content and online feature settings are D1-authoritative; ignore legacy PostgreSQL outbox events.\n  // Real-time game activity now writes directly through the authenticated
+  // Studio owns game content in GAME DATA D1; STORE receives a direct metadata mirror. Ignore legacy Postgres outbox events.\n  // Real-time game activity now writes directly through the authenticated
   // Worker endpoint; do not replay older Postgres presence events over D1.
   // Portal telemetry and the shared account activity timeline now write directly to ADMIN D1.
   "usage_events", "user_last_activity", "feature_flags",
@@ -356,12 +356,23 @@ const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([
   "game_activity_presence",
   // The SNS D1 API owns follow edges; do not replay older Postgres follow events.
   "follows",
+  // Administration and moderation write authority lives in the ADMIN database. Other
+  // routed databases still receive PostgreSQL compatibility projections where needed.
   // Seven's, Daifugo's, and Werewolf's private game state is written by
   // authenticated D1 engines; never replay older PostgreSQL mirror events.
   "game_sevens_private_sessions", "game_sevens_room_votes",
   "game_daifugo_private_sessions", "game_daifugo_room_ready",
   "werewolf_private_sessions", "werewolf_action_receipts"
 ]);
+
+const D1_AUTHORITATIVE_TARGETS = Object.freeze({
+  "admin_users": new Set(["ADMIN"]),
+  "account_suspensions": new Set(["ADMIN"]),
+  "sns_user_reports": new Set(["ADMIN"]),
+  "admin_messages": new Set(["ADMIN"]),
+  "account_suspension_appeals": new Set(["ADMIN"]),
+  "account_suspension_appeal_messages": new Set(["ADMIN"])
+});
 
 const D1_AUTHORITATIVE_TABLES = new Set([
   "kuro_coin_balances", "kuro_coin_game_rewards", "kuro_coin_ledger",
@@ -585,6 +596,7 @@ async function runSync(env, scheduledAt) {
       if (!Array.isArray(targets) || !targets.length) throw new Error("Sync queue table has no D1 destination: " + tableName);
       if (!["INSERT", "UPDATE", "DELETE"].includes(operation)) throw new Error("Sync queue contains an unsupported operation");
       for (const target of targets) {
+        if (D1_AUTHORITATIVE_TARGETS[tableName]?.has(target)) continue;
         const db = databases[target];
         if (!db) throw new Error("Sync route references a missing database: " + target);
         const statements = statementsByTarget.get(target);

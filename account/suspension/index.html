@@ -95,6 +95,16 @@ button,.button{display:inline-flex;align-items:center;justify-content:center;bor
  let currentUser=null,currentSuspension=null,currentAppeal=null,currentSuspensionActive=false,currentSuspensionScheduled=false,refreshBusy=false;
  const fmt=value=>value?new Intl.DateTimeFormat("ja-JP",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Tokyo"}).format(new Date(value)):"—";
  function showError(message){$("formError").textContent=message||"";}
+ async function d1AccountAction(action,payload={}){
+  const {data:sessionData,error:sessionError}=await db.auth.getSession();
+  if(sessionError)throw sessionError;
+  const token=sessionData.session?.access_token||"";
+  if(!token)throw new Error("ログイン状態を確認できません。再ログインしてください。");
+  const response=await fetch("/api/kuro-d1/admin-activity",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({action,...payload})});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result?.error||"Cloudflare D1への接続に失敗しました。");
+  return result;
+ }
  function showOnlyLogin(){ $("loading").hidden=true;$("suspensionPanel").hidden=false;$("appealPanel").hidden=true;$("endedPanel").hidden=true;$("loginPanel").hidden=false;$("pageTitle").textContent="アカウント一時停止について"; $("pageDescription").textContent="このページは公開されています。対象アカウントでログインすると個別の停止状況と問い合わせを確認できます。"; $("stateText").textContent="詳細はログイン後に確認"; $("startsAt").textContent="—"; $("endsAt").textContent="—"; $("reasonBox").hidden=true; }
  async function load(){
   if(refreshBusy)return;refreshBusy=true;showError("");
@@ -105,13 +115,9 @@ button,.button{display:inline-flex;align-items:center;justify-content:center;bor
    currentUser=sessionData.session?.user||null;
    if(!currentUser){showOnlyLogin();return;}
    $("loginPanel").hidden=true;
-   const now=new Date().toISOString();
-   const {data:suspensions,error:suspensionError}=await db.from("account_suspensions")
-    .select("id,user_id,starts_at,ends_at,reason,revoked_at")
-    .eq("user_id",currentUser.id)
-    .order("starts_at",{ascending:false}).limit(1);
-   if(suspensionError)throw suspensionError;
-   currentSuspension=(suspensions||[])[0]||null;
+   const supportData=await d1AccountAction("support-overview");
+   currentSuspension=supportData.suspension||null;
+   currentAppeal=supportData.appeal||null;
    $("loading").hidden=true;
    if(!currentSuspension){
     $("suspensionPanel").hidden=true;$("appealPanel").hidden=true;$("endedPanel").hidden=false;
@@ -142,11 +148,8 @@ button,.button{display:inline-flex;align-items:center;justify-content:center;bor
  }
  async function loadAppeal(){
   if(!currentSuspension)return;
-  const {data:appeal,error}=await db.from("account_suspension_appeals")
-   .select("id,user_id,suspension_id,subject,status,created_at,updated_at")
-   .eq("suspension_id",currentSuspension.id).maybeSingle();
-  if(error)throw error;
-  currentAppeal=appeal||null;
+  const supportData=await d1AccountAction("support-overview");
+  currentAppeal=supportData.appeal||null;
   if(!currentAppeal){
    $("appealPanel").hidden=!currentSuspensionActive;
    $("newAppealBox").hidden=false;$("ticketBox").hidden=true;$("appealStatus").hidden=true;
@@ -157,10 +160,7 @@ button,.button{display:inline-flex;align-items:center;justify-content:center;bor
   const labels={open:"未対応",answered:"管理者から返信あり",closed:"対応完了"};
   $("appealStatus").textContent=labels[currentAppeal.status]||currentAppeal.status;
   $("appealStatus").classList.toggle("done",currentAppeal.status==="closed");
-  const {data:messages,error:messagesError}=await db.from("account_suspension_appeal_messages")
-   .select("id,appeal_id,sender_id,sender_role,message,created_at")
-   .eq("appeal_id",currentAppeal.id).order("created_at",{ascending:true});
-  if(messagesError)throw messagesError;
+  const messages=Array.isArray(supportData.messages)?supportData.messages:[];
   $("messages").innerHTML=(messages||[]).map(m=>'<article class="message '+(m.sender_role==="admin"?"admin":"")+'"><div class="message-head"><strong>'+(m.sender_role==="admin"?"KURO 管理者":"あなた")+'</strong><span>'+esc(fmt(m.created_at))+'</span></div><div class="message-body">'+esc(m.message)+'</div></article>').join("")||'<div class="empty">メッセージはありません。</div>';
   const closed=currentAppeal.status==="closed";
   $("replyForm").hidden=closed;$("closedMessage").hidden=!closed;
@@ -171,13 +171,7 @@ button,.button{display:inline-flex;align-items:center;justify-content:center;bor
   if(!subject||!message){showError("件名と問い合わせ内容を入力してください。");return;}
   const button=$("newAppealSubmit");button.disabled=true;
   try{
-   const {data:appeal,error}=await db.from("account_suspension_appeals")
-    .insert({user_id:currentUser.id,suspension_id:currentSuspension.id,subject})
-    .select("id,user_id,suspension_id,subject,status,created_at,updated_at").single();
-   if(error)throw error;
-   const {error:messageError}=await db.from("account_suspension_appeal_messages")
-    .insert({appeal_id:appeal.id,sender_id:currentUser.id,sender_role:"user",message});
-   if(messageError)throw messageError;
+   await d1AccountAction("support-create-appeal",{suspensionId:currentSuspension.id,subject,message});
    $("firstMessage").value="";$("subject").value="";
    await loadAppeal();
   }catch(error){
@@ -192,9 +186,7 @@ button,.button{display:inline-flex;align-items:center;justify-content:center;bor
   if(!message){showError("返信内容を入力してください。");return;}
   const button=$("replySubmit");button.disabled=true;
   try{
-   const {error}=await db.from("account_suspension_appeal_messages")
-    .insert({appeal_id:currentAppeal.id,sender_id:currentUser.id,sender_role:"user",message});
-   if(error)throw error;
+   await d1AccountAction("support-reply",{appealId:currentAppeal.id,message});
    $("replyMessage").value="";
    await loadAppeal();
   }catch(error){showError(error.message||"返信を送信できませんでした。");}

@@ -1203,7 +1203,7 @@ const productSelect=$("#productSelect");
 function syncProductSelector(){if(productSelect)productSelect.value=activeProduct;}
 
 let rows=[],filter="all",channel=null,seen=new Set(),firstLoad=true;
-let opsUsers=[],opsAuditLogs=[],opsAnnouncements=[],opsMessages=[],opsFlags=[],opsView='overview',editingAnnouncementId=null,opsUsersPage=1,opsUsersTotal=null;
+let opsUsers=[],opsAuditLogs=[],opsAnnouncements=[],opsMessages=[],opsFlags=[],opsView='overview',editingAnnouncementId=null,opsUsersPage=1,opsUsersTotal=null,opsCanManageAdmins=false;
 let opsLogEntries=[],opsLogPaused=false,opsLogFilter="all",opsLogSeenKeys=new Set();
 let snsProfiles=[],snsPosts=[],snsReplies=[],snsChatMessages=[],snsTab="posts",snsUserFilterId=null,refreshTimer=null;
 let snsRealtimeChannel=null,snsReloadTimer=null,analyticsRefreshTimer=null,snsLikesTotal=0,snsFollowsTotal=0;
@@ -1569,7 +1569,7 @@ function renderOpsUsers(){
  const pageLabel=$("#opsUsersPageLabel");if(pageLabel)pageLabel.textContent=opsUsersPage+"ページ目"+(opsUsersTotal!==null?" · 全 "+opsUsersTotal.toLocaleString("ja-JP")+"人":"");
  const prev=$("#opsUsersPrev"),next=$("#opsUsersNext");if(prev)prev.disabled=opsUsersPage<=1;if(next)next.disabled=opsUsers.length<500||(opsUsersTotal!==null&&opsUsersPage*500>=opsUsersTotal);
  if(!shown.length){$("#opsUsersList").innerHTML='<div class="empty">条件に一致するユーザーはいません。</div>';return;}
- $("#opsUsersList").innerHTML='<table class="ops-table"><thead><tr><th>ユーザー</th><th>登録日時</th><th>最終活動</th><th>ボード</th><th>ウィジェット</th><th>状態</th><th>操作</th></tr></thead><tbody>'+
+ $("#opsUsersList").innerHTML='<table class="ops-table"><thead><tr><th>ユーザー</th><th>登録日時</th><th>最終活動</th><th>ボード</th><th>ウィジェット</th><th>状態</th><th>管理者権限</th><th>操作</th></tr></thead><tbody>'+
  shown.map(u=>{
   const banned=opsIsBanned(u),suspended=opsIsTemporarilySuspended(u),scheduled=opsHasScheduledSuspension(u);
   const activityAt=u.last_activity_at||u.last_sign_in_at;
@@ -1585,6 +1585,7 @@ function renderOpsUsers(){
    '<td>'+esc(activityAt?date(activityAt):"記録なし")+(activitySourceLabel?'<small>'+esc(activitySourceLabel)+'</small>':"")+'</td>'+
    '<td>'+Number(u.board_count||0)+'</td><td>'+Number(u.widget_count||0)+'</td>'+
    '<td><span class="ops-status '+((banned||suspended)?"banned":"")+'">'+state+'</span>'+expiry+'</td>'+
+   '<td>'+(u.admin_role==="owner"?"オーナー":u.admin_role==="admin"?(opsCanManageAdmins?'<button class="btn" data-ops-action="revoke_admin" data-user-id="'+esc(u.id)+'">管理者解除</button>':"管理者"):(opsCanManageAdmins?'<button class="btn" data-ops-action="grant_admin" data-user-id="'+esc(u.id)+'">管理者に追加</button>':"—"))+'</td>'+
    '<td><div class="ops-user-actions">'+
     (banned?'<button class="btn" data-ops-action="unban" data-user-id="'+esc(u.id)+'">停止解除</button>':'<button class="btn" data-ops-action="ban" data-user-id="'+esc(u.id)+'">アカウント停止</button>')+
     ((suspended||scheduled)?'<button class="btn" data-ops-action="resume_temp" data-user-id="'+esc(u.id)+'" data-suspension-id="'+esc(u.temporary_suspension.id)+'">'+(scheduled?"予定取消":"一時停止解除")+'</button>':'<button class="btn" data-ops-action="suspend_temp" data-user-id="'+esc(u.id)+'">一時停止</button>')+
@@ -1606,6 +1607,7 @@ async function loadOpsUsers(page=opsUsersPage){
   return;
  }
  opsUsers=Array.isArray(data?.users)?data.users:[];
+ opsCanManageAdmins=data?.can_manage_admins===true;
  opsUsersTotal=data?.total!==null&&data?.total!==undefined&&Number.isFinite(Number(data.total))?Number(data.total):null;
  renderOpsUsers();
  $("#opsConnection").textContent="接続済み · "+new Date().toLocaleTimeString("ja-JP");
@@ -1653,12 +1655,18 @@ async function runOpsUserAction(button){
   if(typed.trim()!==confirmationValue){alert("ユーザー名またはIDが一致しません。削除を中止しました。");return;}
   if(!window.confirm("投稿・返信・フォロー・チャット・プロフィール・ゲーム記録など、関連データも削除されます。本当に削除しますか？"))return;
   payload={action:"delete_user",userId,confirmUsername:typed.trim(),username:user.username||""};
+ }else if(action==="grant_admin"){
+  if(!opsCanManageAdmins||!window.confirm((user.display_name||user.username||user.email||user.id)+" に管理者権限を付与しますか？"))return;
+  payload={action:"set_admin_role",userId,role:"admin"};
+ }else if(action==="revoke_admin"){
+  if(!opsCanManageAdmins||!window.confirm((user.display_name||user.username||user.email||user.id)+" の管理者権限を解除しますか？"))return;
+  payload={action:"set_admin_role",userId,role:"none"};
  }else return;
  button.disabled=true;
  const {data,error}=await db.functions.invoke("admin-console",{body:payload});
  button.disabled=false;
  if(error||data?.error){alert("操作に失敗しました："+(error?.message||data?.error||"不明なエラー"));return;}
- alert(action==="ban"?"アカウントを停止しました。":action==="unban"?"停止を解除しました。":action==="suspend_temp"?"一時停止を設定しました。":action==="resume_temp"?"一時停止を解除しました。":action==="reset"?"再設定メールの送信を要求しました。":action==="email"?"メールアドレス変更を受け付けました。":"アカウントを削除しました。");
+ alert(action==="grant_admin"?"管理者権限を付与しました。":action==="revoke_admin"?"管理者権限を解除しました。":action==="ban"?"アカウントを停止しました。":action==="unban"?"停止を解除しました。":action==="suspend_temp"?"一時停止を設定しました。":action==="resume_temp"?"一時停止を解除しました。":action==="reset"?"再設定メールの送信を要求しました。":action==="email"?"メールアドレス変更を受け付けました。":"アカウントを削除しました。");
  await loadOpsUsers();
 }
 

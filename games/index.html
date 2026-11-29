@@ -1781,11 +1781,14 @@ window.kuroGamesAvatarDisplayUrl=kuroGamesAvatarDisplayUrl;
  async function checkTemporarySuspension(user){
   if(!user||location.pathname.startsWith("/account/suspension/"))return;
   try{
-   const now=new Date().toISOString();
-   const {data,error}=await window.kuroGamesDB.from("account_suspensions").select("id").eq("user_id",user.id)
-    .is("revoked_at",null).lte("starts_at",now).gt("ends_at",now).limit(1);
-   if(error)throw error;
-   if(data&&data.length)location.replace("/account/suspension/");
+   const {data:sessionData,error:sessionError}=await window.kuroGamesDB.auth.getSession();
+   if(sessionError)throw sessionError;
+   const token=sessionData.session?.access_token||"";
+   if(!token)return;
+   const response=await fetch("/api/kuro-d1/admin-activity",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({action:"suspension-check"})});
+   const result=await response.json().catch(()=>({}));
+   if(!response.ok)throw new Error(result?.error||"停止状態を確認できませんでした。");
+   if(result?.suspended===true)location.replace("/account/suspension/");
   }catch(error){console.warn("KURO temporary suspension check failed:",error);temporarySuspensionCheckUserId=null;}
  }
  function render(user){

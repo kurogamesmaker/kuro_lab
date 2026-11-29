@@ -6,9 +6,8 @@
   if (SUPPORT_PATH) return;
 
   const PROJECT_REF = "cprvpphlfpmiegjiutjn";
-  const PUBLISHABLE_KEY = "sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
   const STORAGE_KEY = "sb-" + PROJECT_REF + "-auth-token";
-  const RELAY_URL = "/api/cloudflare-relay";
+  const D1_URL = "/api/kuro-d1/admin-activity";
   let checking = false;
   let initialCheckPending = true;
   let redirected = false;
@@ -54,46 +53,23 @@
     let requestTimeout = null;
 
     try {
-      const now = new Date().toISOString();
-      const params = new URLSearchParams({
-        select: "id",
-        user_id: "eq." + userId,
-        revoked_at: "is.null",
-        starts_at: "lte." + now,
-        ends_at: "gt." + now,
-        limit: "1"
-      });
-      // Never leave the whole page invisible if the relay stalls.
-      // Server-side writes remain protected by the Worker suspension check.
+      // Never leave the whole page invisible if the request stalls.
       const controller = typeof AbortController === "function" ? new AbortController() : null;
       requestTimeout = controller
         ? window.setTimeout(() => controller.abort(), 6000)
         : null;
-      const response = await fetch(RELAY_URL, {
+      const response = await fetch(D1_URL, {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          path: "/rest/v1/account_suspensions?" + params.toString(),
-          method: "GET",
-          headers: {
-            apikey: PUBLISHABLE_KEY,
-            authorization: "Bearer " + accessToken,
-            accept: "application/json"
-          },
-          bodyBase64: "",
-          clientId: "suspension-guard"
-        }),
+        headers: { "Authorization": "Bearer " + accessToken, "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "suspension-check" }),
         cache: "no-store",
         credentials: "same-origin",
         signal: controller ? controller.signal : undefined
       });
-      if (!response.ok) throw new Error("suspension status relay returned " + response.status);
+      if (response.status === 401) return;
+      if (!response.ok) throw new Error("D1 suspension status returned " + response.status);
       const result = await response.json();
-      if (!result || typeof result.status !== "number") throw new Error("invalid suspension status response");
-      if (result.status === 401 || result.status === 403) return;
-      if (result.status < 200 || result.status >= 300) throw new Error("suspension status query returned " + result.status);
-      const rows = JSON.parse(result.bodyText || "[]");
-      if (Array.isArray(rows) && rows.length) {
+      if (result?.suspended === true && result.suspension) {
         redirected = true;
         location.replace("/account/suspension/");
         return;
