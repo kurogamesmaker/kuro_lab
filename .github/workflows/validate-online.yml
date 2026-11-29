@@ -23,6 +23,7 @@ on:
       - kuro-profile.js
       - service-notification-box.js
       - games/notifications/index.html
+      - games/store/index.html
       - supabase/functions/admin-console/index.ts
       - supabase/functions/kurogames-store/index.ts
       - supabase/functions/kuro-public-coin-balance/index.ts
@@ -54,6 +55,7 @@ on:
       - kuro-profile.js
       - service-notification-box.js
       - games/notifications/index.html
+      - games/store/index.html
       - supabase/functions/admin-console/index.ts
       - supabase/functions/kurogames-store/index.ts
       - supabase/functions/kuro-public-coin-balance/index.ts
@@ -89,7 +91,7 @@ jobs:
         run: |
           node <<'NODE'
           const fs = require('node:fs');
-          for (const file of ['games/play/index.html', 'games/index.html', 'games/mypage/index.html', 'games/notifications/index.html', 'game-studio/code.html', 'shop-studio/index.html']) {
+          for (const file of ['games/play/index.html', 'games/index.html', 'games/mypage/index.html', 'games/notifications/index.html', 'games/store/index.html', 'game-studio/code.html', 'shop-studio/index.html']) {
             const html = fs.readFileSync(file, 'utf8');
             const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)];
             let checked = 0;
