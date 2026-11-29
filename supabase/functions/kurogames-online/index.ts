@@ -163,15 +163,25 @@ async function getGame(gameId: unknown) {
 }
 
 async function getFeatures(gameId: string) {
-  const { data, error } = await admin
-    .from("game_online_settings")
-    .select("features, updated_at")
-    .eq("game_id", gameId)
-    .maybeSingle();
-  if (error) throw new HttpError(500, "オンライン設定を取得できませんでした。");
+  let response: Response;
+  try {
+    const url = new URL("https://kurolab.cc.cd/api/kuro-d1/game-settings");
+    url.searchParams.set("gameId", gameId);
+    response = await fetch(url.toString(), {
+      headers: { "Accept": "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch (_) {
+    throw new HttpError(503, "Cloudflare D1のオンライン設定を取得できませんでした。");
+  }
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new HttpError(response.status >= 500 ? 503 : response.status,
+      result?.error || "オンライン設定を取得できませんでした。");
+  }
   return {
-    features: { ...DEFAULT_FEATURES, ...(data?.features ?? {}) },
-    updatedAt: data?.updated_at ?? null,
+    features: { ...DEFAULT_FEATURES, ...(result?.features ?? {}) },
+    updatedAt: result?.updatedAt ?? null,
   };
 }
 
@@ -1293,6 +1303,34 @@ async function handle(req: Request) {
       transactions: Array.isArray(result.transactions) ? result.transactions : [],
       source: "cloudflare-d1"
     });
+  }
+
+  // Online feature settings are owned by Cloudflare D1. Keep the legacy
+  // function actions as a compatibility bridge, but never read or write the
+  // Supabase game_online_settings table from this function.
+  if (["settings_get", "settings_update", "ranking_showcase_config_update", "leaderboard_modes"].includes(action)) {
+    let upstream: Response;
+    try {
+      upstream = await fetch("https://kurolab.cc.cd/api/kuro-d1/game-settings", {
+        method: "POST",
+        headers: {
+          "Authorization": req.headers.get("Authorization") || "",
+          "Origin": "https://kurolab.cc.cd",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(12000)
+      });
+    } catch (_) {
+      throw new HttpError(503, "Cloudflare D1のオンライン設定サービスに接続できません。");
+    }
+    const result = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) {
+      throw new HttpError(upstream.status >= 500 ? 503 : upstream.status,
+        result?.error || "オンライン設定を処理できませんでした。");
+    }
+    return reply(200, result);
   }
 
   const game = await getGame(body.gameId);
