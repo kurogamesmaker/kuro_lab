@@ -353,3 +353,254 @@ export async function handleKuroD1Studio(request, env) {
     return json({ error: "Studioデータを処理できませんでした。" }, 503);
   }
 }
+
+
+const KURO_GAME_SETTINGS_DEFAULTS = Object.freeze({
+  ranking: false,
+  cloudSave: false,
+  multiplayer: false,
+  rankingShowcase: false
+});
+
+const KURO_KNOWN_RANKING_MODES = Object.freeze({
+  "faa155cb-2143-4361-9a96-dc759d334e46": ["wins-online", "wins-solo"],
+  "2dbd6773-2684-4f00-973e-c46acbc348e7": ["normal", "vanish", "gobble", "reverse"],
+  "2eb37847-1b7e-43e4-ad98-901d5b830ac4": ["wins-bot", "wins-online"],
+  "903a4c45-37bb-4a4b-a259-a5a8245de998": ["werewolf_villager_wins", "werewolf_wolf_wins"],
+  "79c9921a-d57a-45b1-8271-1ee7042801dc": ["easy", "normal", "hard"],
+  "bb466662-5423-48e6-bbcc-d19da50ba818": ["number-time-easy", "number-time-normal", "number-time-hard", "number-time-expert", "number-time-master", "number-time-legend"],
+  "5c1e658b-f6d3-412a-8b97-61d2c0457e95": [
+    "normal_beginner","normal_intermediate","normal_advanced",
+    "sudden_beginner","sudden_intermediate","sudden_advanced",
+    "endless_beginner","endless_intermediate","endless_advanced"
+  ]
+});
+const KURO_D1_WIN_COUNT_RANKING_GAMES = new Set([
+  "2eb37847-1b7e-43e4-ad98-901d5b830ac4",
+  "903a4c45-37bb-4a4b-a259-a5a8245de998"
+]);
+
+export function normalizeKuroGameSettingsFeatures(value) {
+  let source = value;
+  if (typeof source === "string") {
+    try { source = JSON.parse(source); } catch (_) { source = {}; }
+  }
+  if (!source || typeof source !== "object" || Array.isArray(source)) source = {};
+  return { ...KURO_GAME_SETTINGS_DEFAULTS, ...source };
+}
+
+export function sanitizeKuroRankingShowcaseConfig(value) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const rawModes = source.modes && typeof source.modes === "object" && !Array.isArray(source.modes)
+    ? source.modes : {};
+  const modes = {};
+  for (const [mode, rawSetting] of Object.entries(rawModes).slice(0, 80)) {
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(mode) || !rawSetting || typeof rawSetting !== "object" || Array.isArray(rawSetting)) continue;
+    const label = typeof rawSetting.label === "string" ? rawSetting.label.trim().slice(0, 64) : "";
+    const scoreSuffix = typeof rawSetting.scoreSuffix === "string" ? rawSetting.scoreSuffix.trim().slice(0, 10) : null;
+    const rawOrder = Number(rawSetting.order);
+    const order = Number.isFinite(rawOrder) ? Math.max(0, Math.min(79, Math.floor(rawOrder))) : 79;
+    modes[mode] = { enabled: rawSetting.enabled !== false, label, scoreSuffix, order };
+  }
+  return { modes };
+}
+
+export async function readKuroD1LeaderboardModes(database, gameId, features) {
+  const knownModes = KURO_KNOWN_RANKING_MODES[gameId];
+  if (KURO_D1_WIN_COUNT_RANKING_GAMES.has(gameId)) {
+    const modes = knownModes ? [...knownModes] : ["default"];
+    return {
+      modes,
+      modeMetrics: Object.fromEntries(modes.map((mode) => [mode, "wins"])),
+      showcaseConfig: sanitizeKuroRankingShowcaseConfig(features?.rankingShowcaseConfig),
+      source: "cloudflare-d1"
+    };
+  }
+
+  const [aggregateResult, scoreResult] = await Promise.all([
+    database.prepare(
+      "SELECT mode,metric,metadata FROM kuro_game_user_stats WHERE game_id=? LIMIT 5000"
+    ).bind(gameId).all(),
+    database.prepare(
+      "SELECT mode FROM game_scores WHERE game_id=? LIMIT 5000"
+    ).bind(gameId).all()
+  ]);
+  const aggregateRows = Array.isArray(aggregateResult?.results) ? aggregateResult.results : [];
+  const scoreRows = Array.isArray(scoreResult?.results) ? scoreResult.results : [];
+  const isVisibleAggregate = (row) => {
+    let metadata = row?.metadata;
+    if (typeof metadata === "string") {
+      try { metadata = JSON.parse(metadata); } catch (_) { metadata = {}; }
+    }
+    return metadata?.internalRankingMode !== true;
+  };
+  const modes = knownModes ? [...knownModes] : Array.from(new Set([
+    ...scoreRows.map((row) => row.mode),
+    ...aggregateRows.filter(isVisibleAggregate).map((row) => row.mode)
+  ].filter((mode) => typeof mode === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(mode)))).sort();
+  const modeMetrics = {};
+  for (const mode of modes) {
+    const metrics = Array.from(new Set(aggregateRows
+      .filter((row) => row.mode === mode && isVisibleAggregate(row))
+      .map((row) => String(row.metric || "score"))));
+    if (metrics.length === 1) modeMetrics[mode] = metrics[0];
+  }
+  return {
+    modes: modes.length ? modes : ["default"],
+    modeMetrics,
+    showcaseConfig: sanitizeKuroRankingShowcaseConfig(features?.rankingShowcaseConfig),
+    source: "cloudflare-d1"
+  };
+}
+
+async function readKuroD1GameSettings(env, gameId) {
+  const gameDb = env?.KURO_GAME_DATA_DB;
+  const onlineDb = env?.KURO_GAME_ONLINE_DB;
+  if (!gameDb || !onlineDb) throw new Error("Cloudflare D1 settings databases are unavailable.");
+  const game = await gameDb.prepare(
+    "SELECT id,owner_id,title,slug,status FROM game_studio_games WHERE id=? LIMIT 1"
+  ).bind(gameId).first();
+  if (!game) return { game: null, features: { ...KURO_GAME_SETTINGS_DEFAULTS }, updatedAt: null };
+  const setting = await onlineDb.prepare(
+    "SELECT features,created_at,updated_at FROM game_online_settings WHERE game_id=? LIMIT 1"
+  ).bind(gameId).first();
+  return {
+    game,
+    features: normalizeKuroGameSettingsFeatures(setting?.features),
+    updatedAt: setting?.updated_at || null,
+    createdAt: setting?.created_at || new Date().toISOString()
+  };
+}
+
+async function writeKuroD1GameSettings(env, gameId, features, updatedAt, createdAt) {
+  const onlineDb = env?.KURO_GAME_ONLINE_DB;
+  const gameDb = env?.KURO_GAME_DATA_DB;
+  const storeDb = env?.KURO_STORE_DB;
+  if (!onlineDb || !gameDb || !storeDb) throw new Error("Cloudflare D1 settings databases are unavailable.");
+  const sql = `INSERT INTO game_online_settings (game_id,features,created_at,updated_at)
+    VALUES (?,?,?,?)
+    ON CONFLICT(game_id) DO UPDATE SET features=excluded.features,updated_at=excluded.updated_at`;
+  const values = [gameId, JSON.stringify(features), createdAt, updatedAt];
+
+  // GAME ONLINE is authoritative. The two other databases are kept as mirrors
+  // because legacy readers and store/catalog integrations still consume them.
+  await onlineDb.prepare(sql).bind(...values).run();
+  const mirrors = await Promise.allSettled([
+    gameDb.prepare(sql).bind(...values).run(),
+    storeDb.prepare(sql).bind(...values).run()
+  ]);
+  return {
+    replicaSyncPending: mirrors.some((result) => result.status === "rejected"),
+    replicaErrors: mirrors.filter((result) => result.status === "rejected")
+      .map((result) => String(result.reason?.message || "D1 replica write failed").slice(0, 180))
+  };
+}
+
+export async function handleKuroD1GameSettings(request, env) {
+  const url = new URL(request.url);
+  if (request.method === "OPTIONS") return new Response(null, { status: 204 });
+  if (request.method === "GET") {
+    const gameId = url.searchParams.get("gameId") || "";
+    if (!UUID_RE.test(gameId)) return json({ error: "ゲームIDが正しくありません。" }, 400);
+    try {
+      const state = await readKuroD1GameSettings(env, gameId);
+      if (!state.game || state.game.status !== "published") return json({ error: "game_not_published" }, 404);
+      return json({
+        features: state.features,
+        updatedAt: state.updatedAt,
+        source: "cloudflare-d1"
+      });
+    } catch (error) {
+      console.error("KURO D1 public game settings read failed", error?.message || error);
+      return json({ error: "game_settings_unavailable" }, 503);
+    }
+  }
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+
+  let body;
+  try {
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > 16000) return json({ error: "設定データが大きすぎます。" }, 413);
+    body = raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return json({ error: "リクエスト形式が正しくありません。" }, 400);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "リクエスト形式が正しくありません。" }, 400);
+
+  try {
+    const auth = await authorizeStudio(request, env);
+    if (auth.response) return auth.response;
+    const gameId = String(body.gameId || "");
+    if (!UUID_RE.test(gameId)) return json({ error: "ゲームIDが正しくありません。" }, 400);
+    const state = await readKuroD1GameSettings(env, gameId);
+    if (!state.game) return json({ error: "ゲームが見つかりません。" }, 404);
+    if (state.game.owner_id !== auth.userId) return json({ error: "この作品を変更する権限がありません。" }, 403);
+
+    const action = String(body.action || "");
+    if (action === "settings_get") {
+      return json({
+        game: { id: state.game.id, title: state.game.title, slug: state.game.slug, status: state.game.status },
+        features: state.features,
+        updatedAt: state.updatedAt,
+        source: "cloudflare-d1"
+      });
+    }
+
+    if (action === "leaderboard_modes") {
+      if (state.game.status !== "published") return json({ error: "このゲームは現在公開されていません。" }, 404);
+      if (state.features.ranking !== true) return json({ error: "ランキング機能が有効になっていません。" }, 403);
+      const result = await readKuroD1LeaderboardModes(env.KURO_GAME_DATA_DB, gameId, state.features);
+      return json(result);
+    }
+
+    let nextFeatures = { ...state.features };
+    let updatedAt = new Date().toISOString();
+    let changed = false;
+
+    if (action === "settings_update") {
+      const incoming = body.features && typeof body.features === "object" && !Array.isArray(body.features)
+        ? body.features : {};
+      for (const key of ["ranking", "cloudSave", "multiplayer", "rankingShowcase"]) {
+        if (typeof incoming[key] !== "boolean") continue;
+        if (key === "rankingShowcase" && incoming[key] === true) {
+          if (state.game.status !== "published") {
+            return json({ error: "ゲームを公開してからランキング欄への掲載を選択してください。" }, 400);
+          }
+          if (nextFeatures.ranking !== true) {
+            return json({ error: "先にランキング機能を有効にしてください。" }, 400);
+          }
+        }
+        nextFeatures[key] = incoming[key];
+        changed = true;
+      }
+      if (incoming.ranking === false && nextFeatures.rankingShowcase === true) {
+        nextFeatures.rankingShowcase = false;
+        changed = true;
+      }
+      if (!changed) return json({ error: "変更する機能を指定してください。" }, 400);
+    } else if (action === "ranking_showcase_config_update") {
+      if (state.game.status !== "published") return json({ error: "ゲームを公開してから設定してください。" }, 404);
+      if (state.features.ranking !== true) return json({ error: "ランキング機能が有効になっていません。" }, 403);
+      nextFeatures.rankingShowcaseConfig = sanitizeKuroRankingShowcaseConfig(body.config);
+      changed = true;
+    } else {
+      return json({ error: "オンライン設定の操作が正しくありません。" }, 400);
+    }
+
+    const sync = await writeKuroD1GameSettings(
+      env, gameId, nextFeatures, updatedAt, state.createdAt || updatedAt
+    );
+    return json({
+      ok: true,
+      features: nextFeatures,
+      showcaseConfig: action === "ranking_showcase_config_update" ? nextFeatures.rankingShowcaseConfig : undefined,
+      updatedAt,
+      source: "cloudflare-d1",
+      replicaSyncPending: sync.replicaSyncPending,
+      replicaErrors: sync.replicaErrors
+    });
+  } catch (error) {
+    console.error("KURO D1 game settings endpoint failed", error?.message || error);
+    return json({ error: "オンライン設定を保存できませんでした。" }, 503);
+  }
+}
