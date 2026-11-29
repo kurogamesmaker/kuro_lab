@@ -359,18 +359,21 @@ async function commitWerewolfState(db, room, privateState, data, userId, actionI
     ).bind(room.id, userId, actionId, now),
     db.prepare(
       "UPDATE game_online_rooms SET game_data=?,game_data_updated_at=?,status=? " +
-      "WHERE id=? AND game_id=? AND game_data_updated_at IS ? " +
-      "AND EXISTS(SELECT 1 FROM werewolf_action_receipts WHERE room_id=? AND user_id=? AND action_id=? AND created_at=?)"
+      "WHERE id=? AND game_id=? AND game_data_updated_at IS ? AND changes()=1 " +
+      "AND EXISTS(SELECT 1 FROM werewolf_action_receipts WHERE room_id=? AND user_id=? AND action_id=?)"
     ).bind(JSON.stringify(data), now, data.status === "disbanded" ? "closed" :
       (data.status === "gameover" ? "waiting" : (data.status === "playing" ? "playing" : "waiting")),
-      room.id, WEREWOLF_GAME_ID, expectedUpdatedAt, room.id, userId, actionId, now)
+      room.id, WEREWOLF_GAME_ID, expectedUpdatedAt, room.id, userId, actionId)
   ];
   if (removePrivate) {
-    statements.push(db.prepare("DELETE FROM werewolf_private_sessions WHERE room_id=?").bind(room.id));
+    statements.push(
+      db.prepare("DELETE FROM werewolf_private_sessions WHERE room_id=? AND changes()=1").bind(room.id)
+    );
   } else if (privateState) {
     statements.push(db.prepare(
       "INSERT INTO werewolf_private_sessions(room_id,game_id,room_code,private_state,created_at,updated_at) " +
-      "VALUES(?,?,?,?,?,?) ON CONFLICT(room_id) DO UPDATE SET game_id=excluded.game_id," +
+      "SELECT ?,?,?,?,?,? WHERE changes()=1 " +
+      "ON CONFLICT(room_id) DO UPDATE SET game_id=excluded.game_id," +
       "room_code=excluded.room_code,private_state=excluded.private_state,updated_at=excluded.updated_at"
     ).bind(room.id, WEREWOLF_GAME_ID, room.room_code, JSON.stringify(privateState), now, now));
   }
