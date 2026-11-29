@@ -3272,6 +3272,25 @@ async function cleanupExpiredReadDmMessages(env) {
   return (results || []).reduce((sum, result) => sum + (Number(result?.meta?.changes) || 0), 0);
 }
 
+
+async function cleanupExpiredAdminTelemetry(env) {
+  const db = env?.KURO_ADMIN_DB;
+  if (!db) throw new Error("KURO_ADMIN_DB is not configured for scheduled retention cleanup.");
+  const now = Date.now();
+  const usageCutoff = new Date(now - 90 * 86400000).toISOString();
+  const auditCutoff = new Date(now - 365 * 86400000).toISOString();
+  const results = await db.batch([
+    db.prepare("DELETE FROM usage_events WHERE created_at < ?").bind(usageCutoff),
+    db.prepare("DELETE FROM admin_audit_logs WHERE created_at < ?").bind(auditCutoff)
+  ]);
+  return {
+    usageEventsDeleted: Number(results?.[0]?.meta?.changes) || 0,
+    auditLogsDeleted: Number(results?.[1]?.meta?.changes) || 0,
+    usageCutoff,
+    auditCutoff
+  };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -3898,13 +3917,17 @@ export default {
   async scheduled(controller, env, ctx) {
     ctx.waitUntil((async () => {
       try {
-        const deleted = await cleanupExpiredReadDmMessages(env);
-        console.log("KURO D1 read-DM cleanup completed", {
+        const [deletedReadDmRows, telemetryRetention] = await Promise.all([
+          cleanupExpiredReadDmMessages(env),
+          cleanupExpiredAdminTelemetry(env)
+        ]);
+        console.log("KURO D1 scheduled cleanup completed", {
           scheduledTime: controller?.scheduledTime || null,
-          deletedRows: deleted
+          deletedReadDmRows,
+          telemetryRetention
         });
       } catch (error) {
-        console.error("KURO D1 read-DM cleanup failed", error?.message || error);
+        console.error("KURO D1 scheduled cleanup failed", error?.message || error);
         throw error;
       }
     })());
