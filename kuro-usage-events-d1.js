@@ -145,6 +145,7 @@ export async function handleKuroD1UsageEvents(request, env) {
     if (verifiedUserId) {
       const latestActivity = [...events].reverse().find(event => ACTIVITY_EVENTS.has(event.event_name));
       if (latestActivity) {
+        const activitySource = latestActivity.page_key === "sns" ? "sns" : "portal";
         statements.push(db.prepare(`
           INSERT INTO user_last_activity (
             user_id,last_activity_at,last_page_key,activity_source,updated_at
@@ -155,7 +156,7 @@ export async function handleKuroD1UsageEvents(request, env) {
             activity_source = excluded.activity_source,
             updated_at = excluded.updated_at
           WHERE excluded.last_activity_at >= user_last_activity.last_activity_at
-        `).bind(verifiedUserId,now,latestActivity.page_key,"portal",now));
+        `).bind(verifiedUserId,now,latestActivity.page_key,activitySource,now));
       }
     }
 
