@@ -7,6 +7,7 @@ on:
     paths-ignore:
       - "game-source/**"
       - "scripts/sync-published-games-to-github.mjs"
+      - "scripts/sync-studio-projects-to-github.mjs"
       - ".github/workflows/sync-published-games-source.yml"
   workflow_dispatch:
 
