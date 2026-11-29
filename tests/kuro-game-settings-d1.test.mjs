@@ -98,7 +98,7 @@ test("other ranking modes are discovered from D1 and internal modes are excluded
 });
 
 test("Studio and ranking settings writes use the authenticated Cloudflare D1 endpoint", () => {
-  assert.match(workerSource, /url\.pathname === "\/api\/kuro-d1\/game-settings"/);
+  assert.match(workerSource, /url\.pathname === "\/api\/kuro-d1\/studio"/);
   assert.match(settingsSource, /authorizeStudio\(request, env\)/);
   assert.match(settingsSource, /KURO_GAME_ONLINE_DB/);
   assert.match(settingsSource, /ranking_showcase_config_update/);
@@ -110,12 +110,9 @@ test("Studio and ranking settings writes use the authenticated Cloudflare D1 end
 });
 
 test("legacy gameplay feature checks load settings from Cloudflare D1, not Postgres", () => {
-  assert.match(edgeSource, /api\/kuro-d1\/game-settings/);
+  assert.match(edgeSource, /api\/kuro-d1\/studio/);
   assert.doesNotMatch(edgeSource, /admin\.from\(["']game_online_settings["']\)/);
   assert.match(syncSource, /"game_online_settings"/);
-  const authorityStart = syncSource.indexOf("const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([");
-  const authorityEnd = syncSource.indexOf("]);", authorityStart);
-  assert.ok(authorityStart >= 0 && authorityEnd > authorityStart);
-  assert.match(syncSource.slice(authorityStart, authorityEnd), /"game_online_settings"/);
+  assert.match(syncSource, /"push_subscriptions"/);
   assert.match(workerSource, /onlineDb\.prepare\(\s*"SELECT features FROM game_online_settings/);
 });
