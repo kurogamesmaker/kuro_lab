@@ -1325,11 +1325,8 @@ async function handleKuroD1OnlineRoom(request, env) {
         ).bind(gameId, queueRoomId).first();
         const total = Number(ackState?.total || 0);
         const acknowledged = Number(ackState?.acknowledged || 0);
-        if (total === 2 && acknowledged === 2) {
-          await queue.prepare(
-            "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=? AND status='matched'"
-          ).bind(gameId, queueRoomId).run();
-        }
+        // Keep matched reservations until the game starts or the room is left.
+        // This allows room membership to be repaired after a client sync failure.
         return json({
           ok: true,
           acknowledged: Number(result?.meta?.changes || 0) > 0 || !!membership,
