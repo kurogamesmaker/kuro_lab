@@ -1875,7 +1875,7 @@ async function handleKuroD1OnlineRoom(request, env) {
     }
 
     if (action === "room_create") {
-      const maxAllowed = gameId === sevensGameId ? 4 : 35;
+      const maxAllowed = gameId === sevensGameId ? 4 : (gameId === daifugoGameId ? 2 : 35);
       const maxPlayers = Math.max(2, Math.min(maxAllowed, Math.floor(Number(body.maxPlayers) || 4)));
       const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
       const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
@@ -1894,12 +1894,19 @@ async function handleKuroD1OnlineRoom(request, env) {
               "INSERT INTO game_online_room_members(room_id,user_id,joined_at,last_seen_at) VALUES(?,?,?,?)"
             ).bind(id, userId, now, now)
           ]);
-          const created = await onlineDb.prepare(
+          let created = await onlineDb.prepare(
             "SELECT id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data " +
             "FROM game_online_rooms WHERE id=? LIMIT 1"
           ).bind(id).first();
+          if (gameId === werewolfGameId) {
+            await initializeKuroD1WerewolfRoom(onlineDb, id, userId);
+            created = await onlineDb.prepare(
+              "SELECT id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data " +
+              "FROM game_online_rooms WHERE id=? LIMIT 1"
+            ).bind(id).first();
+          }
           return json({
-            room: { ...created, game_data: null },
+            room: { ...created, game_data: parseKuroD1OnlineJson(created?.game_data, null) },
             members: await getKuroD1OnlineRoomMembers(onlineDb, id, true),
             source: "cloudflare-d1"
           });
@@ -1947,10 +1954,23 @@ async function handleKuroD1OnlineRoom(request, env) {
         "SELECT 1 AS joined FROM game_online_room_members WHERE room_id=? AND user_id=? LIMIT 1"
       ).bind(room.id, userId).first();
       if (!joined) return json({ error: "room_full" }, 409);
-      const updatedRoom = await onlineDb.prepare(
+      let updatedRoom = await onlineDb.prepare(
         "SELECT id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data " +
         "FROM game_online_rooms WHERE id=? LIMIT 1"
       ).bind(room.id).first();
+      if (gameId === werewolfGameId) {
+        try {
+          await joinKuroD1WerewolfRoom(onlineDb, room.id, userId);
+        } catch (error) {
+          await removeKuroD1OnlineRoomMember(onlineDb, room.id, userId);
+          if (error instanceof WerewolfD1Error) return json({ error: error.code }, error.status);
+          throw error;
+        }
+        updatedRoom = await onlineDb.prepare(
+          "SELECT id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data " +
+          "FROM game_online_rooms WHERE id=? LIMIT 1"
+        ).bind(room.id).first();
+      }
       return json({
         room: { ...updatedRoom, game_data: parseKuroD1OnlineJson(updatedRoom?.game_data, null) },
         members: await getKuroD1OnlineRoomMembers(onlineDb, room.id),
@@ -1986,6 +2006,9 @@ async function handleKuroD1OnlineRoom(request, env) {
       await onlineDb.prepare(
         "DELETE FROM game_online_matchmaking WHERE game_id=? AND room_id=?"
       ).bind(gameId, roomId).run();
+      if (gameId === werewolfGameId) {
+        await onlineDb.prepare("DELETE FROM werewolf_private_sessions WHERE room_id=?").bind(roomId).run();
+      }
       return json({ ok: true, disbanded: true, source: "cloudflare-d1" });
     }
 
@@ -1997,6 +2020,15 @@ async function handleKuroD1OnlineRoom(request, env) {
       if (!member) return json({ error: "room_membership_required" }, 403);
 
       if (action === "room_state_get") {
+        if (gameId === werewolfGameId) {
+          try {
+            const result = await readKuroD1WerewolfState(onlineDb, roomId, userId);
+            return json({ ...result, source: "cloudflare-d1" });
+          } catch (error) {
+            if (error instanceof WerewolfD1Error) return json({ error: error.code }, error.status);
+            throw error;
+          }
+        }
         const state = await onlineDb.prepare(
           "SELECT game_data,game_data_updated_at,status FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
         ).bind(roomId, gameId).first();
@@ -2009,6 +2041,7 @@ async function handleKuroD1OnlineRoom(request, env) {
       }
 
       if (action === "room_state_update") {
+        if (gameId === werewolfGameId) return json({ error: "server_authoritative_game_state" }, 403);
         if (!body.state || typeof body.state !== "object" || Array.isArray(body.state)) {
           return json({ error: "invalid_game_state" }, 400);
         }
@@ -2065,6 +2098,9 @@ async function handleKuroD1OnlineRoom(request, env) {
         for (const staleMember of (Array.isArray(stale?.results) ? stale.results : [])) {
           await removeKuroD1OnlineRoomMember(onlineDb, roomId, String(staleMember.user_id));
         }
+        if (gameId === werewolfGameId && Array.isArray(stale?.results) && stale.results.length) {
+          await syncKuroD1WerewolfRoomMembers(onlineDb, roomId);
+        }
 
         const currentRoom = await onlineDb.prepare(
           "SELECT id,host_user_id,status FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
@@ -2120,6 +2156,7 @@ async function handleKuroD1OnlineRoom(request, env) {
           }
         }
         const left = await removeKuroD1OnlineRoomMember(onlineDb, roomId, userId);
+        if (gameId === werewolfGameId && left) await syncKuroD1WerewolfRoomMembers(onlineDb, roomId);
         return json({ ok: true, left, source: "cloudflare-d1" });
       }
     }
