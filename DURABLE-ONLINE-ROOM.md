@@ -137,3 +137,8 @@ The manual GitHub Actions deploy workflow is gated by repository variable `DEPLO
 - `kuro-delete-read-chat-messages-daily` runs every 15 minutes and deletes a DM if it has any read-receipt row older than one day. During this audit, `chat_message_reads` contained zero rows, so this job had no eligible messages to delete. This rule is separate from the new operational-log cleanup and should be reviewed independently before changing its behavior.
 - Group chat messages are not included in either of those chat-retention jobs and currently have no automatic time-based cleanup.
 - KUROSNS posts and replies are not time-pruned.
+
+
+## Seven game-state authority update — 2026-11-29
+
+Seven's matchmaking rooms, room membership, private hands, Ready/Start votes and turn actions now use GAME ONLINE D1 through the authenticated KURO Worker. The old PostgreSQL session/vote tables remain for compatibility and historical outbox bookkeeping, but their outbox events are no longer replayed over D1. Completed placement rows still pass through the Supabase `game_sevens_results` INSERT triggers to preserve verified win/loss and KC reward side effects.

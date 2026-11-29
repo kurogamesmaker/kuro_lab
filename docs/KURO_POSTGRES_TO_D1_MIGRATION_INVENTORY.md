@@ -199,3 +199,11 @@ The verified chat outbox protection and successful `kuro-data-sync` deployment w
 - 旧Supabaseクエリと同じ `mode='online' AND wins>0`・勝利数降順・更新時刻昇順・最大100件の条件を専用Worker投影に実装した。
 - 本番の読み取り専用比較では、SupabaseとD1の上位3件（勝利数5、1、1）とプロフィール名・順序が一致した。
 - D1読み取りが失敗した場合のSupabase互換フォールバックを残した。書き込み元・対局状態・Ready/Start・勝敗判定は今回変更していない。
+
+
+### 七並べの対局状態・カード操作D1移行チェックポイント — 2026-11-29
+
+- GAME ONLINE D1の `game_sevens_private_sessions` と `game_sevens_room_votes` を権威データへ切替。ルーム/参加者/イベントもD1に直接書き込み、D1 outbox replayの対象外にした。
+- 七並べのマッチング成立後のD1ルーム生成、Ready/Start、対局開始、手札分離、カード・パス判定、4回目のパス失格、順位・レーティング差分、退出者の失格処理をCloudflare Workerへ移行。
+- 結果の勝敗・KC報酬トリガーはSupabase `game_sevens_results` への冪等INSERTで維持。認証・公開状態・利用停止・multiplayer権限はWorker側でも検証する。
+- これは七並べのオンライン対局処理の切替であり、他の専用ゲームの状態処理は対象外。Supabase Authと結果トリガーは継続利用する。

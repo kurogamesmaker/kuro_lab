@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import {
   applySevensAction,
   applySevensDeparture,
@@ -130,6 +131,14 @@ test("leaving player is marked as bust and their hand is exposed on the board", 
   assert.equal(result.delta.action, "leave");
 });
 
+test("when the active player leaves, the next turn follows the original circular player order", () => {
+  const state = emptySession(4);
+  state.public.currentUserId = users[1].userId;
+  const result = applySevensDeparture(state, users[1].userId, 2);
+  assert.equal(result.state.public.currentUserId, users[2].userId);
+  assert.equal(result.state.public.players[1].status, "bust");
+});
+
 test("finished result set maps the first place to 24 and second place to -24 in a two-player game", () => {
   const state = emptySession(2);
   state.hands[users[0].userId] = [{ s: 0, r: 6 }];
@@ -138,4 +147,31 @@ test("finished result set maps the first place to 24 and second place to -24 in 
   state.public.bustUserIds = [users[1].userId];
   const result = applySevensAction(state, users[0].userId, "play", 0, 6, 2);
   assert.deepEqual(result.completedResults.map(x => x.ratingDelta), [24, -24]);
+});
+
+test("Worker and Edge Function route Seven gameplay through D1 and keep PostgreSQL only as result-trigger sink", () => {
+  const worker = fs.readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+  const edge = fs.readFileSync(new URL("../supabase/functions/kurogames-online/index.ts", import.meta.url), "utf8");
+  const sync = fs.readFileSync(new URL("../kuro-data-sync.js", import.meta.url), "utf8");
+
+  assert.match(worker, /runKuroD1SevensGameAction\(onlineDb, userId, action, body\)/);
+  assert.match(worker, /ensureKuroD1SevensMatchRoom\(queue, queueRoomId, playerIds, queueNow\)/);
+  assert.match(worker, /const isSevensGameAction/);
+  assert.match(edge, /requestSevensD1Action\(req, game.id, action/);
+  assert.match(edge, /upsert\(rows, \{ onConflict: "room_id,user_id", ignoreDuplicates: true \}\)/);
+  assert.match(sync, /"game_sevens_private_sessions", "game_sevens_room_votes"/);
+
+  const gameStart = edge.indexOf('if (action === "sevens_game_start"');
+  const gameEnd = edge.indexOf('if (action === "sevens_leaderboard")', gameStart);
+  assert.ok(gameStart >= 0 && gameEnd > gameStart);
+  const gameRoute = edge.slice(gameStart, gameEnd);
+  assert.match(gameRoute, /requestSevensD1Action/);
+  assert.doesNotMatch(gameRoute, /admin\.rpc\("kuro_sevens_game_(?:start|sync|state|action)"/);
+
+  const roomStart = edge.indexOf('if (action === "room_list"');
+  const roomEnd = edge.indexOf('if (action === "room_list")', roomStart + 10);
+  assert.ok(roomStart >= 0 && roomEnd > roomStart);
+  const roomRoute = edge.slice(roomStart, roomEnd);
+  assert.match(roomRoute, /game\.id === SEVENS_GAME_ID/);
+  assert.match(roomRoute, /requestSevensD1Action/);
 });

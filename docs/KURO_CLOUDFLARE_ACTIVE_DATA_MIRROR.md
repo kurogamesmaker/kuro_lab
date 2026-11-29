@@ -143,3 +143,12 @@ Read-only checkpoint on 2026-11-29: GAME ONLINE D1 had 9 game settings, 24 profi
 - Its dedicated projection preserves the legacy filter and order: `mode='online'`, `wins > 0`, wins descending, then `updated_at` ascending, capped at 100 rows. Display names prefer `display_name` over `username`.
 - The Edge Function retains the original Supabase query as a temporary fallback for D1 endpoint/network errors. This is a read-path migration only; Seven's ready/start votes, game state/actions, result writes, and leaderboard writes remain on their existing paths.
 - A read-only production comparison returned the same three positive-win rows and player names from Supabase PostgreSQL and GAME DATA D1 at the checkpoint.
+
+
+### Seven online game-state cutover — 2026-11-29
+
+- Seven's GAME ONLINE D1 tables `game_sevens_private_sessions` and `game_sevens_room_votes` are now authoritative; legacy Postgres outbox replays are acknowledged without overwriting D1 state.
+- Worker routes Seven room lifecycle, matchmaking-room materialization, Ready/Start votes, private-hand snapshots, turn state, card validation, passes, disconnect handling, and result placement/rating calculation to D1.
+- The Edge Function writes the completed placement rows idempotently to Supabase `game_sevens_results` only, preserving the existing INSERT triggers that create verified reward and win/loss aggregate events. The result rows and aggregates then mirror to D1.
+- D1 keeps the full hand map private to the Worker; each state response contains only the requesting player's hand and public card counts for other players.
+- Pre-cutover read-only checks showed no active Seven rooms, sessions or votes in either database.

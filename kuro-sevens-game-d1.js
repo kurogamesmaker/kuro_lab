@@ -302,8 +302,15 @@ export function applySevensDeparture(sessionState, departedUserId, nextVersion) 
   publicState.msg = "対戦相手が退出しました。残りの手札は場に置かれます。";
 
   if (publicState.currentUserId === departedUserId) {
-    const nextPlayer = publicState.players.find((candidate) => candidate.status === "playing");
-    publicState.currentUserId = nextPlayer ? nextPlayer.userId : null;
+    let nextUserId = null;
+    for (let step = 1; step <= publicState.players.length; step++) {
+      const candidate = publicState.players[(playerIndex + step) % publicState.players.length];
+      if (candidate.status === "playing") {
+        nextUserId = candidate.userId;
+        break;
+      }
+    }
+    publicState.currentUserId = nextUserId;
   }
   const finished = finishIfComplete(publicState);
   const delta = {

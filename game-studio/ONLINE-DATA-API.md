@@ -1377,13 +1377,13 @@ window.KURO_GAMES_SET_ACTIVITY("playing", "solo");
 - 相手のHeartbeatは直近25秒以内、待機行の期限は45秒。
 - 成立した2〜4人の予約はD1に保存し、既存のSupabaseルームと参加者行を作成する。成立後の遅れて届くstatus/ACKも同じroomIdに結び付ける。
 - 全参加者のACKがそろうまで予約を残し、全員ACK後に予約行を削除する。
-- 待機中のキャンセル・退出時は該当ルームの予約全体を解除する。対局開始後のゲーム状態、Ready/Start投票、勝敗処理は既存のSupabase RPCを継続利用する。
+- 待機中のキャンセル・退出時は該当ルームの予約全体を解除する。2026-11-29の切替以降、七並べのルーム、Ready/Start投票、手札・対局状態・カード判定はGAME ONLINE D1を使用する。
 
 ### 18.4 移行範囲と未移行項目
 
 - 移行済みは大富豪・UNON・七並べの**待機キュー、グループ化、成立予約、予約ACK**。
 - Supabase Authは本人確認に継続利用する。
-- ルーム本体、参加者情報、ゲーム進行状態、Ready/Start投票、カード操作、勝敗判定はSupabaseを継続利用する。ゲーム本体のデータベースまでD1へ移行したものではない。
+- 一般ゲームと未移行の専用ゲームではSupabase側のルーム・ゲーム処理を継続する。七並べのルーム、参加者、Ready/Start、手札・対局状態・カード操作はGAME ONLINE D1を権威データとして扱う。
 - D1とSupabaseをまたぐ処理は予約IDで冪等化し、一時失敗時は同じ予約IDで再試行する。
 - 人狼など他の専用ゲームのマッチングは今回の移行対象外。
 
@@ -1428,3 +1428,15 @@ Workerが `{ useLegacy: true }` を返した場合のみ、SDKは従来の `kuro
 - 表示名は `display_name`、未設定時は `username`、どちらもない場合は「プレイヤー」を使う。ユーザーID・勝利数以外の非公開情報は返さない。
 - D1読み取りが一時的に失敗した場合は、既存Supabase読み取りへフォールバックする。
 - GAME DATAのミラー同期には短い遅延がある。対局カード操作、Ready/Start、勝敗確定、勝利数の書き込み処理自体はまだSupabase側であり、この変更はランキング読み取りのみの移行である。
+
+
+## 22. 七並べの対局処理をCloudflare D1へ移行 — 2026-11-29
+
+- 対象: 七並べ `4ccccb72-d5db-4098-a7d4-1c28a0755e7b`。
+- ルーム作成・参加・一覧・退出・Heartbeat・room_poll、Ready/Start投票、対局開始、手札の個人別取得、カード操作、手番・合法手判定をGAME ONLINE D1のWorkerで処理する。
+- WorkerはSupabase Authでアクセストークンを検証し、ADMIN D1の利用停止状態、GAME DATA D1の公開状態、GAME ONLINE D1のmultiplayer設定、本人のルーム参加状態を確認する。
+- 手札全体はD1の `game_sevens_private_sessions` に保存する。応答には本人の手札だけを含め、他プレイヤーには公開状態とカード枚数だけを返す。
+- 対局操作はセッションversionによる楽観ロックを行い、操作IDの最近32件を保持してリトライを重複適用しない。サーバー側で手番、所持カード、隣接条件、パス可能条件、4回目のパス失格、順位を検証する。
+- 勝敗確定後の順位・rating_deltaのみ、既存トリガー互換のためSupabase `game_sevens_results` に冪等登録する。既存INSERTトリガーが勝利数・敗北数・検証済みKC報酬イベントを更新し、同期Workerが結果・集計をD1へ反映する。
+- `game_sevens_private_sessions` と `game_sevens_room_votes` は `D1_ALWAYS_AUTHORITATIVE_TABLES` に追加し、古いPostgreSQL outboxイベントでD1の新しい状態を上書きしない。
+- 切替前の本番確認では、七並べの稼働ルーム、手札セッション、投票はSupabase/D1とも0件だったため、進行中の対局データ移行は発生していない。
