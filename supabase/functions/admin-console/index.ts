@@ -125,6 +125,20 @@ async function callD1AdminActivity(req: Request, payload: Record<string, unknown
   return result;
 }
 
+async function writeD1AdminAudit(req: Request, payload: Record<string, unknown>) {
+  try {
+    const result = await callD1AdminActivity(req, {
+      action: "audit",
+      auditAction: payload.action,
+      targetUserId: payload.target_user_id ?? null,
+      metadata: payload.metadata ?? {}
+    });
+    return { error: result?.ok === true ? null : new Error("Cloudflare D1監査ログを保存できませんでした。") };
+  } catch (error) {
+    return { error };
+  }
+}
+
 function kuroSecretDate(value: unknown): string | null | undefined {
   if (value === null || value === undefined || value === "") return null;
   const parsed = new Date(String(value));
@@ -246,7 +260,7 @@ Deno.serve(async (req: Request) => {
         const metadata = action === "adjust_level_xp" || action === "adjust_coin_balance"
           ? { amount: body.amount, reason: body.reason, result: result.result }
           : { request: body, result };
-        const { error: auditError } = await admin.from("admin_audit_logs").insert({
+        const { error: auditError } = await writeD1AdminAudit(req, {
           actor_user_id: caller.id,
           ...(targetUserId ? { target_user_id: targetUserId } : {}),
           action: auditAction,
@@ -324,7 +338,7 @@ Deno.serve(async (req: Request) => {
         }
         saved = data;
       }
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: itemId ? "kuro_store.item_update" : "kuro_store.item_create",
         metadata: saved
@@ -343,7 +357,7 @@ Deno.serve(async (req: Request) => {
         .eq("id", itemId).select("id,item_key,name,is_active").maybeSingle();
       if (error) throw error;
       if (!data) return reply({ error: "商品が見つかりません。" }, 404, origin);
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: "kuro_store.item_deactivate",
         metadata: data
@@ -401,7 +415,7 @@ Deno.serve(async (req: Request) => {
         updated_at: new Date().toISOString(), updated_by: caller.id
       }, { onConflict: "singleton" }).select("enabled,default_win_xp,updated_at").single();
       if (error) throw error;
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id, action: "kurogames_level.settings",
         metadata: data
       });
@@ -424,7 +438,7 @@ Deno.serve(async (req: Request) => {
         updated_at: new Date().toISOString(), updated_by: caller.id
       }, { onConflict: "game_id" }).select("game_id,xp_per_win,enabled,updated_at").single();
       if (error) throw error;
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id, action: "kurogames_level.game_reward",
         metadata: data
       });
@@ -460,7 +474,7 @@ Deno.serve(async (req: Request) => {
       if (deleteError) throw deleteError;
       const { data: recalculated, error: recalculateError } = await admin.rpc("kuro_level_recalculate_all");
       if (recalculateError) throw recalculateError;
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id, action: "kurogames_level.thresholds",
         metadata: { count: thresholds.length, last_level: thresholds.length, recalculated }
       });
@@ -500,7 +514,7 @@ Deno.serve(async (req: Request) => {
         p_actor_user_id: caller.id
       });
       if (saveError) throw saveError;
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: "kurogames_level.coin_rewards",
         metadata: { count: Number(savedCount) || 0, rewards }
@@ -530,7 +544,7 @@ Deno.serve(async (req: Request) => {
         throw error;
       }
       const result = Array.isArray(data) ? data[0] : data;
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id, target_user_id: userId,
         action: "kurogames_level.manual_adjustment",
         metadata: { amount, reason, result }
@@ -652,7 +666,7 @@ Deno.serve(async (req: Request) => {
         updated_at: new Date().toISOString()
       }, { onConflict: "game_id,mode,required_cpu_difficulty" });
       if (error) throw error;
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: "kuro_coin_reward_update",
         metadata: {
@@ -779,7 +793,7 @@ Deno.serve(async (req: Request) => {
         }
         throw error;
       }
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: "kuro_coin_balance_adjust",
         target_user_id: userId,
@@ -1194,13 +1208,8 @@ Deno.serve(async (req: Request) => {
 
     if (action === "list_audit") {
       const limit = Math.max(1, Math.min(300, Number(body.limit) || 100));
-      const { data, error } = await admin
-        .from("admin_audit_logs")
-        .select("id,actor_user_id,action,target_user_id,metadata,created_at")
-        .order("created_at", { ascending: false })
-        .limit(limit);
-      if (error) throw error;
-      return reply({ logs: data || [] }, 200, origin);
+      const result = await callD1AdminActivity(req, { action: "audit-list", limit });
+      return reply({ logs: Array.isArray(result.logs) ? result.logs : [], source: "cloudflare-d1" }, 200, origin);
     }
 
     if (action === "list_admin_messages") {
@@ -1277,7 +1286,7 @@ Deno.serve(async (req: Request) => {
         if (portalAnnouncementId) await admin.from("portal_announcements").delete().eq("id", portalAnnouncementId);
         throw error;
       }
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: "admin_message.send",
         target_user_id: recipientId,
@@ -1301,7 +1310,7 @@ Deno.serve(async (req: Request) => {
           .eq("id", data.portal_announcement_id);
         if (portalError) throw portalError;
       }
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: "admin_message.unpublish",
         metadata: { message_id: data.id, title: data.title }
@@ -1363,7 +1372,7 @@ Deno.serve(async (req: Request) => {
         if (error) throw error;
         saved = data;
       }
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: id ? "announcement.update" : "announcement.create",
         metadata: { announcement_id: saved.id, title: saved.title, published: saved.published }
@@ -1380,7 +1389,7 @@ Deno.serve(async (req: Request) => {
         .eq("id", id).select("id,title").maybeSingle();
       if (error) throw error;
       if (!data) return reply({ error: "Announcement not found" }, 404, origin);
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: "announcement.unpublish",
         metadata: { announcement_id: data.id, title: data.title }
@@ -1481,7 +1490,7 @@ Deno.serve(async (req: Request) => {
         if (error) throw error;
         saved = data;
       }
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: id ? "kurogames.home_banner.update" : "kurogames.home_banner.create",
         metadata: saved
@@ -1499,7 +1508,7 @@ Deno.serve(async (req: Request) => {
         .delete().eq("id", id).select("id,name").maybeSingle();
       if (error) throw error;
       if (!data) return reply({ error: "バナーが見つかりません。" }, 404, origin);
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: "kurogames.home_banner.delete",
         metadata: data
@@ -1581,7 +1590,7 @@ Deno.serve(async (req: Request) => {
         },{onConflict:"user_id"});
         if(controlError) throw controlError;
       }
-      const {error:auditError}=await admin.from("admin_audit_logs").insert({
+      const {error:auditError}=await writeD1AdminAudit(req, {
         actor_user_id:caller.id,action:approve?"pro.application.approve":"pro.application.reject",
         target_user_id:application.user_id,metadata:{application_id:applicationId,requested_plan:requestedPlan,granted_plan:approve?grantedPlan:null,expires_at:approve?(expiresAt?expiresAt.toISOString():null):null,reapply_allowed:approve?null:body.reapplyAllowed!==false}
       });
@@ -1620,7 +1629,7 @@ Deno.serve(async (req: Request) => {
         membership_expires_at:membershipExpiry?membershipExpiry.toISOString():null,created_by:caller.id
       }).select("id,invited_user_id,status,plan,expires_at,membership_expires_at,created_at").single();
       if(error) throw error;
-      const {error:auditError}=await admin.from("admin_audit_logs").insert({
+      const {error:auditError}=await writeD1AdminAudit(req, {
         actor_user_id:caller.id,action:"pro.invitation.create",target_user_id:targetUserId,
         metadata:{invitation_id:invite.id,invite_expires_at:invite.expires_at,membership_expires_at:invite.membership_expires_at}
       });
@@ -1640,7 +1649,7 @@ Deno.serve(async (req: Request) => {
       const {data,error}=await admin.from("pro_invitations").update({status:"revoked"}).eq("id",invitationId).eq("status","pending").select("id,invited_user_id").maybeSingle();
       if(error) throw error;
       if(!data) return reply({error:"招待が見つからないか、すでに処理済みです。"},409,origin);
-      const {error:auditError}=await admin.from("admin_audit_logs").insert({actor_user_id:caller.id,action:"pro.invitation.revoke",target_user_id:data.invited_user_id,metadata:{invitation_id:invitationId}});
+      const {error:auditError}=await writeD1AdminAudit(req, {actor_user_id:caller.id,action:"pro.invitation.revoke",target_user_id:data.invited_user_id,metadata:{invitation_id:invitationId}});
       if(auditError) throw auditError;
       return reply({ok:true},200,origin);
     }
@@ -1685,7 +1694,7 @@ Deno.serve(async (req: Request) => {
       } else return reply({error:"Invalid membership operation"},400,origin);
       const {data:updated,error:updateError}=await admin.from("pro_memberships").update(patch).eq("user_id",targetUserId).select("user_id,status,source,plan,expires_at,features,updated_at").single();
       if(updateError) throw updateError;
-      const {error:auditError}=await admin.from("admin_audit_logs").insert({actor_user_id:caller.id,action:"pro.membership."+operation,target_user_id:targetUserId,metadata:patch});
+      const {error:auditError}=await writeD1AdminAudit(req, {actor_user_id:caller.id,action:"pro.membership."+operation,target_user_id:targetUserId,metadata:patch});
       if(auditError) throw auditError;
       const message=operation==="suspend"?"KUROLABのプラン利用が一時停止されました。":operation==="revoke"?"KUROLABの有料プラン権限が解除され、普通プランに戻りました。":operation==="resume"?"KUROLABのプラン利用が再開されました。":operation==="set_plan"?"KUROLABのプランが"+(patch.plan==="standard"?"スタンダード":"Pro")+"に変更されました。":"KUROLABのプラン有効期限が更新されました。";
       const {error:notifyError}=await admin.from("admin_messages").insert({title:"KUROLABのプラン状態が更新されました",body:message,href:"https://kurolab.cc.cd/pro/",audience:"user",recipient_id:targetUserId,created_by:caller.id,published:true,service_scope:"lab"});
@@ -1702,7 +1711,7 @@ Deno.serve(async (req: Request) => {
       if(body.reapplyAfter && (!reapplyAfter||Number.isNaN(reapplyAfter.getTime()))) return reply({error:"Invalid reapply date"},400,origin);
       const {error}=await admin.from("pro_user_controls").upsert({user_id:targetUserId,reapply_allowed:allowed,reapply_after:reapplyAfter?reapplyAfter.toISOString():null,admin_note:note||null,updated_by:caller.id,updated_at:new Date().toISOString()},{onConflict:"user_id"});
       if(error) throw error;
-      const {error:auditError}=await admin.from("admin_audit_logs").insert({actor_user_id:caller.id,action:"pro.reapply_control",target_user_id:targetUserId,metadata:{reapply_allowed:allowed,reapply_after:reapplyAfter?reapplyAfter.toISOString():null}});
+      const {error:auditError}=await writeD1AdminAudit(req, {actor_user_id:caller.id,action:"pro.reapply_control",target_user_id:targetUserId,metadata:{reapply_allowed:allowed,reapply_after:reapplyAfter?reapplyAfter.toISOString():null}});
       if(auditError) throw auditError;
       return reply({ok:true},200,origin);
     }
@@ -1745,7 +1754,7 @@ Deno.serve(async (req: Request) => {
       }).eq("id", reportId).select("id,status").maybeSingle();
       if (error) throw error;
       if (!data) return reply({ error: "Report not found" }, 404, origin);
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id, action: "sns_report.update",
         target_user_id: null,
         metadata: { report_id: reportId, status }
@@ -1786,7 +1795,7 @@ Deno.serve(async (req: Request) => {
         .delete().eq("created_by", targetUserId);
       if (invitationError) throw invitationError;
 
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id, action: "account.delete", target_user_id: targetUserId,
         metadata: {
           email: targetData.user.email || "",
@@ -1817,7 +1826,7 @@ Deno.serve(async (req: Request) => {
       const previousEmail = targetData.user.email || "";
       const { data: updated, error: updateError } = await admin.auth.admin.updateUserById(targetUserId, { email });
       if (updateError) throw updateError;
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id, action: "account.email_update", target_user_id: targetUserId,
         metadata: { previous_email: previousEmail, new_email: email }
       });
@@ -1857,7 +1866,7 @@ Deno.serve(async (req: Request) => {
         }, { onConflict: "user_id" });
         if (membershipError) throw membershipError;
       }
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id, action: "account.plan_update", target_user_id: targetUserId,
         metadata: { previous_plan: previousPlan, new_plan: plan, manual_override: true }
       });
@@ -1979,7 +1988,7 @@ Deno.serve(async (req: Request) => {
       );
       if (updateError) throw updateError;
 
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: enabled ? "account.ban" : "account.unban",
         target_user_id: targetUserId,
@@ -2035,7 +2044,7 @@ Deno.serve(async (req: Request) => {
         .single();
       if (insertError) throw insertError;
 
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: "account.temporary_suspend",
         target_user_id: targetUserId,
@@ -2075,7 +2084,7 @@ Deno.serve(async (req: Request) => {
         .eq("id", suspensionId).is("revoked_at", null);
       if (updateError) throw updateError;
 
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: "account.temporary_unsuspend",
         target_user_id: suspension.user_id,
@@ -2157,7 +2166,7 @@ Deno.serve(async (req: Request) => {
         .update({ status: "answered", updated_at: new Date().toISOString() }).eq("id", appealId);
       if (updateError) throw updateError;
 
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: "account.suspension_appeal.reply",
         target_user_id: appeal.user_id,
@@ -2188,7 +2197,7 @@ Deno.serve(async (req: Request) => {
       const { error: updateError } = await admin.from("account_suspension_appeals")
         .update({ status, updated_at: new Date().toISOString() }).eq("id", appealId);
       if (updateError) throw updateError;
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: "account.suspension_appeal.status",
         metadata: { appeal_id: appealId, status }
@@ -2211,7 +2220,7 @@ Deno.serve(async (req: Request) => {
       const { error: resetError } = await admin.auth.resetPasswordForEmail(targetData.user.email);
       if (resetError) throw resetError;
 
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: "account.password_reset_email",
         target_user_id: targetUserId,
@@ -2276,7 +2285,7 @@ Deno.serve(async (req: Request) => {
         if (error) throw error;
         saved = data;
       }
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: id ? "kurogames_secret.code.update" : "kurogames_secret.code.create",
         metadata: saved
@@ -2294,7 +2303,7 @@ Deno.serve(async (req: Request) => {
         .select("id,label,room_key").maybeSingle();
       if (error) throw error;
       if (!data) return reply({ error: "秘密コードが見つかりません。" }, 404, origin);
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id, action: "kurogames_secret.code.delete", metadata: data
       });
       if (auditError) throw auditError;
@@ -2368,7 +2377,7 @@ Deno.serve(async (req: Request) => {
         if (error) throw error;
         saved = data;
       }
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: id ? "kurogames_secret.content.update" : "kurogames_secret.content.create",
         metadata: saved
@@ -2386,7 +2395,7 @@ Deno.serve(async (req: Request) => {
         .select("id,room_key,content_type,title").maybeSingle();
       if (error) throw error;
       if (!data) return reply({ error: "秘密コンテンツが見つかりません。" }, 404, origin);
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id, action: "kurogames_secret.content.delete", metadata: data
       });
       if (auditError) throw auditError;
@@ -2418,7 +2427,7 @@ Deno.serve(async (req: Request) => {
         updated_by: caller.id
       }, { onConflict: "key" }).select("key,label,enabled,rollout_percentage").single();
       if (error) throw error;
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: "feature_flag.save",
         metadata: data
@@ -2433,7 +2442,7 @@ Deno.serve(async (req: Request) => {
       const { data, error } = await admin.from("feature_flags").delete().eq("key", key).select("key,label").maybeSingle();
       if (error) throw error;
       if (!data) return reply({ error: "Feature flag not found" }, 404, origin);
-      const { error: auditError } = await admin.from("admin_audit_logs").insert({
+      const { error: auditError } = await writeD1AdminAudit(req, {
         actor_user_id: caller.id,
         action: "feature_flag.delete",
         metadata: data
