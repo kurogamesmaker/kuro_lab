@@ -2,7 +2,7 @@ import { handleKuroEconomyRequest } from "./kuro-economy-d1.js";
 import { findKuroIpBan } from "./kuro-ip-utils.js";
 import { handleKuroD1AdminActivity, handleKuroD1AdminCheck, handleKuroD1SecurityGate } from "./kuro-security-d1.js";
 import { handleKuroD1UsageEvents } from "./kuro-usage-events-d1.js";
-import { handleKuroD1Studio } from "./kuro-studio-d1.js";
+import { handleKuroD1Studio, handleKuroD1GameSettings } from "./kuro-studio-d1.js";
 import { handleKuroD1PublicProfiles } from "./kuro-sns-read-d1.js";
 import { handleKuroD1Social } from "./kuro-sns-social-d1.js";
 import { handleKuroD1SnsPosts } from "./kuro-sns-posts-d1.js";
@@ -2445,7 +2445,8 @@ async function handleKuroD1GameSave(request, env) {
 
   const adminDb = env?.KURO_ADMIN_DB;
   const gameDb = env?.KURO_GAME_DATA_DB;
-  if (!adminDb || !gameDb) return json({ error: "d1_unavailable" }, 503);
+  const onlineDb = env?.KURO_GAME_ONLINE_DB;
+  if (!adminDb || !gameDb || !onlineDb) return json({ error: "d1_unavailable" }, 503);
 
   const now = new Date().toISOString();
   try {
@@ -2467,7 +2468,7 @@ async function handleKuroD1GameSave(request, env) {
     ).bind(gameId).first();
     if (!game || game.status !== "published") return json({ error: "game_not_published" }, 404);
 
-    const setting = await gameDb.prepare(
+    const setting = await onlineDb.prepare(
       "SELECT features FROM game_online_settings WHERE game_id=? LIMIT 1"
     ).bind(gameId).first();
     let features = {};
@@ -3493,6 +3494,15 @@ export default {
       } catch (error) {
         console.error("KURO D1 game save endpoint failed", error?.message || error);
         return json({ error: "game_save_unavailable" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-d1/game-settings") {
+      try {
+        return await handleKuroD1GameSettings(request, env);
+      } catch (error) {
+        console.error("KURO D1 game settings endpoint failed", error?.message || error);
+        return json({ error: "game_settings_unavailable" }, 503);
       }
     }
 
