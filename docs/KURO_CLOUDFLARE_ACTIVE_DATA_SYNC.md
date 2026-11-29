@@ -79,3 +79,18 @@ This protection is separate from the economy authority flag: chat-table exclusio
 The Worker checks the Supabase Auth token when a registered account is present, checks temporary account suspension from the ADMIN D1 mirror, and verifies that the game is published in GAME DATA D1 before accepting a heartbeat. Guest sessions remain browser-local UUIDs. The 75-second TTL is enforced by cleanup in GAME ONLINE D1.
 
 Do not add this table back to ordinary mirror writes. The account-wide `user_last_activity` table remains a shared activity projection and is still updated through the authenticated `track-last-activity` Edge Function action until its other portal/usage-event sources are migrated.
+
+
+## Admin and security D1 integration — 2026-11-29
+
+- The production kuro-lab Worker now exposes authenticated /api/kuro-d1/admin-check, /api/kuro-d1/security-gate, and /api/kuro-d1/admin-activity routes backed by kuro-admin-data.
+- The shared browser Security Gate and the KURO Admin / Admin Center role checks call the Cloudflare Worker directly. The Security Monitor reads its event list directly from D1; Turnstile human verification continues through the Worker Siteverify endpoint.
+- The admin-console Edge Function now calls the Cloudflare Security Gate for its server-side check as well. It still performs the current Supabase admin_users check as a second, freshness-protecting check until admin-role provisioning and synchronization are formally cut over. Supabase Auth remains the identity provider.
+- Admin user lists and individual user error logs read user_last_activity and usage_events from ADMIN D1 first. They retain a logged compatibility fallback to Supabase while the D1 mirror and remaining activity sources are being moved.
+- The current usage_events and user_last_activity rows in ADMIN D1 are still synchronized projections, not yet the sole write authority. Portal/SNS usage-event ingestion and its last-activity trigger must be migrated together before removing the fallback or changing the write authority.
+- The new D1 admin-activity API validates the caller's bearer token, checks admin_users in D1, limits activity lookups to 500 UUIDs, and exposes only the requested activity fields or an individual user's bounded error log. It does not expose emails, IP addresses, session IDs, or full event payloads.
+- A focused Node test suite covers the D1 admin check, Security Gate, activity reads, invalid IDs, and non-admin denial. The production deploy workflow runs it before deploying kuro-lab.
+
+### Remaining admin-backend cutover
+
+The broader admin-console action set still contains account administration, Store/moderation/settings mutations and legacy Auth Admin API calls that are not all ported to Cloudflare. Do not disable the Supabase Edge Function or remove its service-role secret yet. Port those action families individually, verify their D1 write-authority and audit behavior, then retire the compatibility layer only after parity tests.
