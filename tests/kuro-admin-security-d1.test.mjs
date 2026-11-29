@@ -23,9 +23,13 @@ function fakeDb({ admin = true, activityRows = [], errorRows = [], auditRows = [
       return {
         bind(...values) {
           return {
-            first: async () => first ? first(sql, values) : (/FROM admin_users/i.test(sql)
-              ? (admin ? { user_id: USER_ID, role: "admin" } : null)
-              : null),
+            first: async () => {
+              const custom = first ? await first(sql, values) : null;
+              if (custom !== null && custom !== undefined) return custom;
+              return /FROM admin_users/i.test(sql)
+                ? (admin ? { user_id: USER_ID, role: "admin" } : null)
+                : null;
+            },
             all: async () => {
               if (/FROM user_last_activity/i.test(sql)) return { results: activityRows };
               if (/FROM usage_events/i.test(sql)) return { results: errorRows };
