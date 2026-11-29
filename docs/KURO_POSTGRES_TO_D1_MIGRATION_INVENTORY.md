@@ -171,3 +171,12 @@ Do not treat those two stubs as unfinished migration work. The remaining active 
 6. Keep a staged rollback path per feature. Do not perform a single global Supabase shutdown while any application path still depends on Supabase Auth, Storage, Realtime or unported server operations.
 
 The verified chat outbox protection and successful `kuro-data-sync` deployment were applied on 2026-11-29. This is a per-feature migration checkpoint, **not** a claim that the entire Supabase backend has been replaced.
+
+
+### Game activity migration checkpoint — 2026-11-29
+
+- `game_activity_presence` heartbeats and public summary are now D1-first through `kuro-game-activity-d1.js` and `/api/kuro-d1/game-activity`.
+- The PC launcher and `/games/activity/` page no longer invoke the `kurogames-activity` summary/heartbeat action directly.
+- GAME ONLINE D1 is authoritative for presence. The mirror Worker acknowledges legacy outbox rows for this table without reapplying them.
+- Authentication remains Supabase Auth; temporary-suspension checks use the ADMIN D1 mirror. Only the shared account-level `user_last_activity` write remains as a narrow authenticated Edge Function bridge because portal `usage_events` also updates that cross-service timeline.
+- A dedicated D1 expiry index was applied, and automated aggregation tests plus a post-deploy HTTP smoke test are included in the main deployment workflow.
