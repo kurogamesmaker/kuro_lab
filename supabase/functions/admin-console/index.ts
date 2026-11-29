@@ -820,11 +820,8 @@ Deno.serve(async (req: Request) => {
       const since15 = new Date(now.getTime() - 15 * 60000).toISOString();
       const since5 = new Date(now.getTime() - 5 * 60000).toISOString();
       const since1 = new Date(now.getTime() - 60000).toISOString();
-      const { data: events, error } = await admin.from("usage_events")
-        .select("user_id,visitor_id,session_id,event_name,service_key,status_code,error_code,page_key,created_at")
-        .gte("created_at", since15).order("created_at", { ascending: false }).limit(5000);
-      if (error) throw error;
-      const rows = events || [];
+      const usageData = await callD1AdminActivity(req, { action: "usage-events", since: since15, limit: 5000 });
+      const rows = Array.isArray(usageData.events) ? usageData.events : [];
       const active = rows.filter((e) => e.created_at >= since5);
       const activeUsers = new Set(active.map((e) => e.user_id).filter(Boolean));
       const activeVisitors = new Set(active.map((e) => e.visitor_id || e.user_id).filter(Boolean));
@@ -901,7 +898,10 @@ Deno.serve(async (req: Request) => {
       })();
       const [profileCount, eventResult, chatRows, chatStatsRows, d1ChatStats, d1Activity] = await Promise.all([
         admin.from("profiles").select("id", { count: "exact", head: true }),
-        fetchAllRows((from, to) => admin.from("usage_events").select("user_id,visitor_id,event_name,created_at,widget_key,service_key,status_code,error_code").gte("created_at", since30).order("created_at", { ascending: false }).range(from, to)),
+        (async () => {
+          const usage = await callD1AdminActivity(req, { action: "usage-events", since: since30, limit: 100000 });
+          return { data: Array.isArray(usage.events) ? usage.events : [], error: null };
+        })(),
         fetchAllRows((from, to) => admin.from("public_chat_messages").select("created_at").gte("created_at", since30).order("created_at", { ascending: true }).range(from, to)),
         fetchAllRows((from, to) => admin.from("public_chat_daily_stats").select("chat_date,message_count").gte("chat_date", chatStatsSince).order("chat_date", { ascending: true }).range(from, to)),
         d1ChatStatsPromise,
@@ -999,25 +999,10 @@ Deno.serve(async (req: Request) => {
       const since7 = new Date(now.getTime() - 7 * 86400000).toISOString();
       const since24 = new Date(now.getTime() - 24 * 3600000).toISOString();
       const maxRows = 100000;
-      const pageSize = 1000;
-      const rows: Array<{ user_id: string | null; visitor_id: string | null; event_name: string; created_at: string; session_id?: string | null; widget_key: string | null; service_key: string | null; status_code: number | null; error_code: string | null }> = [];
-      let eventTotal: number | null = null;
-      let truncated = false;
-      for (let offset = 0; offset < maxRows; offset += pageSize) {
-        const selectOptions = offset === 0 ? { count: "exact" as const } : {};
-        const { data: eventPage, error: eventsError, count } = await admin
-          .from("usage_events")
-          .select("user_id,visitor_id,session_id,event_name,created_at,widget_key,service_key,status_code,error_code", selectOptions)
-          .gte("created_at", since32)
-          .order("created_at", { ascending: false })
-          .range(offset, offset + pageSize - 1);
-        if (eventsError) throw eventsError;
-        if (offset === 0 && Number.isFinite(count)) eventTotal = count;
-        const batch = eventPage || [];
-        rows.push(...batch);
-        if (batch.length < pageSize) break;
-        if (offset + pageSize >= maxRows) truncated = eventTotal === null || eventTotal > rows.length;
-      }
+      const usageData = await callD1AdminActivity(req, { action: "usage-events", since: since32, limit: maxRows });
+      const rows: Array<{ user_id: string | null; visitor_id: string | null; event_name: string; created_at: string; session_id?: string | null; widget_key: string | null; service_key: string | null; status_code: number | null; error_code: string | null }> =
+        Array.isArray(usageData.events) ? usageData.events : [];
+      const truncated = usageData.hasMore === true;
       const rows30 = rows.filter((e) => e.created_at >= since30);
       const rows7 = rows.filter((e) => e.created_at >= since7);
       const rows24 = rows.filter((e) => e.created_at >= since24);
@@ -1093,14 +1078,8 @@ Deno.serve(async (req: Request) => {
         error_rate: item.requests ? Math.round(item.errors / item.requests * 1000) / 10 : 0
       })).sort((a, b) => b.errors - a.errors || b.requests - a.requests);
 
-      const { data: firstTrackedPage, error: firstTrackedError } = await admin
-        .from("usage_events")
-        .select("created_at")
-        .eq("event_name", "page_view")
-        .order("created_at", { ascending: true })
-        .limit(1)
-        .maybeSingle();
-      if (firstTrackedError) throw firstTrackedError;
+      const trackingStartData = await callD1AdminActivity(req, { action: "usage-first-page" });
+      const firstTrackedPage = trackingStartData.firstEvent || null;
       const trackingStartedAt = firstTrackedPage && firstTrackedPage.created_at
         ? new Date(firstTrackedPage.created_at).getTime()
         : now.getTime();
@@ -2403,11 +2382,8 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "list_feature_flags") {
-      const { data, error } = await admin.from("feature_flags")
-        .select("key,label,description,enabled,rollout_percentage,allowed_user_ids,created_at,updated_at,updated_by")
-        .order("key", { ascending: true });
-      if (error) throw error;
-      return reply({ flags: data || [] }, 200, origin);
+      const result = await callD1AdminActivity(req, { action: "feature-flags-list" });
+      return reply({ flags: Array.isArray(result.flags) ? result.flags : [], source: "cloudflare-d1" }, 200, origin);
     }
 
     if (action === "save_feature_flag") {
@@ -2419,36 +2395,32 @@ Deno.serve(async (req: Request) => {
       if (!label || label.length > 80) return reply({ error: "Label must be 1-80 characters" }, 400, origin);
       if (description.length > 500) return reply({ error: "Description is too long" }, 400, origin);
       if (!Number.isInteger(percentage) || percentage < 0 || percentage > 100) return reply({ error: "Rollout must be 0-100" }, 400, origin);
-      const { data, error } = await admin.from("feature_flags").upsert({
-        key, label, description,
-        enabled: body.enabled === true,
-        rollout_percentage: percentage,
-        updated_at: new Date().toISOString(),
-        updated_by: caller.id
-      }, { onConflict: "key" }).select("key,label,enabled,rollout_percentage").single();
-      if (error) throw error;
+      const saved = await callD1AdminActivity(req, {
+        action: "feature-flag-save", key, label, description,
+        enabled: body.enabled === true, rollout_percentage: percentage
+      });
+      const data = saved.flag;
+      if (!data) throw new Error("Cloudflare D1への機能フラグ保存に失敗しました。");
       const { error: auditError } = await writeD1AdminAudit(req, {
-        actor_user_id: caller.id,
         action: "feature_flag.save",
         metadata: data
       });
       if (auditError) throw auditError;
-      return reply({ flag: data }, 200, origin);
+      return reply({ flag: data, source: "cloudflare-d1" }, 200, origin);
     }
 
     if (action === "delete_feature_flag") {
       const key = typeof body.key === "string" ? body.key.trim().toLowerCase() : "";
       if (!/^[a-z0-9][a-z0-9_-]{1,63}$/.test(key)) return reply({ error: "Invalid flag key" }, 400, origin);
-      const { data, error } = await admin.from("feature_flags").delete().eq("key", key).select("key,label").maybeSingle();
-      if (error) throw error;
+      const deleted = await callD1AdminActivity(req, { action: "feature-flag-delete", key });
+      const data = deleted.flag;
       if (!data) return reply({ error: "Feature flag not found" }, 404, origin);
       const { error: auditError } = await writeD1AdminAudit(req, {
-        actor_user_id: caller.id,
         action: "feature_flag.delete",
         metadata: data
       });
       if (auditError) throw auditError;
-      return reply({ ok: true }, 200, origin);
+      return reply({ ok: true, source: "cloudflare-d1" }, 200, origin);
     }
 
     return reply({ error: "Unsupported action" }, 400, origin);
