@@ -62,6 +62,21 @@ function sessionIdFrom(value: unknown) {
   return sessionId;
 }
 
+async function trackLastActivity(req: Request) {
+  const user = await getOptionalUser(req);
+  if (!user) throw new HttpError(401, "ログイン状態を確認できません。再ログインしてください。");
+  const activityAt = new Date().toISOString();
+  const { error } = await admin.from("user_last_activity").upsert({
+    user_id: user.id,
+    last_activity_at: activityAt,
+    last_page_key: "games",
+    activity_source: "games",
+    updated_at: activityAt,
+  }, { onConflict: "user_id" });
+  if (error) throw new HttpError(500, "ユーザーの最終活動時刻を保存できませんでした。");
+  return reply(200, { ok: true, source: "supabase-activity-bridge" });
+}
+
 async function heartbeat(req: Request, body: Record<string, unknown>) {
   const gameId = gameIdFrom(body.gameId);
   const user = await getOptionalUser(req);
@@ -256,6 +271,7 @@ Deno.serve(async (req: Request) => {
     const action = stringValue(body.action, 40);
     if (action === "heartbeat") return await heartbeat(req, body);
     if (action === "summary") return await summary();
+    if (action === "track-last-activity") return await trackLastActivity(req);
     return reply(400, { error: "未対応のactionです。" });
   } catch (error) {
     const status = error instanceof HttpError ? error.status : 500;
