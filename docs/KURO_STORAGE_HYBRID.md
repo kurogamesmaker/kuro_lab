@@ -197,18 +197,17 @@ The approved target for KURO SNS is a hybrid architecture: Cloudflare owns SNS a
 - If a new SNS feature needs images, use the existing Storage integration and attach the reference to its D1 record; do not create a new image database or storage system.
 
 
-## Push delivery migration readiness — 2026-11-29
+## Push delivery migration — 2026-11-29
 
-Current push delivery boundary (verified against `kuro-push-d1.js` and `supabase/functions/send-chat-push/index.ts`):
-- Worker endpoint `POST /api/kuro-d1/push` already manages subscriptions in D1 and resolves recipient subscriptions for `targets` / `prune` actions.
-- Supabase Edge Function `send-chat-push` still performs Web Push delivery using the `web-push` package and VAPID credentials, and currently calls the Worker endpoint for target resolution and stale-subscription pruning.
-- Client callers still invoke `send-chat-push` through Supabase Functions. The delivery path is therefore not cut over.
+Current implementation:
+- Cloudflare Worker `POST /api/kuro-d1/push` manages D1 subscriptions (`upsert` / `delete`) and now sends notifications directly (`send`).
+- Worker delivery uses the Cloudflare `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` bindings. It creates ES256 VAPID JWTs, encrypts Web Push payloads with the `aes128gcm` content encoding, and sends to the browser push service.
+- The Worker resolves the sender and recipient from Supabase Auth plus SNS D1 rows; the client cannot choose arbitrary recipients for message, group, follow, or like notifications.
+- HTTP 404/410 subscription endpoints are pruned from Backend D1 after delivery attempts. Delivery work is concurrency-limited to avoid opening hundreds of provider requests at once.
+- KURO SNS PC and mobile pages and the shared profile chat now call the Cloudflare Worker directly. The old Supabase Edge Function caller path is no longer used by these clients.
+- The Supabase `send-chat-push` Edge Function is intentionally retained as an inactive rollback path until production push delivery has been verified.
 
-Safe cutover requirements:
-1. Implement RFC-compliant Web Push (VAPID JWT plus payload encryption) in a Worker-compatible module, or use a proven Worker-compatible library/build pipeline; do not assume Node/Deno `web-push` package compatibility in the Worker runtime.
-2. Configure VAPID public key, private key, and subject as Cloudflare Worker secrets. Secret values must never be committed to GitHub or exposed in chat/logs. The existing Supabase Edge Function secret values are not available through source code and must be transferred by the owner through a secure secret-management UI/process.
-3. Add an authenticated Worker delivery action with strict origin, session, event, sender, membership, and target checks; retain D1-based target resolution and stale endpoint pruning. Limit payload sizes and concurrency, and handle 404/410 endpoint cleanup.
-4. Test in an isolated/staging endpoint using a test notification, then validate DM, group, follow, like, and test notification paths plus failure/stale endpoint behavior.
-5. Switch clients to the Worker endpoint only after the Worker sender is verified; retain the Edge Function temporarily as rollback, then remove its relay whitelist/callers only after successful monitoring.
-
-Status: **not cut over**. No production push sender or client call was changed in this migration-preparation step because Cloudflare VAPID secrets are not configured/verified and a Worker-compatible Web Push sender has not yet passed tests. Keeping the current Edge Function sender active avoids interrupting push notifications.
+Cutover checks:
+1. Confirm the Cloudflare private VAPID secret matches the configured public VAPID variable by enabling notifications on a test device and receiving its test push.
+2. Existing subscriptions created with the old public key are automatically rotated when the user next enables notifications.
+3. After a successful device test, the old Edge Function and its relay allowlist entry can be retired separately.
