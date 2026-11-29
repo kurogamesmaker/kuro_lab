@@ -24,6 +24,8 @@ on:
       - supabase/migrations/**
       - tests/online-room-worker.test.mjs
       - tests/pc-game-runtime.test.mjs
+      - tests/kuro-edge-function-routing.test.mjs
+      - tests/kuro-admin-security-d1.test.mjs
       - .github/workflows/validate-online.yml
   pull_request:
     paths:
@@ -48,6 +50,8 @@ on:
       - supabase/migrations/**
       - tests/online-room-worker.test.mjs
       - tests/pc-game-runtime.test.mjs
+      - tests/kuro-edge-function-routing.test.mjs
+      - tests/kuro-admin-security-d1.test.mjs
       - .github/workflows/validate-online.yml
 jobs:
   syntax:
@@ -63,6 +67,7 @@ jobs:
       - run: node --check kuro-economy-d1.js
       - run: node --check kuro-profile.js
       - run: node --check service-notification-box.js
+      - run: node --test tests/kuro-edge-function-routing.test.mjs tests/kuro-admin-security-d1.test.mjs
       - run: node --test tests/online-room-worker.test.mjs
       - run: node --test tests/pc-game-runtime.test.mjs
       - run: node --check game-studio/kurog-online.js

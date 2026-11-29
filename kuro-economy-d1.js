@@ -1,3 +1,4 @@
+import { handleKuroD1SecurityGate } from "./kuro-security-d1.js";
 const SUPABASE_URL = "https://cprvpphlfpmiegjiutjn.supabase.co";
 const SUPABASE_KEY = "sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -29,7 +30,7 @@ function isoNow() {
   return new Date().toISOString();
 }
 
-async function authenticate(request, db, options = {}) {
+async function authenticate(request, db, env, options = {}) {
   const authorization = request.headers.get("Authorization") || "";
   const match = authorization.match(/^Bearer\s+(.+)$/i);
   const token = match?.[1] || "";
@@ -66,21 +67,14 @@ async function authenticate(request, db, options = {}) {
     const origin = options.adminTool ? "https://admin.kurolab.cc.cd" : "https://kurolab.cc.cd";
     let gateResponse;
     try {
-      gateResponse = await fetch(SUPABASE_URL + "/functions/v1/kuro-security-gate", {
-        method: "POST",
-        headers: {
-          "apikey": SUPABASE_KEY,
-          "Authorization": "Bearer " + token,
-          "Content-Type": "application/json",
-          "Origin": origin,
-          ...(request.headers.get("User-Agent") ? { "User-Agent": request.headers.get("User-Agent") } : {}),
-          ...(request.headers.get("Sec-CH-UA-Platform") ? { "Sec-CH-UA-Platform": request.headers.get("Sec-CH-UA-Platform") } : {}),
-          ...(request.headers.get("Accept-Language") ? { "Accept-Language": request.headers.get("Accept-Language") } : {}),
-          ...(request.headers.get("X-Real-IP") ? { "X-Real-IP": request.headers.get("X-Real-IP") } : {})
-        },
-        body: JSON.stringify({ action: "check", tool }),
-        signal: AbortSignal.timeout(10000)
+      const gateHeaders = new Headers(request.headers);
+      gateHeaders.set("Authorization", "Bearer " + token);
+      gateHeaders.set("Origin", origin);
+      gateHeaders.set("Content-Type", "application/json");
+      const gateRequest = new Request("https://kurolab.cc.cd/api/kuro-d1/security-gate", {
+        method: "POST", headers: gateHeaders, body: JSON.stringify({ action: "check", tool })
       });
+      gateResponse = await handleKuroD1SecurityGate(gateRequest, env);
     } catch (_) {
       throw new KuroEconomyError(503, "KURO Security Gateに接続できません。");
     }
@@ -681,7 +675,7 @@ export async function handleKuroEconomyRequest(request, env) {
       return response(data, 200, origin);
     }
 
-    const user = await authenticate(request, db, {
+    const user = await authenticate(request, db, env, {
       adminTool: isAdmin,
       studioTool: isStore && request.method === "POST" && (request.headers.get("X-KURO-Store-Tool") === "shop-studio")
     });
