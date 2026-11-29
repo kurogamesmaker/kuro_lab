@@ -449,12 +449,25 @@ function readAliasFields(){return {kanji:$("aliasKanji").value.trim(),hiragana:$
 function syncKanaAliases(){const hira=$("aliasHiragana").value.trim();if(hira){if(!$("aliasKatakana").dataset.manual||!$("aliasKatakana").value.trim())$("aliasKatakana").value=kanaToKatakana(hira);if(!$("aliasRomaji").dataset.manual||!$("aliasRomaji").value.trim())$("aliasRomaji").value=kanaToRomaji(hira,"n");if(!$("aliasRomajiNN").dataset.manual||!$("aliasRomajiNN").value.trim())$("aliasRomajiNN").value=kanaToRomaji(hira,"nn");}}
 ["aliasKatakana","aliasRomaji","aliasRomajiNN"].forEach(id=>$(id).addEventListener("input",()=>{$(id).dataset.manual="1";}));
 $("aliasHiragana").addEventListener("input",()=>{ $("aliasKatakana").dataset.manual="";$("aliasRomaji").dataset.manual="";$("aliasRomajiNN").dataset.manual="";syncKanaAliases();});
+async function verifyKuroAdminAccess(session){
+ if(!session?.access_token)throw new Error("ログインしてください。");
+ const response=await fetch("/api/kuro-d1/security-gate",{
+  method:"POST",
+  headers:{"Authorization":"Bearer "+session.access_token,"Content-Type":"application/json","Accept":"application/json"},
+  credentials:"same-origin",
+  cache:"no-store",
+  body:JSON.stringify({action:"check",tool:"admin"})
+ });
+ const data=await response.json().catch(()=>null);
+ if(!response.ok||data?.allowed!==true)throw new Error(data?.message||"KURO Security Gateでアクセスが拒否されました。");
+ return data;
+}
 async function updatePublishTagPreview(){const preview=$("publishTagPreview"),style=$("publishTagStyle")?.value||"classic",color=$("publishTagColor")?.value||"#ffffff",textColor=$("publishTagTextColor")?.value||"#df6547",text=$("publishTagText")?.value||"PREVIEW";if(!preview)return;preview.className="publish-tag-preview "+style;const chip=preview.querySelector("span");chip.textContent=text||"PREVIEW";chip.style.background=color;chip.style.color=textColor;preview.style.setProperty("--tag-color",color);preview.style.setProperty("--tag-text-color",textColor);}document.addEventListener("change",event=>{if(["publishTagStyle","publishTagColor","publishTagTextColor"].includes(event.target.id))updatePublishTagPreview();});document.addEventListener("input",event=>{if(event.target.id==="publishTagText")updatePublishTagPreview();});async function openPublishModal(){
  $("publishModal").classList.add("open");$("publishTitle").value=project.name||"新しいゲーム";$("publishSlug").value=project.publishedMeta?.slug||slugifyGameName(project.name||"");$("publishSlug").dataset.edited=project.publishedGameId?"1":"";$("publishDescription").value=project.publishedMeta?.description||"";const savedAliases=project.publishedMeta?.searchAliases||{};fillAliasFields([savedAliases.kanji||((/[一-龯々]/.test(project.name||""))?(project.name||""):""),savedAliases.hiragana||(/[ぁ-ゖァ-ヶ]/.test(project.name||"")?kanaToHiragana(project.name):""),savedAliases.katakana||(/[ぁ-ゖァ-ヶ]/.test(project.name||"")?kanaToKatakana(project.name):""),savedAliases.romaji||(/[ぁ-ゖァ-ヶ]/.test(project.name||"")?kanaToRomaji(project.name,"n"):""),savedAliases.romajiNN||(/[ぁ-ゖァ-ヶ]/.test(project.name||"")?kanaToRomaji(project.name,"nn"):""),savedAliases.other||""]);syncKanaAliases();const savedIcon=project.publishedMeta?.icon||"🎮";$("publishIcon").value=String(savedIcon).startsWith("data:image/")?"🎮":savedIcon;publishIconData=project.publishedMeta?.iconImage||(String(savedIcon).startsWith("data:image/")?savedIcon:"");showPublishIconPreview();$("publishIconFile").value="";const savedCategories=project.publishedMeta?.categories||(project.publishedMeta?.category?[project.publishedMeta.category]:[project.type==="platformer"?"action":"other"]);$("publishCategories").querySelectorAll("input").forEach(input=>{input.checked=savedCategories.includes(input.value);});$("publishTagText").value=project.publishedMeta?.tagText??"KURO STUDIO";$("publishTagStyle").value=project.publishedMeta?.tagStyle||"classic";$("publishTagColor").value=project.publishedMeta?.tagColor||"#ffffff";$("publishTagTextColor").value=project.publishedMeta?.tagTextColor||"#df6547";updatePublishTagPreview();
  $("publishStatus").textContent="ログイン状態を確認しています…";$("confirmPublish").disabled=true;publishAllowed=false;
  if(!publishDb){$("publishStatus").textContent="Supabaseに接続できません。ページを再読み込みしてください。";return;}
  try{const {data:{session},error}=await getStudioSession(publishDb);if(error)throw error;if(!session){$("publishStatus").textContent="KURO Labにログインしてください。ログイン後、この画面を再読み込みしてください。";return;}publishUser=session.user;
-  const {data:gateData,error:gateError}=await publishDb.functions.invoke("kuro-security-gate",{body:{action:"check",tool:"admin"}});if(gateError)throw gateError;if(!gateData||gateData.allowed!==true)throw new Error(gateData?.message||"KURO Security Gateでアクセスが拒否されました。");
+  const gateData=await verifyKuroAdminAccess(session);
   const {data:admin,error:adminError}=await publishDb.from("admin_users").select("user_id").eq("user_id",session.user.id).maybeSingle();if(adminError)throw adminError;
   if(!admin){$("publishStatus").textContent="このアカウントには公開権限がありません。KURO Lab管理者アカウントでログインしてください。";return;}
   publishAllowed=true;$("confirmPublish").disabled=false;$("publishStatus").textContent="管理者として認証済み。公開前にタイトル・説明・ジャンルを確認してください。";
@@ -476,9 +489,8 @@ async function saveCurrentProject(){
   const {data:{session},error:sessionError}=await getStudioSession(publishDb);
   if(sessionError)throw sessionError;
   if(!session)throw new Error("ログインしてください。");
-  const {data:gateData,error:gateError}=await publishDb.functions.invoke("kuro-security-gate",{body:{action:"check",tool:"admin"}});
-  if(gateError)throw gateError;
-  if(!gateData||gateData.allowed!==true)throw new Error(gateData?.message||"管理者認証が必要です。");
+  const gateData=await verifyKuroAdminAccess(session);
+  if(gateData.allowed!==true)throw new Error(gateData.message||"管理者認証が必要です.");
   const {data:admin,error:adminError}=await publishDb.from("admin_users").select("user_id").eq("user_id",session.user.id).maybeSingle();
   if(adminError)throw adminError;
   if(!admin)throw new Error("公開作品を更新する権限がありません。");

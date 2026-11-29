@@ -101,6 +101,30 @@ async function callD1Economy(req: Request, payload: Record<string, unknown>) {
   return result;
 }
 
+async function callD1AdminActivity(req: Request, payload: Record<string, unknown>) {
+  const authorization = req.headers.get("Authorization") || "";
+  if (!authorization.startsWith("Bearer ")) throw new Error("ログイン状態を確認できません。");
+  let upstream: Response;
+  try {
+    upstream = await fetch("https://kurolab.cc.cd/api/kuro-d1/admin-activity", {
+      method: "POST",
+      headers: {
+        "Authorization": authorization,
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "Origin": req.headers.get("Origin") || "https://kurolab.cc.cd"
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10000)
+    });
+  } catch (_) {
+    throw new Error("Cloudflareのユーザー活動データに接続できません。");
+  }
+  const result = await upstream.json().catch(() => ({}));
+  if (!upstream.ok) throw new Error(result?.error || "Cloudflareのユーザー活動データを取得できませんでした。");
+  return result;
+}
+
 function kuroSecretDate(value: unknown): string | null | undefined {
   if (value === null || value === undefined || value === "") return null;
   const parsed = new Date(String(value));
@@ -146,12 +170,11 @@ Deno.serve(async (req: Request) => {
 
     if (adminCheckError || !adminRecord) return reply({ error: "Administrator access required" }, 403, origin);
 
-    // Server-side Security Gate: the browser overlay is never an authorization boundary.
-    const gateResponse = await fetch(`${url}/functions/v1/kuro-security-gate`, {
+    // Server-side Security Gate runs in the Cloudflare Worker; the browser overlay is never an authorization boundary.
+    const gateResponse = await fetch("https://kurolab.cc.cd/api/kuro-d1/security-gate", {
       method: "POST",
       headers: {
         "Authorization": authHeader,
-        "apikey": anon,
         "Content-Type": "application/json",
         ...(origin ? { "Origin": origin } : {}),
         ...(req.headers.get("User-Agent") ? { "User-Agent": req.headers.get("User-Agent")! } : {}),
@@ -160,7 +183,8 @@ Deno.serve(async (req: Request) => {
         ...(req.headers.get("X-Real-IP") ? { "X-Real-IP": req.headers.get("X-Real-IP")! } : {}),
         ...(req.headers.get("CF-Connecting-IP") ? { "CF-Connecting-IP": req.headers.get("CF-Connecting-IP")! } : {})
       },
-      body: JSON.stringify({ action: "check", tool: "admin" })
+      body: JSON.stringify({ action: "check", tool: "admin" }),
+      signal: AbortSignal.timeout(10000)
     });
     const gateResult = await gateResponse.json().catch(() => ({}));
     if (!gateResponse.ok || gateResult?.allowed !== true) {
@@ -1150,16 +1174,22 @@ Deno.serve(async (req: Request) => {
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(targetUserId)) {
         return reply({ error: "Invalid user ID" }, 400, origin);
       }
-      const since = new Date(Date.now() - 30 * 86400000).toISOString();
-      const { data, error } = await admin.from("usage_events")
-        .select("created_at,event_name,page_key,widget_key,service_key,status_code,error_code")
-        .eq("user_id", targetUserId)
-        .in("event_name", ["api_error", "client_error"])
-        .gte("created_at", since)
-        .order("created_at", { ascending: false })
-        .limit(100);
-      if (error) throw error;
-      return reply({ logs: data || [] }, 200, origin);
+      try {
+        const result = await callD1AdminActivity(req, { action: "user-errors", userId: targetUserId });
+        return reply({ logs: Array.isArray(result.logs) ? result.logs : [], source: "cloudflare-d1" }, 200, origin);
+      } catch (activityError) {
+        console.warn("[admin-console] Cloudflare user error-log read failed; using legacy Supabase read", safeError(activityError));
+        const since = new Date(Date.now() - 30 * 86400000).toISOString();
+        const { data, error } = await admin.from("usage_events")
+          .select("created_at,event_name,page_key,widget_key,service_key,status_code,error_code")
+          .eq("user_id", targetUserId)
+          .in("event_name", ["api_error", "client_error"])
+          .gte("created_at", since)
+          .order("created_at", { ascending: false })
+          .limit(100);
+        if (error) throw error;
+        return reply({ logs: data || [], source: "supabase-fallback" }, 200, origin);
+      }
     }
 
     if (action === "list_audit") {
@@ -1852,17 +1882,13 @@ Deno.serve(async (req: Request) => {
       const users = data.users || [];
       const ids = users.map((u) => u.id);
       const nowIso = new Date().toISOString();
-      const [profilesResult, prefsResult, suspensionsResult, activityResult] = ids.length ? await Promise.all([
+      const [profilesResult, prefsResult, suspensionsResult] = ids.length ? await Promise.all([
         admin.from("profiles").select("id,username,display_name").in("id", ids),
         admin.from("portal_preferences").select("user_id,preferences").in("user_id", ids),
         admin.from("account_suspensions").select("id,user_id,starts_at,ends_at,reason")
           .in("user_id", ids).is("revoked_at", null)
-          .gt("ends_at", nowIso).order("starts_at", { ascending: false }),
-        admin.from("user_last_activity")
-          .select("user_id,last_activity_at,last_page_key,activity_source")
-          .in("user_id", ids)
+          .gt("ends_at", nowIso).order("starts_at", { ascending: false })
       ]) : [
-        { data: [], error: null },
         { data: [], error: null },
         { data: [], error: null },
         { data: [], error: null }
@@ -1871,10 +1897,27 @@ Deno.serve(async (req: Request) => {
       if (profilesResult.error) throw profilesResult.error;
       if (prefsResult.error) throw prefsResult.error;
       if (suspensionsResult.error) throw suspensionsResult.error;
-      if (activityResult.error) throw activityResult.error;
+
+      let activityRows: Array<{user_id:string;last_activity_at:string;last_page_key:string|null;activity_source:string}> = [];
+      let activitySource = "cloudflare-d1";
+      if (ids.length) {
+        try {
+          const activityData = await callD1AdminActivity(req, { action: "users", userIds: ids });
+          activityRows = Array.isArray(activityData.activities) ? activityData.activities : [];
+        } catch (activityError) {
+          // Temporary compatibility fallback while the D1 mirror and auth path complete cutover.
+          console.warn("[admin-console] Cloudflare activity read failed; using legacy Supabase read", safeError(activityError));
+          const fallback = await admin.from("user_last_activity")
+            .select("user_id,last_activity_at,last_page_key,activity_source")
+            .in("user_id", ids);
+          if (fallback.error) throw fallback.error;
+          activityRows = fallback.data || [];
+          activitySource = "supabase-fallback";
+        }
+      }
 
       const profiles = new Map((profilesResult.data || []).map((p) => [p.id, p]));
-      const activities = new Map((activityResult.data || []).map((row) => [row.user_id, row]));
+      const activities = new Map(activityRows.map((row) => [row.user_id, row]));
       const prefs = new Map((prefsResult.data || []).map((p) => [p.user_id, p.preferences || {}]));
       const suspensions = new Map();
       for (const suspension of suspensionsResult.data || []) {
@@ -1910,7 +1953,7 @@ Deno.serve(async (req: Request) => {
         };
       });
 
-      return reply({ users: result, page, perPage, total: Number(data.total) || null, hasMore: users.length === perPage }, 200, origin);
+      return reply({ users: result, page, perPage, total: Number(data.total) || null, hasMore: users.length === perPage, activity_source: activitySource }, 200, origin);
     }
 
     if (action === "set_ban") {

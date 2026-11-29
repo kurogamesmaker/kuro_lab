@@ -73,8 +73,19 @@ function render(){
 async function load(){
  $("refresh").disabled=true;$("updated").textContent="セキュリティログを取得しています…";
  try{
-  const {data,error}=await db.functions.invoke("kuro-security-gate",{body:{action:"events",tool:"security-monitor"}});
-  if(error)throw error;
+  const {data:sessionData,error:sessionError}=await db.auth.getSession();
+  if(sessionError)throw sessionError;
+  const accessToken=sessionData.session?.access_token;
+  if(!accessToken)throw new Error("ログイン状態を確認できません。再ログインしてください。");
+  const response=await fetch("/api/kuro-d1/security-gate",{
+   method:"POST",
+   headers:{"Authorization":"Bearer "+accessToken,"Content-Type":"application/json","Accept":"application/json"},
+   credentials:"same-origin",
+   cache:"no-store",
+   body:JSON.stringify({action:"events",tool:"security-monitor"})
+  });
+  const data=await response.json().catch(()=>null);
+  if(!response.ok)throw new Error(data?.message||data?.error||"セキュリティログを取得できませんでした。");
   if(!data?.allowed)throw new Error(data?.message||"セキュリティログへのアクセスが拒否されました。");
   allEvents=Array.isArray(data.events)?data.events:[];
   render();$("updated").textContent="最終更新: "+new Date().toLocaleTimeString("ja-JP",{hour12:false});

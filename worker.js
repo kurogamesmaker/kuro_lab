@@ -1,5 +1,5 @@
 import { handleKuroEconomyRequest } from "./kuro-economy-d1.js";
-import { handleKuroD1AdminCheck, handleKuroD1SecurityGate } from "./kuro-security-d1.js";
+import { handleKuroD1AdminActivity, handleKuroD1AdminCheck, handleKuroD1SecurityGate } from "./kuro-security-d1.js";
 import { handleKuroD1PublicProfiles } from "./kuro-sns-read-d1.js";
 import { handleKuroD1SnsPosts } from "./kuro-sns-posts-d1.js";
 import { handleKuroD1Chat, handleKuroD1ChatAdminStats, handleKuroD1ChatAccountCleanup } from "./kuro-chat-d1.js";
@@ -3366,6 +3366,15 @@ export default {
       } catch (error) {
         console.error("KURO D1 public profile endpoint failed", error?.message || error);
         return json({ error: "プロフィールを取得できませんでした。" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-d1/admin-activity") {
+      try {
+        return await handleKuroD1AdminActivity(request, env);
+      } catch (error) {
+        console.error("KURO D1 admin activity failed", error?.message || error);
+        return json({ error: "ユーザー活動データを取得できませんでした。" }, 503);
       }
     }
 
