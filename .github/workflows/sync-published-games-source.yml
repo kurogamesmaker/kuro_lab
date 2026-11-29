@@ -51,10 +51,14 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add game-source/published game-source/studio-projects
+          git add -A -- game-source
           if git diff --cached --quiet; then
             echo "No published game source changes."
             exit 0
           fi
           git commit -m "chore(game-studio): sync game source backups"
-          git push
+          # Other KURO workflows or Studio edits may update main while this job runs.
+          # Rebase the generated snapshot on the latest main before pushing.
+          git fetch origin main
+          git rebase origin/main
+          git push origin HEAD:main
