@@ -55,8 +55,9 @@ function safeText(value, field, gameId) {
 
 // Read counts and the complete catalog before writing or pruning anything.
 // A partially fetched catalog must never cause valid GitHub backups to be deleted.
-const [allCountRows, publishedCountRows, catalog] = await Promise.all([
+const [allCountRows, studioProjectCountRows, publishedCountRows, catalog] = await Promise.all([
   queryD1("SELECT COUNT(*) AS total FROM game_studio_games"),
+  queryD1("SELECT COUNT(*) AS total FROM game_studio_projects"),
   queryD1("SELECT COUNT(*) AS total FROM game_studio_games WHERE status='published'"),
   queryD1(
     "SELECT id,slug,title,description,category,categories,icon,search_aliases," +
@@ -67,8 +68,11 @@ const [allCountRows, publishedCountRows, catalog] = await Promise.all([
 ]);
 
 const allGameCount = Number(allCountRows[0]?.total);
+const studioProjectCount = Number(studioProjectCountRows[0]?.total);
 const publishedGameCount = Number(publishedCountRows[0]?.total);
-if (!Number.isSafeInteger(allGameCount) || allGameCount < 1 ||
+if (!Number.isSafeInteger(allGameCount) || allGameCount < 0 ||
+    !Number.isSafeInteger(studioProjectCount) || studioProjectCount < 0 ||
+    allGameCount + studioProjectCount < 1 ||
     !Number.isSafeInteger(publishedGameCount) || publishedGameCount < 0 ||
     publishedGameCount > MAX_PUBLISHED_GAMES || catalog.length !== publishedGameCount) {
   throw new Error("Game catalog is empty, incomplete, or exceeds the safe sync limit; refusing to prune GitHub backups.");
