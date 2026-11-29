@@ -232,7 +232,7 @@ Deno.serve(async (req: Request) => {
       if (generated.error) throw generated.error;
       const tokenHash = generated.data?.properties?.hashed_token || generated.data?.properties?.hashedToken;
       if (!tokenHash) throw new Error("互換セッションを作成できませんでした。");
-      const issued = await anonClient.auth.verifyOtp({ token_hash: tokenHash, type: "email" });
+      const issued = await anonClient.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
       if (issued.error || !issued.data?.session) throw issued.error || new Error("互換セッションを作成できませんでした。");
       return reply({ session: issued.data.session, user: issued.data.user, source: "cloudflare-d1" }, 200, origin);
     }
