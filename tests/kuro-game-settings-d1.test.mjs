@@ -15,7 +15,8 @@ const start = settingsSource.indexOf("const KURO_GAME_SETTINGS_DEFAULTS");
 const end = settingsSource.indexOf("async function readKuroD1GameSettings", start);
 assert.ok(start >= 0 && end > start, "D1 settings pure helpers must exist");
 const helperSource = settingsSource.slice(start, end)
-  .replaceAll("export function ", "function ");
+  .replaceAll("export function ", "function ")
+  .replaceAll("export async function ", "async function ");
 const sandbox = {};
 vm.createContext(sandbox);
 vm.runInContext(
