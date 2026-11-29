@@ -57,7 +57,8 @@ test("a playable adjacent card updates the board, hand count, versioned delta, a
 
 test("the server rejects cards not in hand, non-adjacent cards, and playing out of turn", () => {
   const state = emptySession(2);
-  assert.throws(() => applySevensAction(state, users[0].userId, "play", 0, 6, 2), /SEVENS_CARD_NOT_PLAYABLE/);
+  state.hands[users[0].userId] = [{ s: 0, r: 5 }];
+  assert.throws(() => applySevensAction(state, users[0].userId, "play", 0, 6, 2), /SEVENS_CARD_NOT_IN_HAND/);
   assert.throws(() => applySevensAction(state, users[0].userId, "play", 0, 5, 2), /SEVENS_CARD_NOT_PLAYABLE/);
   assert.throws(() => applySevensAction(state, users[1].userId, "pass", null, null, 2), /SEVENS_NOT_YOUR_TURN/);
 });

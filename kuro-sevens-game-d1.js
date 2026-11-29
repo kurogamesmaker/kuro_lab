@@ -511,16 +511,15 @@ async function syncDepartedPlayer(db, roomId, session) {
     if (!transition) continue;
     const now = new Date().toISOString();
     const nextVersion = await batchTransition(db, roomId, SEVENS_D1_GAME_ID, session.version, transition, now);
-    if (!member) {
-      await db.batch([
-        db.prepare("DELETE FROM game_sevens_room_votes WHERE room_id=? AND user_id=?").bind(roomId, player.userId),
-        db.prepare(
-          "UPDATE game_online_rooms SET player_count=(SELECT COUNT(*) FROM game_online_room_members WHERE room_id=?)," +
-          "host_user_id=CASE WHEN host_user_id=? THEN (SELECT user_id FROM game_online_room_members WHERE room_id=? ORDER BY joined_at,user_id LIMIT 1) ELSE host_user_id END " +
-          "WHERE id=?"
-        ).bind(roomId, player.userId, roomId, roomId)
-      ]);
-    }
+    await db.batch([
+      db.prepare("DELETE FROM game_online_room_members WHERE room_id=? AND user_id=?").bind(roomId, player.userId),
+      db.prepare("DELETE FROM game_sevens_room_votes WHERE room_id=? AND user_id=?").bind(roomId, player.userId),
+      db.prepare(
+        "UPDATE game_online_rooms SET player_count=(SELECT COUNT(*) FROM game_online_room_members WHERE room_id=?)," +
+        "host_user_id=CASE WHEN host_user_id=? THEN (SELECT user_id FROM game_online_room_members WHERE room_id=? ORDER BY joined_at,user_id LIMIT 1) ELSE host_user_id END " +
+        "WHERE id=?"
+      ).bind(roomId, player.userId, roomId, roomId)
+    ]);
     return { ...transition, version: nextVersion, updatedAt: now };
   }
   return null;
