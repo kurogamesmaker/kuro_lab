@@ -159,3 +159,39 @@ The preview is not a replacement for XP award/ledger routines. Those writes rema
 
 
 - Notification GET merges rows from SNS, Backend, Admin and Store D1 by notification ID, and reconciles the visible read state across copies. Chat-message and group deletion now remove their notification copies from the other D1 mirrors as well.
+
+
+## KURO SNS hybrid migration decision — 2026-11-29
+
+The approved target for KURO SNS is a hybrid architecture: Cloudflare owns SNS application data and application APIs; Supabase Storage remains the only Supabase service intentionally retained for SNS image/file binaries.
+
+
+### Data and service boundary
+
+- Cloudflare Worker: SNS API routing, validation, access checks, and application logic.
+- Cloudflare D1: authoritative SNS profiles, posts, likes, replies, follows, notifications, direct/group chat data, push-subscription records, and migrated activity data, as documented by the feature cutovers.
+- Supabase Storage: image/file bytes only for existing SNS media buckets. Keep the existing public/private buckets, object paths, storage policies, and signed URL behavior. Do not migrate, rename, or delete existing objects as part of this cutover.
+- Supabase Auth: remains the identity/session provider during this phase. Workers derive identity from a verified Auth token; D1 authorization is never based on browser-supplied user IDs.
+- Supabase Realtime and Edge Functions: transitional dependencies only where still actively called. Each remaining dependency must be inventoried and migrated individually before removal; this decision does not authorize breaking or disabling them prematurely.
+
+### Image handling rules
+
+- Keep profile/avatar, post, DM, group chat, public chat, and other SNS image uploads on Supabase Storage.
+- Continue using the storage-only Worker relay for Storage API requests and media reads. Do not route Storage paths through the general Supabase data relay.
+- Retain existing compression, size/type checks, public/private bucket selection, and signed private-media URL behavior.
+- Store image references (bucket/path and related metadata) in SNS D1 records as needed; image binary data must not be stored in D1.
+- No R2 bucket is required for this decision. Do not enable R2 or incur a paid plan solely to move SNS images.
+
+### SNS migration status at this decision
+
+- SNS core data operations (posts, likes, replies, follows, profiles, notification read/delete, direct/group chat) have D1-side authoritative handlers/cutovers already documented. Avoid re-migrating these or introducing dual writers.
+- Push subscription records are stored in D1; push delivery still has a Supabase Edge Function dependency and should be treated as a remaining item for a separate, tested Worker cutover.
+- Auth is not replaced in this phase.
+- Realtime is not replaced in this phase; clients and relay paths must be audited before changing transport.
+- Supabase Storage is intentionally retained, not an unfinished image migration.
+
+### Rollback and guardrails
+
+- Keep object keys and media URLs compatible. No mass URL rewriting, object movement, bucket deletion, or permission changes.
+- Make future Supabase-to-Worker changes per endpoint, with functional, authorization, privacy, and rollback tests.
+- If a new SNS feature needs images, use the existing Storage integration and attach the reference to its D1 record; do not create a new image database or storage system.
