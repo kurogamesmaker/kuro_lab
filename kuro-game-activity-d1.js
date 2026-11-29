@@ -91,33 +91,32 @@ async function ensureActiveAccount(db, userId) {
   }
 }
 
-async function trackAccountActivity(token) {
-  // user_last_activity is still shared with KURO Lab / SNS portal analytics.
-  // Keep its service-role-only write behind the existing server function until
-  // all non-game activity sources are moved to D1 as well.
-  const response = await fetch(SUPABASE_URL + "/functions/v1/kurogames-activity", {
-    method: "POST",
-    headers: {
-      apikey: SUPABASE_KEY,
-      Authorization: "Bearer " + token,
-      "Content-Type": "application/json",
-      Accept: "application/json"
-    },
-    body: JSON.stringify({ action: "track-last-activity" }),
-    signal: AbortSignal.timeout(8000)
-  });
-  if (!response.ok) {
-    throw new KuroGameActivityError(503, "ユーザーの最終活動時刻を保存できませんでした。", "ACTIVITY_TRACKING_FAILED");
+async function trackAccountActivity(db, userId) {
+  if (!db || !UUID_RE.test(String(userId || ""))) {
+    throw new KuroGameActivityError(503, "ユーザーの最終活動時刻を保存できませんでした。", "ACTIVITY_DB_UNAVAILABLE");
   }
-  const result = await response.json().catch(() => null);
-  if (!result || result.ok !== true) {
+  const now = new Date().toISOString();
+  try {
+    await db.prepare(`
+      INSERT INTO user_last_activity (
+        user_id,last_activity_at,last_page_key,activity_source,updated_at
+      ) VALUES (?,?,?,?,?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        last_activity_at = excluded.last_activity_at,
+        last_page_key = excluded.last_page_key,
+        activity_source = excluded.activity_source,
+        updated_at = excluded.updated_at
+      WHERE excluded.last_activity_at >= user_last_activity.last_activity_at
+    `).bind(userId, now, "games", "games", now).run();
+  } catch (error) {
+    console.error("[KURO D1 game activity] account activity write failed", error?.message || error);
     throw new KuroGameActivityError(503, "ユーザーの最終活動時刻を保存できませんでした。", "ACTIVITY_TRACKING_FAILED");
   }
 }
 
 async function heartbeat(request, body, env) {
   const gameId = gameIdFrom(body.gameId);
-  const { user, token } = await getOptionalUser(request);
+  const { user } = await getOptionalUser(request);
   const guestId = user ? null : sessionIdFrom(body.clientSessionId);
   if (user) await ensureActiveAccount(env?.KURO_ADMIN_DB, user.id);
 
@@ -162,7 +161,7 @@ async function heartbeat(request, body, env) {
     throw new KuroGameActivityError(503, "プレイ状況を更新できませんでした。", "PRESENCE_WRITE_FAILED");
   }
 
-  if (user && token) await trackAccountActivity(token);
+  if (user) await trackAccountActivity(env?.KURO_ADMIN_DB, user.id);
 
   return {
     ok: true,
