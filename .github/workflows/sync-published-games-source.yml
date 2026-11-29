@@ -37,7 +37,8 @@ jobs:
       - name: Fetch published games from Cloudflare D1
         run: node scripts/sync-published-games-to-github.mjs
         env:
-          KURO_PUBLIC_API_BASE: https://kurolab.cc.cd
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
 
       - name: Commit changed game sources
         run: |
