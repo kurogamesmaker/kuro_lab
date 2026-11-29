@@ -2272,50 +2272,47 @@ async function handle(req: Request) {
     });
   }
 
-  if (action === "save_get" || action === "save_set" || action === "save_delete") {
-    const user = await getUser(req);
+  if (action === "save_get" || action === "save_set" || action === "save_delete" || action === "save_list") {
+    await getUser(req);
     requirePublished(game);
     requireFeature(settings.features, "cloudSave");
-    const key = safeSaveKey(body.key);
-
-    if (action === "save_get") {
-      const { data, error } = await admin
-        .from("game_saves")
-        .select("payload, updated_at")
-        .eq("game_id", game.id)
-        .eq("user_id", user.id)
-        .eq("save_key", key)
-        .maybeSingle();
-      if (error) throw new HttpError(500, "セーブデータを読み込めませんでした。");
-      return reply(200, { value: data?.payload ?? null, updatedAt: data?.updated_at ?? null });
+    const key = action === "save_list" ? "" : safeSaveKey(body.key);
+    const saveAction = action === "save_get" ? "get" :
+      action === "save_set" ? "set" :
+      action === "save_delete" ? "delete" : "list";
+    const payload: Record<string, unknown> = { action: saveAction, gameId: game.id };
+    if (key) payload.key = key;
+    if (saveAction === "set") {
+      if (!Object.prototype.hasOwnProperty.call(body, "value")) {
+        throw new HttpError(400, "保存するvalueを指定してください。");
+      }
+      const bytes = new TextEncoder().encode(JSON.stringify(body.value)).length;
+      if (bytes > 65536) throw new HttpError(413, "1件のセーブデータは64KB以内にしてください。");
+      payload.value = body.value;
     }
+    if (saveAction === "list") payload.limit = body.limit;
 
-    if (action === "save_delete") {
-      const { error } = await admin
-        .from("game_saves")
-        .delete()
-        .eq("game_id", game.id)
-        .eq("user_id", user.id)
-        .eq("save_key", key);
-      if (error) throw new HttpError(500, "セーブデータを削除できませんでした。");
-      return reply(200, { ok: true });
+    let upstream: Response;
+    try {
+      upstream = await fetch("https://kurolab.cc.cd/api/kuro-d1/game-save", {
+        method: "POST",
+        headers: {
+          "Authorization": req.headers.get("Authorization") || "",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(10000)
+      });
+    } catch (_) {
+      throw new HttpError(503, "Cloudflare D1のセーブサービスに接続できません。");
     }
-
-    if (!Object.prototype.hasOwnProperty.call(body, "value")) {
-      throw new HttpError(400, "保存するvalueを指定してください。");
+    const result = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) {
+      const status = upstream.status >= 500 ? 503 : upstream.status;
+      throw new HttpError(status, result?.error || "セーブデータを処理できませんでした。");
     }
-    const bytes = new TextEncoder().encode(JSON.stringify(body.value)).length;
-    if (bytes > 65536) throw new HttpError(413, "1件のセーブデータは64KB以内にしてください。");
-    const updatedAt = new Date().toISOString();
-    const { error } = await admin.from("game_saves").upsert({
-      game_id: game.id,
-      user_id: user.id,
-      save_key: key,
-      payload: body.value,
-      updated_at: updatedAt,
-    }, { onConflict: "game_id,user_id,save_key" });
-    if (error) throw new HttpError(500, "セーブデータを保存できませんでした。");
-    return reply(200, { ok: true, updatedAt });
+    return reply(200, result);
   }
 
 

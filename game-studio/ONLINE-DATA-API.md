@@ -196,6 +196,11 @@
     const list = await KuroGames.save.list({ limit: 100 });
     await KuroGames.save.delete("progress");
 
+保存先:
+- Cloudflare D1 `GAME DATA` の `game_saves` テーブル
+- Supabase Authは引き続き本人確認に使用
+- D1 Workerで公開状態・cloudSave設定・利用停止状態・ユーザー所有権を再検証
+
 データの分離単位:
 - gameId
 - 認証済みuserId

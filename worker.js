@@ -1076,6 +1076,168 @@ function parseKuroD1JsonArray(value) {
   }
 }
 
+async function handleKuroD1GameSave(request, env) {
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+
+  const declaredLength = Number(request.headers.get("content-length") || 0);
+  if (Number.isFinite(declaredLength) && declaredLength > 70000) {
+    return json({ error: "save_payload_too_large" }, 413);
+  }
+
+  const authorization = request.headers.get("Authorization") || "";
+  const token = authorization.match(/^Bearer\\s+(.+)$/i)?.[1]?.trim() || "";
+  if (!token || token.length > 8192 || token.split(".").length !== 3) {
+    return json({ error: "unauthorized" }, 401);
+  }
+
+  let rawBody = "";
+  try {
+    rawBody = await request.text();
+  } catch (_) {
+    return json({ error: "invalid_request" }, 400);
+  }
+  if (new TextEncoder().encode(rawBody).byteLength > 70000) {
+    return json({ error: "save_payload_too_large" }, 413);
+  }
+
+  let body;
+  try {
+    body = rawBody ? JSON.parse(rawBody) : null;
+  } catch (_) {
+    return json({ error: "invalid_json" }, 400);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return json({ error: "invalid_request" }, 400);
+  }
+
+  let authUser;
+  try {
+    const authResponse = await fetch(SUPABASE_URL + "/auth/v1/user", {
+      method: "GET",
+      headers: {
+        authorization: "Bearer " + token,
+        apikey: SUPABASE_KEY,
+        accept: "application/json"
+      },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!authResponse.ok) return json({ error: "unauthorized" }, 401);
+    authUser = await authResponse.json();
+  } catch (_) {
+    return json({ error: "auth_unavailable" }, 503);
+  }
+
+  const userId = typeof authUser?.id === "string" ? authUser.id : "";
+  if (!validKuroPublicUserId(userId) || authUser?.is_anonymous === true) {
+    return json({ error: "unauthorized" }, 401);
+  }
+
+  const adminDb = env?.KURO_ADMIN_DB;
+  const gameDb = env?.KURO_GAME_DATA_DB;
+  if (!adminDb || !gameDb) return json({ error: "d1_unavailable" }, 503);
+
+  const now = new Date().toISOString();
+  try {
+    const suspension = await adminDb.prepare(`
+      SELECT id
+      FROM account_suspensions
+      WHERE user_id = ?
+        AND revoked_at IS NULL
+        AND datetime(starts_at) <= datetime(?)
+        AND datetime(ends_at) > datetime(?)
+      LIMIT 1
+    `).bind(userId, now, now).first();
+    if (suspension) return json({ error: "account_suspended" }, 403);
+
+    const gameId = String(body.gameId || "");
+    if (!validKuroPublicUserId(gameId)) return json({ error: "invalid_game_id" }, 400);
+    const game = await gameDb.prepare(
+      "SELECT id,status FROM game_studio_games WHERE id=? LIMIT 1"
+    ).bind(gameId).first();
+    if (!game || game.status !== "published") return json({ error: "game_not_published" }, 404);
+
+    const setting = await gameDb.prepare(
+      "SELECT features FROM game_online_settings WHERE game_id=? LIMIT 1"
+    ).bind(gameId).first();
+    let features = {};
+    try {
+      features = setting?.features && typeof setting.features === "object"
+        ? setting.features
+        : JSON.parse(String(setting?.features || "{}"));
+    } catch (_) {
+      features = {};
+    }
+    if (features?.cloudSave !== true) return json({ error: "cloud_save_disabled" }, 403);
+
+    const action = String(body.action || "");
+    const key = String(body.key || "").trim();
+    if (action !== "list" && (!key || key.length > 64)) {
+      return json({ error: "invalid_save_key" }, 400);
+    }
+
+    if (action === "get") {
+      const row = await gameDb.prepare(
+        "SELECT payload,updated_at FROM game_saves WHERE game_id=? AND user_id=? AND save_key=? LIMIT 1"
+      ).bind(gameId, userId, key).first();
+      let value = null;
+      if (row && typeof row.payload === "string") {
+        try { value = JSON.parse(row.payload); } catch (_) { return json({ error: "invalid_saved_payload" }, 503); }
+      }
+      return json({ value, updatedAt: row?.updated_at || null, source: "cloudflare-d1" });
+    }
+
+    if (action === "list") {
+      const requestedLimit = Number(body.limit || 100);
+      const limit = Number.isFinite(requestedLimit)
+        ? Math.max(1, Math.min(100, Math.floor(requestedLimit)))
+        : 100;
+      const result = await gameDb.prepare(
+        "SELECT save_key,updated_at FROM game_saves WHERE game_id=? AND user_id=? ORDER BY updated_at DESC LIMIT ?"
+      ).bind(gameId, userId, limit).all();
+      return json({
+        saves: (Array.isArray(result?.results) ? result.results : []).map(row => ({
+          save_key: String(row.save_key || ""),
+          updated_at: row.updated_at || null
+        })),
+        source: "cloudflare-d1"
+      });
+    }
+
+    if (action === "delete") {
+      await gameDb.prepare(
+        "DELETE FROM game_saves WHERE game_id=? AND user_id=? AND save_key=?"
+      ).bind(gameId, userId, key).run();
+      return json({ ok: true, source: "cloudflare-d1" });
+    }
+
+    if (action === "set") {
+      if (!Object.prototype.hasOwnProperty.call(body, "value")) {
+        return json({ error: "save_value_required" }, 400);
+      }
+      let payload;
+      try { payload = JSON.stringify(body.value); } catch (_) {
+        return json({ error: "invalid_save_value" }, 400);
+      }
+      if (typeof payload !== "string" || new TextEncoder().encode(payload).byteLength > 65536) {
+        return json({ error: "save_payload_too_large" }, 413);
+      }
+      const updatedAt = new Date().toISOString();
+      await gameDb.prepare(`
+        INSERT INTO game_saves(game_id,user_id,save_key,payload,updated_at)
+        VALUES(?,?,?,?,?)
+        ON CONFLICT(game_id,user_id,save_key)
+        DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at
+      `).bind(gameId, userId, key, payload, updatedAt).run();
+      return json({ ok: true, updatedAt, source: "cloudflare-d1" });
+    }
+
+    return json({ error: "unsupported_save_action" }, 400);
+  } catch (error) {
+    console.error("KURO D1 game save request failed", error?.message || error);
+    return json({ error: "game_save_unavailable" }, 503);
+  }
+}
+
 async function handleKuroD1CoinSummary(request, env) {
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
   const authorization = request.headers.get("Authorization") || "";
@@ -1936,6 +2098,15 @@ export default {
       } catch (error) {
         console.error("KURO D1 Security Gate failed", error?.message || error);
         return json({ allowed: false, decision: "error", message: "セキュリティ検証を完了できませんでした。" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-d1/game-save") {
+      try {
+        return await handleKuroD1GameSave(request, env);
+      } catch (error) {
+        console.error("KURO D1 game save endpoint failed", error?.message || error);
+        return json({ error: "game_save_unavailable" }, 503);
       }
     }
 
