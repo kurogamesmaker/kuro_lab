@@ -67,7 +67,7 @@ async function issueCompatibilitySession(admin: any, anonClient: any, email: str
   if (!tokenHash) throw new Error("compatibility_session_link_unavailable");
   // The link is generated internally and never sent to the email address.
   // verifyOtp exchanges the one-time hash for the existing Supabase-compatible session.
-  const verified = await anonClient.auth.verifyOtp({ token_hash: tokenHash, type: "email" });
+  const verified = await anonClient.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
   if (verified.error || !verified.data?.session) throw verified.error || new Error("compatibility_session_unavailable");
   return { session: verified.data.session, user: verified.data.user };
 }
