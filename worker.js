@@ -4,6 +4,7 @@ import { handleKuroD1PublicProfiles } from "./kuro-sns-read-d1.js";
 import { handleKuroD1SnsPosts } from "./kuro-sns-posts-d1.js";
 import { handleKuroD1Chat, handleKuroD1ChatAdminStats, handleKuroD1ChatAccountCleanup } from "./kuro-chat-d1.js";
 import { handleKuroD1Push } from "./kuro-push-d1.js";
+import { handleKuroD1GameActivity } from "./kuro-game-activity-d1.js";
 const FORCE_MARU_ICON_VERSION = "20261122forcefavicon3";
 const FORCE_SECURITY_GATE_VERSION = "20261128gate5";
 
@@ -3024,6 +3025,15 @@ export default {
       } catch (error) {
         console.error("KURO D1 SNS post handler failed", error?.message || error);
         return json({ error: "SNSの処理に失敗しました。" }, Number(error?.status) || 503);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-d1/game-activity") {
+      try {
+        return await handleKuroD1GameActivity(request, env);
+      } catch (error) {
+        console.error("KURO D1 game activity handler failed", error?.message || error);
+        return json({ error: "ゲームのプレイ状況を処理できませんでした。", code: "GAME_ACTIVITY_UNAVAILABLE" }, Number(error?.status) || 503);
       }
     }
 
