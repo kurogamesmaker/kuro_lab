@@ -3073,7 +3073,7 @@ async function signInWithKuroD1(identity,password){
 
 $("#loginForm").addEventListener("submit",async e=>{
  e.preventDefault();const b=$("#loginButton");b.disabled=true;$("#loginError").textContent="";
- try{const result=await signInWithKuroD1($("#email").value.trim(),$("#password").value);await enter(result.data.user);}
+ try{const {data,error}=await db.auth.signInWithPassword({email:$("#email").value.trim(),password:$("#password").value});if(error)throw error;await enter(data.user);}
  catch(err){$("#loginError").textContent=err.message||"ログインできませんでした。";}
  finally{b.disabled=false;}
 });
