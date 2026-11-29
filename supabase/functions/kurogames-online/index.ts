@@ -2575,6 +2575,13 @@ async function handle(req: Request) {
       console.error("[kurogames-online] Sevens room vote failed", error);
       throw new HttpError(500, "準備・開始状態を保存できませんでした。");
     }
+    if (data.started === true) {
+      try {
+        await requestNativeD1Matchmaking(req, game.id, "sevens", "clear", { roomId });
+      } catch (cleanupError) {
+        console.warn("[kurogames-online] Sevens D1 reservation cleanup after start failed", cleanupError);
+      }
+    }
     return reply(200, data);
   }
 
