@@ -207,6 +207,79 @@ export async function handleKuroD1AdminActivity(request, env) {
       await db.prepare("DELETE FROM feature_flags WHERE key = ?").bind(key).run();
       return json({ flag: existing, source: "cloudflare-d1" }, 200, origin);
     }
+    if (action === "admin-list-reports") {
+      const status = typeof body.status === "string" ? body.status : "open";
+      const limit = Math.max(1, Math.min(300, Number(body.limit) || 250));
+      const statusFilter = status === "all" ? "" : " WHERE status = ?";
+      const reportQuery = db.prepare("SELECT id,reporter_id,target_user_id,target_username,reason,details,status,admin_note,reviewed_by,reviewed_at,created_at FROM sns_user_reports" + statusFilter + " ORDER BY created_at DESC LIMIT ?");
+      const reportResult = status === "all" ? await reportQuery.bind(limit).all() : await reportQuery.bind(status, limit).all();
+      const reports = reportResult?.results || [];
+      const profileIds = [...new Set(reports.flatMap(row => [row.reporter_id,row.target_user_id]).filter(Boolean))];
+      const profiles = new Map();
+      if (profileIds.length) {
+        const placeholders = profileIds.map(() => "?").join(",");
+        const profileResult = await db.prepare("SELECT id,username,display_name FROM profiles WHERE id IN (" + placeholders + ")").bind(...profileIds).all();
+        for (const row of profileResult?.results || []) profiles.set(row.id,row);
+      }
+      return json({ reports: reports.map(row => ({ ...row, reporter: row.reporter_id ? profiles.get(row.reporter_id) || null : null, target: row.target_user_id ? profiles.get(row.target_user_id) || null : null })), source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "admin-list-messages") {
+      const limit = Math.max(1, Math.min(300, Number(body.limit) || 100));
+      const scope = typeof body.serviceScope === "string" ? body.serviceScope : "";
+      let sql = "SELECT id,title,body,href,audience,recipient_id,published,created_at,service_scope,portal_announcement_id FROM admin_messages";
+      let values = [];
+      if (scope === "sns") { sql += " WHERE service_scope IN (?,?)"; values = ["sns","both"]; }
+      else if (scope === "lab") { sql += " WHERE service_scope IN (?,?)"; values = ["lab","both"]; }
+      else if (scope === "both") { sql += " WHERE service_scope = ?"; values = ["both"]; }
+      sql += " ORDER BY created_at DESC LIMIT ?";
+      values.push(limit);
+      const messageResult = await db.prepare(sql).bind(...values).all();
+      const messages = messageResult?.results || [];
+      const messageIds = messages.map(row => row.id);
+      const recipientIds = [...new Set(messages.map(row => row.recipient_id).filter(Boolean))];
+      const readCounts = new Map();
+      if (messageIds.length) {
+        const placeholders = messageIds.map(() => "?").join(",");
+        const readResult = await db.prepare("SELECT message_id,COUNT(*) AS read_count FROM admin_message_reads WHERE message_id IN (" + placeholders + ") GROUP BY message_id").bind(...messageIds).all();
+        for (const row of readResult?.results || []) readCounts.set(row.message_id,Number(row.read_count) || 0);
+      }
+      const profiles = new Map();
+      if (recipientIds.length) {
+        const placeholders = recipientIds.map(() => "?").join(",");
+        const profileResult = await db.prepare("SELECT id,username,display_name FROM profiles WHERE id IN (" + placeholders + ")").bind(...recipientIds).all();
+        for (const row of profileResult?.results || []) profiles.set(row.id,row);
+      }
+      return json({ messages: messages.map(row => ({ ...row, published: Number(row.published) === 1, read_count: readCounts.get(row.id) || 0, recipient: row.recipient_id ? profiles.get(row.recipient_id) || null : null })), source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "admin-list-appeals") {
+      const result = await db.prepare("SELECT id,user_id,suspension_id,subject,status,created_at,updated_at FROM account_suspension_appeals ORDER BY updated_at DESC LIMIT ?").bind(250).all();
+      const appeals = result?.results || [];
+      if (!appeals.length) return json({ appeals: [], source: "cloudflare-d1" }, 200, origin);
+      const appealIds = appeals.map(row => row.id);
+      const userIds = [...new Set(appeals.map(row => row.user_id).filter(Boolean))];
+      const suspensionIds = [...new Set(appeals.map(row => row.suspension_id).filter(Boolean))];
+      const [profileResult,suspensionResult,messageResult] = await Promise.all([
+        userIds.length ? db.prepare("SELECT id,username,display_name FROM profiles WHERE id IN (" + userIds.map(() => "?").join(",") + ")").bind(...userIds).all() : Promise.resolve({results:[]}),
+        suspensionIds.length ? db.prepare("SELECT id,starts_at,ends_at,reason,revoked_at FROM account_suspensions WHERE id IN (" + suspensionIds.map(() => "?").join(",") + ")").bind(...suspensionIds).all() : Promise.resolve({results:[]}),
+        db.prepare("SELECT id,appeal_id,sender_id,sender_role,message,created_at FROM account_suspension_appeal_messages WHERE appeal_id IN (" + appealIds.map(() => "?").join(",") + ") ORDER BY created_at ASC").bind(...appealIds).all()
+      ]);
+      const profiles = new Map((profileResult?.results || []).map(row => [row.id,row]));
+      const suspensions = new Map((suspensionResult?.results || []).map(row => [row.id,row]));
+      const messages = new Map();
+      for (const row of messageResult?.results || []) { if (!messages.has(row.appeal_id)) messages.set(row.appeal_id,[]); messages.get(row.appeal_id).push(row); }
+      return json({ appeals: appeals.map(row => ({ ...row, profile: profiles.get(row.user_id) || null, suspension: suspensions.get(row.suspension_id) || null, messages: messages.get(row.id) || [] })), source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "user-suspensions") {
+      if (!Array.isArray(body.userIds) || body.userIds.length > 500) return json({ error: "ユーザー一覧の指定が正しくありません。" }, 400, origin);
+      const userIds = [...new Set(body.userIds.map(value => typeof value === "string" ? value.trim() : ""))];
+      if (userIds.some(id => !UUID_RE.test(id))) return json({ error: "ユーザーIDが正しくありません。" }, 400, origin);
+      if (!userIds.length) return json({ suspensions: [], source: "cloudflare-d1" }, 200, origin);
+      const result = await db.prepare("SELECT id,user_id,starts_at,ends_at,reason FROM account_suspensions WHERE user_id IN (" + userIds.map(() => "?").join(",") + ") AND revoked_at IS NULL AND ends_at > ? ORDER BY starts_at DESC").bind(...userIds,new Date().toISOString()).all();
+      return json({ suspensions: result?.results || [], source: "cloudflare-d1" }, 200, origin);
+    }
     if (action === "users") {
       if (!Array.isArray(body.userIds) || body.userIds.length > 500) {
         return json({ error: "ユーザー一覧の指定が正しくありません。" }, 400, origin);
