@@ -15,6 +15,11 @@ on:
       - worker.js
       - kuro-data-sync.js
       - kuro-economy-d1.js
+      - kuro-store-studio-d1.js
+      - kuro-admin-content-d1.js
+      - shop-studio/index.html
+      - tests/kuro-store-studio-d1.test.mjs
+      - tests/kuro-admin-content-d1.test.mjs
       - kuro-profile.js
       - service-notification-box.js
       - games/notifications/index.html
@@ -41,6 +46,11 @@ on:
       - worker.js
       - kuro-data-sync.js
       - kuro-economy-d1.js
+      - kuro-store-studio-d1.js
+      - kuro-admin-content-d1.js
+      - shop-studio/index.html
+      - tests/kuro-store-studio-d1.test.mjs
+      - tests/kuro-admin-content-d1.test.mjs
       - kuro-profile.js
       - service-notification-box.js
       - games/notifications/index.html
@@ -65,9 +75,11 @@ jobs:
       - run: node --check worker.js
       - run: node --check kuro-data-sync.js
       - run: node --check kuro-economy-d1.js
+      - run: node --check kuro-store-studio-d1.js
+      - run: node --check kuro-admin-content-d1.js
       - run: node --check kuro-profile.js
       - run: node --check service-notification-box.js
-      - run: node --test tests/kuro-edge-function-routing.test.mjs tests/kuro-admin-security-d1.test.mjs
+      - run: node --test tests/kuro-edge-function-routing.test.mjs tests/kuro-admin-security-d1.test.mjs tests/kuro-store-studio-d1.test.mjs tests/kuro-admin-content-d1.test.mjs
       - run: node --test tests/online-room-worker.test.mjs
       - run: node --test tests/pc-game-runtime.test.mjs
       - run: node --check game-studio/kurog-online.js
