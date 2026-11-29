@@ -93,18 +93,23 @@ async function listBanners(db) {
 
 async function saveBanner(body, db, env, actorId) {
   const id = typeof body.id === "string" ? body.id.trim() : "";
+  if (id && !UUID_RE.test(id)) fail(400, "バナーIDが正しくありません。");
+  const existing = id ? await db.prepare(
+    "SELECT id,text_color,background_color,font_size,speed,icon,starts_at,ends_at FROM kurogames_home_banners WHERE id=? LIMIT 1"
+  ).bind(id).first() : null;
+  if (id && !existing) fail(404, "バナーが見つかりません。");
+
   const name = typeof body.name === "string" ? body.name.trim() : "";
   const message = typeof body.message === "string" ? body.message.trim() : "";
   const href = validateHref(body.href);
   const sortOrder = Number(body.sort_order ?? 100);
-  const fontSize = Number(body.font_size ?? 14);
-  const speed = ["slow", "normal", "fast"].includes(body.speed) ? body.speed : "";
-  const textColor = typeof body.text_color === "string" ? body.text_color.trim() : "#ffffff";
-  const backgroundColor = typeof body.background_color === "string" ? body.background_color.trim() : "#2563eb";
-  const icon = typeof body.icon === "string" ? body.icon.trim() : "";
-  const startsAt = parseDate(body.starts_at);
-  const endsAt = parseDate(body.ends_at);
-  if (id && !UUID_RE.test(id)) fail(400, "バナーIDが正しくありません。");
+  const fontSize = Number(body.font_size ?? existing?.font_size ?? 14);
+  const speed = ["slow", "normal", "fast"].includes(body.speed) ? body.speed : (existing?.speed || "");
+  const textColor = typeof body.text_color === "string" ? body.text_color.trim() : (existing?.text_color || "#ffffff");
+  const backgroundColor = typeof body.background_color === "string" ? body.background_color.trim() : (existing?.background_color || "#2563eb");
+  const icon = typeof body.icon === "string" ? body.icon.trim() : (existing?.icon || "");
+  const startsAt = parseDate(body.starts_at === undefined ? existing?.starts_at : body.starts_at);
+  const endsAt = parseDate(body.ends_at === undefined ? existing?.ends_at : body.ends_at);
   if (!name || name.length > 80 || !message || message.length > 500) {
     fail(400, "バナー名は1〜80文字、表示文章は1〜500文字で入力してください。");
   }
