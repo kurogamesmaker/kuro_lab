@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   applySevensAction,
   applySevensDeparture,
+  findSevensActionReceipt,
   buildSevensInitialState
 } from "../kuro-sevens-game-d1.js";
 
@@ -67,6 +68,18 @@ test("players cannot pass while holding any playable card", () => {
   const state = emptySession(2);
   state.hands[users[0].userId] = [{ s: 2, r: 6 }];
   assert.throws(() => applySevensAction(state, users[0].userId, "pass", null, null, 2), /SEVENS_PASS_WHEN_PLAYABLE/);
+});
+
+test("action receipts allow the server to recognize retried actions without mutating game state twice", () => {
+  const state = emptySession(2);
+  const actor = users[0].userId;
+  state.hands[actor] = [{ s: 0, r: 6 }, { s: 1, r: 9 }];
+  const actionId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const first = applySevensAction(state, actor, "play", 0, 6, 2, actionId);
+  const receipt = findSevensActionReceipt(first.state, actionId);
+  assert.equal(receipt.version, 2);
+  assert.deepEqual(receipt.delta, first.delta);
+  assert.equal(findSevensActionReceipt(first.state, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"), null);
 });
 
 test("the fourth pass busts the player and moves every remaining card onto the board", () => {

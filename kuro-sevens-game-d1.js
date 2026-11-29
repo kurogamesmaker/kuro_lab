@@ -137,7 +137,13 @@ function playerDelta(player) {
   };
 }
 
-export function applySevensAction(sessionState, actorUserId, action, suitValue, rankValue, nextVersion) {
+export function findSevensActionReceipt(sessionState, actionId) {
+  if (typeof actionId !== "string" || !SEVENS_UUID_RE.test(actionId)) return null;
+  const receipts = Array.isArray(sessionState?.recentActions) ? sessionState.recentActions : [];
+  return receipts.find((receipt) => receipt && receipt.id === actionId) || null;
+}
+
+export function applySevensAction(sessionState, actorUserId, action, suitValue, rankValue, nextVersion, actionId = null) {
   const state = clone(sessionState);
   const publicState = state.public || {};
   if (action !== "play" && action !== "pass") throw new SevensD1Error("SEVENS_INVALID_ACTION", 400);
@@ -256,6 +262,13 @@ export function applySevensAction(sessionState, actorUserId, action, suitValue, 
   };
   state.public = publicState;
   state.lastDelta = delta;
+  if (typeof actionId === "string" && SEVENS_UUID_RE.test(actionId)) {
+    const recentActions = Array.isArray(state.recentActions) ? state.recentActions : [];
+    state.recentActions = recentActions
+      .filter((receipt) => receipt && receipt.id !== actionId)
+      .concat([{ id: actionId, version: Number(nextVersion), delta }])
+      .slice(-32);
+  }
   return { state, delta, finished, completedResults: buildCompletedResults(publicState) };
 }
 
@@ -564,7 +577,24 @@ async function performAction(db, roomId, userId, body) {
   }
   const action = body.gameAction === "play" || body.gameAction === "pass" ? body.gameAction : "";
   if (!action) throw new SevensD1Error("SEVENS_INVALID_ACTION", 400);
-  const transition = applySevensAction(session.state, userId, action, body.suit, body.rank, session.version + 1);
+  const actionId = body.actionId == null ? null : String(body.actionId);
+  if (actionId !== null && !SEVENS_UUID_RE.test(actionId)) {
+    throw new SevensD1Error("SEVENS_INVALID_ACTION_ID", 400);
+  }
+  const prior = findSevensActionReceipt(session.state, actionId);
+  if (prior) {
+    return {
+      ok: true,
+      duplicate: true,
+      delta: prior.delta,
+      version: Number(prior.version) || Number(prior.delta?.version) || session.version,
+      completedResults: buildCompletedResults(session.state.public),
+      roomStatus: session.state.public.phase === "finished" ? "closed" : room.status
+    };
+  }
+  const transition = applySevensAction(
+    session.state, userId, action, body.suit, body.rank, session.version + 1, actionId
+  );
   const now = new Date().toISOString();
   const nextVersion = await batchTransition(db, roomId, SEVENS_D1_GAME_ID, session.version, transition, now);
   return {
