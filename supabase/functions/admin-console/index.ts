@@ -2283,6 +2283,36 @@ Deno.serve(async (req: Request) => {
       return reply({ ok: true }, 200, origin);
     }
 
+    if (action === "list_ip_bans") {
+      const [banResult, logResult] = await Promise.all([
+        callD1AdminActivity(req, { action: "ip-ban-list" }),
+        callD1AdminActivity(req, { action: "ip-ban-logs", limit: 100 })
+      ]);
+      return reply({
+        bans: Array.isArray(banResult.bans) ? banResult.bans : [],
+        logs: Array.isArray(logResult.logs) ? logResult.logs : [],
+        source: "cloudflare-d1"
+      }, 200, origin);
+    }
+
+    if (action === "create_ip_ban") {
+      const result = await callD1AdminActivity(req, {
+        action: "ip-ban-create",
+        network: body.network,
+        scope: body.scope,
+        reason: body.reason,
+        starts_at: body.starts_at,
+        expires_at: body.expires_at ?? null
+      });
+      return reply({ ok: true, ban: result.ban, source: "cloudflare-d1" }, 200, origin);
+    }
+
+    if (action === "revoke_ip_ban") {
+      const id = typeof body.id === "string" ? body.id.trim() : "";
+      const result = await callD1AdminActivity(req, { action: "ip-ban-revoke", id });
+      return reply({ ok: true, revoked: result.revoked === true, source: "cloudflare-d1" }, 200, origin);
+    }
+
     if (action === "list_feature_flags") {
       const result = await callD1AdminActivity(req, { action: "feature-flags-list" });
       return reply({ flags: Array.isArray(result.flags) ? result.flags : [], source: "cloudflare-d1" }, 200, origin);
