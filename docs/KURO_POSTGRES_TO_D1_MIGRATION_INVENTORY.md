@@ -218,3 +218,18 @@ The verified chat outbox protection and successful `kuro-data-sync` deployment w
 - The Worker is deployed to Cloudflare at 100% traffic. `kurogames-online` Edge Function is ACTIVE v145 with `verify_jwt=true` and now acts as the compatibility/result-recording bridge for these game actions.
 - At cutover, both Supabase and D1 had zero active rooms/game sessions for these two games; no in-progress match was moved or interrupted.
 - Automated tests were added for Daifugo rules, Werewolf role privacy/faction checks and D1 routing. Signed-in two-browser gameplay E2E has not yet been performed and should be checked separately with real accounts.
+
+
+### Online feature settings D1 migration checkpoint — 2026-11-29
+
+- The authoritative writer for `game_online_settings` is now the Cloudflare Worker endpoint `/api/kuro-d1/game-settings`.
+- `KURO_GAME_ONLINE_DB` is the primary settings database. Successful updates are mirrored to GAME DATA and STORE D1 so existing consumers continue to see the same feature values.
+- `settings_get`, `settings_update`, `ranking_showcase_config_update`, and `leaderboard_modes` are handled by the Worker for Studio. The Studio online settings page and ranking-mode editor now call the D1 endpoint directly.
+- The Worker validates the Supabase Auth access token, Game Studio security gate/admin permission, and D1 game ownership before any settings write. Public runtime reads return only feature flags for published games.
+- `kurogames-online` remains as a gameplay compatibility Edge Function, but feature flags are read from the D1 Worker endpoint. Legacy settings actions are forwarded to D1; the old Postgres update branches were removed.
+- The D1 game-save, room/multiplayer and ranking read endpoints now check `game_online_settings` in GAME ONLINE D1.
+- `kuro-data-sync.js` marks `game_online_settings` D1-authoritative, so older PostgreSQL outbox events are acknowledged rather than replayed over the D1 settings.
+- Supabase Auth remains the account identity provider. The Supabase `game_online_settings` table is retained as old compatibility data and is no longer the active source of feature settings.
+- The nine existing settings rows were present in GAME ONLINE, GAME DATA and STORE before cutover. No settings were reset as part of this change.
+- Automated helper/routing tests and signed-in end-to-end switching tests are separate checks; live multi-account UI testing remains required.
+
