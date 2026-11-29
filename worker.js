@@ -2011,7 +2011,16 @@ async function handleKuroD1OnlineRoom(request, env) {
             "FROM game_online_rooms WHERE id=? LIMIT 1"
           ).bind(id).first();
           if (gameId === werewolfGameId) {
-            await initializeKuroD1WerewolfRoom(onlineDb, id, userId);
+            try {
+              await initializeKuroD1WerewolfRoom(onlineDb, id, userId);
+            } catch (error) {
+              await onlineDb.batch([
+                onlineDb.prepare("DELETE FROM game_online_room_members WHERE room_id=?").bind(id),
+                onlineDb.prepare("DELETE FROM game_online_rooms WHERE id=? AND game_id=?").bind(id, gameId)
+              ]);
+              if (error instanceof WerewolfD1Error) return json({ error: error.code }, error.status);
+              throw error;
+            }
             created = await onlineDb.prepare(
               "SELECT id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data " +
               "FROM game_online_rooms WHERE id=? LIMIT 1"
@@ -2078,6 +2087,7 @@ async function handleKuroD1OnlineRoom(request, env) {
       if (gameId === werewolfGameId) {
         try {
           await joinKuroD1WerewolfRoom(onlineDb, room.id, userId);
+          await syncKuroD1WerewolfRoomMembers(onlineDb, room.id);
         } catch (error) {
           await removeKuroD1OnlineRoomMember(onlineDb, room.id, userId);
           if (error instanceof WerewolfD1Error) return json({ error: error.code }, error.status);
