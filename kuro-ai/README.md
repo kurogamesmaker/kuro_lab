@@ -102,12 +102,21 @@ All three games support `easy`, `normal`, `hard`, and `expert`. Difficulty chang
 No third-party package is required. From the repository root, unpack the separate test archive and run:
 
 ```bash
-mkdir -p tests
-tar -xzf kuro-ai/kuro-ai-tests.tar.gz -C tests
-node --test tests/kuro-ai-engine.test.mjs
+tar -xzf kuro-ai/kuro-ai-source.tar.gz -C .
+tar -xzf kuro-ai/kuro-ai-tests.tar.gz -C .
+node --test tests/*.test.mjs
 ```
 
 The engine modules are in `kuro-ai/` (the source archive at `kuro-ai/kuro-ai-source.tar.gz` can be extracted from the repository root if needed).
+
+## Debug verification (0.1.1)
+
+- 27 automated tests pass.
+- Deterministic property checks validate 16,000 decisions per game (48,000 total) against the online action rules for all four difficulty levels.
+- All `.mjs` source and test files pass `node --check`.
+- The session receipt identifier length mismatch found during debugging is fixed and covered by a maximum-boundary test.
+
+The session context limits `sessionId` to 63 characters so `${sessionId}:${stateVersion}` always fits the current UNON Durable Object's 80-character action receipt limit, including the largest safe integer version. `matchId`, `roomId`, and `playerId` may be up to 128 characters.
 
 ## Integration still required later
 
