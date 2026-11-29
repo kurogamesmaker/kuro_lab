@@ -123,9 +123,19 @@ test("D1 admin content saves a banner to Backend D1 and records an Admin D1 audi
       first: async sql => /FROM admin_users/.test(sql) ? { user_id: USER_ID, role: "admin" } : null
     });
     const backendDb = fakeDb({
-      first: async sql => /SELECT id,name,message,enabled,sort_order FROM kurogames_home_banners/.test(sql)
-        ? { id: BANNER_ID, name: "Updated", message: "Hello", enabled: 1, sort_order: 10 }
-        : null
+      first: async sql => {
+        if (/SELECT id,text_color,background_color,font_size,speed,icon,starts_at,ends_at FROM kurogames_home_banners/.test(sql)) {
+          return {
+            id: BANNER_ID, text_color: "#ffffff", background_color: "#2563eb",
+            font_size: 14, speed: "normal", icon: "✦",
+            starts_at: "2026-11-30T00:00:00.000Z", ends_at: null
+          };
+        }
+        if (/SELECT id,name,message,enabled,sort_order FROM kurogames_home_banners/.test(sql)) {
+          return { id: BANNER_ID, name: "Updated", message: "Hello", enabled: 1, sort_order: 10 };
+        }
+        return null;
+      }
     });
     const response = await handleKuroD1AdminContent(makeRequest("save_game_banner", {
       id: BANNER_ID, name: "Updated", message: "Hello", href: "/games/",
