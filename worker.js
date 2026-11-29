@@ -16,6 +16,13 @@ import { WerewolfD1Error, runKuroD1WerewolfAction, initializeKuroD1WerewolfRoom,
 const FORCE_MARU_ICON_VERSION = "20261122forcefavicon3";
 const FORCE_SECURITY_GATE_VERSION = "20261128gate5";
 
+function applyKuroOnlineSdkVersion(html) {
+  return String(html || "").replace(
+    /(<script\\b[^>]*\\bsrc\\s*=\\s*["'])\\/game-studio\\/kurog-online\\.js(?:\\?[^"']*)?(["'][^>]*>)/gi,
+    "$1/game-studio/kurog-online.js?v=20261129-cloudflare-d1-save$2"
+  );
+}
+
 function applyMaruFavicon(html, requestPath = "") {
   const iconTags = /<link\b(?=[^>]*\brel\s*=\s*["'](?:icon|shortcut icon|apple-touch-icon)["'])[^>]*>/gi;
   const forcedLinks =
@@ -2755,7 +2762,7 @@ async function handleKuroD1PublishedGame(request, env) {
         title: String(game.title || ""),
         description: String(game.description || ""),
         icon: String(game.icon || ""),
-        html_content: code.html_content,
+        html_content: applyKuroOnlineSdkVersion(code.html_content),
         shared_js_content: code.shared_js_content,
         extra_js_content: code.extra_js_content
       },
