@@ -159,7 +159,7 @@ for (const entry of existingDirectories) {
 }
 
 console.log(
-  "Published game source snapshots synchronized from GAME DATA D1:",
+  "Published game source snapshots synchronized from GAME CODE D1:",
   synced,
   "removed:",
   removed

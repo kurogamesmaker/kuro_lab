@@ -17,6 +17,8 @@
 
 GitHub source snapshots under `game-source/published` remain the full restore history. The D1 version table intentionally stores only hashes and audit metadata rather than duplicating every full source version.
 
-## Migration
+## Migration status
 
-The initial migration copied all 12 published game source records and all 4 encrypted Studio project backups. Existing source columns and project rows in GAME DATA are retained until production Worker and Studio routes have been verified; remove those legacy payloads only after the release passes its checks.
+The initial migration copied and exactly compared all 12 published game source records and all 4 encrypted Studio project records. The GitHub backup workflow then completed successfully: 12 published source snapshots and 3 active encrypted Studio project backups were synchronized (one already-deleted draft was pruned).
+
+After verification, the duplicate HTML/JavaScript payloads were blanked in GAME DATA D1 and its 4 legacy Studio project rows were removed. GAME DATA retains catalogue/ranking/save data; the new GAME CODE D1 retains all current source and encrypted project records. The Worker now reads GitHub first and GAME CODE D1 second, with no dependency on legacy source columns.

@@ -2714,8 +2714,7 @@ async function handleKuroD1PublishedGame(request, env) {
 
   try {
     const game = await database.prepare(`
-      SELECT id, slug, title, description, icon, html_content, shared_js_content,
-             extra_js_content, updated_at
+      SELECT id, slug, title, description, icon, updated_at
       FROM game_studio_games
       WHERE id = ? AND status = 'published'
       LIMIT 1
@@ -2723,21 +2722,17 @@ async function handleKuroD1PublishedGame(request, env) {
 
     if (!game) return json({ error: "game_not_published" }, 404);
 
-    // GitHub remains the preferred public delivery source. The dedicated code D1
-    // is the immediate fallback; legacy GAME DATA columns remain a final rollback path.
+    // GitHub snapshots are the preferred public delivery source. The dedicated
+    // GAME CODE D1 is the live fallback; source payloads no longer live in GAME DATA.
     const githubSource = await readPublishedGameSourceFromGitHub(game.slug, gameId, game.updated_at);
     const dedicatedSource = codeDatabase
       ? await codeDatabase.prepare(
           "SELECT html_content,shared_js_content,extra_js_content FROM game_code WHERE game_id=? LIMIT 1"
         ).bind(gameId).first()
       : null;
-    const code = githubSource || dedicatedSource || {
-      html_content: String(game.html_content || ""),
-      shared_js_content: String(game.shared_js_content || ""),
-      extra_js_content: String(game.extra_js_content || "")
-    };
+    const code = githubSource || dedicatedSource;
 
-    if (!code.html_content) {
+    if (!code?.html_content) {
       return json({ error: "published_game_source_unavailable" }, 503);
     }
 
@@ -2751,7 +2746,7 @@ async function handleKuroD1PublishedGame(request, env) {
         shared_js_content: String(code.shared_js_content || ""),
         extra_js_content: String(code.extra_js_content || "")
       },
-      source: githubSource ? "github" : dedicatedSource ? "cloudflare-game-code-d1" : "cloudflare-legacy-game-data-fallback"
+      source: githubSource ? "github" : "cloudflare-game-code-d1"
     });
   } catch (error) {
     console.error("KURO D1 published game content read failed", error?.message || error);
