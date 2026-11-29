@@ -3509,6 +3509,15 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/kuro-d1/game-settings") {
+      try {
+        return await handleKuroD1GameSettings(request, env);
+      } catch (error) {
+        console.error("KURO D1 game settings endpoint failed", error?.message || error);
+        return json({ error: "game_settings_unavailable" }, 503);
+      }
+    }
+
     if (url.pathname === "/api/kuro-d1/coin-summary") {
       try {
         return await handleKuroD1CoinSummary(request, env);
