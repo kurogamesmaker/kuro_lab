@@ -1879,7 +1879,11 @@ window.kuroGamesAvatarDisplayUrl=kuroGamesAvatarDisplayUrl;
   if(!window.kuroGamesDB){status.textContent="認証システムを読み込めませんでした。ページを再読み込みしてください。";return;}
   submit.disabled=true;status.textContent=mode==="signup"?"アカウントを作成しています…":"ログインしています…";
   try{
-   const {data,error}=await window.kuroGamesDB.functions.invoke("username-auth",{body:{action:mode==="signup"?"register":"login",username,password:pass}});
+   const authAction=mode==="signup"?"register":"login";
+   const gateResponse=await fetch("/api/kuro-auth/gate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation:"issue",authAction,username})});
+   const gatePayload=await gateResponse.json().catch(()=>({}));
+   if(!gateResponse.ok||!gatePayload.success||!gatePayload.token)throw new Error(gatePayload.message||"認証保護サービスで確認できませんでした。再度お試しください。");
+   const {data,error}=await window.kuroGamesDB.functions.invoke("username-auth",{body:{action:authAction,username,password:pass,gateToken:gatePayload.token}});
    if(error){
     let message=data?.error||error.message||"認証に失敗しました。";
     try{if(error.context&&typeof error.context.clone==="function"){const detail=await error.context.clone().json();if(detail?.error)message=detail.error;}}catch(_){}

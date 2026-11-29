@@ -731,10 +731,17 @@ function kuroGameAvatarDisplayUrl(value){
   showError("");
  }
  async function usernameAuth(action,username,pass){
+  const gateResponse=await fetch("/api/kuro-auth/gate",{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({operation:"issue",authAction:action,username})
+  });
+  const gatePayload=await gateResponse.json().catch(()=>({}));
+  if(!gateResponse.ok||!gatePayload.success||!gatePayload.token)throw new Error(gatePayload.message||"認証保護サービスで確認できませんでした。再度お試しください。");
   const response=await kuroCloudflareFetch("https://cprvpphlfpmiegjiutjn.supabase.co/functions/v1/username-auth",{
    method:"POST",
    headers:{"Content-Type":"application/json","apikey":"sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn"},
-   body:JSON.stringify({action,username,password:pass})
+   body:JSON.stringify({action,username,password:pass,gateToken:gatePayload.token})
   });
   let payload={};try{payload=await response.json();}catch(_){}
   if(!response.ok||!payload.session)throw new Error(payload.error||"KURO共通アカウントの認証に失敗しました。");

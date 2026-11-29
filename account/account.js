@@ -202,13 +202,22 @@
   });
 
   async function signInWithUsername(username, password) {
+    const gateResponse = await fetch("/api/kuro-auth/gate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ operation: "issue", authAction: "login", username })
+    });
+    const gatePayload = await gateResponse.json().catch(() => ({}));
+    if (!gateResponse.ok || !gatePayload.success || !gatePayload.token) {
+      throw new Error(gatePayload.message || "認証保護サービスで確認できませんでした。再度お試しください。");
+    }
     const response = await kuroRelayFetch(SUPABASE_URL + "/functions/v1/username-auth", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "apikey": PUBLISHABLE_KEY
       },
-      body: JSON.stringify({ action: "login", username, password })
+      body: JSON.stringify({ action: "login", username, password, gateToken: gatePayload.token })
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok || !payload.session) {

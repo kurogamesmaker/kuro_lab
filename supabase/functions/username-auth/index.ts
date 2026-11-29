@@ -93,24 +93,37 @@ Deno.serve(async (req: Request) => {
     if (!usernamePattern.test(username)) return reply({ error: "ユーザーネームは半角英数字と_の3〜24文字で入力してください。" }, 400, origin);
     if (password.length < 8 || password.length > 72) return reply({ error: "パスワードは8〜72文字で入力してください。" }, 400, origin);
 
-    const ip = req.headers.get("cf-connecting-ip")
-      || req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
-      || "unknown";
+    const gateToken = String(body?.gateToken || "");
+    if (!/^[a-f0-9]{64}$/i.test(gateToken)) {
+      return reply({ error: "認証情報がありません。ページを再読み込みしてもう一度お試しください。" }, 403, origin);
+    }
+
+    // Cloudflare D1 now owns the username login/registration abuse gate.
+    // Supabase Auth remains responsible for password verification and sessions.
+    const gateHeaders: Record<string, string> = { "Content-Type": "application/json" };
+    if (origin) gateHeaders["Origin"] = origin;
+    let gateResponse: Response;
+    try {
+      gateResponse = await fetch("https://kurolab.cc.cd/api/kuro-auth/gate", {
+        method: "POST",
+        headers: gateHeaders,
+        body: JSON.stringify({ operation: "consume", authAction: action, username, token: gateToken }),
+        signal: AbortSignal.timeout(8000)
+      });
+    } catch (gateError) {
+      console.error("Cloudflare D1 auth gate request failed", gateError);
+      return reply({ error: "認証保護サービスに接続できません。時間をおいて再度お試しください。" }, 503, origin);
+    }
+    const gatePayload = await gateResponse.json().catch(() => null);
+    if (!gateResponse.ok || gatePayload?.success !== true) {
+      return reply({
+        error: gatePayload?.message || "認証情報の有効期限が切れました。もう一度お試しください。"
+      }, gateResponse.status === 429 ? 429 : gateResponse.status >= 500 ? 503 : 403, origin);
+    }
 
     const admin = createClient(url, service, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
-
-    const { data: attempts, error: rateError } = await admin.rpc(
-      "kuro_username_auth_rate_limit",
-      { p_key_hash: await sha256(ip), p_limit: 8, p_window_seconds: 600 },
-    );
-    if (rateError) throw rateError;
-    if (Number(attempts) > 8) {
-      return reply({
-        error: "試行回数が多すぎます。10分ほど待ってから再度お試しください。",
-      }, 429, origin);
-    }
 
     const normalized = username.toLowerCase();
     const escapedUsername = escapeLike(username);
