@@ -123,9 +123,19 @@ test("D1 admin content saves a banner to Backend D1 and records an Admin D1 audi
       first: async sql => /FROM admin_users/.test(sql) ? { user_id: USER_ID, role: "admin" } : null
     });
     const backendDb = fakeDb({
-      first: async sql => /SELECT id,name,message,enabled,sort_order FROM kurogames_home_banners/.test(sql)
-        ? { id: BANNER_ID, name: "Updated", message: "Hello", enabled: 1, sort_order: 10 }
-        : null
+      first: async sql => {
+        if (/SELECT id,text_color,background_color,font_size,speed,icon,starts_at,ends_at FROM kurogames_home_banners/.test(sql)) {
+          return {
+            id: BANNER_ID, text_color: "#ffffff", background_color: "#2563eb",
+            font_size: 14, speed: "normal", icon: "✦",
+            starts_at: "2026-11-30T00:00:00.000Z", ends_at: null
+          };
+        }
+        if (/SELECT id,name,message,enabled,sort_order FROM kurogames_home_banners/.test(sql)) {
+          return { id: BANNER_ID, name: "Updated", message: "Hello", enabled: 1, sort_order: 10 };
+        }
+        return null;
+      }
     });
     const response = await handleKuroD1AdminContent(makeRequest("save_game_banner", {
       id: BANNER_ID, name: "Updated", message: "Hello", href: "/games/",
@@ -173,5 +183,55 @@ test("D1 admin content deletes a banner from Backend D1 and writes audit", async
     assert.equal(result.ok, true);
     assert.ok(backendDb.calls.some(call => /DELETE FROM kurogames_home_banners/.test(call.sql)));
     assert.ok(adminDb.calls.some(call => /INSERT INTO admin_audit_logs/.test(call.sql)));
+  });
+});
+
+
+test("D1 banner edits preserve background color, icon, and schedule when the legacy form omits them", async () => {
+  await withAuthFetch(async () => {
+    const adminDb = fakeDb({
+      first: async sql => /FROM admin_users/.test(sql) ? { user_id: USER_ID, role: "admin" } : null
+    });
+    const backendDb = fakeDb({
+      first: async sql => {
+        if (/SELECT id,text_color,background_color,font_size,speed,icon,starts_at,ends_at FROM kurogames_home_banners/.test(sql)) {
+          return {
+            id: BANNER_ID,
+            text_color: "#fefefe",
+            background_color: "#102030",
+            font_size: 18,
+            speed: "fast",
+            icon: "◆",
+            starts_at: "2026-11-30T01:00:00.000Z",
+            ends_at: "2026-12-02T01:00:00.000Z"
+          };
+        }
+        if (/SELECT id,name,message,enabled,sort_order FROM kurogames_home_banners/.test(sql)) {
+          return { id: BANNER_ID, name: "Updated", message: "Changed", enabled: 1, sort_order: 20 };
+        }
+        return null;
+      }
+    });
+    const response = await handleKuroD1AdminContent(makeRequest("save_game_banner", {
+      id: BANNER_ID,
+      name: "Updated",
+      message: "Changed",
+      href: "/games/",
+      enabled: true,
+      sort_order: 20,
+      text_color: "#fefefe",
+      font_size: 18,
+      speed: "fast",
+      is_bold: true
+    }), envWith(adminDb, backendDb));
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.banner.id, BANNER_ID);
+    const update = backendDb.calls.find(call => /UPDATE kurogames_home_banners/.test(call.sql));
+    assert.ok(update);
+    assert.equal(update.values[6], "#102030");
+    assert.equal(update.values[9], "◆");
+    assert.equal(update.values[11], "2026-11-30T01:00:00.000Z");
+    assert.equal(update.values[12], "2026-12-02T01:00:00.000Z");
   });
 });
