@@ -1044,6 +1044,7 @@ function validKuroPublicUserId(value) {
 const KURO_RANKING_TICTACTOE_ID = "2dbd6773-2684-4f00-973e-c46acbc348e7";
 const KURO_RANKING_UNON_ID = "faa155cb-2143-4361-9a96-dc759d334e46";
 const KURO_RANKING_DAIFUGO_ID = "2eb37847-1b7e-43e4-ad98-901d5b830ac4";
+const KURO_RANKING_WEREWOLF_ID = "903a4c45-37bb-4a4b-a259-a5a8245de998";
 const KURO_RANKING_SEVENS_ID = "4ccccb72-d5db-4098-a7d4-1c28a0755e7b";
 const KURO_RANKING_NUMBER_ID = "bb466662-5423-48e6-bbcc-d19da50ba818";
 const KURO_RANKING_PRIME_ID = "79c9921a-d57a-45b1-8271-1ee7042801dc";
@@ -2784,6 +2785,14 @@ async function handleKuroD1Leaderboard(request, env) {
       });
     }
 
+    if (gameId === KURO_RANKING_DAIFUGO_ID && !["wins-online", "wins-bot"].includes(mode)) {
+      return json({ error: "invalid_mode" }, 400);
+    }
+    if (gameId === KURO_RANKING_WEREWOLF_ID &&
+        !["werewolf_villager_wins", "werewolf_wolf_wins"].includes(mode)) {
+      return json({ error: "invalid_mode" }, 400);
+    }
+
     if (gameId === KURO_RANKING_SEVENS_ID) {
       if (mode !== "online") return json({ error: "invalid_mode" }, 400);
       const payload = await readKuroD1SevensLeaderboard(database, gameId, limit);
@@ -2912,7 +2921,11 @@ async function handleKuroD1Leaderboard(request, env) {
       metricCounts.set(metric, (metricCounts.get(metric) || 0) + Number(row.row_count || 0));
     }
     const isTimeRanking = /(^|[_-])(time|duration|elapsed|seconds?|milliseconds?|ms|fastest|clear_time)([_-]|$)/i.test(mode);
-    const canonicalMetric = isTimeRanking ? "time" :
+    const isWinCountRanking =
+      (gameId === KURO_RANKING_DAIFUGO_ID && mode === "wins-online") ||
+      (gameId === KURO_RANKING_WEREWOLF_ID &&
+        ["werewolf_villager_wins", "werewolf_wolf_wins"].includes(mode));
+    const canonicalMetric = isTimeRanking ? "time" : isWinCountRanking ? "wins" :
       Array.from(metricCounts.entries()).sort((a, b) =>
         b[1] - a[1] || ["score", "wins", "time"].indexOf(a[0]) - ["score", "wins", "time"].indexOf(b[0])
       )[0]?.[0] || "score";

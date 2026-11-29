@@ -645,6 +645,8 @@ const TICTACTOE_GAME_ID = "2dbd6773-2684-4f00-973e-c46acbc348e7";
 const PRIME_GAME_ID = "79c9921a-d57a-45b1-8271-1ee7042801dc";
 const SUSHI_GAME_ID = "5c1e658b-f6d3-412a-8b97-61d2c0457e95";
 const DAIFUGO_GAME_ID = "2eb37847-1b7e-43e4-ad98-901d5b830ac4";
+const WEREWOLF_GAME_ID = "903a4c45-37bb-4a4b-a259-a5a8245de998";
+const D1_WIN_COUNT_RANKING_GAME_IDS = new Set([DAIFUGO_GAME_ID, WEREWOLF_GAME_ID]);
 const SEVENS_GAME_ID = "4ccccb72-d5db-4098-a7d4-1c28a0755e7b";
 const D1_ROOM_SUPABASE_NATIVE_GAMES = new Set([
   "faa155cb-2143-4361-9a96-dc759d334e46"
@@ -1562,6 +1564,15 @@ async function handle(req: Request) {
   if (action === "leaderboard_modes") {
     requirePublished(game);
     requireFeature(settings.features, "ranking");
+    if (D1_WIN_COUNT_RANKING_GAME_IDS.has(game.id)) {
+      const modes = [...(KNOWN_RANKING_MODES[game.id] ?? [])];
+      return reply(200, {
+        modes: modes.length ? modes : ["default"],
+        modeMetrics: Object.fromEntries(modes.map((mode) => [mode, "wins"])),
+        showcaseConfig: sanitizeRankingShowcaseConfig(settings.features.rankingShowcaseConfig),
+        source: "cloudflare-d1",
+      });
+    }
     const { data: aggregateRows, error: aggregateError } = await admin
       .from("kuro_game_user_stats")
       .select("mode,metric,metadata")
@@ -1607,10 +1618,48 @@ async function handle(req: Request) {
       // CPU bot actions are still client-simulated. Keep legacy client claims out of the public ranking.
       return reply(200, { mode, scores: [], serverVerified: true, unavailableReason: "CPU戦のサーバー検証移行中です。" });
     }
+    if (game.id === DAIFUGO_GAME_ID && mode !== "wins-online") {
+      throw new HttpError(400, "大富豪のランキングモードが正しくありません。");
+    }
+    if (game.id === WEREWOLF_GAME_ID && !(KNOWN_RANKING_MODES[game.id] ?? []).includes(mode)) {
+      throw new HttpError(400, "人狼のランキングモードが正しくありません。");
+    }
     if (game.id === UNON_GAME_ID && !(KNOWN_RANKING_MODES[game.id] ?? []).includes(mode)) {
       throw new HttpError(400, "UNONのランキングは勝利回数のみです。");
     }
     const limit = Math.max(1, Math.min(100, Number.isFinite(Number(body.limit)) ? Math.floor(Number(body.limit)) : 20));
+
+    if (D1_WIN_COUNT_RANKING_GAME_IDS.has(game.id)) {
+      try {
+        const rankingUrl = new URL("https://kurolab.cc.cd/api/kuro-d1/leaderboard");
+        rankingUrl.searchParams.set("gameId", game.id);
+        rankingUrl.searchParams.set("mode", mode);
+        rankingUrl.searchParams.set("limit", String(limit));
+        const d1Response = await fetch(rankingUrl.toString(), {
+          method: "GET",
+          headers: {
+            "Accept": "application/json",
+            "Authorization": req.headers.get("authorization") || "",
+          },
+          cache: "no-store",
+          signal: AbortSignal.timeout(8000),
+        });
+        const d1Payload = await d1Response.json().catch(() => null);
+        if (d1Response.ok && d1Payload && Array.isArray(d1Payload.scores)) {
+          return reply(200, { ...d1Payload, source: "cloudflare-d1" });
+        }
+        if (d1Response.status > 0 && d1Response.status < 500) {
+          throw new HttpError(d1Response.status, "Cloudflare D1のランキングを取得できませんでした。");
+        }
+        console.warn("[kurogames-online] D1 win-count leaderboard unavailable; using verified Supabase projection", {
+          gameId: game.id, mode, status: d1Response.status,
+        });
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        console.error("[kurogames-online] D1 win-count leaderboard request failed; using verified Supabase projection", error);
+      }
+    }
+
     // Time rankings use lower measured values as better results.
     const isTimeRanking = /(^|[_-])(time|duration|elapsed|seconds?|milliseconds?|ms|fastest|clear_time)([_-]|$)/i.test(mode);
     if (game.id === NUMBER_GAME_ID) {

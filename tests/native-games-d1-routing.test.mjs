@@ -8,6 +8,7 @@ const edge = read("../supabase/functions/kurogames-online/index.ts");
 const sdk = read("../game-studio/kurog-online.js");
 const sync = read("../kuro-data-sync.js");
 const werewolfEngine = read("../kuro-werewolf-game-d1.js");
+const werewolfClient = read("../game-source/published/kuro-game-mwndyotf--903a4c45-37bb-4a4b-a259-a5a8245de998/shared.js");
 const daifugoClient = read("../game-source/published/kuro-game-mwq79r56--2eb37847-1b7e-43e4-ad98-901d5b830ac4/extra.js");
 const daifugoHtml = read("../game-source/published/kuro-game-mwq79r56--2eb37847-1b7e-43e4-ad98-901d5b830ac4/index.html");
 
@@ -70,4 +71,21 @@ test("Manual Daifugo room creation and code joining both enter the Ready flow", 
   assert.match(daifugoClient, /joinRoom\(code\);\s*await enterDaifugoRandomReady\(room,null\)/);
   assert.ok(daifugoHtml.includes('id="onlineReadyRoomCode"'));
   assert.ok(daifugoHtml.includes('id="onlineReadyCopyCode"'));
+});
+
+
+test("Daifugo and Werewolf win-count leaderboard reads prefer Cloudflare D1", () => {
+  assert.match(edge, /D1_WIN_COUNT_RANKING_GAME_IDS/);
+  assert.match(edge, /api\\/kuro-d1\\/leaderboard/);
+  assert.match(edge, /d1Response\\.ok && d1Payload && Array\\.isArray\\(d1Payload\\.scores\\)/);
+  assert.match(edge, /modeMetrics: Object\\.fromEntries\\(modes\\.map/);
+  assert.match(worker, /KURO_RANKING_WEREWOLF_ID/);
+  assert.match(worker, /isWinCountRanking \\? "wins"/);
+  assert.match(sync, /"kuro_game_user_stats": \\[\\s*"GAME_DATA"\\s*\\]/);
+});
+
+test("Werewolf client submits authoritative actions through the server action endpoint", () => {
+  assert.match(werewolfClient, /invoke\\("werewolf_action"/);
+  assert.match(werewolfClient, /onlineRoom\\.getState\\(\\)/);
+  assert.match(worker, /readKuroD1WerewolfState/);
 });
