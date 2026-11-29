@@ -185,7 +185,7 @@ The approved target for KURO SNS is a hybrid architecture: Cloudflare owns SNS a
 ### SNS migration status at this decision
 
 - SNS core data operations (posts, likes, replies, follows, profiles, notification read/delete, direct/group chat) have D1-side authoritative handlers/cutovers already documented. Avoid re-migrating these or introducing dual writers.
-- Push subscription records are stored in D1; push delivery still has a Supabase Edge Function dependency and should be treated as a remaining item for a separate, tested Worker cutover.
+- Push subscription records and push delivery are handled by Cloudflare D1 and the authenticated Worker route `POST /api/kuro-d1/push`; the old Supabase Edge Function is retained only as a rollback path until production device delivery is verified.
 - Auth is not replaced in this phase.
 - Realtime is not replaced in this phase; clients and relay paths must be audited before changing transport.
 - Supabase Storage is intentionally retained, not an unfinished image migration.
