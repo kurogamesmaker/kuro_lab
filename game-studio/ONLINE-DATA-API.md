@@ -20,19 +20,23 @@
 
 | 領域 | 現在の保存・処理先 | 状態 |
 |---|---|---|
-| Studio公開ゲームの一覧・読み込み・公開・更新・削除 | Cloudflare Worker `/api/kuro-d1/studio` → GAME DATA D1 | D1を正本として運用 |
-| Studioのゲーム素材ミラー | STORE D1（素材本文は空欄） | 公開時・保存時に直接同期 |
-| 旧オンラインAPI互換 | Supabase `game_studio_games` | 既存Edge Function互換のための一時ミラー |
-| 公開ゲームのソース保管 | GAME DATA D1 → GitHub `game-source/published` | GitHub Actionsで5分ごとに同期 |
+| Studio公開ゲームの一覧・メタデータ・所有権 | Cloudflare Worker `/api/kuro-d1/studio` → GAME DATA D1 | D1を正本として運用 |
+| 公開ゲームのHTML/JS本文 | Cloudflare Worker → GAME CODE D1 `game_code` | 専用D1へ分離済み |
+| Studioの未公開プロジェクト | GAME CODE D1 `game_studio_projects`（AES-GCM暗号化） | 複数端末同期対応 |
+| Studioの素材・ゲーム一覧ミラー | STORE D1（コード本文は空欄） | 公開時・保存時に同期 |
+| 旧オンラインAPI互換 | Supabase `game_studio_games` | 既存Edge Function向けの一時ミラー |
+| 公開ゲームのソースバックアップ | GAME CODE D1 → GitHub `game-source/published` | GitHub Actionsで定期同期 |
+| Studio下書きのバックアップ | GAME CODE D1 → GitHub `game-source/studio-projects` | AES-GCM暗号化状態で定期同期 |
 | 共通SDKの個人クラウドセーブ | Cloudflare Worker `/api/kuro-d1/game-save` → GAME DATA D1 | SDKからD1へ直接接続 |
 | 3D Worldの共有ルーム・プレイヤー位置イベント | Cloudflare Worker / 共通ルーム通信 | D1ルーム基盤で参加者同期 |
 | 3D Worldの地形ブロック | GAME ONLINE D1 `game_world_blocks` | D1保存・再読込 |
 | Studioのランキング・クラウドセーブ・マルチプレイ設定 | Worker `/api/kuro-d1/game-settings` → GAME ONLINE D1（GAME DATA・STOREへミラー） | D1を正本として移行済み |
 | ログイン・本人識別 | Supabase Auth | 今回の移行対象外 |
 
-- Studioが公開・保存・削除するゲーム本文は、Cloudflare GAME DATA D1が正本です。Supabaseの同名行は既存オンラインAPIとの一時的な互換ミラーで、正本として扱いません。
+- 公開ゲームのメタデータ・所有権・公開状態はGAME DATA D1、HTML/JS本文はGAME CODE D1を正本とします。Supabaseの同名行は既存オンラインAPI向けの互換ミラーです。
+- 公開ゲームの配信はGitHubスナップショットを優先し、GAME CODE D1を予備配信元として使用します。GAME DATA D1にコード本文は保持しません。
 - D1への保存に成功しても互換ミラーが失敗した場合、APIは `compatibilityMirrorPending: true` を返します。画面ではD1保存成功と互換同期待ちを区別して表示します。
-- Studioの未公開プロジェクトは引き続きブラウザーの `localStorage` に保存されます。複数端末間の下書き同期はまだ対象外です。
+- Studioの未公開プロジェクトはGAME CODE D1へAES-GCM暗号化して保存し、GitHubにも暗号化したバックアップを同期します。削除時は暗号化本文を消去し、復元防止用の削除記録を保持します。
 - 3D Worldのプレイヤー位置はリアルタイムイベントとして同期し、永続保存するのは共有地形ブロックです。位置履歴をD1に保存する仕組みではありません。
 - Supabase Authは引き続きログイン・本人識別に使用します。`game_online_settings` はGAME ONLINE D1を正本とし、GAME DATA・STOREへミラーします。旧 `kurogames-online` の設定アクションはWorkerへ転送する互換経路で、通常のStudio画面はEdge Functionを経由しません。Edge Functionの通常ゲーム処理もWorkerのD1設定読み取りを参照します。
 
