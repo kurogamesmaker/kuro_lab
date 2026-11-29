@@ -81,3 +81,20 @@ test("non-save actions are not sent to the D1 game-save API", async () => {
   assert.equal(result.handled, false);
   assert.equal(calls, 0);
 });
+
+
+test("published game responses refresh the shared online SDK cache reference", async () => {
+  const worker = fs.readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+  assert.match(worker, /function applyKuroOnlineSdkVersion\(html\)/);
+  assert.match(worker, /html_content: applyKuroOnlineSdkVersion\(code\.html_content\)/);
+  assert.match(worker, /20261129-cloudflare-d1-save/);
+});
+
+test("Studio writes are routed to the D1 API and scoped to the authenticated owner", async () => {
+  const worker = fs.readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+  const studio = fs.readFileSync(new URL("../kuro-studio-d1.js", import.meta.url), "utf8");
+  assert.match(worker, /url\.pathname === "\/api\/kuro-d1\/studio"/);
+  assert.match(studio, /SELECT \* FROM game_studio_games WHERE id=\? AND owner_id=\? LIMIT 1/);
+  assert.match(studio, /SELECT id,slug,title,description,category,icon,status,updated_at FROM game_studio_games WHERE owner_id=\?/);
+  assert.match(studio, /source: "cloudflare-d1"/);
+});
