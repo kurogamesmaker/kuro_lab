@@ -468,8 +468,6 @@ async function updatePublishTagPreview(){const preview=$("publishTagPreview"),st
  if(!publishDb){$("publishStatus").textContent="Supabaseに接続できません。ページを再読み込みしてください。";return;}
  try{const {data:{session},error}=await getStudioSession(publishDb);if(error)throw error;if(!session){$("publishStatus").textContent="KURO Labにログインしてください。ログイン後、この画面を再読み込みしてください。";return;}publishUser=session.user;
   const gateData=await verifyKuroAdminAccess(session);
-  const {data:admin,error:adminError}=await publishDb.from("admin_users").select("user_id").eq("user_id",session.user.id).maybeSingle();if(adminError)throw adminError;
-  if(!admin){$("publishStatus").textContent="このアカウントには公開権限がありません。KURO Lab管理者アカウントでログインしてください。";return;}
   publishAllowed=true;$("confirmPublish").disabled=false;$("publishStatus").textContent="管理者として認証済み。公開前にタイトル・説明・ジャンルを確認してください。";
  }catch(e){$("publishStatus").textContent="確認エラー: "+(e.message||"Supabaseへの接続に失敗しました");}
 }
@@ -491,9 +489,6 @@ async function saveCurrentProject(){
   if(!session)throw new Error("ログインしてください。");
   const gateData=await verifyKuroAdminAccess(session);
   if(gateData.allowed!==true)throw new Error(gateData.message||"管理者認証が必要です.");
-  const {data:admin,error:adminError}=await publishDb.from("admin_users").select("user_id").eq("user_id",session.user.id).maybeSingle();
-  if(adminError)throw adminError;
-  if(!admin)throw new Error("公開作品を更新する権限がありません。");
   const html=makeDocument(activeCode(),"pc",false);
   if(html.length>1000000)throw new Error("HTMLが大きすぎます（上限約1MB）。");
   const now=new Date().toISOString();
