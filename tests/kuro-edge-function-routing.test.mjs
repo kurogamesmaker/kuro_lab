@@ -44,7 +44,7 @@ test("Shop Studio management and public Store catalogue route through Cloudflare
     assert.match(studio, new RegExp(action));
   }
   assert.match(economy, /handleKuroD1StoreStudioAction\(action, body, db, user\)/);
-  assert.match(economy, /const KURO_D1_STORE_STUDIO_ACTIONS/);
+  assert.match(studio, /export const KURO_D1_STORE_STUDIO_ACTIONS/);
   assert.match(edge, /d1StudioActions\.has\(action\)/);
   assert.match(edge, /callD1PublicStoreCatalog\(\)/);
   assert.match(page, /fetch\("\/api\/kuro-economy\/store"/);
