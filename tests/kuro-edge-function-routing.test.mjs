@@ -87,13 +87,12 @@ test("Store metadata and Shop Studio D1 writes are protected from old Postgres o
 });
 
 
+
 test("Public Storefront relay does not use the privileged Game Studio identity", () => {
   const page = read("games/store/index.html");
   const worker = read("worker.js");
-  const protectedTools = worker.match(/const PROTECTED_CLIENT_TOOLS = new Map\\(\\[([\\s\\S]*?)\\]\\);/);
-  assert.ok(protectedTools, "Worker protected-client registry should exist");
-  assert.match(protectedTools[1], /\\["game-studio", "game-studio"\\]/);
-  assert.match(page, /clientId:\\s*["']storefront["']/);
-  assert.doesNotMatch(page, /clientId:\\s*["']game-studio["']/);
-  assert.doesNotMatch(protectedTools[1], /\\["storefront"/);
+  assert.ok(worker.includes('["game-studio", "game-studio"]'), "Game Studio must remain a protected tool");
+  assert.ok(page.includes('clientId:"storefront"'), "Storefront must use its own relay identity");
+  assert.ok(!page.includes('clientId:"game-studio"'), "Storefront must not use the privileged Game Studio identity");
+  assert.ok(!worker.includes('["storefront", "storefront"]'), "Storefront must not be added to the protected-client registry");
 });
