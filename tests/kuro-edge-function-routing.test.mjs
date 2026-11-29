@@ -96,3 +96,14 @@ test("Public Storefront relay does not use the privileged Game Studio identity",
   assert.ok(!page.includes('clientId:"game-studio"'), "Storefront must not use the privileged Game Studio identity");
   assert.ok(!worker.includes('["storefront", "storefront"]'), "Storefront must not be added to the protected-client registry");
 });
+
+
+test("Storefront loads the public catalog directly from the same-origin D1 API", () => {
+  const page = read("games/store/index.html");
+  assert.match(page, /async function requestStoreApi\(body,accessToken\)/);
+  assert.match(page, /fetch\(["']\/api\/kuro-economy\/store["'],init\)/);
+  assert.match(page, /requestStoreApi\(null,null\)/);
+  assert.match(page, /requestStoreApi\(\{action:"catalog"\},session\.access_token\)/);
+  assert.match(page, /personalDataError/);
+  assert.doesNotMatch(page, /storeDb\.functions\.invoke\(["']kurogames-store["']/);
+});
