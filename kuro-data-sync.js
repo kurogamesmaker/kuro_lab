@@ -571,7 +571,14 @@ async function runSync(env, scheduledAt) {
           continue;
         }
         if (operation === "UPDATE" || operation === "DELETE") statements.push(makeDeleteStatement(db, tableName, event.old_pk));
-        if (operation === "INSERT" || operation === "UPDATE") statements.push(makeUpsertStatement(db, tableName, event.row_data));
+        if (operation === "INSERT" || operation === "UPDATE") {
+          // STORE needs the published-game catalog metadata, not the game source.
+          // Published HTML/JS is archived in GitHub and read from there at runtime.
+          const rowForTarget = tableName === "game_studio_games" && target === "STORE"
+            ? { ...event.row_data, html_content: "", shared_js_content: "", extra_js_content: "" }
+            : event.row_data;
+          statements.push(makeUpsertStatement(db, tableName, rowForTarget));
+        }
       }
     }
     // The outbox is acknowledged only after every destination batch succeeds.

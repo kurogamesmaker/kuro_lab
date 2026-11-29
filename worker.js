@@ -1206,6 +1206,51 @@ async function handleKuroD1PublishedGames(request, env) {
   }
 }
 
+async function readPublishedGameSourceFromGitHub(slug, gameId) {
+  const safeSlug = String(slug || "");
+  if (!/^[a-z0-9][a-z0-9-]{0,47}$/i.test(safeSlug)) return null;
+
+  const directory = safeSlug + "--" + gameId;
+  const baseUrl = "https://raw.githubusercontent.com/kurogamesmaker/kuro_lab/main/game-source/published/" +
+    encodeURIComponent(directory) + "/";
+  const readText = async fileName => {
+    try {
+      const response = await fetch(baseUrl + fileName, {
+        headers: { "Accept": "text/plain" },
+        signal: AbortSignal.timeout(12000)
+      });
+      if (!response.ok) return null;
+      const value = await response.text();
+      if (new TextEncoder().encode(value).byteLength > 1200000) return null;
+      return value;
+    } catch (_) {
+      return null;
+    }
+  };
+
+  const [html, sharedJs, extraJs, metadataText] = await Promise.all([
+    readText("index.html"),
+    readText("shared.js"),
+    readText("extra.js"),
+    readText("metadata.json")
+  ]);
+  if (html === null || metadataText === null) return null;
+
+  let metadata;
+  try { metadata = JSON.parse(metadataText); } catch (_) { return null; }
+  if (!metadata || metadata.schemaVersion !== 1 ||
+      String(metadata.id || "") !== gameId ||
+      String(metadata.slug || "") !== safeSlug) {
+    return null;
+  }
+
+  return {
+    html_content: html,
+    shared_js_content: sharedJs === null ? "" : sharedJs,
+    extra_js_content: extraJs === null ? "" : extraJs
+  };
+}
+
 async function handleKuroD1PublishedGame(request, env) {
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
   const gameId = new URL(request.url).searchParams.get("id") || "";
@@ -1216,24 +1261,39 @@ async function handleKuroD1PublishedGame(request, env) {
 
   try {
     const game = await database.prepare(`
-      SELECT id, title, description, icon, html_content, shared_js_content, extra_js_content
+      SELECT id, slug, title, description, icon, html_content, shared_js_content, extra_js_content
       FROM game_studio_games
       WHERE id = ? AND status = 'published'
       LIMIT 1
     `).bind(gameId).first();
 
     if (!game) return json({ error: "game_not_published" }, 404);
+
+    // GitHub is the primary published-code source. D1 content remains a
+    // compatibility fallback until all deployed clients and source snapshots
+    // have been verified against the GitHub archive.
+    const githubSource = await readPublishedGameSourceFromGitHub(game.slug, gameId);
+    const code = githubSource || {
+      html_content: String(game.html_content || ""),
+      shared_js_content: String(game.shared_js_content || ""),
+      extra_js_content: String(game.extra_js_content || "")
+    };
+
+    if (!code.html_content) {
+      return json({ error: "published_game_source_unavailable" }, 503);
+    }
+
     return json({
       data: {
         id: String(game.id || ""),
         title: String(game.title || ""),
         description: String(game.description || ""),
         icon: String(game.icon || ""),
-        html_content: String(game.html_content || ""),
-        shared_js_content: String(game.shared_js_content || ""),
-        extra_js_content: String(game.extra_js_content || "")
+        html_content: code.html_content,
+        shared_js_content: code.shared_js_content,
+        extra_js_content: code.extra_js_content
       },
-      source: "cloudflare-d1"
+      source: githubSource ? "github" : "cloudflare-d1-fallback"
     });
   } catch (error) {
     console.error("KURO D1 published game content read failed", error?.message || error);
