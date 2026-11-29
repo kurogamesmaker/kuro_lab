@@ -429,6 +429,7 @@ export async function runKuroD1WerewolfAction(db, userId, action, body = {}) {
     data.status = "disbanded";
     data.players = [];
     data.gameState = null;
+    gameState = null;
     removePrivate = true;
   } else if (action === "set_config") {
     if (String(room.host_user_id) !== String(userId)) throw new WerewolfD1Error("HOST_ONLY_ACTION", 403);
@@ -680,6 +681,7 @@ export async function runKuroD1WerewolfAction(db, userId, action, body = {}) {
       data.status = "lobby";
       data.players = players;
       data.gameState = null;
+      gameState = null;
       removePrivate = true;
     } else {
       throw new WerewolfD1Error("UNKNOWN_WEREWOLF_ACTION", 400);
