@@ -3135,7 +3135,7 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
                 const result=await kuroSNSSocialRequest('toggle-follow',{targetId:String(targetId)},'POST');
                 if(result.following){
                     kuroD1PushRequest({action:"send",event:{type:"follow",targetUserId:String(targetId)}})
-                        .then(({error:pushError,data})=>{if(pushError)console.warn('KURO follow push failed:',pushError);else if(data?.sent===0)console.warn('KURO follow push not delivered:',data);})
+                        .then(data=>{if(data?.sent===0)console.warn('KURO follow push not delivered:',data);})
                         .catch(pushError=>console.warn('KURO follow push invoke failed:',pushError));
                 }
                 await refreshFollowCounts();await loadNotifications();
@@ -4623,9 +4623,8 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
                     if (groupSendError) throw groupSendError;
                     // Send group chat push asynchronously; never block the message UI on notification delivery.
                     kuroD1PushRequest({action:"send",event:{groupMessageId:sentGroupMessage.id}})
-                        .then(({error:pushError,data}) => {
-                            if (pushError) console.warn('KURO group push failed:', pushError);
-                            else if (data?.sent === 0) console.warn('KURO group push not delivered:', data);
+                        .then(data => {
+                            if (data?.sent === 0) console.warn('KURO group push not delivered:', data);
                         })
                         .catch(pushError => console.warn('KURO group push invoke failed:', pushError));
                     if (mentionTargets.length) {
@@ -4721,7 +4720,7 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
 
                 // 通知は送信成功後に非同期で実行し、画面表示を待たせない。
                 kuroD1PushRequest({action:"send",event:{messageId:sentMessage.id}})
-                    .then(({error: pushError}) => { if (pushError) console.warn('KURO push not sent:', pushError); })
+                    .then(result => { if (result?.sent === 0) console.warn('KURO push not delivered:', result); })
                     .catch(pushError => console.warn('KURO push invoke failed:', pushError));
 
                 // 送信直後の全履歴再取得はせず、確定IDを既存の表示に結び付ける。
