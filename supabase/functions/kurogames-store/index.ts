@@ -145,8 +145,8 @@ Deno.serve(async (req: Request) => {
     if (d1StudioActions.has(action)) {
       const user = await resolveUser(req, true);
       if (action === "studio_set_member") {
-        const actorMember = await requireStudioMember(user!.id, req);
-        if (actorMember.role !== "owner") throw new HttpError(403, "メンバー管理はShop Studioのownerのみ実行できます。");
+        // D1 is the permission source of truth. The Postgres row below is only
+        // a compatibility shadow for the existing Supabase Storage RLS policy.
         const d1Result = await callD1Store(req, body, true);
         const target = d1Result?.profile;
         const member = d1Result?.member;
