@@ -38,6 +38,9 @@ jobs:
 
       - name: Deploy to Cloudflare
         run: npx --yes wrangler@4 deploy --config wrangler.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
 
       - name: Smoke-test Cloudflare game activity API
         run: |
@@ -51,6 +54,3 @@ jobs:
             exit 1
           fi
           node -e "const fs=require('node:fs');const data=JSON.parse(fs.readFileSync('/tmp/kuro-game-activity.json','utf8'));if(!Array.isArray(data.games)||!data.totals||typeof data.totals.humanPlayers!=='number')process.exit(1);console.log('Cloudflare game activity API OK:',data.games.length,'published games')"
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
