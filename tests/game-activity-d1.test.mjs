@@ -100,15 +100,17 @@ test("unpublished games and malformed identities are not exposed in totals", () 
 
 
 function fakeDb({ first, all, run } = {}) {
+  const statement = (sql, values) => ({
+    first: async () => first ? first(sql, values) : null,
+    all: async () => ({ results: all ? await all(sql, values) : [] }),
+    run: async () => run ? run(sql, values) : ({ meta: { changes: 1 } })
+  });
   return {
     prepare(sql) {
       return {
+        ...statement(sql, []),
         bind(...values) {
-          return {
-            first: async () => first ? first(sql, values) : null,
-            all: async () => ({ results: all ? await all(sql, values) : [] }),
-            run: async () => run ? run(sql, values) : ({ meta: { changes: 1 } })
-          };
+          return statement(sql, values);
         }
       };
     }
