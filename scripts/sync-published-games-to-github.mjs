@@ -88,6 +88,9 @@ for (const item of catalog) {
   }
 
   const html = safeText(game.html_content, "html_content", id);
+  if (!html.trim()) {
+    throw new Error("Published game " + id + " has an empty HTML source; refusing to overwrite its GitHub backup.");
+  }
   const sharedJs = safeText(game.shared_js_content ?? "", "shared_js_content", id);
   const extraJs = safeText(game.extra_js_content ?? "", "extra_js_content", id);
   const directory = path.join(OUTPUT_ROOT, slug + "--" + id);
