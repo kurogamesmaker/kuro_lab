@@ -33,6 +33,9 @@ jobs:
       # wrangler.jsonc bundles the repository root as Worker static assets.
       # Therefore HTML/CSS/JS changes must deploy too, not only worker.js changes.
       # PC game launcher and layout fixes are part of the production static asset bundle.
+      - name: Check Cloudflare and Studio JavaScript syntax
+        run: node --check worker.js && node --check kuro-studio-d1.js && node --check game-studio/kurog-online.js && node --check game-studio/code-core-v4.js
+
       - name: Test D1 game activity aggregation
         run: node --test tests/game-activity-d1.test.mjs tests/kurog-online-room-routing.test.mjs tests/sevens-leaderboard-d1.test.mjs tests/sevens-game-d1.test.mjs tests/daifugo-game-d1.test.mjs tests/werewolf-game-d1.test.mjs tests/native-games-d1-routing.test.mjs tests/kuro-admin-security-d1.test.mjs tests/kuro-usage-events-d1.test.mjs tests/kurog-online-game-save-routing.test.mjs
 
