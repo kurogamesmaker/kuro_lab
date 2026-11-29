@@ -3050,9 +3050,30 @@ async function enter(user){
 
  }catch(e){await db.auth.signOut();showLogin(e.message||"管理者認証に失敗しました。");}
 }
+async function signInWithKuroD1(identity,password){
+ const gateResponse=await fetch("/api/kuro-auth/gate",{
+  method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({operation:"issue",authAction:"login",identity})
+ });
+ const gate=await gateResponse.json().catch(()=>({}));
+ if(!gateResponse.ok||!gate.success||!gate.token)throw new Error(gate.message||"認証保護サービスで確認できませんでした。再度お試しください。");
+ const {data,error}=await db.functions.invoke("username-auth",{
+  body:{action:"login",identity,username:identity,password,gateToken:gate.token}
+ });
+ if(error){
+  let message=data?.error||error.message||"ログインに失敗しました。";
+  try{if(error.context?.clone){const detail=await error.context.clone().json();if(detail?.error)message=detail.error;}}catch(_){}
+  throw new Error(message);
+ }
+ if(!data?.session?.access_token||!data?.session?.refresh_token)throw new Error(data?.error||"ログインセッションを作成できませんでした。");
+ const applied=await db.auth.setSession({access_token:data.session.access_token,refresh_token:data.session.refresh_token});
+ if(applied.error)throw applied.error;
+ return applied;
+}
+
 $("#loginForm").addEventListener("submit",async e=>{
  e.preventDefault();const b=$("#loginButton");b.disabled=true;$("#loginError").textContent="";
- try{const {data,error}=await db.auth.signInWithPassword({email:$("#email").value.trim(),password:$("#password").value});if(error)throw error;await enter(data.user);}
+ try{const result=await signInWithKuroD1($("#email").value.trim(),$("#password").value);await enter(result.data.user);}
  catch(err){$("#loginError").textContent=err.message||"ログインできませんでした。";}
  finally{b.disabled=false;}
 });
