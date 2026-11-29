@@ -1226,7 +1226,9 @@ async function handleKuroD1OnlineRoom(request, env) {
     const settingsRow = await onlineDb.prepare(
       "SELECT features FROM game_online_settings WHERE game_id=? LIMIT 1"
     ).bind(gameId).first();
-    const features = parseKuroD1JsonObject(settingsRow?.features);
+    const parsedFeatures = parseKuroD1OnlineJson(settingsRow?.features, {});
+    const features = parsedFeatures && typeof parsedFeatures === "object" && !Array.isArray(parsedFeatures)
+      ? parsedFeatures : {};
     if (features.multiplayer !== true) return json({ error: "multiplayer_disabled" }, 403);
 
     const roomId = String(body.roomId || "");
@@ -1412,14 +1414,10 @@ async function handleKuroD1OnlineRoom(request, env) {
         if (new TextEncoder().encode(payload).byteLength > 32768) return json({ error: "message_too_large" }, 413);
         if (room.status === "closed") return json({ error: "room_closed" }, 410);
         const result = await onlineDb.prepare(
-          "INSERT INTO game_online_room_messages(id,room_id,sender_user_id,event_type,payload,created_at) " +
-          "VALUES((SELECT COALESCE(MAX(id),0)+1 FROM game_online_room_messages),?,?,?,?,?)"
+          "INSERT INTO game_online_room_messages(room_id,sender_user_id,event_type,payload,created_at) VALUES(?,?,?,?,?)"
         ).bind(roomId, userId, type, payload, now).run();
         if (Number(result?.meta?.changes || 0) !== 1) return json({ error: "room_message_failed" }, 503);
-        const latest = await onlineDb.prepare(
-          "SELECT id FROM game_online_room_messages WHERE room_id=? AND sender_user_id=? AND event_type=? AND created_at=? ORDER BY id DESC LIMIT 1"
-        ).bind(roomId, userId, type, now).first();
-        return json({ ok: true, messageId: Number(latest?.id || 0), source: "cloudflare-d1" });
+        return json({ ok: true, messageId: Number(result?.meta?.last_row_id || 0), source: "cloudflare-d1" });
       }
 
       if (action === "room_poll") {
