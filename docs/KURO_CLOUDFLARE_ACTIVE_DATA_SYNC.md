@@ -136,3 +136,9 @@ This checkpoint moves activity collection and selected administrative data paths
 - `kuro_ip_bans` and `kuro_ip_ban_logs` are now in `D1_ALWAYS_AUTHORITATIVE_TABLES`; legacy Postgres outbox entries are acknowledged rather than replayed over the D1 records. The pre-cutover count was 0 rows in both Supabase and D1, so there were no BAN rows to backfill. New entries are created directly in D1.
 - Added the ADMIN D1 indexes `idx_kuro_ip_bans_active_period` and `idx_kuro_ip_ban_logs_created_at`. The Admin UI no longer calls the legacy Supabase IP BAN list/log/create/revoke RPCs.
 - Supabase Auth remains the identity provider and admin-role mirror source. The legacy Supabase IP BAN RPCs are being retired separately after the Worker and Edge Function deployment is verified; do not use those RPCs as a write path.
+
+
+### Game Studio role-check consolidation — 2026-11-29
+
+- Game Studio publish and update flows now rely on the server-side Cloudflare D1 Security Gate for the admin permission decision. The redundant browser-side Postgres `admin_users` lookup was removed; publishing and updating still use the authenticated Supabase data client for game-row persistence.
+- The D1 Security Gate checks the mirrored `admin_users` row and records its risk decision in `kuro_security_events`. The primary admin-role provisioning source remains the existing Supabase `admin_users` table because no in-app administrator provisioning/change workflow exists and other protected services still depend on the Postgres role source. Keep the synchronized D1 mirror and the independent admin-console role check until those dependencies are migrated together.
