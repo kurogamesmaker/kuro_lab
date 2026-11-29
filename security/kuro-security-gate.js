@@ -127,16 +127,23 @@ function verify(client,tool,options){
  return turnstileState.verifyPromise;
 }
 async function runVerification(client,tool,options){
- const opts=options||{};
- if(!client||!client.functions)throw new Error("セキュリティ検証を開始できません。");
+ if(!client||!client.auth||typeof client.auth.getSession!=="function")throw new Error("セキュリティ検証を開始できません。");
  show("人間確認を完了してからアクセス権を検証します。","checking");
  try{
   await humanCheck();
   const {data:sessionData,error:sessionError}=await client.auth.getSession();
   if(sessionError)throw sessionError;
-  if(!sessionData.session?.access_token)throw new Error("ログイン状態を確認できません。再ログインしてください。");
-  const {data,error}=await client.functions.invoke("kuro-security-gate",{body:{action:"check",tool:tool}});
-  if(error)throw new Error(error.message||"セキュリティ検証に失敗しました。");
+  const accessToken=sessionData.session?.access_token;
+  if(!accessToken)throw new Error("ログイン状態を確認できません。再ログインしてください。");
+  const response=await fetch("/api/kuro-d1/security-gate",{
+   method:"POST",
+   headers:{"Authorization":"Bearer "+accessToken,"Content-Type":"application/json","Accept":"application/json"},
+   credentials:"same-origin",
+   cache:"no-store",
+   body:JSON.stringify({action:"check",tool:tool})
+  });
+  const data=await response.json().catch(()=>null);
+  if(!response.ok)throw new Error(data?.message||data?.error||"Cloudflare Security Gateとの通信に失敗しました。");
   if(!data||data.allowed!==true){
    const message=data?.message||"安全性を確認できないため、アクセスを拒否しました。";
    {show(message,"deny");await new Promise(resolve=>setTimeout(resolve,900));hide();}
