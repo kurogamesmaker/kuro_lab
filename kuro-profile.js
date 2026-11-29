@@ -19,6 +19,32 @@
     return client;
   }
 
+  async function sendKuroProfilePush(client, event) {
+    if (!client || !client.auth || typeof client.auth.getSession !== "function") {
+      throw new Error("ログイン状態を確認できません。");
+    }
+    var sessionResult = await client.auth.getSession();
+    if (sessionResult && sessionResult.error) throw sessionResult.error;
+    var token = sessionResult && sessionResult.data && sessionResult.data.session && sessionResult.data.session.access_token;
+    if (!token) throw new Error("ログイン状態を確認できません。再ログインしてください。");
+    var response = await fetch("/api/kuro-d1/push", {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {
+        "Authorization": "Bearer " + token,
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      body: JSON.stringify({ action: "send", event: event || {} })
+    });
+    var payload = await response.json().catch(function () { return null; });
+    if (!response.ok || !payload || payload.error) {
+      throw new Error(payload && payload.error && payload.error.message || "Cloudflareプッシュ通知を送信できませんでした。");
+    }
+    return payload;
+  }
+
   function ensureD1ChatAdapter(client) {
     if (!client) return Promise.resolve(null);
     if (window.KuroD1Chat) {
@@ -638,10 +664,11 @@
         } catch (noticeError) {
           console.warn("KURO follow notification skipped:", noticeError);
         }
-        if (db.functions && typeof db.functions.invoke === "function") {
-          db.functions.invoke("send-chat-push", { body: { type: "follow", targetUserId: targetId } })
-            .catch(function (pushError) { console.warn("KURO follow push skipped:", pushError); });
-        }
+        sendKuroProfilePush(db, { type: "follow", targetUserId: targetId })
+          .then(function (result) {
+            if (result && result.sent === 0) console.warn("KURO follow push not delivered:", result);
+          })
+          .catch(function (pushError) { console.warn("KURO Cloudflare follow push skipped:", pushError); });
       }
       await refreshProfile();
     } catch (error) {
@@ -824,9 +851,12 @@
       input.value = "";
       if (status) status.textContent = "送信しました。";
       await loadChatMessages();
-      if (db.functions && typeof db.functions.invoke === "function" && currentProfile) {
-        db.functions.invoke("send-chat-push", { body: { messageId: result.data.id } })
-          .catch(function (pushError) { console.warn("KURO chat push skipped:", pushError); });
+      if (currentProfile) {
+        sendKuroProfilePush(db, { messageId: result.data.id })
+          .then(function (pushResult) {
+            if (pushResult && pushResult.sent === 0) console.warn("KURO chat push not delivered:", pushResult);
+          })
+          .catch(function (pushError) { console.warn("KURO Cloudflare chat push skipped:", pushError); });
       }
     } catch (error) {
       if (status) status.textContent = "送信できませんでした。内容を確認して再度お試しください。";
