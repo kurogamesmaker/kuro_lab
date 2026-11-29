@@ -3134,7 +3134,7 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
             try{
                 const result=await kuroSNSSocialRequest('toggle-follow',{targetId:String(targetId)},'POST');
                 if(result.following){
-                    supabaseClient.functions.invoke('send-chat-push',{body:{type:'follow',targetUserId:String(targetId)}})
+                    kuroD1PushRequest({action:"send",event:{type:"follow",targetUserId:String(targetId)}})
                         .then(({error:pushError,data})=>{if(pushError)console.warn('KURO follow push failed:',pushError);else if(data?.sent===0)console.warn('KURO follow push not delivered:',data);})
                         .catch(pushError=>console.warn('KURO follow push invoke failed:',pushError));
                 }
@@ -3456,7 +3456,7 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
             }
         }
 
-        const KURO_VAPID_PUBLIC_KEY = 'BENPzDO3dvAx14t6C49CCNrsnTMDHXMPmQsyK69OnbxbxBeysiCwxaI18wX8eTQsIksxn2bdWgHhWGk3VkSYHMI';
+        const KURO_VAPID_PUBLIC_KEY = 'BGRVaUb8OQxOzK3uN8c1mTkAyeGY7_jD-0hcodPx6_WgCYhzCjy0P10qJIluECAknLvAayZCXEeT_RLa1cXNMaw';
         let kuroServiceWorkerRegistration = null;
         function kuroSubscriptionUsesCurrentVapidKey(subscription) {
             try {
@@ -3552,38 +3552,32 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
                     });
                 }
                 await kuroD1PushRequest({action: "upsert", subscription: subscription.toJSON()});
-                // Run an end-to-end push test so configuration problems are visible immediately.
-                const {data: pushTest, error: pushTestError} = await supabaseClient.functions.invoke('send-chat-push', {
-                    body: {type:'test', publicKey: KURO_VAPID_PUBLIC_KEY}
-                });
+                // Send the test notification directly through the Cloudflare Worker.
+                let pushTest = null;
+                let pushTestError = null;
+                try {
+                    pushTest = await kuroD1PushRequest({action:"send",event:{type:"test"}});
+                } catch (error) {
+                    pushTestError = error;
+                }
                 if (pushTestError) {
-                    console.error('KURO push test failed:', pushTestError);
-                    let pushErrorMessage = pushTestError?.message || '送信設定を確認してね';
-                    try {
-                        const response = pushTestError?.context;
-                        const errorBody = response?.clone ? await response.clone().json() : null;
-                        if (Array.isArray(errorBody?.missing) && errorBody.missing.length) {
-                            pushErrorMessage = '未設定: ' + errorBody.missing.join(', ');
-                        } else if (Array.isArray(errorBody?.failures) && errorBody.failures.length) {
-                            pushErrorMessage = errorBody.failures
-                                .map(failure => [failure.statusCode || '送信失敗', failure.message].filter(Boolean).join(' '))
-                                .join(' / ');
-                        } else if (errorBody?.detail || errorBody?.error || errorBody?.message) {
-                            pushErrorMessage = errorBody.detail || errorBody.error || errorBody.message;
-                        }
-                        if (response?.status) pushErrorMessage += ' (HTTP ' + response.status + ')';
-                    } catch (detailError) {
-                        console.warn('KURO push error detail unavailable:', detailError);
-                    }
-                    showToast('通知登録済み・送信失敗: ' + String(pushErrorMessage).slice(0, 90));
+                    console.error('KURO Cloudflare push test failed:', pushTestError);
+                    showToast('通知登録済み・送信失敗: ' + String(pushTestError?.message || 'Cloudflare送信設定を確認してね').slice(0, 90));
                 } else if (pushTest?.sent > 0) {
                     const partial = Array.isArray(pushTest.failures) ? pushTest.failures.length : 0;
                     showToast(partial
                         ? '通知テスト一部成功 ' + pushTest.sent + '/' + pushTest.registered + '件（失敗 ' + partial + '件）'
                         : '通知登録OK！テスト通知を送ったよ');
                 } else {
-                    console.error('KURO push test result:', pushTest);
-                    showToast('通知テスト失敗: ' + (pushTest?.error || (pushTest?.missing?.join(', ')) || '送信設定を確認してね'));
+                    const failureText = (Array.isArray(pushTest?.failures) ? pushTest.failures : [])
+                        .slice(0, 2)
+                        .map(failure => [failure.statusCode || '送信失敗', failure.message].filter(Boolean).join(' '))
+                        .join(' / ');
+                    const reason = failureText || (pushTest?.skipped === 'no_subscription'
+                        ? '通知先が登録されていません'
+                        : '送信先へ通知を届けられませんでした');
+                    console.error('KURO Cloudflare push test result:', pushTest);
+                    showToast('通知テスト失敗: ' + reason.slice(0, 90));
                 }
             } catch (error) {
                 console.error('KURO push setup error:', error);
@@ -4628,7 +4622,7 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
                     const {data: sentGroupMessage,error: groupSendError} = await supabaseClient.from('group_chat_messages').insert({group_id:groupId,sender_id:senderId,content,media:uploadedMedia}).select('id,group_id,sender_id,content,created_at,media').single();
                     if (groupSendError) throw groupSendError;
                     // Send group chat push asynchronously; never block the message UI on notification delivery.
-                    supabaseClient.functions.invoke('send-chat-push', {body:{groupMessageId:sentGroupMessage.id}})
+                    kuroD1PushRequest({action:"send",event:{groupMessageId:sentGroupMessage.id}})
                         .then(({error:pushError,data}) => {
                             if (pushError) console.warn('KURO group push failed:', pushError);
                             else if (data?.sent === 0) console.warn('KURO group push not delivered:', data);
@@ -4726,7 +4720,7 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
                 writeChatCache('messages', conversationId, box.innerHTML);
 
                 // 通知は送信成功後に非同期で実行し、画面表示を待たせない。
-                supabaseClient.functions.invoke('send-chat-push', {body:{messageId:sentMessage.id}})
+                kuroD1PushRequest({action:"send",event:{messageId:sentMessage.id}})
                     .then(({error: pushError}) => { if (pushError) console.warn('KURO push not sent:', pushError); })
                     .catch(pushError => console.warn('KURO push invoke failed:', pushError));
 
