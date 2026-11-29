@@ -34,7 +34,7 @@ jobs:
       # Therefore HTML/CSS/JS changes must deploy too, not only worker.js changes.
       # PC game launcher and layout fixes are part of the production static asset bundle.
       - name: Test D1 game activity aggregation
-        run: node --test tests/game-activity-d1.test.mjs
+        run: node --test tests/game-activity-d1.test.mjs tests/kurog-online-room-routing.test.mjs
 
       - name: Deploy to Cloudflare
         run: npx --yes wrangler@4 deploy --config wrangler.jsonc
