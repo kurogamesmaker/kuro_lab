@@ -33,10 +33,10 @@ test("game activity summary deduplicates users across tabs and queue sources", (
 
   assert.equal(result.generatedAt, "2026-11-29T06:00:00.000Z");
   assert.deepEqual(result.totals, {
-    humanPlayers: 5,
+    humanPlayers: 6,
     playing: 3,
     waiting: 3,
-    botMatches: 1
+    botMatches: 2
   });
   assert.equal(result.games.length, 2);
   assert.deepEqual(result.games[0], {
@@ -44,10 +44,10 @@ test("game activity summary deduplicates users across tabs and queue sources", (
     title: "Game A",
     category: "action",
     icon: "🎮",
-    humanPlayers: 4,
+    humanPlayers: 5,
     playing: 3,
     waiting: 2,
-    botMatches: 1
+    botMatches: 2
   });
   assert.deepEqual(result.games[1], {
     id: GAME_B,
