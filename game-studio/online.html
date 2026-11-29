@@ -121,8 +121,8 @@ if(sessionError)throw sessionError;
 if(!session){setStatus("KUROアカウントでログインしてから、このページを開いてください。ログイン後に再読み込みすると制作ゲームが表示されます。","error");return;}
 await window.KuroSecurityGate.verify(db,"game-studio");
 setStatus("ゲーム一覧を取得しています…");
-const {data:games,error}=await db.from("game_studio_games").select("id,title,slug,status,updated_at").eq("owner_id",session.user.id).order("updated_at",{ascending:false}).limit(100);
-if(error)throw error;
+const result=await studioD1("list",session);
+const games=result.data||[];
 if(!games||!games.length){setStatus("まだ公開ゲームがありません。KURO GAME STUDIOからゲームを公開すると、ここでオンライン機能を設定できます。");return;}
 for(const game of games){
 const {data,error:settingsError}=await invoke("settings_get",game.id);
