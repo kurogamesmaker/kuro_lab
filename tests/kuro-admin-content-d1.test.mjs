@@ -1,0 +1,177 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { handleKuroD1AdminContent } from "../kuro-admin-content-d1.js";
+
+const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const BANNER_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const ORIGIN = "https://admin.kurolab.cc.cd";
+
+function tokenFor(userId = USER_ID) {
+  const encode = value => btoa(JSON.stringify(value)).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+  return encode({ alg: "HS256", typ: "JWT" }) + "." + encode({
+    sub: userId,
+    session_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    iat: Math.floor(Date.now() / 1000),
+    auth_time: Math.floor(Date.now() / 1000)
+  }) + ".test-signature";
+}
+
+function fakeDb({ first = null, all = null, run = null } = {}) {
+  const calls = [];
+  function statement(sql, values = []) {
+    const call = { sql, values };
+    return {
+      async first() {
+        calls.push({ ...call, method: "first" });
+        return first ? await first(sql, values, calls) : null;
+      },
+      async all() {
+        calls.push({ ...call, method: "all" });
+        return all ? await all(sql, values, calls) : { results: [] };
+      },
+      async run() {
+        calls.push({ ...call, method: "run" });
+        return run ? await run(sql, values, calls) : { meta: { changes: 1 } };
+      }
+    };
+  }
+  return {
+    calls,
+    prepare(sql) {
+      return {
+        bind(...values) { return statement(sql, values); },
+        first() { return statement(sql).first(); },
+        all() { return statement(sql).all(); },
+        run() { return statement(sql).run(); }
+      };
+    }
+  };
+}
+
+async function withAuthFetch(run) {
+  const original = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = String(input?.url || input);
+    if (url.includes("/auth/v1/user")) {
+      return new Response(JSON.stringify({ id: USER_ID, is_anonymous: false }), {
+        status: 200, headers: { "Content-Type": "application/json" }
+      });
+    }
+    throw new Error("Unexpected fetch in test: " + url);
+  };
+  try {
+    return await run();
+  } finally {
+    globalThis.fetch = original;
+  }
+}
+
+function makeRequest(action, body = {}, origin = ORIGIN) {
+  return new Request("https://kurolab.cc.cd/api/kuro-d1/admin-content", {
+    method: "POST",
+    headers: {
+      "Authorization": "Bearer " + tokenFor(),
+      "Origin": origin,
+      "Content-Type": "application/json",
+      "User-Agent": "Mozilla/5.0 KURO Admin test",
+      "CF-Connecting-IP": "203.0.113.10"
+    },
+    body: JSON.stringify({ action, ...body })
+  });
+}
+
+const envWith = (adminDb, backendDb) => ({
+  KURO_ADMIN_DB: adminDb,
+  KURO_BACKEND_DB: backendDb,
+  IP_BAN_EDGE_KEY: "test-secret-key-for-admin-content-at-least-32-chars"
+});
+
+test("D1 admin content rejects unknown origins before reading data", async () => {
+  const adminDb = fakeDb();
+  const backendDb = fakeDb();
+  const response = await handleKuroD1AdminContent(makeRequest("list_game_banners", {}, "https://evil.example"), envWith(adminDb, backendDb));
+  assert.equal(response.status, 403);
+  assert.equal(backendDb.calls.length, 0);
+});
+
+test("D1 admin content requires POST", async () => {
+  const response = await handleKuroD1AdminContent(new Request("https://kurolab.cc.cd/api/kuro-d1/admin-content", {
+    method: "GET", headers: { Origin: ORIGIN }
+  }), envWith(fakeDb(), fakeDb()));
+  assert.equal(response.status, 405);
+});
+
+test("D1 admin content lists home banners from Backend D1", async () => {
+  await withAuthFetch(async () => {
+    const adminDb = fakeDb({
+      first: async sql => /FROM admin_users/.test(sql) ? { user_id: USER_ID, role: "admin" } : null
+    });
+    const bannerRows = [{ id: BANNER_ID, name: "Launch", message: "Welcome", enabled: 1, sort_order: 10 }];
+    const backendDb = fakeDb({ all: async sql => /FROM kurogames_home_banners/.test(sql) ? { results: bannerRows } : { results: [] } });
+    const response = await handleKuroD1AdminContent(makeRequest("list_game_banners"), envWith(adminDb, backendDb));
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.source, "cloudflare-d1");
+    assert.equal(result.banners[0].id, BANNER_ID);
+    assert.ok(backendDb.calls.some(call => /FROM kurogames_home_banners/.test(call.sql)));
+  });
+});
+
+test("D1 admin content saves a banner to Backend D1 and records an Admin D1 audit", async () => {
+  await withAuthFetch(async () => {
+    const adminDb = fakeDb({
+      first: async sql => /FROM admin_users/.test(sql) ? { user_id: USER_ID, role: "admin" } : null
+    });
+    const backendDb = fakeDb({
+      first: async sql => /SELECT id,name,message,enabled,sort_order FROM kurogames_home_banners/.test(sql)
+        ? { id: BANNER_ID, name: "Updated", message: "Hello", enabled: 1, sort_order: 10 }
+        : null
+    });
+    const response = await handleKuroD1AdminContent(makeRequest("save_game_banner", {
+      id: BANNER_ID, name: "Updated", message: "Hello", href: "/games/",
+      enabled: true, sort_order: 10, text_color: "#ffffff", background_color: "#2563eb",
+      font_size: 14, speed: "normal", icon: "✦", is_bold: true,
+      starts_at: "2026-11-30T00:00:00.000Z", ends_at: null
+    }), envWith(adminDb, backendDb));
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.banner.id, BANNER_ID);
+    assert.equal(result.source, "cloudflare-d1");
+    assert.ok(backendDb.calls.some(call => /UPDATE kurogames_home_banners/.test(call.sql)));
+    assert.ok(adminDb.calls.some(call => /INSERT INTO admin_audit_logs/.test(call.sql)));
+    assert.ok(adminDb.calls.some(call => /INSERT INTO kuro_security_events/.test(call.sql)));
+  });
+});
+
+test("D1 admin content validates banners before writing", async () => {
+  await withAuthFetch(async () => {
+    const adminDb = fakeDb({
+      first: async sql => /FROM admin_users/.test(sql) ? { user_id: USER_ID, role: "admin" } : null
+    });
+    const backendDb = fakeDb();
+    const response = await handleKuroD1AdminContent(makeRequest("save_game_banner", {
+      name: "", message: "missing name", speed: "normal"
+    }), envWith(adminDb, backendDb));
+    const result = await response.json();
+    assert.equal(response.status, 400);
+    assert.match(result.error, /バナー名/);
+    assert.equal(backendDb.calls.length, 0);
+  });
+});
+
+test("D1 admin content deletes a banner from Backend D1 and writes audit", async () => {
+  await withAuthFetch(async () => {
+    const adminDb = fakeDb({
+      first: async sql => /FROM admin_users/.test(sql) ? { user_id: USER_ID, role: "admin" } : null
+    });
+    const backendDb = fakeDb({
+      first: async sql => /SELECT id,name FROM kurogames_home_banners/.test(sql) ? { id: BANNER_ID, name: "Old" } : null
+    });
+    const response = await handleKuroD1AdminContent(makeRequest("delete_game_banner", { id: BANNER_ID }), envWith(adminDb, backendDb));
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.ok, true);
+    assert.ok(backendDb.calls.some(call => /DELETE FROM kurogames_home_banners/.test(call.sql)));
+    assert.ok(adminDb.calls.some(call => /INSERT INTO admin_audit_logs/.test(call.sql)));
+  });
+});
