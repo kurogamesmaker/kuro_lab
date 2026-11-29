@@ -61,3 +61,12 @@
 - The one-time duplicate replay validation passed: XP award and level milestone were applied once; replaying the same event or a second event with the same submission ID did not add XP again; KC game reward was also applied once. Synthetic test rows were removed afterward.
 - Post-cutover outbox entries for unrelated chat/notification tables remain eligible for normal mirroring. They are not evidence that D1-owned economy tables are being written back to Supabase.
 - Rollback must preserve one writer. Do not re-enable legacy Supabase economy triggers or switch the D1 flag off after live D1 writes have occurred without a separately validated reverse migration.
+
+
+## D1-authoritative chat replay protection — 2026-11-29
+
+The nine direct/group chat tables are now listed in `D1_ALWAYS_AUTHORITATIVE_TABLES` in `kuro-data-sync.js`. Their live writes are handled through the authenticated `/api/kuro-d1/chat` Worker endpoint and `KURO_SNS_DB`; Supabase remains the identity provider, not the live chat-data writer.
+
+When legacy Postgres outbox events arrive for these tables, the sync Worker validates the event operation and acknowledges the event IDs after processing the batch, but deliberately does not apply the INSERT/UPDATE/DELETE to any D1 database. This is important because the live D1 chat data can be newer than the retained Supabase rows. The direct/group chat rows are not to be re-synchronized from Postgres.
+
+This protection is separate from the economy authority flag: chat-table exclusion is unconditional, while economy and Store table exclusion continues to depend on the verified `d1_write_authority=1` setting.
