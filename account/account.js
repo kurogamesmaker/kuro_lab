@@ -243,7 +243,13 @@
     setStatus("accountLoginStatus", "", "");
     try {
       let authenticatedUser = null;
-      authenticatedUser = await signInWithUsername(identity, password);
+      if (identity.includes("@")) {
+        const result = await client.auth.signInWithPassword({ email: identity, password });
+        if (result.error) throw result.error;
+        authenticatedUser = result.data && result.data.user ? result.data.user : null;
+      } else {
+        authenticatedUser = await signInWithUsername(identity, password);
+      }
       $("accountLoginPassword").value = "";
       await loadAccount(authenticatedUser);
       if (!currentUser) throw new Error("ログインは完了しましたが、アカウント情報を確認できませんでした。ページを再読み込みしてください。");
