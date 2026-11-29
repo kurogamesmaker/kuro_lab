@@ -364,7 +364,7 @@ document.addEventListener("click",event=>{
 });
 $("#loginForm").addEventListener("submit",async event=>{
  event.preventDefault();const button=$("#loginButton");button.disabled=true;button.textContent="確認中…";$("#loginError").textContent="";
- try{const {data,error}=await db.auth.signInWithPassword({email:$("#email").value.trim(),password:$("#password").value});if(error)throw error;await enter(data.user);}
+ try{const result=await signInWithKuroD1($("#email").value.trim(),$("#password").value);await enter(result.data.user);}
  catch(error){$("#loginError").textContent=error?.message||"ログインできませんでした。";}
  finally{button.disabled=false;button.textContent="ログイン";}
 });
