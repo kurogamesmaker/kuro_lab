@@ -113,6 +113,9 @@ test("legacy gameplay feature checks load settings from Cloudflare D1, not Postg
   assert.match(edgeSource, /api\/kuro-d1\/game-settings/);
   assert.doesNotMatch(edgeSource, /admin\.from\(["']game_online_settings["']\)/);
   assert.match(syncSource, /"game_online_settings"/);
-  assert.match(syncSource, /"push_subscriptions", "game_saves", "game_world_blocks", "game_studio_games", "game_online_settings"/);
+  const authorityStart = syncSource.indexOf("const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([");
+  const authorityEnd = syncSource.indexOf("]);", authorityStart);
+  assert.ok(authorityStart >= 0 && authorityEnd > authorityStart);
+  assert.match(syncSource.slice(authorityStart, authorityEnd), /"game_online_settings"/);
   assert.match(workerSource, /onlineDb\.prepare\(\s*"SELECT features FROM game_online_settings/);
 });
