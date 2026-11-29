@@ -2793,7 +2793,9 @@ async function handleKuroD1Leaderboard(request, env) {
     ).bind(gameId).first();
     if (!game || game.status !== "published") return json({ error: "game_not_published" }, 404);
 
-    const settingsRow = await database.prepare(
+    const settingsDatabase = env?.KURO_GAME_ONLINE_DB;
+    if (!settingsDatabase) return json({ error: "Cloudflare D1 online settings are unavailable." }, 503);
+    const settingsRow = await settingsDatabase.prepare(
       "SELECT features FROM game_online_settings WHERE game_id = ? LIMIT 1"
     ).bind(gameId).first();
     let features = {};
