@@ -1,0 +1,57 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+
+const read = (path) => fs.readFileSync(new URL(path, import.meta.url), "utf8");
+const worker = read("../worker.js");
+const edge = read("../supabase/functions/kurogames-online/index.ts");
+const sdk = read("../game-studio/kurog-online.js");
+const sync = read("../kuro-data-sync.js");
+
+const DAIFUGO_ID = "2eb37847-1b7e-43e4-ad98-901d5b830ac4";
+const WEREWOLF_ID = "903a4c45-37bb-4a4b-a259-a5a8245de998";
+
+test("Worker routes Daifugo game actions to the dedicated D1 engine", () => {
+  assert.match(worker, /runKuroD1DaifugoGameAction/);
+  for (const action of ["daifugo_ready_set", "daifugo_ready_state", "daifugo_start", "daifugo_state", "daifugo_action"]) {
+    assert.ok(worker.includes('"' + action + '"'), action);
+  }
+  assert.ok(worker.includes(DAIFUGO_ID));
+});
+
+test("Worker routes Werewolf actions and personalized state through D1", () => {
+  assert.match(worker, /runKuroD1WerewolfAction/);
+  assert.match(worker, /readKuroD1WerewolfState/);
+  assert.match(worker, /initializeKuroD1WerewolfRoom/);
+  assert.match(worker, /joinKuroD1WerewolfRoom/);
+  assert.ok(worker.includes(WEREWOLF_ID));
+});
+
+test("Daifugo random-match reservations materialize in D1 rather than PostgreSQL", () => {
+  assert.match(worker, /daifugo_matchmaking_materialize/);
+  assert.match(worker, /INSERT INTO game_online_rooms/);
+  assert.match(edge, /"materialize"/);
+  assert.doesNotMatch(edge, /kuro_d1_daifugo_materialize_room/);
+});
+
+test("Edge Function sends native game actions to D1 and retains verified result sinks", () => {
+  assert.match(edge, /requestNativeD1GameAction\(req, game\.id, action/);
+  assert.match(edge, /persistDaifugoCompletedResults/);
+  assert.match(edge, /persistWerewolfCompletedResults/);
+  assert.doesNotMatch(edge, /admin\.rpc\("kuro_werewolf_action"/);
+  assert.doesNotMatch(edge, /admin\.rpc\("kuro_daifugo_game_action"/);
+});
+
+test("SDK makes Daifugo actions idempotent and caps manual rooms at two players", () => {
+  assert.match(sdk, /actionId:\s*createActionId\(\)/);
+  assert.match(sdk, /2eb37847-1b7e-43e4-ad98-901d5b830ac4".*\? 2/);
+});
+
+test("Data sync does not overwrite D1-authoritative private game state", () => {
+  for (const table of [
+    "game_daifugo_private_sessions",
+    "game_daifugo_room_ready",
+    "werewolf_private_sessions",
+    "werewolf_action_receipts"
+  ]) assert.ok(sync.includes('"' + table + '"'), table);
+});
