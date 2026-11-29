@@ -98,26 +98,20 @@
     var binary = "";
     for (var i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + 0x8000, bytes.length)));
     sending = true;
-    nativeFetch("/api/cloudflare-relay", {
+    nativeFetch("/api/kuro-d1/usage-events", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        path: "/rest/v1/usage_events",
-        method: "POST",
-        headers: {
-          "apikey": PUBLISHABLE_KEY,
-          "Authorization": "Bearer " + auth.token,
-          "Content-Type": "application/json",
-          "Prefer": "return=minimal"
-        },
-        bodyBase64: btoa(binary),
-        clientId: visitorId
-      }),
+      headers: {
+        "Authorization": "Bearer " + auth.token,
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      credentials: "same-origin",
+      body: JSON.stringify({ visitorId: visitorId, sessionId: sessionId, events: batch }),
       keepalive: true
     }).then(function (response) {
       if (!response.ok) console.debug("KURO usage telemetry skipped");
       else return response.json().then(function (result) {
-        if (!result || typeof result.status !== "number" || result.status < 200 || result.status >= 300) {
+        if (!result || result.ok !== true || Number(result.accepted) !== batch.length) {
           console.debug("KURO usage telemetry skipped");
         }
       });
