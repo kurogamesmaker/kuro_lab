@@ -932,6 +932,36 @@ async function handle(req: Request) {
   const game = await getGame(body.gameId);
   const settings = await getFeatures(game.id);
 
+  if (action === "world_join" || action === "world_blocks_get" || action === "world_blocks_save") {
+    const user = await getUser(req);
+    requirePublished(game);
+    requireMultiplayer(settings.features);
+    if (game.id !== "d5cb7d40-5c7e-4b41-a2a6-f0db55a87b7d") {
+      throw new HttpError(404, "このゲームでは共有ワールドを利用できません。");
+    }
+    let upstream: Response;
+    try {
+      upstream = await fetch("https://kurolab.cc.cd/api/kuro-d1/online-room", {
+        method: "POST",
+        headers: {
+          "Authorization": req.headers.get("Authorization") || "",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        body: JSON.stringify({ ...body, action, gameId: game.id }),
+        signal: AbortSignal.timeout(10000)
+      });
+    } catch (_) {
+      throw new HttpError(503, "Cloudflareの共有ワールドサービスに接続できません。");
+    }
+    const worldResult = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) {
+      throw new HttpError(upstream.status >= 500 ? 503 : upstream.status,
+        worldResult?.error || "共有ワールドの処理に失敗しました。");
+    }
+    return reply(200, worldResult);
+  }
+
   if (action === "get_config") {
     requirePublished(game);
     return reply(200, {

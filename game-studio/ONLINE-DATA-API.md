@@ -250,6 +250,13 @@ KuroGames.storageはKuroGames.saveの別名であり、別の保存領域では�
 
 ## 5.2 ルーム作成・参加
 
+- 3Dワールドの共有ルームはGAME ONLINE D1に1つだけ保持し、最後の参加者が退出してもルーム自体は閉じない。
+- 共有地形の読み込み・保存（world_blocks_get / world_blocks_save）はGAME ONLINE D1のgame_world_blocksを直接利用する。
+- 地形更新は1リクエスト200ブロック以内。座標キーとブロック値はサーバー側でも範囲検証する。
+- D1に書き込んだ地形データはSupabase同期イベントで上書きしない。
+
+## 5.2 ルーム作成・参加
+
 共通ルームの保存先:
 - 一般ゲームのルーム・参加者・イベント・公開状態はCloudflare D1のGAME ONLINEを使用する。
 - Cloudflare Durable Objectsは接続維持とリアルタイム配信を担当する。チケット発行時の参加確認はD1のメンバー情報を検証する。
