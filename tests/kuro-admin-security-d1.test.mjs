@@ -524,3 +524,10 @@ test("Worker Supabase relay uses the ADMIN D1 binding for IP BAN checks", async 
   assert.doesNotMatch(source, /checkActiveIpBan\(clientIp, edgeKey\)/);
   assert.match(source, /env\?\.KURO_ADMIN_DB, request\)/);
 });
+
+test("Game Studio publishing relies on the D1 Security Gate rather than a second Postgres admin_users lookup", async () => {
+  const fs = await import("node:fs/promises");
+  const source = await fs.readFile(new URL("../game-studio/code-core-v4.js", import.meta.url), "utf8");
+  assert.match(source, /verifyKuroAdminAccess\(session\)/);
+  assert.doesNotMatch(source, /from\(["']admin_users["']\)/);
+});
