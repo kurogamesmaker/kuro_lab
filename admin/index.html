@@ -3037,6 +3037,67 @@ async function loadOpsAiReleaseJobs(accessToken){
   await loadOpsAiReleaseMatches(accessToken);
  }catch(error){body.innerHTML='<tr><td colspan="8" class="error">'+esc(error.message)+'</td></tr>';status.textContent="AI放出状況を取得できませんでした。";throw error;}
 }
+function renderOpsAiMatchSpectator(match){
+ const state=match.publicState&&typeof match.publicState==="object"?match.publicState:{};
+ const members=Array.isArray(match.members)?match.members:[];
+ const players=Array.isArray(state.players)?state.players:[];
+ const currentId=String(state.currentUserId||"");
+ const passed=new Set(Array.isArray(state.passedUserIds)?state.passedUserIds.map(String):[]);
+ const finish=Array.isArray(state.finishOrder)?state.finishOrder.map(String):[];
+ const nameFor=id=>{
+  const player=players.find(x=>String(x.userId)===String(id));
+  const member=members.find(x=>String(x.id)===String(id));
+  return String(player?.displayName||member?.name||"プレイヤー");
+ };
+ const playerCards=(players.length?players:members).map(player=>{
+  const id=String(player.userId||player.id||"");
+  const current=id===currentId;
+  const place=finish.indexOf(id);
+  const isPassed=passed.has(id);
+  const stateLabel=current?"手番":place>=0?(place+1)+"位":isPassed?"パス":String(player.status||"参加中");
+  const cards=Number.isFinite(Number(player.cardCount))?"残り "+Number(player.cardCount)+" 枚":"";
+  const ai=members.find(x=>String(x.id)===id)?.isAi===true;
+  return '<div style="min-width:130px;flex:1;padding:9px 11px;border:1px solid '+(current?"#6b9fff":"var(--border,#d7dce5)")+';border-radius:10px;background:'+(current?"rgba(90,145,255,.10)":"var(--surface,#fff)")+'">'+
+   '<div style="font-weight:700">'+(ai?'<span style="font-size:10px;opacity:.7">AI</span> ':'')+esc(nameFor(id))+'</div>'+
+   '<div style="font-size:12px;opacity:.75;margin-top:3px">'+esc(stateLabel)+(cards?" · "+esc(cards):"")+'</div></div>';
+ }).join("");
+ let board="";
+ if(match.gameId==="4ccccb72-d5db-4098-a7d4-1c28a0755e7b"&&Array.isArray(state.board)){
+  const suits=["♠","♥","♦","♣"],rankLabel={1:"A",11:"J",12:"Q",13:"K"};
+  board='<div style="display:grid;gap:5px;margin-top:10px">'+state.board.slice(0,4).map((row,index)=>{
+   const cards=Array.from({length:13},(_,i)=>i+1).map(rank=>{
+    const played=row?.[rank]===true;
+    const label=rankLabel[rank]||String(rank);
+    return '<span style="display:inline-flex;align-items:center;justify-content:center;min-width:25px;padding:4px 3px;border-radius:5px;border:1px solid '+(played?"#6b9fff":"var(--border,#d7dce5)")+';background:'+(played?"rgba(90,145,255,.18)":"transparent")+';opacity:'+(played?"1":".35")+';font-size:11px">'+esc(label)+'</span>';
+   }).join("");
+   return '<div style="display:flex;align-items:center;gap:7px"><strong style="width:18px">'+suits[index]+'</strong><div style="display:flex;flex-wrap:wrap;gap:3px">'+cards+'</div></div>';
+  }).join("")+'</div>';
+ }else if(match.gameId==="2eb37847-1b7e-43e4-ad98-901d5b830ac4"){
+  const last=state.lastPlay&&typeof state.lastPlay==="object"?state.lastPlay:null;
+  const rankLabel={11:"J",12:"Q",13:"K",14:"A",15:"2",16:"JOKER"};
+  const cards=Array.isArray(last?.cards)?last.cards:[];
+  const playCards=cards.map(card=>{
+   const rank=card?.joker===true?"JOKER":(rankLabel[Number(card?.rank)]||String(card?.rank??"?"));
+   const label=card?.joker===true?"JOKER":String(card?.suit||"")+rank;
+   return '<span style="display:inline-flex;align-items:center;justify-content:center;min-width:42px;padding:8px 7px;border-radius:7px;border:1px solid var(--border,#d7dce5);background:var(--surface,#fff);font-weight:700">'+esc(label)+'</span>';
+  }).join("");
+  const passedNames=Array.from(passed).map(nameFor).map(esc).join("、")||"なし";
+  const finishNames=finish.map((id,index)=>(index+1)+"位 "+esc(nameFor(id))).join(" / ")||"まだ順位なし";
+  board='<div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-top:10px"><strong>場のカード</strong>'+
+   (playCards||'<span class="sns-muted">場は流れています</span>')+
+   '<span class="sns-muted">'+(last?"出した人: "+esc(nameFor(last.userId)):"")+'</span></div>'+
+   '<div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;font-size:12px"><span>革命: <strong>'+(state.revolution===true?"ON":"OFF")+'</strong></span><span>パス: <strong>'+passedNames+'</strong></span></div>'+
+   '<div style="font-size:12px;margin-top:6px">順位: '+finishNames+'</div>';
+ }
+ const message=String(state.msg||state.message||"");
+ const phase=String(state.phase||match.phase||match.roomStatus||"");
+ return '<div style="padding:10px;border:1px solid var(--border,#d7dce5);border-radius:12px;background:var(--surface,#fff)">'+
+  '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px"><strong>'+esc(phase==="playing"?"進行中":phase==="finished"?"試合終了":"試合状態")+'</strong><span class="sns-muted">version '+esc(String(match.version||0))+' · 更新 '+esc(match.updatedAt?new Date(match.updatedAt).toLocaleTimeString("ja-JP"):"—")+'</span></div>'+
+  '<div style="display:flex;flex-wrap:wrap;gap:7px;margin-top:9px">'+(playerCards||'<span class="sns-muted">参加者状態はまだありません。</span>')+'</div>'+
+  board+
+  (message?'<div style="font-size:12px;margin-top:9px;opacity:.8">'+esc(message)+'</div>':"")+
+  '</div>';
+}
 async function loadOpsAiReleaseMatches(accessToken){
  const body=$("#opsAiMatches"),status=$("#opsAiMatchesStatus");
  if(!body||!status)return;
@@ -3058,7 +3119,7 @@ async function loadOpsAiReleaseMatches(accessToken){
    const phase=String(match.phase||states[match.roomStatus]||match.roomStatus||"—");
    const memberText=members.map(member=>(member.isAi?"[AI] ":"")+member.name).join(" / ")||"—";
    const publicJson=JSON.stringify(publicState,null,2);
-   return '<tr><td><strong>'+esc(match.gameName||"ゲーム")+'</strong><div class="sns-muted">'+esc(match.roomId)+'</div></td><td>'+esc(states[match.roomStatus]||phase)+'</td><td>'+esc(String(match.playerCount||members.length))+'人（AI '+esc(String(match.aiCount||0))+'）<div class="sns-muted">'+esc(memberText)+'</div></td><td>'+esc(currentName)+'</td><td>'+esc(String(match.elapsedSeconds??"—"))+'秒</td><td><details><summary>公開状態 / version '+esc(String(match.version||0))+'</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto;font-size:11px">'+esc(publicJson||"状態はまだありません。")+'</pre></details></td></tr>';
+   return '<tr><td><strong>'+esc(match.gameName||"ゲーム")+'</strong><div class="sns-muted">'+esc(match.roomId)+'</div></td><td>'+esc(states[match.roomStatus]||phase)+'</td><td>'+esc(String(match.playerCount||members.length))+'人（AI '+esc(String(match.aiCount||0))+'）<div class="sns-muted">'+esc(memberText)+'</div></td><td>'+esc(currentName)+'</td><td>'+esc(String(match.elapsedSeconds??"—"))+'秒</td><td>'+renderOpsAiMatchSpectator(match)+'<details style="margin-top:8px"><summary>公開データ(JSON)</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;font-size:11px">'+esc(publicJson||"状態はまだありません。")+'</pre></details></td></tr>';
   }).join(""):'<tr><td colspan="6">監視対象のAI試合はありません。</td></tr>';
   status.textContent=matches.length+"試合を取得 · "+new Date(data.checkedAt||Date.now()).toLocaleTimeString("ja-JP");
  }catch(error){
@@ -3534,7 +3595,7 @@ $("#opsAiSettingsSave").addEventListener("click",()=>saveOpsAiSettings().catch(e
 $("#opsAiReleaseStart").addEventListener("click",()=>createOpsAiRelease().catch(error=>alert("AI放出に失敗しました："+error.message)));
 $("#opsAiReleaseRefresh").addEventListener("click",()=>loadOpsAiReleaseJobs().catch(()=>{}));
 $("#opsAiMatchesRefresh").addEventListener("click",()=>loadOpsAiReleaseMatches().catch(()=>{}));
-setInterval(()=>{if(document.visibilityState==="visible"&&$("#opsAiMatches"))loadOpsAiReleaseMatches().catch(()=>{});},15000);
+setInterval(()=>{if(document.visibilityState==="visible"&&$("#opsAiView")&&!$("#opsAiView").hidden&&$("#opsAiMatches"))loadOpsAiReleaseMatches().catch(()=>{});},15000);
 $("#opsAiReleaseJobs").addEventListener("click",e=>{const b=e.target.closest("[data-ai-release-action]");if(!b)return;opsAiReleaseAction(b.dataset.aiReleaseAction,b.dataset.aiReleaseJob,b).catch(error=>alert("AI放出ジョブを更新できません："+error.message));});
 $("#opsAnalyticsRefresh").addEventListener("click",loadOpsAnalytics);
 $("#opsOverviewRefresh").addEventListener("click",loadOpsOverview);
