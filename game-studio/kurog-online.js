@@ -62,12 +62,13 @@ function requestParentSession() {
 const D1_ROOM_ACTIONS = new Set([
   "room_list", "room_create", "room_join", "room_disband", "room_leave",
   "room_heartbeat", "room_send", "room_poll", "room_state_get", "room_state_update",
-  "ai_join", "ai_status", "daifugo_matchmaking_cancel", "unon_matchmaking_cancel",
+  "ai_join", "ai_status", "daifugo_matchmaking_cancel",
   "world_list", "world_create", "world_delete", "world_join", "world_blocks_get", "world_blocks_save"
 ]);
 
 async function tryInvokeD1RoomAction(action, params, gameId, accessToken, fetchImpl = fetch, useCloudflareProxy = false) {
-  if (!D1_ROOM_ACTIONS.has(action)) return { handled: false };
+  const preserveUnonReservation = action === "unon_matchmaking_cancel" && params && params.preserveMatched === true;
+  if (!D1_ROOM_ACTIONS.has(action) && !preserveUnonReservation) return { handled: false };
 
   const body = JSON.stringify(Object.assign({ action: action, gameId: gameId }, params || {}));
   let ok = false, responseText = "";
