@@ -1245,14 +1245,20 @@ async function addKuroD1AiOpponent(database, gameId, roomId, hostUserId, runtime
     return { error: "room_membership_required", status: 403 };
   }
 
-  const gameLimit = gameId === daifugoGameId ? 2 : 4;
+  const gameLimit = 4;
   const configuredLimit = Math.max(2, Math.min(gameLimit, Number(room.max_players) || gameLimit));
-  if (members.length >= configuredLimit || (gameId === daifugoGameId && members.length !== 1)) {
+  if (members.length >= configuredLimit) {
     return { error: "room_full", status: 409 };
   }
 
   const gameSettings = getKuroAiGameSettings(runtimeSettings, gameId);
   if (gameSettings.enabled !== true) return { error: "ai_disabled", status: 403 };
+  const currentAiCount = members.filter(row =>
+    String(row.user_id) === KURO_AI_PLAYER_ID || isKuroAiReleasePlayerId(String(row.user_id))
+  ).length;
+  if (currentAiCount >= gameSettings.maxAiPerRoom) {
+    return { error: "ai_per_room_limit", status: 409 };
+  }
   const reservation = await reserveKuroAiRoom(database, gameId, roomId, runtimeSettings);
   if (!reservation.ok) return { error: "ai_limit_reached", status: 429, limit: reservation };
   const difficulty = gameSettings.difficulty;
@@ -1336,8 +1342,9 @@ async function attachKuroAiReleaseParticipants(database, gameId, roomId, playerI
   if (!ids.length) return [];
   const placeholders = ids.map(() => "?").join(",");
   const result = await database.prepare(
-    "SELECT user_id,job_id,difficulty,test_mode,status FROM kuro_ai_release_bots " +
-    "WHERE game_id=? AND user_id IN (" + placeholders + ")"
+    "SELECT b.user_id,b.job_id,b.difficulty,b.test_mode,b.status FROM kuro_ai_release_bots b " +
+    "JOIN kuro_ai_release_jobs j ON j.id=b.job_id " +
+    "WHERE b.game_id=? AND b.user_id IN (" + placeholders + ") AND b.status IN ('waiting','matched') AND j.status IN ('active','paused')"
   ).bind(gameId, ...ids).all();
   const bots = Array.isArray(result?.results) ? result.results : [];
   if (!bots.length) return [];
@@ -1632,7 +1639,7 @@ async function handleKuroD1OnlineRoom(request, env) {
       const member = await onlineDb.prepare(
         "SELECT user_id FROM game_online_room_members WHERE room_id=? AND user_id=? LIMIT 1"
       ).bind(room.id, userId).first();
-      const limit = Math.max(2, Math.min(gameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4" ? 2 : 4, Number(room.max_players) || 4));
+      const limit = Math.max(2, Math.min(4, Number(room.max_players) || 4));
       let runtimeSettings;
       try { runtimeSettings = await readKuroAiRuntimeSettings(onlineDb, env); }
       catch (_) { return json({ error: "ai_settings_unavailable" }, 503); }
@@ -1736,11 +1743,15 @@ async function handleKuroD1OnlineRoom(request, env) {
       const staleBefore = new Date(Date.now() - 45000).toISOString();
       const peerFreshBefore = new Date(Date.now() - 20000).toISOString();
       let aiQueueEnabled = false;
+      let aiMaxPerRoom = 0;
       try {
         const aiRuntime = await readKuroAiRuntimeSettings(queue, env);
-        aiQueueEnabled = getKuroAiGameSettings(aiRuntime, gameId).enabled === true;
+        const aiSettings = getKuroAiGameSettings(aiRuntime, gameId);
+        aiQueueEnabled = aiSettings.enabled === true;
+        aiMaxPerRoom = aiQueueEnabled ? Math.max(0, Math.min(3, Number(aiSettings.maxAiPerRoom) || 0)) : 0;
       } catch (_) {
         aiQueueEnabled = false;
+        aiMaxPerRoom = 0;
       }
       const validQueueRoomId = (value) => typeof value === "string" &&
         /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
@@ -1756,13 +1767,13 @@ async function handleKuroD1OnlineRoom(request, env) {
       if (queueAction === "materialize") {
         const queueRoomId = String(body.roomId || "");
         const playerIds = Array.isArray(body.playerIds) ? body.playerIds.map(String) : [];
-        if (!validQueueRoomId(queueRoomId) || playerIds.length !== 2 ||
+        if (!validQueueRoomId(queueRoomId) || (playerIds.length < 2 || playerIds.length > 4) ||
             playerIds.some(id => !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) ||
-            new Set(playerIds).size !== 2 || !playerIds.includes(userId)) {
+            new Set(playerIds).size !== playerIds.length || !playerIds.includes(userId)) {
           return json({ error: "matchmaking_reservation_incomplete" }, 409);
         }
         const reservedPlayers = await getQueuePlayers(queueRoomId);
-        if (reservedPlayers.length !== 2 ||
+        if (reservedPlayers.length !== playerIds.length ||
             reservedPlayers.slice().sort().join("|") !== playerIds.slice().sort().join("|")) {
           return json({ error: "matchmaking_reservation_incomplete" }, 409);
         }
@@ -1777,7 +1788,7 @@ async function handleKuroD1OnlineRoom(request, env) {
           ).bind(queueRoomId).all();
           const actualIds = (Array.isArray(existingMembers?.results) ? existingMembers.results : [])
             .map(row => String(row.user_id));
-          if (actualIds.length !== 2 || actualIds.slice().sort().join("|") !== playerIds.slice().sort().join("|")) {
+          if (actualIds.length !== playerIds.length || actualIds.slice().sort().join("|") !== playerIds.slice().sort().join("|")) {
             return json({ error: "matchmaking_room_membership_mismatch" }, 409);
           }
           await attachKuroAiReleaseParticipants(queue, gameId, queueRoomId, playerIds, queueNow);
@@ -1788,11 +1799,12 @@ async function handleKuroD1OnlineRoom(request, env) {
             source: "cloudflare-d1"
           });
         }
+        const profilePlaceholders = playerIds.map(() => "?").join(",");
         const profileRows = await queue.prepare(
-          "SELECT id,username,display_name,kuro_id FROM profiles WHERE id IN (?,?)"
-        ).bind(playerIds[0], playerIds[1]).all();
+          "SELECT id,username,display_name,kuro_id FROM profiles WHERE id IN (" + profilePlaceholders + ")"
+        ).bind(...playerIds).all();
         const profiles = Array.isArray(profileRows?.results) ? profileRows.results : [];
-        if (profiles.length !== 2) return json({ error: "matchmaking_profile_missing" }, 409);
+        if (profiles.length !== playerIds.length) return json({ error: "matchmaking_profile_missing" }, 409);
         const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
         const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
         const hostPlayerId = playerIds.find(id => !isKuroAiReleasePlayerId(id)) || playerIds[0];
@@ -1806,8 +1818,8 @@ async function handleKuroD1OnlineRoom(request, env) {
             await queue.batch([
               queue.prepare(
                 "INSERT INTO game_online_rooms(id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data) " +
-                "VALUES(?,?,?,?,?,2,'waiting',?,?,?)"
-              ).bind(queueRoomId, gameId, roomCode, hostPlayerId, 2, queueNow, expiresAt,
+                "VALUES(?,?,?,?,?,?,'waiting',?,?,?)"
+              ).bind(queueRoomId, gameId, roomCode, hostPlayerId, 4, playerIds.length, queueNow, expiresAt,
                 JSON.stringify({ kind: "daifugo-random-match" })),
               ...playerIds.map(playerId => queue.prepare(
                 "INSERT INTO game_online_room_members(room_id,user_id,joined_at,last_seen_at) VALUES(?,?,?,?)"
@@ -1877,7 +1889,7 @@ async function handleKuroD1OnlineRoom(request, env) {
         return json({
           ok: true,
           acknowledged: Number(result?.meta?.changes || 0) > 0 || !!membership,
-          allAcknowledged: total === 2 && acknowledged === 2,
+          allAcknowledged: total >= 1 && acknowledged === total,
           source: "cloudflare-d1"
         });
       }
@@ -1955,12 +1967,14 @@ async function handleKuroD1OnlineRoom(request, env) {
       }
 
       await queue.prepare(
-        "DELETE FROM kuro_d1_matchmaking_queue " +
-        "WHERE game_id=? AND status='waiting' AND participant_type='human' AND last_seen_at<?"
+        "DELETE FROM kuro_d1_matchmaking_queue q WHERE q.game_id=? AND q.status='waiting' " +
+        "AND NOT EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=q.game_id AND b.user_id=q.user_id AND b.status='waiting') " +
+        "AND q.last_seen_at<?"
       ).bind(gameId, staleBefore).run();
       await queue.prepare(
-        "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='waiting' AND participant_type='ai' " +
-        "AND NOT EXISTS(SELECT 1 FROM kuro_ai_release_jobs j WHERE j.id=kuro_d1_matchmaking_queue.ai_job_id AND j.status IN ('active','paused'))"
+        "DELETE FROM kuro_d1_matchmaking_queue q WHERE q.game_id=? AND q.status='waiting' " +
+        "AND EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=q.game_id AND b.user_id=q.user_id " +
+        "AND (b.status<>'waiting' OR NOT EXISTS(SELECT 1 FROM kuro_ai_release_jobs j WHERE j.id=b.job_id AND j.status IN ('active','paused'))))"
       ).bind(gameId).run();
       await queue.prepare(
         "DELETE FROM kuro_d1_matchmaking_queue " +
@@ -1989,26 +2003,34 @@ async function handleKuroD1OnlineRoom(request, env) {
       }
 
       const reservedRoomId = crypto.randomUUID();
+      const waitBefore = new Date(Date.now() - 15000).toISOString();
       await queue.prepare(
-        "WITH self AS (" +
-          "SELECT user_id FROM kuro_d1_matchmaking_queue " +
-          "WHERE game_id=? AND user_id=? AND status='waiting' AND match_rule='official'" +
-        "), peer AS (" +
-          "SELECT user_id FROM kuro_d1_matchmaking_queue q " +
-          "WHERE q.game_id=? AND q.status='waiting' AND q.match_rule='official' " +
-          "AND q.user_id<>? AND (q.participant_type='human' AND q.last_seen_at>=? OR " +
-          "(q.participant_type='ai' AND ?=1 AND EXISTS(SELECT 1 FROM kuro_ai_release_jobs j WHERE j.id=q.ai_job_id AND j.status='active'))) " +
-          "ORDER BY CASE WHEN q.participant_type='human' THEN 0 ELSE 1 END,q.created_at ASC,q.user_id ASC LIMIT 1" +
-        "), picked AS (" +
-          "SELECT user_id FROM self UNION ALL SELECT user_id FROM peer" +
+        "WITH ranked AS (" +
+          "SELECT q.user_id,q.created_at," +
+          "CASE WHEN EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=q.game_id AND b.user_id=q.user_id AND b.status='waiting') THEN 1 ELSE 0 END AS is_ai," +
+          "ROW_NUMBER() OVER (PARTITION BY CASE WHEN EXISTS(" +
+            "SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=q.game_id AND b.user_id=q.user_id AND b.status='waiting'" +
+          ") THEN 1 ELSE 0 END ORDER BY q.created_at ASC,q.user_id ASC) AS seat_rank " +
+          "FROM kuro_d1_matchmaking_queue q WHERE q.game_id=? AND q.status='waiting' AND q.match_rule='official' AND (" +
+            "(NOT EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=q.game_id AND b.user_id=q.user_id AND b.status='waiting') AND q.last_seen_at>=?) OR " +
+            "(?=1 AND EXISTS(SELECT 1 FROM kuro_ai_release_bots b JOIN kuro_ai_release_jobs j ON j.id=b.job_id " +
+              "WHERE b.game_id=q.game_id AND b.user_id=q.user_id AND b.status='waiting' AND j.status='active'))" +
+          ")" +
+        "), selected AS (" +
+          "SELECT user_id,created_at,is_ai FROM ranked WHERE is_ai=0 OR seat_rank<=? " +
+          "ORDER BY is_ai ASC,created_at ASC,user_id ASC LIMIT 4" +
+        "), summary AS (" +
+          "SELECT COUNT(*) AS player_count,MIN(created_at) AS oldest_created FROM selected" +
+        "), eligible AS (" +
+          "SELECT user_id FROM selected WHERE (SELECT player_count FROM summary)=4 OR " +
+          "((SELECT player_count FROM summary)>=2 AND datetime((SELECT oldest_created FROM summary))<=datetime(?))" +
         ") " +
-        "UPDATE kuro_d1_matchmaking_queue " +
-        "SET status='matched',room_id=?,matched_at=?,last_seen_at=?,acknowledged_at=NULL " +
-        "WHERE game_id=? AND status='waiting' AND user_id IN (SELECT user_id FROM picked) " +
-        "AND (SELECT COUNT(*) FROM picked)=2 RETURNING user_id"
+        "UPDATE kuro_d1_matchmaking_queue SET status='matched',room_id=?,matched_at=?,last_seen_at=?,acknowledged_at=NULL " +
+        "WHERE game_id=? AND status='waiting' AND match_rule='official' AND user_id IN (SELECT user_id FROM eligible) " +
+        "AND (SELECT player_count FROM summary)>=2 RETURNING user_id"
       ).bind(
-        gameId, userId, gameId, userId, peerFreshBefore, aiQueueEnabled ? 1 : 0,
-        reservedRoomId, queueNow, queueNow, gameId
+        gameId, peerFreshBefore, aiQueueEnabled ? 1 : 0, aiMaxPerRoom,
+        waitBefore, reservedRoomId, queueNow, queueNow, gameId
       ).all();
 
       const current = await queue.prepare(
@@ -2020,7 +2042,7 @@ async function handleKuroD1OnlineRoom(request, env) {
       }
 
       const playerIds = await getQueuePlayers(String(current.room_id));
-      if (playerIds.length !== 2 || !playerIds.includes(userId)) {
+      if (playerIds.length < 2 || playerIds.length > 4 || !playerIds.includes(userId)) {
         console.error("KURO D1 Daifugo reservation is incomplete", {
           gameId, roomId: current.room_id, playerCount: playerIds.length
         });
@@ -2155,7 +2177,8 @@ async function handleKuroD1OnlineRoom(request, env) {
         if (!membership) return json({ ok: true, acknowledged: false, source: "cloudflare-d1" });
         const ackState = await queue.prepare(
           "SELECT COUNT(*) AS total, SUM(CASE WHEN acknowledged_at IS NOT NULL THEN 1 ELSE 0 END) AS acknowledged " +
-          "FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=? AND status='matched' AND match_rule=? AND participant_type='human'"
+          "FROM kuro_d1_matchmaking_queue q WHERE q.game_id=? AND q.room_id=? AND q.status='matched' AND q.match_rule=? " +
+          "AND NOT EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=q.game_id AND b.user_id=q.user_id)"
         ).bind(gameId, queueRoomId, ruleMode).first();
         const total = Number(ackState?.total || 0);
         const acknowledged = Number(ackState?.acknowledged || 0);
@@ -2219,11 +2242,13 @@ async function handleKuroD1OnlineRoom(request, env) {
       }
 
       await queue.prepare(
-        "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='waiting' AND participant_type='human' AND last_seen_at<?"
+        "DELETE FROM kuro_d1_matchmaking_queue q WHERE q.game_id=? AND q.status='waiting' " +
+        "AND NOT EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=q.game_id AND b.user_id=q.user_id) AND q.last_seen_at<?"
       ).bind(gameId, staleBefore).run();
       await queue.prepare(
-        "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='waiting' AND participant_type='ai' AND " +
-        "NOT EXISTS(SELECT 1 FROM kuro_ai_release_jobs j WHERE j.id=kuro_d1_matchmaking_queue.ai_job_id AND j.status IN ('active','paused'))"
+        "DELETE FROM kuro_d1_matchmaking_queue q WHERE q.game_id=? AND q.status='waiting' " +
+        "AND EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=q.game_id AND b.user_id=q.user_id " +
+        "AND (b.status<>'waiting' OR NOT EXISTS(SELECT 1 FROM kuro_ai_release_jobs j WHERE j.id=b.job_id AND j.status IN ('active','paused'))))"
       ).bind(gameId).run();
       await queue.prepare(
         "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='matched' AND matched_at<?"
@@ -2290,15 +2315,19 @@ async function handleKuroD1OnlineRoom(request, env) {
         const matchStaleBefore = new Date(Date.now() - (kind === "unon" ? 20000 : 25000)).toISOString();
         await queue.prepare(
           "WITH ranked AS (" +
-            "SELECT user_id,created_at,participant_type," +
-            "ROW_NUMBER() OVER (PARTITION BY participant_type ORDER BY CASE WHEN user_id=? THEN 0 ELSE 1 END,created_at,user_id) AS seat_rank " +
-            "FROM kuro_d1_matchmaking_queue q WHERE game_id=? AND status='waiting' AND match_rule=? AND " +
-            "(last_seen_at>=? OR (participant_type='ai' AND EXISTS(SELECT 1 FROM kuro_ai_release_jobs j WHERE j.id=q.ai_job_id AND j.status='active')))" +
-          "), candidates AS (" +
-            "SELECT user_id,created_at,participant_type FROM ranked WHERE participant_type='human' OR seat_rank<=? " +
+            "SELECT q.user_id,q.created_at," +
+            "CASE WHEN EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=q.game_id AND b.user_id=q.user_id AND b.status='waiting') THEN 1 ELSE 0 END AS is_ai," +
+            "ROW_NUMBER() OVER (PARTITION BY CASE WHEN EXISTS(" +
+              "SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=q.game_id AND b.user_id=q.user_id AND b.status='waiting'" +
+            ") THEN 1 ELSE 0 END ORDER BY q.created_at ASC,q.user_id ASC) AS seat_rank " +
+            "FROM kuro_d1_matchmaking_queue q WHERE q.game_id=? AND q.status='waiting' AND q.match_rule=? AND (" +
+              "(NOT EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=q.game_id AND b.user_id=q.user_id AND b.status='waiting') AND q.last_seen_at>=?) OR " +
+              "(?=1 AND EXISTS(SELECT 1 FROM kuro_ai_release_bots b JOIN kuro_ai_release_jobs j ON j.id=b.job_id " +
+                "WHERE b.game_id=q.game_id AND b.user_id=q.user_id AND b.status='waiting' AND j.status='active'))" +
+            ")" +
           "), selected AS (" +
-            "SELECT user_id,created_at,participant_type FROM candidates " +
-            "ORDER BY CASE WHEN user_id=? THEN 0 WHEN participant_type='human' THEN 1 ELSE 2 END,created_at,user_id LIMIT 4" +
+            "SELECT user_id,created_at,is_ai FROM ranked WHERE is_ai=0 OR seat_rank<=? " +
+            "ORDER BY CASE WHEN user_id=? THEN 0 ELSE is_ai END,created_at ASC,user_id ASC LIMIT 4" +
           "), summary AS (" +
             "SELECT COUNT(*) AS player_count,MIN(created_at) AS oldest_created FROM selected" +
           "), eligible AS (" +
@@ -2309,7 +2338,7 @@ async function handleKuroD1OnlineRoom(request, env) {
           "WHERE game_id=? AND status='waiting' AND match_rule=? AND user_id IN (SELECT user_id FROM eligible) " +
           "AND (SELECT player_count FROM summary)>=2 RETURNING user_id"
         ).bind(
-          userId, gameId, ruleMode, matchStaleBefore, Math.max(0, (() => {
+          gameId, ruleMode, matchStaleBefore, Math.max(0, (() => {
             const currentGame = aiMatchSettings?.games?.find(item => item.gameId === gameId);
             return aiMatchSettings?.enabled === true && currentGame?.enabled === true ? Number(currentGame.maxAiPerRoom) || 0 : 0;
           })()),
