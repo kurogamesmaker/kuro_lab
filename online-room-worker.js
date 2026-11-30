@@ -382,6 +382,9 @@ export class Room {
   }
   async addUnonAiOpponent(ws, player, message) {
     const requestId = String(message.requestId || "");
+    if (this.env?.KURO_AI_ENABLED !== "true") {
+      return this.unonFailure(ws, requestId, "AI対戦は現在無効です。", "AI_DISABLED");
+    }
     if (this.gameId !== UNON_GAME_ID || !player.isHost) {
       return this.unonFailure(ws, requestId, "ホストだけがAI対戦相手を追加できます。", "FORBIDDEN");
     }
@@ -447,6 +450,7 @@ export class Room {
   }
 
   async runUnonAiTurns() {
+    if (this.env?.KURO_AI_ENABLED !== "true") return;
     for (let step = 0; step < 6; step++) {
       const game = this.data.unonGame;
       if (!game || game.phase !== "playing" ||
