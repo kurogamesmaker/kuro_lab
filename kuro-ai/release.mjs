@@ -38,7 +38,7 @@ async function requireAdmin(request, env, checkAdmin) {
 
 async function readJobs(database) {
   const rows = await database.prepare(
-    "SELECT j.id,j.game_id,j.requested_count,j.difficulty,j.test_mode,j.allow_ai_only,j.status,j.created_at,j.updated_at,j.stopped_at," +
+    "SELECT j.id,j.game_id,j.requested_count,j.difficulty,j.test_mode,COALESCE(MAX(o.allow_ai_only),0) AS allow_ai_only,j.status,j.created_at,j.updated_at,j.stopped_at," +
     "SUM(CASE WHEN b.status='waiting' THEN 1 ELSE 0 END) AS waiting_count," +
     "SUM(CASE WHEN b.status='matched' THEN 1 ELSE 0 END) AS matched_count," +
     "SUM(CASE WHEN b.status='playing' THEN 1 ELSE 0 END) AS playing_count," +
@@ -46,6 +46,7 @@ async function readJobs(database) {
     "SUM(CASE WHEN b.status='stopped' THEN 1 ELSE 0 END) AS stopped_count," +
     "SUM(CASE WHEN b.status='failed' THEN 1 ELSE 0 END) AS failed_count " +
     "FROM kuro_ai_release_jobs j LEFT JOIN kuro_ai_release_bots b ON b.job_id=j.id " +
+    "LEFT JOIN kuro_ai_release_job_options o ON o.job_id=j.id " +
     "GROUP BY j.id ORDER BY j.created_at DESC LIMIT 30"
   ).all();
   return (Array.isArray(rows?.results) ? rows.results : []).map(row => ({
@@ -230,9 +231,12 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
   const jobId = crypto.randomUUID();
   const statements = [
     database.prepare(
-      "INSERT INTO kuro_ai_release_jobs(id,game_id,requested_count,difficulty,test_mode,allow_ai_only,status,created_by,created_at,updated_at) " +
-      "VALUES(?,?,?,?,?,?, 'active',?,?,?)"
-    ).bind(jobId, gameId, requestedCount, difficulty, testMode ? 1 : 0, allowAiOnly ? 1 : 0, actor, now, now)
+      "INSERT INTO kuro_ai_release_jobs(id,game_id,requested_count,difficulty,test_mode,status,created_by,created_at,updated_at) " +
+      "VALUES(?,?,?,?,?,'active',?,?,?)"
+    ).bind(jobId, gameId, requestedCount, difficulty, testMode ? 1 : 0, actor, now, now),
+    database.prepare(
+      "INSERT INTO kuro_ai_release_job_options(job_id,allow_ai_only) VALUES(?,?)"
+    ).bind(jobId, allowAiOnly ? 1 : 0)
   ];
   const bots = [];
   for (let index = 0; index < requestedCount; index++) {
