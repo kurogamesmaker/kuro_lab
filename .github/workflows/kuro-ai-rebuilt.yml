@@ -6,6 +6,7 @@ on:
       - kuro-ai/rebuilt-engine-20261130
       - kuro-ai/automatic-matchmaking-20261130
       - kuro-ai/automatic-matchmaking-main-sync
+      - kuro-ai/enable-production-auto-matchmaking-20261130
   pull_request:
     branches:
       - main
