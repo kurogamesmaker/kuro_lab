@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - online-room-worker.js
+      - kuro-ai/runtime-config.mjs
       - wrangler-online-room.toml
       - .github/workflows/deploy-online-room.yml
   workflow_dispatch:
@@ -15,6 +16,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Check online-room and shared AI runtime code
+        run: node --check online-room-worker.js && node --check kuro-ai/runtime-config.mjs
       - run: npx wrangler deploy --config wrangler-online-room.toml
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}

@@ -1077,7 +1077,7 @@
  </div>
 <div id="opsAiView" hidden>
   <div class="ops-overview-head">
-   <div><strong>KURO AI Brain 運用管理</strong><div class="sns-muted">Workerの実行ゲート、AI参加ルーム、接続状況をサーバーから取得します。ここでは本番の機能ゲートを直接変更しません。</div></div>
+   <div><strong>KURO AI Brain 運用管理</strong><div class="sns-muted">新しいAI参加・自動マッチングに適用する運用設定です。変更は共有D1を通じて両Workerへ反映します。</div></div>
    <div class="ops-overview-tools"><span id="opsAiUpdated" class="sns-muted">未取得</span><button class="btn" id="opsAiRefresh" type="button">状態を更新</button></div>
   </div>
   <div class="ops-analytics-grid">
@@ -1086,6 +1086,27 @@
    <article class="ops-metric"><small>AI参加中ルーム</small><strong id="opsAiActiveRooms">—</strong><span class="sns-muted">七ならべ・大富豪の待機中 / 対戦中</span></article>
    <article class="ops-metric"><small>Aiven戦績保存</small><strong id="opsAiAivenStatus">—</strong><span class="sns-muted" id="opsAiAivenNote">AIセッション・戦績DB</span></article>
   </div>
+  <section class="panel ops-analytics-panel" id="opsAiSettingsPanel">
+   <div class="toolbar">
+    <div><strong>AI運用設定</strong><div class="sns-muted">保存後、新しいAI参加に即時反映。進行中の試合は継続します。</div></div>
+    <span class="sns-muted" id="opsAiSettingsUpdated">未取得</span>
+   </div>
+   <div class="ops-form-grid">
+    <label class="ops-check"><input id="opsAiGlobalEnabled" type="checkbox"> KURO AIを全体で稼働</label>
+    <label>全ゲーム合計・同時AI参加試合数<input id="opsAiMaxRooms" type="number" min="1" max="500" step="1" value="30"></label>
+   </div>
+   <div class="sns-muted" style="margin:8px 0 12px">ゲームごとに稼働ON/OFF・AIの強さ・同時参加試合数を設定できます。現在の各ゲームは1試合につきAI 1体まで対応しています。</div>
+   <div class="ops-tablewrap">
+    <table class="ops-table" style="min-width:720px">
+     <thead><tr><th>ゲーム</th><th>稼働</th><th>AIの強さ</th><th>同時AI試合数</th><th>1試合のAI上限</th></tr></thead>
+     <tbody id="opsAiSettingsGames"><tr><td colspan="5">設定を取得しています…</td></tr></tbody>
+    </table>
+   </div>
+   <div class="ops-form-actions" style="margin-top:14px">
+    <button class="btn primary" id="opsAiSettingsSave" type="button">AI設定を保存</button>
+    <span class="sns-muted" id="opsAiSettingsStatus">サーバー設定を取得してください。</span>
+   </div>
+  </section>
   <section class="panel ops-analytics-panel">
    <div class="toolbar"><div><strong>ゲーム別AI接続状態</strong><div class="sns-muted">サーバー側の最終ゲートを表示します。</div></div></div>
    <div class="ops-tablewrap"><table class="ops-table" style="min-width:620px"><thead><tr><th>ゲーム</th><th>実行基盤</th><th>AIゲート</th><th>待機ルーム</th><th>対戦中</th></tr></thead><tbody id="opsAiGamesBody"><tr><td colspan="5">状態を取得しています…</td></tr></tbody></table></div>
@@ -1099,7 +1120,7 @@
    <div class="list" id="opsAiNotes">
     <article class="ops-flag-item"><div class="ops-flag-copy"><strong>Aivenへの戦績保存</strong><div class="sns-muted">PostgreSQL接続・試合結果保存はまだ接続されていません。</div></div><span class="ops-status banned">未接続</span></article>
     <article class="ops-flag-item"><div class="ops-flag-copy"><strong>自動AIマッチング</strong><div class="sns-muted">人間の対戦相手を30秒優先検索し、見つからない場合はKURO AIを自動追加します。KURO_AI_ENABLEDがONのときのみ動作します。</div></div><span class="ops-status">実装済み</span></article>
-    <article class="ops-flag-item"><div class="ops-flag-copy"><strong>本番有効化</strong><div class="sns-muted">Worker環境のマスターゲートを別途確認し、デプロイで有効化します。この画面から環境変数や秘密情報は変更しません。</div></div><span class="ops-status">デプロイ管理</span></article>
+    <article class="ops-flag-item"><div class="ops-flag-copy"><strong>AI運用設定</strong><div class="sns-muted">Cloudflare D1に保存。KURO Lab WorkerとUNON Durable Objects Workerが同じ設定を参照します。</div></div><span class="ops-status">即時反映</span></article>
    </div>
    <div class="ops-meta" id="opsAiStatus">最新状態を取得すると、ここに確認結果が表示されます。</div>
   </section>
@@ -2894,6 +2915,75 @@ async function unpublishOpsMessage(id,button){
  try{await opsInvoke({action:"unpublish_admin_message",id});await loadOpsMessages();await loadOpsAudit();}
  catch(e){button.disabled=false;alert("配信停止に失敗しました："+e.message);}
 }
+let opsAiSettings = null;
+function renderOpsAiSettings(){
+ if(!opsAiSettings)return;
+ $("#opsAiGlobalEnabled").checked=opsAiSettings.enabled===true;
+ $("#opsAiMaxRooms").value=String(opsAiSettings.maxConcurrentRooms||30);
+ const difficultyLabels={easy:"かんたん",normal:"ふつう",hard:"強い",expert:"最強"};
+ $("#opsAiSettingsGames").innerHTML=(opsAiSettings.games||[]).map(game=>
+  '<tr><td><strong>'+esc(game.name||game.gameId)+'</strong></td>'+
+  '<td><label class="ops-check"><input type="checkbox" data-ai-game-enabled="'+esc(game.gameId)+'" '+(game.enabled===true?'checked':'')+'> ON</label></td>'+
+  '<td><select data-ai-game-difficulty="'+esc(game.gameId)+'">'+
+  Object.entries(difficultyLabels).map(([value,label])=>'<option value="'+value+'" '+(game.difficulty===value?'selected':'')+'>'+label+'</option>').join("")+
+  '</select></td>'+
+  '<td><input type="number" min="1" max="200" step="1" value="'+Math.max(1,Number(game.maxConcurrentRooms)||15)+'" data-ai-game-limit="'+esc(game.gameId)+'" style="width:100px"></td>'+
+  '<td>1体</td></tr>'
+ ).join("");
+}
+async function loadOpsAiSettings(accessToken){
+ const status=$("#opsAiSettingsStatus");
+ status.textContent="設定を取得しています…";
+ const response=await fetch("/api/kuro-d1/ai-admin-settings",{
+  method:"GET",headers:{Authorization:"Bearer "+accessToken,Accept:"application/json"},cache:"no-store"
+ });
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok||data?.error)throw new Error(data?.error||"AI運用設定を取得できませんでした。");
+ opsAiSettings=data.settings||null;
+ renderOpsAiSettings();
+ $("#opsAiSettingsUpdated").textContent=data.updatedAt
+  ?"最終保存 "+new Date(data.updatedAt).toLocaleString("ja-JP")
+  :"初期設定（未保存）";
+ status.textContent="現在のサーバー設定を表示しています。";
+}
+async function saveOpsAiSettings(){
+ const button=$("#opsAiSettingsSave"),status=$("#opsAiSettingsStatus");
+ if(!opsAiSettings)throw new Error("先にAI運用設定を取得してください。");
+ const {data:sessionData,error:sessionError}=await db.auth.getSession();
+ if(sessionError)throw sessionError;
+ const accessToken=sessionData?.session?.access_token;
+ if(!accessToken)throw new Error("管理者セッションを確認できません。再ログインしてください。");
+ const games=opsAiSettings.games.map(game=>{
+  const enabled=$('[data-ai-game-enabled="'+game.gameId+'"]');
+  const difficulty=$('[data-ai-game-difficulty="'+game.gameId+'"]');
+  const limit=$('[data-ai-game-limit="'+game.gameId+'"]');
+  return {...game,enabled:enabled?.checked===true,difficulty:difficulty?.value||"normal",
+   maxConcurrentRooms:Math.max(1,Math.min(200,Math.floor(Number(limit?.value)||1))),maxAiPerRoom:1};
+ });
+ const settings={
+  enabled:$("#opsAiGlobalEnabled").checked===true,
+  maxConcurrentRooms:Math.max(1,Math.min(500,Math.floor(Number($("#opsAiMaxRooms").value)||1))),
+  games
+ };
+ button.disabled=true;status.textContent="保存中…";
+ try{
+  const response=await fetch("/api/kuro-d1/ai-admin-settings",{
+   method:"PUT",credentials:"same-origin",cache:"no-store",
+   headers:{Authorization:"Bearer "+accessToken,"Content-Type":"application/json",Accept:"application/json"},
+   body:JSON.stringify({settings})
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||data?.error)throw new Error(data?.error||"AI運用設定を保存できませんでした。");
+  opsAiSettings=data.settings||settings;
+  renderOpsAiSettings();
+  $("#opsAiSettingsUpdated").textContent="最終保存 "+new Date(data.updatedAt||Date.now()).toLocaleString("ja-JP");
+  status.textContent="保存しました。新しいAI参加に反映されています。";
+  await loadOpsAi();
+ }catch(error){
+  status.textContent="保存に失敗しました。";
+  throw error;
+ }finally{button.disabled=false;}
+}
 async function loadOpsAi(){
  const updated=$("#opsAiUpdated"),status=$("#opsAiStatus");
  updated.textContent="取得中…";status.textContent="管理者APIからAIの実行状態を取得しています。";
@@ -2922,6 +3012,7 @@ async function loadOpsAi(){
   $("#opsAiActiveRooms").setAttribute("aria-label",roomStatsAvailable?"AI参加中ルーム数":"ルーム統計はこの環境では集計できません");
   $("#opsAiAivenStatus").textContent=aiven.persistenceConnected===true?"接続済み":"未接続";
   $("#opsAiAivenNote").textContent=aiven.persistenceConnected===true?"試合結果保存が有効":"AIセッション・戦績の保存は未接続";
+  await loadOpsAiSettings(accessToken);
   const gateLabel=enabled=>enabled===true?'<span class="ops-status">有効</span>':'<span class="ops-status banned">停止中</span>';
   $("#opsAiGamesBody").innerHTML=games.length?games.map(g=>'<tr><td><strong>'+esc(g.name||g.gameId)+'</strong></td><td>'+esc(g.runtime||"—")+'</td><td>'+gateLabel(g.enabled)+'</td><td>'+(g.roomStatsAvailable===true?Number(g.activeRooms?.waiting||0).toLocaleString("ja-JP"):"—")+'</td><td>'+(g.roomStatsAvailable===true?Number(g.activeRooms?.playing||0).toLocaleString("ja-JP"):"—")+'</td></tr>').join(""):'<tr><td colspan="5">対応ゲーム情報がありません。</td></tr>';
   const roomRows=Array.isArray(data.activeRooms)?data.activeRooms:[];
@@ -3329,6 +3420,7 @@ $("#snsAnnList").addEventListener("click",e=>{const b=e.target.closest("[data-sn
 
 $("#opsFlagsRefresh").addEventListener("click",loadOpsFlags);
 $("#opsAiRefresh").addEventListener("click",loadOpsAi);
+$("#opsAiSettingsSave").addEventListener("click",()=>saveOpsAiSettings().catch(error=>alert("AI設定を保存できませんでした："+error.message)));
 $("#opsAnalyticsRefresh").addEventListener("click",loadOpsAnalytics);
 $("#opsOverviewRefresh").addEventListener("click",loadOpsOverview);
 $("#opsRealtimeRefresh").addEventListener("click",loadOpsRealtime);

@@ -17,7 +17,8 @@ import { readKuroD1SevensLeaderboard } from "./kuro-sevens-leaderboard-d1.js";
 import { DaifugoD1Error, runKuroD1DaifugoGameAction } from "./kuro-daifugo-game-d1.js";
 import { WerewolfD1Error, runKuroD1WerewolfAction, initializeKuroD1WerewolfRoom, joinKuroD1WerewolfRoom, syncKuroD1WerewolfRoomMembers, readKuroD1WerewolfState } from "./kuro-werewolf-game-d1.js";
 import { runKuroAiD1TurnLoop, KURO_AI_PLAYER_ID } from "./kuro-ai/d1-runner.mjs";
-import { handleKuroAiAdminStatus } from "./kuro-ai/admin.mjs";
+import { handleKuroAiAdminStatus, handleKuroAiAdminSettings } from "./kuro-ai/admin.mjs";
+import { readKuroAiRuntimeSettings, getKuroAiGameSettings, reserveKuroAiRoom, setKuroAiRoomStatus, releaseKuroAiRoom } from "./kuro-ai/runtime-config.mjs";
 const FORCE_MARU_ICON_VERSION = "20261122forcefavicon3";
 const FORCE_SECURITY_GATE_VERSION = "20261128gate5";
 
@@ -1198,7 +1199,7 @@ async function removeKuroD1OnlineRoomMember(db, roomId, userId) {
 
 const KURO_AI_ALLOWED_DIFFICULTIES = new Set(["easy", "normal", "hard", "expert"]);
 
-async function addKuroD1AiOpponent(database, gameId, roomId, hostUserId, requestedDifficulty) {
+async function addKuroD1AiOpponent(database, gameId, roomId, hostUserId, runtimeSettings) {
   const daifugoGameId = "2eb37847-1b7e-43e4-ad98-901d5b830ac4";
   const sevensGameId = "4ccccb72-d5db-4098-a7d4-1c28a0755e7b";
   if (![daifugoGameId, sevensGameId].includes(gameId)) {
@@ -1247,69 +1248,78 @@ async function addKuroD1AiOpponent(database, gameId, roomId, hostUserId, request
     return { error: "room_full", status: 409 };
   }
 
-  const difficulty = KURO_AI_ALLOWED_DIFFICULTIES.has(requestedDifficulty)
-    ? requestedDifficulty : "normal";
+  const gameSettings = getKuroAiGameSettings(runtimeSettings, gameId);
+  if (gameSettings.enabled !== true) return { error: "ai_disabled", status: 403 };
+  const reservation = await reserveKuroAiRoom(database, gameId, roomId, runtimeSettings);
+  if (!reservation.ok) return { error: "ai_limit_reached", status: 429, limit: reservation };
+  const difficulty = gameSettings.difficulty;
   const now = new Date().toISOString();
-  const existingData = parseKuroD1OnlineJson(room.game_data, {});
-  const nextData = {
-    ...(existingData && typeof existingData === "object" && !Array.isArray(existingData) ? existingData : {}),
-    ...(gameId === daifugoGameId ? {
-      kind: "daifugo-random-match",
-      phase: "ready",
-      rules: existingData?.rules && typeof existingData.rules === "object" ? existingData.rules : {},
-    } : {}),
-    kuroAi: {
-      enabled: true,
-      aiId: "kuro-ai-main",
-      playerId: KURO_AI_PLAYER_ID,
-      difficulty,
-      addedBy: hostUserId,
-      addedAt: now,
-    },
-  };
+  try {
+    const existingData = parseKuroD1OnlineJson(room.game_data, {});
+    const nextData = {
+      ...(existingData && typeof existingData === "object" && !Array.isArray(existingData) ? existingData : {}),
+      ...(gameId === daifugoGameId ? {
+        kind: "daifugo-random-match",
+        phase: "ready",
+        rules: existingData?.rules && typeof existingData.rules === "object" ? existingData.rules : {},
+      } : {}),
+      kuroAi: {
+        enabled: true,
+        aiId: "kuro-ai-main",
+        playerId: KURO_AI_PLAYER_ID,
+        difficulty,
+        addedBy: hostUserId,
+        addedAt: now,
+      },
+    };
 
-  await database.prepare(
-    "INSERT OR IGNORE INTO profiles(" +
-    "id,username,display_name,bio,avatar_url,created_at,updated_at,official_follow_initialized,kuro_id" +
-    ") VALUES(?,?,?,?,NULL,?,?,1,?)"
-  ).bind(
-    KURO_AI_PLAYER_ID, "kuro_ai_main", "KURO AI",
-    "KURO GAMESの対戦用システムAIアカウント", now, now, "KURO-AI"
-  ).run();
+    await database.prepare(
+      "INSERT OR IGNORE INTO profiles(" +
+      "id,username,display_name,bio,avatar_url,created_at,updated_at,official_follow_initialized,kuro_id" +
+      ") VALUES(?,?,?,?,NULL,?,?,1,?)"
+    ).bind(
+      KURO_AI_PLAYER_ID, "kuro_ai_main", "KURO AI",
+      "KURO GAMESの対戦用システムAIアカウント", now, now, "KURO-AI"
+    ).run();
 
-  const statements = [
-    database.prepare(
-      "INSERT OR IGNORE INTO game_online_room_members(room_id,user_id,joined_at,last_seen_at) VALUES(?,?,?,?)"
-    ).bind(roomId, KURO_AI_PLAYER_ID, now, now),
-    database.prepare(
-      "UPDATE game_online_rooms SET player_count=(SELECT COUNT(*) FROM game_online_room_members WHERE room_id=?)," +
-      "max_players=MIN(max_players,?),game_data=?,game_data_updated_at=? " +
-      "WHERE id=? AND game_id=? AND status='waiting' AND host_user_id=?"
-    ).bind(roomId, configuredLimit, JSON.stringify(nextData), now, roomId, gameId, hostUserId),
-  ];
+    const statements = [
+      database.prepare(
+        "INSERT OR IGNORE INTO game_online_room_members(room_id,user_id,joined_at,last_seen_at) VALUES(?,?,?,?)"
+      ).bind(roomId, KURO_AI_PLAYER_ID, now, now),
+      database.prepare(
+        "UPDATE game_online_rooms SET player_count=(SELECT COUNT(*) FROM game_online_room_members WHERE room_id=?)," +
+        "max_players=MIN(max_players,?),game_data=?,game_data_updated_at=? " +
+        "WHERE id=? AND game_id=? AND status='waiting' AND host_user_id=?"
+      ).bind(roomId, configuredLimit, JSON.stringify(nextData), now, roomId, gameId, hostUserId),
+    ];
 
-  if (gameId === sevensGameId) {
-    statements.push(database.prepare(
-      "INSERT INTO game_sevens_room_votes(room_id,user_id,ready,start_vote,updated_at) VALUES(?,?,1,1,?) " +
-      "ON CONFLICT(room_id,user_id) DO UPDATE SET ready=1,start_vote=1,updated_at=excluded.updated_at"
-    ).bind(roomId, KURO_AI_PLAYER_ID, now));
-  } else {
-    statements.push(database.prepare(
-      "INSERT INTO game_daifugo_room_ready(room_id,game_id,user_id,is_ready,updated_at) VALUES(?,?,?,1,?) " +
-      "ON CONFLICT(room_id,user_id) DO UPDATE SET is_ready=1,updated_at=excluded.updated_at"
-    ).bind(roomId, gameId, KURO_AI_PLAYER_ID, now));
+    if (gameId === sevensGameId) {
+      statements.push(database.prepare(
+        "INSERT INTO game_sevens_room_votes(room_id,user_id,ready,start_vote,updated_at) VALUES(?,?,1,1,?) " +
+        "ON CONFLICT(room_id,user_id) DO UPDATE SET ready=1,start_vote=1,updated_at=excluded.updated_at"
+      ).bind(roomId, KURO_AI_PLAYER_ID, now));
+    } else {
+      statements.push(database.prepare(
+        "INSERT INTO game_daifugo_room_ready(room_id,game_id,user_id,is_ready,updated_at) VALUES(?,?,?,1,?) " +
+        "ON CONFLICT(room_id,user_id) DO UPDATE SET is_ready=1,updated_at=excluded.updated_at"
+      ).bind(roomId, gameId, KURO_AI_PLAYER_ID, now));
+    }
+
+    const result = await database.batch(statements);
+    if (Number(result?.[1]?.meta?.changes || 0) !== 1) {
+      await releaseKuroAiRoom(database, gameId, roomId);
+      return { error: "ai_join_conflict", status: 409 };
+    }
+    return {
+      ok: true,
+      alreadyAdded: false,
+      aiOpponent: { userId: KURO_AI_PLAYER_ID, displayName: "KURO AI", difficulty },
+      source: "cloudflare-d1",
+    };
+  } catch (error) {
+    await releaseKuroAiRoom(database, gameId, roomId).catch(() => {});
+    throw error;
   }
-
-  const result = await database.batch(statements);
-  if (Number(result?.[1]?.meta?.changes || 0) !== 1) {
-    return { error: "ai_join_conflict", status: 409 };
-  }
-  return {
-    ok: true,
-    alreadyAdded: false,
-    aiOpponent: { userId: KURO_AI_PLAYER_ID, displayName: "KURO AI", difficulty },
-    source: "cloudflare-d1",
-  };
 }
 
 async function runKuroD1AiTurns(database, gameId, roomId) {
@@ -1332,7 +1342,8 @@ async function runKuroD1AiTurns(database, gameId, roomId) {
   ).bind(now, roomId, KURO_AI_PLAYER_ID).run();
 
   try {
-    return await runKuroAiD1TurnLoop({
+    if (room.status === "playing") await setKuroAiRoomStatus(database, gameId, roomId, "playing");
+    const result = await runKuroAiD1TurnLoop({
       gameId,
       roomId,
       playerId: KURO_AI_PLAYER_ID,
@@ -1355,6 +1366,10 @@ async function runKuroD1AiTurns(database, gameId, roomId) {
             actionId: crypto.randomUUID(),
           }),
     });
+    if (result.status === "finished" || ["finished", "closed"].includes(String(room.status))) {
+      await releaseKuroAiRoom(database, gameId, roomId);
+    }
+    return result;
   } catch (error) {
     console.error("KURO AI D1 turn runner failed", {
       gameId, roomId, code: error?.code || null, message: String(error?.message || error).slice(0, 180),
@@ -1501,9 +1516,14 @@ async function handleKuroD1OnlineRoom(request, env) {
         "SELECT user_id FROM game_online_room_members WHERE room_id=? AND user_id=? LIMIT 1"
       ).bind(room.id, userId).first();
       const limit = Math.max(2, Math.min(gameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4" ? 2 : 4, Number(room.max_players) || 4));
+      let runtimeSettings;
+      try { runtimeSettings = await readKuroAiRuntimeSettings(onlineDb, env); }
+      catch (_) { return json({ error: "ai_settings_unavailable" }, 503); }
+      const gameSettings = getKuroAiGameSettings(runtimeSettings, gameId);
       return json({
         ok: true,
-        enabled: env.KURO_AI_ENABLED === "true",
+        enabled: gameSettings.enabled === true,
+        difficulty: gameSettings.difficulty,
         isHost: String(room.host_user_id || "") === userId,
         isMember: Boolean(member),
         isWaiting: room.status === "waiting",
@@ -1512,11 +1532,13 @@ async function handleKuroD1OnlineRoom(request, env) {
     }
 
     if (action === "ai_join") {
-      if (env.KURO_AI_ENABLED !== "true") return json({ error: "ai_disabled" }, 403);
       if (!validRoomId) return json({ error: "room_not_found" }, 404);
       try {
+        const runtimeSettings = await readKuroAiRuntimeSettings(onlineDb, env);
+        const gameSettings = getKuroAiGameSettings(runtimeSettings, gameId);
+        if (gameSettings.enabled !== true) return json({ error: "ai_disabled" }, 403);
         const result = await addKuroD1AiOpponent(
-          onlineDb, gameId, roomId, userId, body.difficulty
+          onlineDb, gameId, roomId, userId, runtimeSettings
         );
         if (result?.ok === true) {
           const room = await onlineDb.prepare(
@@ -3952,6 +3974,15 @@ export default {
       } catch (error) {
         console.error("KURO AI admin status failed", error?.message || error);
         return json({ error: "AI運用状況を取得できませんでした。" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-d1/ai-admin-settings") {
+      try {
+        return await handleKuroAiAdminSettings(request, env);
+      } catch (error) {
+        console.error("KURO AI admin settings failed", error?.message || error);
+        return json({ error: "AI運用設定を保存できませんでした。" }, 503);
       }
     }
 

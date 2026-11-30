@@ -1,0 +1,64 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  defaultKuroAiSettings,
+  normalizeKuroAiSettings,
+  getKuroAiGameSettings,
+  readKuroAiRuntimeSettings,
+} from "../kuro-ai/runtime-config.mjs";
+
+const UNON = "faa155cb-2143-4361-9a96-dc759d334e46";
+const SEVENS = "4ccccb72-d5db-4098-a7d4-1c28a0755e7b";
+
+test("KURO AI defaults are derived from the existing master environment gate", () => {
+  assert.equal(defaultKuroAiSettings(true).enabled, true);
+  assert.equal(defaultKuroAiSettings(false).enabled, false);
+  assert.equal(defaultKuroAiSettings(true).games.length, 3);
+});
+
+test("settings normalization clamps capacity and only accepts supported game IDs and difficulties", () => {
+  const settings = normalizeKuroAiSettings({
+    enabled: true,
+    maxConcurrentRooms: 900,
+    games: [
+      { gameId: UNON, enabled: false, difficulty: "expert", maxConcurrentRooms: 0, maxAiPerRoom: 99 },
+      { gameId: "attacker-game", enabled: true, difficulty: "expert", maxConcurrentRooms: 200 },
+    ],
+  }, defaultKuroAiSettings(false));
+  assert.equal(settings.maxConcurrentRooms, 500);
+  const unon = settings.games.find(item => item.gameId === UNON);
+  assert.equal(unon.enabled, false);
+  assert.equal(unon.difficulty, "expert");
+  assert.equal(unon.maxConcurrentRooms, 15);
+  assert.equal(unon.maxAiPerRoom, 1);
+  assert.equal(settings.games.some(item => item.gameId === "attacker-game"), false);
+});
+
+test("global and per-game switches both gate new AI joins", () => {
+  const off = normalizeKuroAiSettings({
+    enabled: false,
+    games: [{ gameId: UNON, enabled: true, difficulty: "hard" }],
+  }, defaultKuroAiSettings(true));
+  assert.equal(getKuroAiGameSettings(off, UNON).enabled, false);
+  const gameOff = normalizeKuroAiSettings({
+    enabled: true,
+    games: [{ gameId: SEVENS, enabled: false, difficulty: "expert" }],
+  }, defaultKuroAiSettings(true));
+  assert.equal(getKuroAiGameSettings(gameOff, SEVENS).enabled, false);
+  assert.equal(getKuroAiGameSettings(gameOff, SEVENS).difficulty, "expert");
+});
+
+test("runtime config reads a saved shared D1 setting and falls back to the deployed master gate before first save", async () => {
+  const saved = normalizeKuroAiSettings({
+    enabled: false,
+    maxConcurrentRooms: 7,
+    games: [{ gameId: UNON, enabled: true, difficulty: "hard", maxConcurrentRooms: 2 }],
+  }, defaultKuroAiSettings(true));
+  const database = { prepare: () => ({ first: async () => ({ settings_json: JSON.stringify(saved) }) }) };
+  const loaded = await readKuroAiRuntimeSettings(database, { KURO_AI_ENABLED: "true" });
+  assert.equal(loaded.enabled, false);
+  assert.equal(loaded.maxConcurrentRooms, 7);
+  assert.equal(getKuroAiGameSettings(loaded, UNON).difficulty, "hard");
+  const empty = await readKuroAiRuntimeSettings({ prepare: () => ({ first: async () => null }) }, { KURO_AI_ENABLED: "true" });
+  assert.equal(empty.enabled, true);
+});

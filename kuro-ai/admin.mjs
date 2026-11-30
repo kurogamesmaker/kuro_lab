@@ -1,4 +1,5 @@
 import { handleKuroD1AdminCheck } from "../kuro-security-d1.js";
+import { readKuroAiRuntimeSettings, normalizeKuroAiSettings, KURO_AI_GAMES } from "./runtime-config.mjs";
 
 const AI_PLAYER_ID = "00000000-0000-4000-8000-0000000000a1";
 const ONLINE_ROOM_HEALTH_URL = "https://kuro-online-room.kurogamesmaker.workers.dev/health";
@@ -15,7 +16,7 @@ function json(data, status = 200, origin = null) {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "Access-Control-Allow-Headers": "authorization, content-type",
-    "Access-Control-Allow-Methods": "GET, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, PUT, OPTIONS",
     "Vary": "Origin"
   };
   if (origin && ALLOWED_ORIGINS.has(origin)) headers["Access-Control-Allow-Origin"] = origin;
@@ -54,18 +55,22 @@ export async function handleKuroAiAdminStatus(request, env, deps = {}) {
   const onlineDb = env?.KURO_GAME_ONLINE_DB;
   if (!onlineDb) return reply({ error: "オンライン対戦D1に接続できません。" }, 503);
 
+  let runtimeSettings;
+  try {
+    runtimeSettings = await readKuroAiRuntimeSettings(onlineDb, env);
+  } catch (error) {
+    return reply({ error: "AI運用設定を読み込めません。", detail: String(error?.message || error).slice(0, 160) }, 503);
+  }
+
   let activeRows = [];
   let roomStatsAvailable = true;
   try {
     const result = await onlineDb.prepare(
-      "SELECT r.game_id AS game_id, r.status AS status, COUNT(DISTINCT r.id) AS room_count " +
-      "FROM game_online_rooms r INNER JOIN game_online_room_members m ON m.room_id=r.id " +
-      "WHERE m.user_id=? AND r.status IN ('waiting','playing') GROUP BY r.game_id,r.status"
-    ).bind(AI_PLAYER_ID).all();
+      "SELECT game_id AS game_id, status AS status, COUNT(DISTINCT room_id) AS room_count " +
+      "FROM kuro_ai_active_rooms GROUP BY game_id,status"
+    ).all();
     activeRows = Array.isArray(result?.results) ? result.results : [];
   } catch (_) {
-    // Preview D1 may intentionally point at the migration copy, which does not
-    // necessarily contain online-room tables. Do not turn that into a false 0.
     roomStatsAvailable = false;
   }
 
@@ -89,9 +94,10 @@ export async function handleKuroAiAdminStatus(request, env, deps = {}) {
     const row = activeRows.find(item => item.game_id === gameId && item.status === status);
     return Math.max(0, Number(row?.room_count || 0));
   };
-  const d1Enabled = env.KURO_AI_ENABLED === "true";
   const games = GAME_LIST.map(game => {
-    const enabled = game.gate === "unon" ? unonHealth.enabled === true : d1Enabled;
+    const configured = runtimeSettings.games.find(item => item.gameId === game.gameId);
+    const enabled = runtimeSettings.enabled === true && configured?.enabled === true &&
+      (game.gate !== "unon" || unonHealth.enabled === true);
     const waiting = countFor(game.gameId, "waiting");
     const playing = countFor(game.gameId, "playing");
     return {
@@ -99,8 +105,7 @@ export async function handleKuroAiAdminStatus(request, env, deps = {}) {
       name: game.name,
       runtime: game.runtime,
       enabled,
-      // UNON rooms live in Durable Objects, not in the D1 room-members table.
-      roomStatsAvailable: game.gate === "d1" && roomStatsAvailable,
+      roomStatsAvailable,
       activeRooms: { waiting, playing, total: waiting + playing }
     };
   });
@@ -119,7 +124,7 @@ export async function handleKuroAiAdminStatus(request, env, deps = {}) {
     ok: true,
     checkedAt: new Date().toISOString(),
     gates: {
-      d1: { reachable: true, enabled: d1Enabled },
+      d1: { reachable: true, enabled: runtimeSettings.enabled === true },
       unon: unonHealth
     },
     games,
@@ -127,6 +132,84 @@ export async function handleKuroAiAdminStatus(request, env, deps = {}) {
     activeRoomStats: { available: roomStatsAvailable },
     aiven: { persistenceConnected: false, note: "Aiven PostgreSQLのセッション・戦績保存は未接続です。" },
     results: { persisted: false, completedMatches: null },
-    controls: { canChangeWorkerEnvironment: false, note: "Workerのマスターゲートは管理画面では変更せず、Cloudflare環境設定とデプロイで管理します。" }
+    settings: runtimeSettings,
+    controls: { canChangeWorkerEnvironment: true, note: "KURO Adminの設定は共有D1に保存され、両方のWorkerから参照されます。" }
   });
+}
+
+
+export async function handleKuroAiAdminSettings(request, env, deps = {}) {
+  const origin = request.headers.get("Origin");
+  const reply = (data, status = 200) => json(data, status, origin);
+  if (request.method === "OPTIONS") {
+    if (origin && !ALLOWED_ORIGINS.has(origin)) return reply({ error: "Origin not allowed" }, 403);
+    return new Response(null, { status: 204, headers: {
+      ...(origin ? { "Access-Control-Allow-Origin": origin } : {}),
+      "Access-Control-Allow-Headers": "authorization, content-type",
+      "Access-Control-Allow-Methods": "GET, PUT, OPTIONS",
+      "Vary": "Origin"
+    } });
+  }
+  if (origin && !ALLOWED_ORIGINS.has(origin)) return reply({ error: "Origin not allowed" }, 403);
+  if (!["GET", "PUT"].includes(request.method)) return reply({ error: "Method not allowed" }, 405);
+
+  const checkAdmin = deps.checkAdmin || handleKuroD1AdminCheck;
+  let checkResponse;
+  try {
+    const headers = new Headers(request.headers);
+    headers.delete("Origin");
+    checkResponse = await checkAdmin(new Request(request.url, { method: "GET", headers }), env);
+  } catch (error) {
+    return reply({ error: "管理者権限を確認できませんでした。", detail: String(error?.message || error).slice(0, 160) }, 503);
+  }
+  const auth = await checkResponse.json().catch(() => ({}));
+  if (!checkResponse.ok || auth?.isAdmin !== true) {
+    return reply({ error: auth?.error || "管理者権限が必要です。" }, checkResponse.status || 403);
+  }
+
+  const database = env?.KURO_GAME_ONLINE_DB;
+  if (!database) return reply({ error: "オンライン対戦D1に接続できません。" }, 503);
+  if (request.method === "GET") {
+    try {
+      const settings = await readKuroAiRuntimeSettings(database, env);
+      const row = await database.prepare(
+        "SELECT updated_at,updated_by FROM kuro_ai_runtime_settings WHERE config_id='global' LIMIT 1"
+      ).first();
+      return reply({ ok: true, settings, updatedAt: row?.updated_at || null, updatedBy: row?.updated_by || null });
+    } catch (error) {
+      return reply({ error: "AI運用設定を読み込めません。", detail: String(error?.message || error).slice(0, 160) }, 503);
+    }
+  }
+
+  let raw = "";
+  try {
+    raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > 16000) return reply({ error: "request_too_large" }, 413);
+  } catch (_) {
+    return reply({ error: "invalid_body" }, 400);
+  }
+  let body;
+  try { body = JSON.parse(raw || "null"); } catch (_) { return reply({ error: "invalid_json" }, 400); }
+  const settings = normalizeKuroAiSettings(body?.settings, await readKuroAiRuntimeSettings(database, env));
+  const now = new Date().toISOString();
+  const actor = String(auth.userId || auth.user?.id || "admin").slice(0, 128);
+  const auditId = crypto.randomUUID();
+  try {
+    await database.batch([
+      database.prepare(
+        "INSERT INTO kuro_ai_runtime_settings(config_id,settings_json,updated_at,updated_by) VALUES('global',?,?,?) " +
+        "ON CONFLICT(config_id) DO UPDATE SET settings_json=excluded.settings_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by"
+      ).bind(JSON.stringify(settings), now, actor),
+      database.prepare(
+        "INSERT INTO kuro_ai_settings_audit(id,settings_json,changed_by,created_at) VALUES(?,?,?,?)"
+      ).bind(auditId, JSON.stringify(settings), actor, now),
+      database.prepare(
+        "DELETE FROM kuro_ai_settings_audit WHERE id NOT IN " +
+        "(SELECT id FROM kuro_ai_settings_audit ORDER BY created_at DESC LIMIT 100)"
+      ),
+    ]);
+  } catch (error) {
+    return reply({ error: "AI運用設定を保存できませんでした。", detail: String(error?.message || error).slice(0, 160) }, 503);
+  }
+  return reply({ ok: true, settings, updatedAt: now, updatedBy: actor });
 }
