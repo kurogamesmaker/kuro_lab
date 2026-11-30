@@ -100,3 +100,13 @@ test("opaque sandbox origins use the authenticated parent ticket relay first", a
   assert.match(sdk, /window\.location\.origin === "null" && window\.parent !== window/);
   assert.match(sdk, /const bridged = await requestParentDurableTicket\(roomData\)/);
 });
+
+
+test("UNON automatic matchmaking never exposes the manual AI difficulty panel", async () => {
+  const sdk = await read("../game-studio/kurog-online.js");
+  assert.match(sdk, /async function connectRoom\(roomData, members, options\)/);
+  assert.match(sdk, /if \(!disableUnonAiControls\) attachUnonAiLobbyControl\(connection, session\)/);
+  assert.match(sdk, /connectRoom\(result\.room, result\.members \|\| \[\], \{ disableUnonAiControls: true \}\)/);
+  assert.match(sdk, /automaticMatch: kind === "unon"/);
+  assert.match(sdk, /disableUnonAiControls: options\.automaticMatch === true/);
+});
