@@ -1138,6 +1138,7 @@ test("only the authenticated room host can add the server-owned UNON AI particip
   fixture.room.loaded = true;
   fixture.room.gameId = "faa155cb-2143-4361-9a96-dc759d334e46";
   fixture.room.roomId = "test-room";
+  fixture.room.env = { KURO_AI_ENABLED: "true" };
   const sent = [];
   const socket = { send(payload) { sent.push(JSON.parse(payload)); } };
   const host = { id: "host-user", isHost: true };
@@ -1179,6 +1180,7 @@ test("UNON AI plays inside the Durable Object using its authoritative private ha
   fixture.room.loaded = true;
   fixture.room.gameId = "faa155cb-2143-4361-9a96-dc759d334e46";
   fixture.room.roomId = "test-room";
+  fixture.room.env = { KURO_AI_ENABLED: "true" };
   const humanKeys = await crypto.subtle.generateKey(
     { name: "ECDH", namedCurve: "P-256" }, true, ["deriveKey"]
   );
