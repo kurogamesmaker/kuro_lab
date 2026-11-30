@@ -31,6 +31,13 @@ This is a rule-based heuristic engine, not a trained ML model or an LLM.
 - Brain decisions are applied within the existing `UNON_RULES` reducer. The DO stores the authoritative update and continues using recipient-specific encrypted hand envelopes for connected human players.
 - The AI does not receive a browser socket or an account access token.
 
+## KURO Admin integration
+
+- The KURO Admin Operations navigation includes a dedicated KURO AI Brain page.
+- It reads the D1 Worker gate, the separate UNON Durable Objects Worker gate, and current D1 rooms containing the stable AI participant ID.
+- The Admin status endpoint re-checks the caller against the Cloudflare D1 admin role and is read-only. It does not alter Worker environment variables, production switches, match results, or Aiven.
+- Aiven persistence and completed-match statistics are explicitly shown as not connected until a server-side PostgreSQL integration is implemented.
+
 ## Feature gate — OFF by default
 
 Both paths require the server environment flag `KURO_AI_ENABLED=true`. This flag is not set in the production Worker configs. If it is absent, D1 `ai_join` returns `ai_disabled`, UNON refuses `unon-ai-join`, and the AI turn loops do not execute.
