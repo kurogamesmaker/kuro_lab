@@ -110,3 +110,12 @@ test("non-room actions keep using their existing API path without a D1 request",
   assert.equal(result.handled, false);
   assert.equal(calls, 0);
 });
+
+const launcherSource = fs.readFileSync(new URL("../games/play/launcher.js", import.meta.url), "utf8");
+
+test("UNON preserve-matched cancellation is narrowly allowed through the authenticated parent D1 relay", () => {
+  assert.match(sdkSource, /action === "unon_matchmaking_cancel" && params && params\.preserveMatched === true/);
+  assert.match(launcherSource, /preserveUnonReservation = action === "unon_matchmaking_cancel" && requestBody\.preserveMatched === true/);
+  assert.match(launcherSource, /!d1RoomActions\.has\(action\)&&!preserveUnonReservation/);
+  assert.match(launcherSource, /getKuroGameAuthSession\(\)/);
+});
