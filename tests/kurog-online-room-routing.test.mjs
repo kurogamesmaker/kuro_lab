@@ -140,6 +140,6 @@ test("Durable ticket relay uses the active game ID and a game-neutral diagnostic
   assert.match(sdkSource, /gameId: gameId,/);
   assert.match(launcherSource, /if \(msg\.gameId !== kuroGameFrameGameId\)/);
   assert.match(launcherSource, /body: JSON\.stringify\(\{ roomId: roomId, gameId: msg\.gameId \}\)/);
-  assert.match(launcherSource, /\\[KURO ticket relay\\] response/);
-  assert.doesNotMatch(launcherSource, /\\[UNON ticket relay\\]/);
+  assert.match(launcherSource, /\[KURO ticket relay\] response/);
+  assert.doesNotMatch(launcherSource, /\[UNON ticket relay\]/);
 });
