@@ -17,6 +17,7 @@ import { readKuroD1SevensLeaderboard } from "./kuro-sevens-leaderboard-d1.js";
 import { DaifugoD1Error, runKuroD1DaifugoGameAction } from "./kuro-daifugo-game-d1.js";
 import { WerewolfD1Error, runKuroD1WerewolfAction, initializeKuroD1WerewolfRoom, joinKuroD1WerewolfRoom, syncKuroD1WerewolfRoomMembers, readKuroD1WerewolfState } from "./kuro-werewolf-game-d1.js";
 import { runKuroAiD1TurnLoop, KURO_AI_PLAYER_ID } from "./kuro-ai/d1-runner.mjs";
+import { preserveKuroAiRoomMetadata } from "./kuro-ai/room-metadata.mjs";
 import { handleKuroAiAdminStatus, handleKuroAiAdminSettings } from "./kuro-ai/admin.mjs";
 import { readKuroAiRuntimeSettings, getKuroAiGameSettings, reserveKuroAiRoom, setKuroAiRoomStatus, releaseKuroAiRoom } from "./kuro-ai/runtime-config.mjs";
 const FORCE_MARU_ICON_VERSION = "20261122forcefavicon3";
@@ -2689,9 +2690,16 @@ async function handleKuroD1OnlineRoom(request, env) {
         if (!body.state || typeof body.state !== "object" || Array.isArray(body.state)) {
           return json({ error: "invalid_game_state" }, 400);
         }
-        const serialized = JSON.stringify(body.state);
-        if (new TextEncoder().encode(serialized).byteLength > 131072) return json({ error: "game_state_too_large" }, 413);
         if (body.hostOnly === true && room.host_user_id !== userId) return json({ error: "host_required" }, 403);
+        // Lobby state is client-writable, but the AI registration is server-owned.
+        // Merge the registered AI descriptor back so ready/countdown updates cannot disable it.
+        const currentStateRow = await onlineDb.prepare(
+          "SELECT game_data FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+        ).bind(roomId, gameId).first();
+        const currentRoomState = parseKuroD1OnlineJson(currentStateRow?.game_data, {});
+        const nextRoomState = preserveKuroAiRoomMetadata(currentRoomState, body.state);
+        const serialized = JSON.stringify(nextRoomState);
+        if (new TextEncoder().encode(serialized).byteLength > 131072) return json({ error: "game_state_too_large" }, 413);
         const updatedAt = new Date().toISOString();
         const expected = typeof body.expectedUpdatedAt === "string" ? body.expectedUpdatedAt : null;
         const sql = "UPDATE game_online_rooms SET game_data=?,game_data_updated_at=? " +
