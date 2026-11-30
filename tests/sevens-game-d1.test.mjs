@@ -158,7 +158,8 @@ test("Worker and Edge Function route Seven gameplay through D1 and keep PostgreS
   assert.match(worker, /ensureKuroD1SevensMatchRoom\(queue, queueRoomId, playerIds, queueNow\)/);
   assert.match(worker, /const isSevensGameAction/);
   assert.match(edge, /requestSevensD1Action\(req, game.id, action/);
-  assert.match(edge, /isPersistableSevensResultUserId\(row\.user_id\)/);\n  assert.match(edge, /upsert\(persistableRows, \{ onConflict: "room_id,user_id", ignoreDuplicates: true \}\)/);
+  assert.match(edge, /isPersistableSevensResultUserId\(row\.user_id\)/);
+  assert.match(edge, /upsert\(persistableRows, \{ onConflict: "room_id,user_id", ignoreDuplicates: true \}\)/);
   assert.match(sync, /"game_sevens_private_sessions", "game_sevens_room_votes"/);
 
   const gameStart = edge.indexOf('if (\n    action === "sevens_game_start"');
