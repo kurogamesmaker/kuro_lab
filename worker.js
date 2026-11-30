@@ -17,6 +17,7 @@ import { readKuroD1SevensLeaderboard } from "./kuro-sevens-leaderboard-d1.js";
 import { DaifugoD1Error, runKuroD1DaifugoGameAction } from "./kuro-daifugo-game-d1.js";
 import { WerewolfD1Error, runKuroD1WerewolfAction, initializeKuroD1WerewolfRoom, joinKuroD1WerewolfRoom, syncKuroD1WerewolfRoomMembers, readKuroD1WerewolfState } from "./kuro-werewolf-game-d1.js";
 import { runKuroAiD1TurnLoop, KURO_AI_PLAYER_ID } from "./kuro-ai/d1-runner.mjs";
+import { handleKuroAiAdminStatus } from "./kuro-ai/admin.mjs";
 const FORCE_MARU_ICON_VERSION = "20261122forcefavicon3";
 const FORCE_SECURITY_GATE_VERSION = "20261128gate5";
 
@@ -3701,6 +3702,15 @@ export default {
       } catch (error) {
         console.error("KURO D1 admin content failed", error?.message || error);
         return json({ error: "管理コンテンツを保存できませんでした。" }, Number(error?.status) || 503);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-d1/ai-admin-status") {
+      try {
+        return await handleKuroAiAdminStatus(request, env);
+      } catch (error) {
+        console.error("KURO AI admin status failed", error?.message || error);
+        return json({ error: "AI運用状況を取得できませんでした。" }, 503);
       }
     }
 
