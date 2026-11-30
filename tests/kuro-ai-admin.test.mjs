@@ -1,0 +1,83 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { handleKuroAiAdminStatus } from "../kuro-ai/admin.mjs";
+
+function response(body, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+test("AI admin status requires an administrator before reading online D1", async () => {
+  let queried = false;
+  const result = await handleKuroAiAdminStatus(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/ai-admin-status", { headers: { Authorization: "Bearer test" } }),
+    { KURO_GAME_ONLINE_DB: { prepare() { queried = true; throw new Error("must not query"); } } },
+    { checkAdmin: async () => response({ isAdmin: false, error: "forbidden" }, 403) }
+  );
+  assert.equal(result.status, 403);
+  assert.equal(queried, false);
+});
+
+test("AI admin status reports real server gates and aggregates AI room counts without exposing players", async () => {
+  let sql = "";
+  const onlineDb = {
+    prepare(query) {
+      sql = query;
+      return {
+        bind(id) {
+          assert.equal(id, "00000000-0000-4000-8000-0000000000a1");
+          return { all: async () => ({ results: [
+            { game_id: "4ccccb72-d5db-4098-a7d4-1c28a0755e7b", status: "waiting", room_count: 2 },
+            { game_id: "2eb37847-1b7e-43e4-ad98-901d5b830ac4", status: "playing", room_count: 1 }
+          ] }) };
+        }
+      };
+    }
+  };
+  const result = await handleKuroAiAdminStatus(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/ai-admin-status", { headers: { Authorization: "Bearer test" } }),
+    { KURO_GAME_ONLINE_DB: onlineDb, KURO_AI_ENABLED: "false" },
+    {
+      checkAdmin: async (_request, _env) => response({ isAdmin: true, userId: "admin-user" }),
+      fetch: async () => response({ ok: true, service: "kuro-online-room", aiEnabled: true })
+    }
+  );
+  const data = await result.json();
+  assert.equal(result.status, 200);
+  assert.match(sql, /^SELECT /i);
+  assert.match(sql, /game_online_room_members/);
+  assert.doesNotMatch(sql, /INSERT|UPDATE|DELETE|DROP|CREATE/i);
+  assert.equal(data.gates.d1.enabled, false);
+  assert.equal(data.gates.unon.enabled, true);
+  assert.equal(data.games.find(game => game.name === "七ならべ").activeRooms.waiting, 2);
+  assert.equal(data.games.find(game => game.name === "大富豪").activeRooms.playing, 1);
+  assert.equal(data.results.persisted, false);
+  assert.equal(data.aiven.persistenceConnected, false);
+  assert.equal(JSON.stringify(data).includes("admin-user"), false);
+});
+
+test("AI admin status marks the separate UNON worker unknown when health is unreachable", async () => {
+  const onlineDb = { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) };
+  const result = await handleKuroAiAdminStatus(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/ai-admin-status", { headers: { Authorization: "Bearer test" } }),
+    { KURO_GAME_ONLINE_DB: onlineDb, KURO_AI_ENABLED: "true" },
+    { checkAdmin: async () => response({ isAdmin: true }), fetch: async () => { throw new Error("offline"); } }
+  );
+  const data = await result.json();
+  assert.equal(data.gates.d1.enabled, true);
+  assert.equal(data.gates.unon.reachable, false);
+  assert.equal(data.games.find(game => game.name === "UNON").enabled, false);
+});
+
+test("AI admin status endpoint only accepts GET", async () => {
+  const result = await handleKuroAiAdminStatus(new Request("https://kurolab.cc.cd/api/kuro-d1/ai-admin-status", { method: "POST" }), {});
+  assert.equal(result.status, 405);
+});
+
+test("KURO Admin contains a dedicated AI management tab and refresh flow", async () => {
+  const html = await readFile(new URL("../admin/index.html", import.meta.url), "utf8");
+  assert.match(html, /data-ops-tab="ai"/);
+  assert.match(html, /id="opsAiView"/);
+  assert.match(html, /get_kuro_ai_admin_status/);
+  assert.match(html, /opsAiRefresh/);
+});
