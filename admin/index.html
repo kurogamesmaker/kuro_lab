@@ -1815,7 +1815,7 @@ async function loadOpsCoins(){
  if(rewardsHost)rewardsHost.innerHTML='<div class="empty">KURO COINを読み込み中…</div>';
  if(txHost)txHost.innerHTML='<div class="empty">取引履歴を読み込み中…</div>';
  try{
-  const data=await opsInvoke({action:"get_coin_economy"}),summary=data.summary||{};
+  const data=await opsEconomyAdminInvoke({action:"get_coin_economy"}),summary=data.summary||{};
   $("#opsCoinTotalBalance").textContent=coinFormat(summary.total_balance)+" P";
   $("#opsCoinTotalIssued").textContent=coinFormat(summary.total_issued)+" P";
   $("#opsCoinTotalSpent").textContent=coinFormat(summary.total_spent)+" P";
@@ -2127,7 +2127,7 @@ async function loadOpsLevels(){
  $("#opsLevelUsersList").innerHTML='<div class="empty">読み込み中…</div>';
  $("#opsLevelLedger").innerHTML='<div class="empty">読み込み中…</div>';
  try{
-  const data=await opsInvoke({action:"get_level_system"});opsLevelData=data;
+  const data=await opsEconomyAdminInvoke({action:"get_level_system"});opsLevelData=data;
   $("#opsLevelEnabled").checked=data.settings?.enabled!==false;
   $("#opsLevelDefaultXp").value=Number(data.settings?.default_win_xp??100);
   renderOpsLevelGameRewards(data);renderOpsLevelThresholds(data.thresholds||[]);
