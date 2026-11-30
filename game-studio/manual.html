@@ -316,7 +316,7 @@ await room.leave();</code></pre>
 
 <section class="section" id="ai-opponent">
  <h2><span class="num">09.5</span>KURO AIを対戦相手に追加</h2>
- <p class="section-intro">対応オンラインルームで、ホストがサーバー管理のKURO AIを追加できます。AIのプレイヤーIDや手札をブラウザから指定・変更するAPIではありません。</p>
+ <p class="section-intro">対応オンラインルームでは、ホストの画面にKURO AI追加パネルを表示します。AIのプレイヤーIDや手札をブラウザから指定・変更するAPIではありません。</p>
  <div class="card">
   <h3>Studio SDKの呼び出し</h3>
   <pre><code>// 先にログイン済みのホストとしてルームを作成・接続
@@ -329,7 +329,8 @@ const ai = await room.addAiOpponent({
   difficulty: "hard" // easy / normal / hard / expert
 });
 console.log(ai.displayName); // KURO AI</code></pre>
-  <p>同じ操作は <code>KuroGames.multiplayer.addAiOpponent(room, { difficulty: "normal" })</code> からも呼び出せます。Room SDKの接続オブジェクトに対する操作です。</p>
+  <p>UNONではホストのオンラインロビーに追加パネルを表示し、Room SDKからDurable Objectsへ接続します。七ならべ・大富豪ではルームコードを使い、ゲームプレイヤーの認証ブリッジからCloudflare D1のAI追加APIを呼び出します。ホスト・参加者・空席・待機中状態はサーバー側で再検証します。</p>
+  <p>画面を使わず呼び出す場合は、<code>KuroGames.multiplayer.addAiOpponent(room, { difficulty: "normal" })</code> も利用できます。</p>
  </div>
  <div class="grid2">
   <div class="card">
