@@ -161,6 +161,7 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
       if(daifugoOnlineOpponentGone)return;
       const onlineError=validatePlay(cards,player);
       if(onlineError){state.message=onlineError;render();return;}
+      applyDaifugoOptimisticPlay(cards);
       void submitDaifugoOnlineAction('play',cards.map(c=>c.id));
       return;
     }
@@ -854,7 +855,7 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
     scheduleCpu();
   }
   async function pollDaifugoOnlineGameState(){
-    if(!daifugoOnlineGameActive||daifugoOnlineGamePollBusy||!daifugoOnlineRoom||daifugoOnlineOpponentGone)return;
+    if(!daifugoOnlineGameActive||daifugoOnlineGamePollBusy||daifugoOnlineActionBusy||!daifugoOnlineRoom||daifugoOnlineOpponentGone)return;
     daifugoOnlineGamePollBusy=true;
     try{
       const latest=await window.KuroGames.multiplayer.getDaifugoGameState(daifugoOnlineRoom.room.id);
@@ -864,20 +865,43 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
       console.warn('大富豪オンライン状態取得:',error);
     }finally{daifugoOnlineGamePollBusy=false;}
   }
+  function applyDaifugoOptimisticPlay(cards){
+    if(!daifugoOnlineGameActive||!state||state.current!==0||!Array.isArray(cards)||!cards.length)return;
+    const combo=makeCombo(cards);
+    state.hands[0]=state.hands[0].filter(card=>!cards.some(selectedCard=>selectedCard.id===card.id));
+    state.lastPlay={player:0,cards:cards.slice(),combo};
+    state.passed=new Set();
+    state.firstMove=false;
+    if(RULES.revolution&&cards.length===4)state.revolution=!state.revolution;
+    if(RULES.eightCut&&cards.some(card=>!card.joker&&card.rank===8)){
+      state.lastPlay=null;
+      state.passed.clear();
+      state.current=state.hands[0].length?0:1;
+      state.message='あなたがカードを出しました。8切り！場が流れました。';
+    }else{
+      state.current=1;
+      state.message='あなたがカードを出しました。相手の手番です。';
+    }
+    selected.clear();
+    render();
+  }
   async function submitDaifugoOnlineAction(action,cardIds){
     if(!daifugoOnlineGameActive||daifugoOnlineActionBusy||!daifugoOnlineRoom)return;
     daifugoOnlineActionBusy=true;
-    if(state)state.message=action==='play'?'カードを送信しています…':'パスを送信しています…';
-    render();
+    let resyncAfterError=false;
+    if(action!=='play'&&state)state.message=action==='pass'?'パスを送信しています…':'送信しています…';
+    if(action!=='play')render();
     try{
       const result=await window.KuroGames.multiplayer.submitDaifugoGameAction(daifugoOnlineRoom.room.id,action,cardIds||[]);
       applyDaifugoOnlineGameSnapshot(result);
     }catch(error){
       if(state){state.message=error&&error.message?error.message:'操作を送信できませんでした。';render();}
       console.warn('大富豪オンライン操作:',error);
+      resyncAfterError=true;
     }finally{
       daifugoOnlineActionBusy=false;
       if(state&&!state.gameOver)render();
+      if(resyncAfterError)void pollDaifugoOnlineGameState();
     }
   }
   async function startDaifugoOnlineGame(rules){
