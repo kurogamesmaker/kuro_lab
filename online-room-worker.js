@@ -1034,6 +1034,10 @@ export class Room {
         this.send(ws, { type: "error", error: "invalid_event_type" });
         return;
       }
+      if (eventType === "kuro-ai-opponent-added" && player.isHost !== true) {
+        this.send(ws, { type: "error", error: "host_required" });
+        return;
+      }
       if (eventType === "unon-key") {
         const pub = message.data && message.data.pub;
         if (!pub || pub.kty !== "EC" || pub.crv !== "P-256" ||
