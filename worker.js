@@ -1734,6 +1734,13 @@ async function handleKuroD1OnlineRoom(request, env) {
       const queueNow = new Date().toISOString();
       const staleBefore = new Date(Date.now() - 45000).toISOString();
       const peerFreshBefore = new Date(Date.now() - 20000).toISOString();
+      let aiQueueEnabled = false;
+      try {
+        const aiRuntime = await readKuroAiRuntimeSettings(queue, env);
+        aiQueueEnabled = getKuroAiGameSettings(aiRuntime, gameId).enabled === true;
+      } catch (_) {
+        aiQueueEnabled = false;
+      }
       const validQueueRoomId = (value) => typeof value === "string" &&
         /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 
@@ -1948,8 +1955,12 @@ async function handleKuroD1OnlineRoom(request, env) {
 
       await queue.prepare(
         "DELETE FROM kuro_d1_matchmaking_queue " +
-        "WHERE game_id=? AND status='waiting' AND last_seen_at<?"
+        "WHERE game_id=? AND status='waiting' AND participant_type='human' AND last_seen_at<?"
       ).bind(gameId, staleBefore).run();
+      await queue.prepare(
+        "DELETE FROM kuro_d1_matchmaking_queue q WHERE q.game_id=? AND q.status='waiting' AND q.participant_type='ai' " +
+        "AND NOT EXISTS(SELECT 1 FROM kuro_ai_release_jobs j WHERE j.id=q.ai_job_id AND j.status='active')"
+      ).bind(gameId).run();
       await queue.prepare(
         "DELETE FROM kuro_d1_matchmaking_queue " +
         "WHERE game_id=? AND status='matched' AND matched_at<?"
@@ -1984,8 +1995,8 @@ async function handleKuroD1OnlineRoom(request, env) {
         "), peer AS (" +
           "SELECT user_id FROM kuro_d1_matchmaking_queue q " +
           "WHERE q.game_id=? AND q.status='waiting' AND q.match_rule='official' " +
-          "AND q.user_id<>? AND (q.last_seen_at>=? OR (q.participant_type='ai' AND EXISTS(" +
-          "SELECT 1 FROM kuro_ai_release_jobs j WHERE j.id=q.ai_job_id AND j.status='active'))) " +
+          "AND q.user_id<>? AND (q.participant_type='human' AND q.last_seen_at>=? OR " +
+          "(q.participant_type='ai' AND ?=1 AND EXISTS(SELECT 1 FROM kuro_ai_release_jobs j WHERE j.id=q.ai_job_id AND j.status='active'))) " +
           "ORDER BY CASE WHEN q.participant_type='human' THEN 0 ELSE 1 END,q.created_at ASC,q.user_id ASC LIMIT 1" +
         "), picked AS (" +
           "SELECT user_id FROM self UNION ALL SELECT user_id FROM peer" +
@@ -1995,7 +2006,7 @@ async function handleKuroD1OnlineRoom(request, env) {
         "WHERE game_id=? AND status='waiting' AND user_id IN (SELECT user_id FROM picked) " +
         "AND (SELECT COUNT(*) FROM picked)=2 RETURNING user_id"
       ).bind(
-        gameId, userId, gameId, userId, peerFreshBefore,
+        gameId, userId, gameId, userId, peerFreshBefore, aiQueueEnabled ? 1 : 0,
         reservedRoomId, queueNow, queueNow, gameId
       ).all();
 
@@ -2037,6 +2048,8 @@ async function handleKuroD1OnlineRoom(request, env) {
 
       const queue = onlineDb;
       const queueNow = new Date().toISOString();
+      let aiMatchSettings = null;
+      try { aiMatchSettings = await readKuroAiRuntimeSettings(queue, env); } catch (_) { aiMatchSettings = null; }
       const staleBefore = new Date(Date.now() - 45000).toISOString();
       const lobbyStaleBefore = new Date(Date.now() - 30000).toISOString();
       const waitBefore = new Date(Date.now() - (kind === "unon" ? 15000 : 10000)).toISOString();
@@ -2295,8 +2308,10 @@ async function handleKuroD1OnlineRoom(request, env) {
           "WHERE game_id=? AND status='waiting' AND match_rule=? AND user_id IN (SELECT user_id FROM eligible) " +
           "AND (SELECT player_count FROM summary)>=2 RETURNING user_id"
         ).bind(
-          userId, gameId, ruleMode, matchStaleBefore, Math.max(0, (await readKuroAiRuntimeSettings(queue, env).catch(() => ({ games: [] })))
-            .games?.find(item => item.gameId === gameId)?.maxAiPerRoom || 0),
+          userId, gameId, ruleMode, matchStaleBefore, Math.max(0, (() => {
+            const currentGame = aiMatchSettings?.games?.find(item => item.gameId === gameId);
+            return aiMatchSettings?.enabled === true && currentGame?.enabled === true ? Number(currentGame.maxAiPerRoom) || 0 : 0;
+          })()),
           userId, waitBefore, reservationRoomId, queueNow, queueNow, gameId, ruleMode
         ).all();
         current = await queue.prepare(
