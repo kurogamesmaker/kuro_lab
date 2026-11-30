@@ -3208,7 +3208,11 @@ async function handleKuroD1PublishedGame(request, env) {
           "SELECT html_content,shared_js_content,extra_js_content FROM game_code WHERE game_id=? LIMIT 1"
         ).bind(gameId).first()
       : null;
-    const code = githubSource || dedicatedSource;
+    // Seven's active source of truth is the dedicated GAME CODE D1.
+    // Keep its GitHub snapshot as a recovery fallback, not the normal delivery path.
+    const code = gameId === "4ccccb72-d5db-4098-a7d4-1c28a0755e7b"
+      ? (dedicatedSource || githubSource)
+      : (githubSource || dedicatedSource);
 
     if (!code?.html_content) {
       return json({ error: "published_game_source_unavailable" }, 503);
