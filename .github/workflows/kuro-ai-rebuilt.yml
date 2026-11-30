@@ -1,4 +1,4 @@
-name: KURO AI rebuilt brain tests v2
+name: KURO AI rebuilt brain and connection tests
 
 on:
   push:
@@ -19,11 +19,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Check rebuilt AI and authoritative server modules
+      - name: Check AI engine, D1 runner, Worker, DO and SDK
         run: |
           node --check kuro-ai/index.mjs
+          node --check kuro-ai/d1-runner.mjs
+          node --check worker.js
+          node --check online-room-worker.js
+          node --check game-studio/kurog-online.js
           node --check kuro-sevens-game-d1.js
           node --check kuro-daifugo-game-d1.js
-          node --check online-room-worker.js
-      - name: Run KURO AI rules and property tests
-        run: node --test tests/kuro-ai-rebuilt.test.mjs
+      - name: Run AI rules, server-runner and UNON DO tests
+        run: node --test tests/kuro-ai-rebuilt.test.mjs tests/online-room-worker.test.mjs
