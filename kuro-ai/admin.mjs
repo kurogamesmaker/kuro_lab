@@ -54,7 +54,8 @@ export async function handleKuroAiAdminStatus(request, env, deps = {}) {
   const onlineDb = env?.KURO_GAME_ONLINE_DB;
   if (!onlineDb) return reply({ error: "オンライン対戦D1に接続できません。" }, 503);
 
-  let activeRows;
+  let activeRows = [];
+  let roomStatsAvailable = true;
   try {
     const result = await onlineDb.prepare(
       "SELECT r.game_id AS game_id, r.status AS status, COUNT(DISTINCT r.id) AS room_count " +
@@ -62,8 +63,10 @@ export async function handleKuroAiAdminStatus(request, env, deps = {}) {
       "WHERE m.user_id=? AND r.status IN ('waiting','playing') GROUP BY r.game_id,r.status"
     ).bind(AI_PLAYER_ID).all();
     activeRows = Array.isArray(result?.results) ? result.results : [];
-  } catch (error) {
-    return reply({ error: "AI参加ルームを集計できませんでした。", detail: String(error?.message || error).slice(0, 160) }, 503);
+  } catch (_) {
+    // Preview D1 may intentionally point at the migration copy, which does not
+    // necessarily contain online-room tables. Do not turn that into a false 0.
+    roomStatsAvailable = false;
   }
 
   const fetchImpl = deps.fetch || fetch;
@@ -119,6 +122,7 @@ export async function handleKuroAiAdminStatus(request, env, deps = {}) {
     },
     games,
     activeRooms,
+    activeRoomStats: { available: roomStatsAvailable },
     aiven: { persistenceConnected: false, note: "Aiven PostgreSQLのセッション・戦績保存は未接続です。" },
     results: { persisted: false, completedMatches: null },
     controls: { canChangeWorkerEnvironment: false, note: "Workerのマスターゲートは管理画面では変更せず、Cloudflare環境設定とデプロイで管理します。" }
