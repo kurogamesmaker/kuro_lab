@@ -1129,7 +1129,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/health") {
-      return json({ ok: true, service: "kuro-online-room", transport: "cloudflare-durable-objects", auth: "signed-in-kurolab-account-only" });
+      return json({ ok: true, service: "kuro-online-room", transport: "cloudflare-durable-objects", auth: "signed-in-kurolab-account-only", aiEnabled: env?.KURO_AI_ENABLED === "true" });
     }
     if (url.pathname === "/guest-token" || url.pathname === "/guest/verify") {
       const headers = corsHeaders(request, env);
