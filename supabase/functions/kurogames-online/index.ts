@@ -460,8 +460,8 @@ async function requestNativeD1GameAction(
       multiplayer_disabled: "このゲームではオンライン対戦が無効になっています。",
       ROOM_NOT_FOUND: "ルームが見つかりません。",
       ROOM_MEMBERSHIP_REQUIRED: "このルームの参加者ではありません。",
-      DAIFUGO_REQUIRES_TWO_PLAYERS: "大富豪は2人で参加してから開始してください。",
-      DAIFUGO_PLAYERS_NOT_READY: "2人の準備が完了してから開始できます。",
+      DAIFUGO_REQUIRES_TWO_TO_FOUR_PLAYERS: "大富豪は2〜4人で参加してから開始してください。",
+      DAIFUGO_PLAYERS_NOT_READY: "参加者全員の準備が完了してから開始できます。",
       DAIFUGO_GAME_NOT_STARTED: "対局がまだ開始されていません。",
       DAIFUGO_GAME_FINISHED: "この対局は終了しています。",
       DAIFUGO_NOT_YOUR_TURN: "今はあなたの手番ではありません。",
@@ -3075,7 +3075,7 @@ async function handle(req: Request) {
         const playerIds = Array.isArray(queueResult.playerIds)
           ? queueResult.playerIds.filter((id): id is string => typeof id === "string" && UUID_RE.test(id))
           : [];
-        if (playerIds.length !== 2 || new Set(playerIds).size !== 2 || !playerIds.includes(user.id)) {
+        if (playerIds.length < 2 || playerIds.length > 4 || new Set(playerIds).size !== playerIds.length || !playerIds.includes(user.id)) {
           throw new HttpError(503, "マッチング予約の参加者情報を確認できませんでした。");
         }
         const materialized = await requestDaifugoD1Matchmaking(
@@ -3086,7 +3086,7 @@ async function handle(req: Request) {
           return reply(200, { status: "cancelled" });
         }
         if (materialized.status !== "matched" || !materialized.room ||
-            !Array.isArray(materialized.members) || materialized.members.length !== 2) {
+            !Array.isArray(materialized.members) || materialized.members.length < 2 || materialized.members.length > 4) {
           throw new HttpError(503, "Cloudflare D1の対戦ルーム状態を確認できませんでした。");
         }
         return reply(200, { status: "matched", room: materialized.room, members: materialized.members });
