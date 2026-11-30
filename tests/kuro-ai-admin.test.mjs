@@ -298,7 +298,7 @@ test("AI-only release metadata is persisted per job and the match scheduler only
   assert.match(worker, /async scheduled\(controller, env, ctx\)/);
   assert.match(worker, /async function runKuroAiAutonomousMatches/);
   assert.match(worker, /AND EXISTS\(SELECT 1 FROM selected WHERE is_ai=0\)/);
-  assert.match(release, /allowAiOnly: body\.allowAiOnly === true/);
+  assert.match(release, /const allowAiOnly = body\.allowAiOnly === true/);
 });
 
 test("AI-only release requires at least two AI seats in the configured per-match cap", async () => {
