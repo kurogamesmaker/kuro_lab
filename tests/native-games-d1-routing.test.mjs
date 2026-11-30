@@ -92,3 +92,22 @@ test("Werewolf client submits authoritative actions through the server action en
   assert.match(werewolfClient, /onlineRoom\.getState\(\)/);
   assert.match(worker, /readKuroD1WerewolfState/);
 });
+
+
+test("Daifugo AI joins a ready lobby and waits for the human readiness countdown", () => {
+  const addAiStart = worker.indexOf("async function addKuroD1AiOpponent");
+  const addAiEnd = worker.indexOf("async function runKuroD1AiTurns", addAiStart);
+  assert.ok(addAiStart >= 0 && addAiEnd > addAiStart);
+  const addAiSource = worker.slice(addAiStart, addAiEnd);
+  assert.match(addAiSource, /kind: "daifugo-random-match",\s*phase: "ready"/);
+  assert.match(addAiSource, /game_daifugo_room_ready/);
+  assert.match(daifugoClient, /const bothReady=secureReady\.bothReady===true/);
+  assert.match(daifugoClient, /phase:bothReady\?'countdown':'ready'/);
+  assert.match(daifugoClient, /if\(readyState\.phase==='started'\)/);
+});
+
+test("Daifugo AI result sink persists the human outcome only", () => {
+  assert.match(edge, /isPersistableDaifugoResultUserId\(winnerId\)/);
+  assert.match(edge, /isPersistableDaifugoResultUserId\(loserId\)/);
+  assert.match(edge, /opponentMode: hasAiOpponent \? "ai" : "online"/);
+});
