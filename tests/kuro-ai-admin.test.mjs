@@ -203,7 +203,7 @@ test("AI release stores AI-only permission and supports four Daifugo AI seats", 
     query,
     values: [],
     bind(...values) { this.values = values; return this; },
-    first: async () => null,
+    first: async () => String(this?.query || "").includes("kuro_ai_runtime_settings") ? { settings_json: JSON.stringify({ enabled: true, games: [{ gameId: "2eb37847-1b7e-43e4-ad98-901d5b830ac4", enabled: true, maxAiPerRoom: 4 }] }) } : null,
     all: async () => ({ results: [] }),
     run: async () => ({ meta: { changes: 1 } })
   });
@@ -214,23 +214,23 @@ test("AI release stores AI-only permission and supports four Daifugo AI seats", 
   const result = await handleKuroAiAdminRelease(
     new Request("https://kurolab.cc.cd/api/kuro-d1/ai-admin-release", {
       method: "POST", headers: { Authorization: "Bearer test", "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "create", gameId: "2eb37847-1b7e-43e4-ad98-901d5b830ac4", count: 3, difficulty: "hard", testMode: true, allowAiOnly: true })
+      body: JSON.stringify({ action: "create", gameId: "2eb37847-1b7e-43e4-ad98-901d5b830ac4", count: 4, difficulty: "hard", testMode: true, allowAiOnly: true })
     }),
     { KURO_GAME_ONLINE_DB: database, KURO_AI_ENABLED: "true" },
     { checkAdmin: async () => response({ isAdmin: true, userId: "admin-test" }) }
   );
   const data = await result.json();
   assert.equal(result.status, 200);
-  assert.equal(data.count, 3);
-  assert.equal(data.maxAiPerRoom, 3);
+  assert.equal(data.count, 4);
+  assert.equal(data.maxAiPerRoom, 4);
   const queueWrites = statements.filter(item => String(item.query).includes("INSERT INTO kuro_d1_matchmaking_queue"));
   const botWrites = statements.filter(item => String(item.query).includes("INSERT INTO kuro_ai_release_bots"));
   const optionWrite = statements.find(item => String(item.query).includes("INSERT INTO kuro_ai_release_job_options"));
   assert.ok(optionWrite);
   assert.equal(optionWrite.values[1], 1);
   assert.equal(data.allowAiOnly, true);
-  assert.equal(new Set(queueWrites).size, 3);
-  assert.equal(new Set(botWrites).size, 3);
+  assert.equal(new Set(queueWrites).size, 4);
+  assert.equal(new Set(botWrites).size, 4);
   assert.ok(queueWrites.every(item => String(item.query).includes("'official'")));
   assert.ok(queueWrites.every(item => item.values.length === 4));
 });
@@ -287,4 +287,16 @@ test("AI live monitor returns public state only and never exposes private hands"
   assert.equal(data.matches[0].aiCount, 1);
   assert.equal(data.matches[0].publicState.phase, "playing");
   assert.equal("hands" in data.matches[0].publicState, false);
+});
+
+test("AI-only release metadata is persisted per job and the match scheduler only creates opted-in groups", async () => {
+  const migration = await readFile(new URL("../migrations/20261201_kuro_ai_ai_only.sql", import.meta.url), "utf8");
+  const worker = await readFile(new URL("../worker.js", import.meta.url), "utf8");
+  const release = await readFile(new URL("../kuro-ai/release.mjs", import.meta.url), "utf8");
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS kuro_ai_release_job_options/);
+  assert.match(worker, /JOIN kuro_ai_release_job_options o ON o\.job_id=j\.id AND o\.allow_ai_only=1/);
+  assert.match(worker, /async scheduled\(controller, env, ctx\)/);
+  assert.match(worker, /async function runKuroAiAutonomousMatches/);
+  assert.match(worker, /AND EXISTS\(SELECT 1 FROM selected WHERE is_ai=0\)/);
+  assert.match(release, /allowAiOnly: body\.allowAiOnly === true/);
 });
