@@ -76,11 +76,11 @@ test("AI admin status endpoint only accepts GET", async () => {
 
 test("KURO Admin contains a dedicated AI management tab and refresh flow", async () => {
   const html = await readFile(new URL("../admin/index.html", import.meta.url), "utf8");
-  assert.match(html, /data-ops-tab="ai"/);
-  assert.match(html, /id="opsAiView"/);
-  assert.match(html, /api\\/kuro-d1\\/ai-admin-status/);
-  assert.match(html, /opsAiRefresh/);
-  assert.match(html, /Authorization:\\s*"Bearer "/);
+  assert.ok(html.includes('data-ops-tab="ai"'));
+  assert.ok(html.includes('id="opsAiView"'));
+  assert.ok(html.includes("/api/kuro-d1/ai-admin-status"));
+  assert.ok(html.includes("opsAiRefresh"));
+  assert.ok(html.includes('Authorization:"Bearer "+accessToken'));
 });
 
 test("AI admin status handles preview D1 without room tables without reporting false zeroes", async () => {
