@@ -1727,7 +1727,7 @@ Deno.serve(async (req: Request) => {
       const users = data.users || [];
       const ids = users.map((u) => u.id);
       const [profilesResult, prefsResult, suspensionsData] = ids.length ? await Promise.all([
-        admin.from("profiles").select("id,username,display_name").in("id", ids),
+        admin.from("profiles").select("id,username,display_name,avatar_url").in("id", ids),
         admin.from("portal_preferences").select("user_id,preferences").in("user_id", ids),
         callD1AdminActivity(req, { action: "user-suspensions", userIds: ids })
       ]) : [
@@ -1775,6 +1775,7 @@ Deno.serve(async (req: Request) => {
           admin_role: adminRoles.get(u.id) || null,
           username: profile?.username || "",
           display_name: profile?.display_name || "",
+          avatar_url: profile?.avatar_url || null,
           created_at: u.created_at,
           last_sign_in_at: u.last_sign_in_at || null,
           last_activity_at: lastActivityAt,
