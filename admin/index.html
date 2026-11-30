@@ -603,7 +603,8 @@
    <button data-ops-tab="game-banners"><b>10</b><span>KURO GAMES文字バナー</span></button>
   </div>
   <div class="ops-nav-group"><small>07 / SYSTEM</small>
-   <button data-ops-tab="flags"><b>11</b><span>システム設定・機能フラグ</span></button>
+   <button data-ops-tab="ai"><b>11</b><span>KURO AI Brain管理</span></button>
+   <button data-ops-tab="flags"><b>12</b><span>システム設定・機能フラグ</span></button>
   </div>
   <div class="ops-nav-group"><small>08 / KUROGAMES SECRET</small>
    <button data-ops-tab="secret"><b>12</b><span>秘密機能管理</span></button>
@@ -979,7 +980,36 @@
    <div class="list" id="opsFlagsList"><div class="empty">読み込み中…</div></div>
   </section>
  </div>
- <div id="opsSecretView" hidden>
+<div id="opsAiView" hidden>
+  <div class="ops-overview-head">
+   <div><strong>KURO AI Brain 運用管理</strong><div class="sns-muted">Workerの実行ゲート、AI参加ルーム、接続状況をサーバーから取得します。ここでは本番の機能ゲートを直接変更しません。</div></div>
+   <div class="ops-overview-tools"><span id="opsAiUpdated" class="sns-muted">未取得</span><button class="btn" id="opsAiRefresh" type="button">状態を更新</button></div>
+  </div>
+  <div class="ops-analytics-grid">
+   <article class="ops-metric"><small>D1ゲーム Worker ゲート</small><strong id="opsAiD1Gate">—</strong><span class="sns-muted" id="opsAiD1Note">サーバー状態を取得中</span></article>
+   <article class="ops-metric"><small>UNON Durable Objects ゲート</small><strong id="opsAiUnonGate">—</strong><span class="sns-muted" id="opsAiUnonNote">別Workerの状態を確認中</span></article>
+   <article class="ops-metric"><small>AI参加中ルーム</small><strong id="opsAiActiveRooms">—</strong><span class="sns-muted">七ならべ・大富豪の待機中 / 対戦中</span></article>
+   <article class="ops-metric"><small>Aiven戦績保存</small><strong id="opsAiAivenStatus">—</strong><span class="sns-muted" id="opsAiAivenNote">AIセッション・戦績DB</span></article>
+  </div>
+  <section class="panel ops-analytics-panel">
+   <div class="toolbar"><div><strong>ゲーム別AI接続状態</strong><div class="sns-muted">サーバー側の最終ゲートを表示します。</div></div></div>
+   <div class="ops-tablewrap"><table class="ops-table" style="min-width:620px"><thead><tr><th>ゲーム</th><th>実行基盤</th><th>AIゲート</th><th>待機ルーム</th><th>対戦中</th></tr></thead><tbody id="opsAiGamesBody"><tr><td colspan="5">状態を取得しています…</td></tr></tbody></table></div>
+  </section>
+  <section class="panel ops-analytics-panel">
+   <div class="toolbar"><div><strong>AI参加ルーム監視</strong><div class="sns-muted">AIプレイヤーIDで集計した現在のルーム数。ユーザー個人情報は表示しません。</div></div></div>
+   <div class="ops-tablewrap"><table class="ops-table" style="min-width:520px"><thead><tr><th>ゲーム</th><th>状態</th><th>ルーム数</th></tr></thead><tbody id="opsAiRoomsBody"><tr><td colspan="3">状態を取得しています…</td></tr></tbody></table></div>
+  </section>
+  <section class="panel">
+   <div class="toolbar"><div><strong>接続・運用メモ</strong><div class="sns-muted">未実装の機能や、管理画面から変更できない安全スイッチを明示します。</div></div></div>
+   <div class="list" id="opsAiNotes">
+    <article class="ops-flag-item"><div class="ops-flag-copy"><strong>Aivenへの戦績保存</strong><div class="sns-muted">PostgreSQL接続・試合結果保存はまだ接続されていません。</div></div><span class="ops-status banned">未接続</span></article>
+    <article class="ops-flag-item"><div class="ops-flag-copy"><strong>自動AIマッチング</strong><div class="sns-muted">現在はホストがルームにAIを追加する方式です。</div></div><span class="ops-status banned">未実装</span></article>
+    <article class="ops-flag-item"><div class="ops-flag-copy"><strong>本番有効化</strong><div class="sns-muted">Worker環境のマスターゲートを別途確認し、デプロイで有効化します。この画面から環境変数や秘密情報は変更しません。</div></div><span class="ops-status">デプロイ管理</span></article>
+   </div>
+   <div class="ops-meta" id="opsAiStatus">最新状態を取得すると、ここに確認結果が表示されます。</div>
+  </section>
+ </div>
+  <div id="opsSecretView" hidden>
   <section class="panel">
    <div class="toolbar"><div><strong>SECRET ACCESS CODES</strong><div class="sns-muted">複数の数字コードを発行できます。どのコードでも同じ秘密ターミナルが開きます。コード自体は一覧に表示せず、ハッシュで安全に管理します。</div></div><button class="btn" id="opsSecretRefresh">更新</button></div>
    <form id="opsSecretCodeForm" class="ops-form">
@@ -2234,10 +2264,10 @@ async function deactivateOpsStoreItem(itemId,button){
 
 function setOpsView(view){
  opsView=view;
- const shellNames={overview:"overview",users:"accounts.users",audit:"moderation.audit",reports:"moderation.reports","suspension-appeals":"accounts.suspension_appeals","ip-bans":"moderation.ip_bans",announcements:"content.announcements","game-banners":"content.kurogames_home_banners",messages:"content.broadcast",flags:"config.feature_flags",secret:"kurogames.secret",coins:"economy.kuro_coin",levels:"kurogames.levels",store:"kurogames.store",analytics:"analytics.usage",realtime:"system.realtime",logs:"system.logs"}
+ const shellNames={overview:"overview",users:"accounts.users",audit:"moderation.audit",reports:"moderation.reports","suspension-appeals":"accounts.suspension_appeals","ip-bans":"moderation.ip_bans",announcements:"content.announcements","game-banners":"content.kurogames_home_banners",messages:"content.broadcast",ai:"kurogames.ai_brain",flags:"config.feature_flags",secret:"kurogames.secret",coins:"economy.kuro_coin",levels:"kurogames.levels",store:"kurogames.store",analytics:"analytics.usage",realtime:"system.realtime",logs:"system.logs"}
  const shellName=$("#opsShellName");if(shellName)shellName.textContent=shellNames[view]||view;
  const shellClock=$("#opsShellClock");if(shellClock)shellClock.textContent="LOCAL "+new Date().toLocaleTimeString("ja-JP");
- ["overview","users","audit","reports","suspension-appeals","ip-bans","announcements","game-banners","messages","flags","secret","coins","levels","store","analytics","realtime","logs"].forEach(name=>{
+ ["overview","users","audit","reports","suspension-appeals","ip-bans","announcements","game-banners","messages","ai","flags","secret","coins","levels","store","analytics","realtime","logs"].forEach(name=>{
   const target=$("#ops"+name.charAt(0).toUpperCase()+name.slice(1)+"View");
   if(target)target.hidden=name!==view;
   const button=$("#opsTabs [data-ops-tab='"+name+"']");
@@ -2252,6 +2282,7 @@ function setOpsView(view){
  if(view==="announcements")loadOpsAnnouncements();
  if(view==="game-banners")loadOpsGameBanners();
  if(view==="messages")loadOpsMessages();
+ if(view==="ai")loadOpsAi();
  if(view==="flags")loadOpsFlags();
  if(view==="secret")loadOpsSecretManager();
  if(view==="coins")loadOpsCoins();
@@ -2640,6 +2671,41 @@ async function unpublishOpsMessage(id,button){
  try{await opsInvoke({action:"unpublish_admin_message",id});await loadOpsMessages();await loadOpsAudit();}
  catch(e){button.disabled=false;alert("配信停止に失敗しました："+e.message);}
 }
+async function loadOpsAi(){
+ const updated=$("#opsAiUpdated"),status=$("#opsAiStatus");
+ updated.textContent="取得中…";status.textContent="管理者APIからAIの実行状態を取得しています。";
+ ["opsAiD1Gate","opsAiUnonGate","opsAiActiveRooms","opsAiAivenStatus"].forEach(id=>{const el=$("#"+id);if(el)el.textContent="…";});
+ $("#opsAiGamesBody").innerHTML='<tr><td colspan="5">状態を取得しています…</td></tr>';
+ $("#opsAiRoomsBody").innerHTML='<tr><td colspan="3">状態を取得しています…</td></tr>';
+ try{
+  const data=await opsInvoke({action:"get_kuro_ai_admin_status"});
+  const gates=data.gates||{},d1=gates.d1||{},unon=gates.unon||{},aiven=data.aiven||{};
+  $("#opsAiD1Gate").textContent=d1.enabled===true?"有効":"停止中";
+  $("#opsAiD1Note").textContent=d1.reachable===false?"Worker / D1に接続できません":(d1.enabled===true?"サーバー側のマスターゲートがON":"サーバー側のマスターゲートがOFF");
+  $("#opsAiUnonGate").textContent=unon.reachable===false?"確認不可":(unon.enabled===true?"有効":"停止中");
+  $("#opsAiUnonNote").textContent=unon.reachable===false?"UNON Workerの状態を取得できません":(unon.enabled===true?"Durable Objects WorkerのマスターゲートがON":"Durable Objects WorkerのマスターゲートがOFF");
+  const games=Array.isArray(data.games)?data.games:[];
+  const activeRooms=games.reduce((sum,g)=>sum+Number(g.activeRooms?.total||0),0);
+  $("#opsAiActiveRooms").textContent=activeRooms.toLocaleString("ja-JP");
+  $("#opsAiAivenStatus").textContent=aiven.persistenceConnected===true?"接続済み":"未接続";
+  $("#opsAiAivenNote").textContent=aiven.persistenceConnected===true?"試合結果保存が有効":"AIセッション・戦績の保存は未接続";
+  const gateLabel=enabled=>enabled===true?'<span class="ops-status">有効</span>':'<span class="ops-status banned">停止中</span>';
+  $("#opsAiGamesBody").innerHTML=games.length?games.map(g=>'<tr><td><strong>'+esc(g.name||g.gameId)+'</strong></td><td>'+esc(g.runtime||"—")+'</td><td>'+gateLabel(g.enabled)+'</td><td>'+Number(g.activeRooms?.waiting||0).toLocaleString("ja-JP")+'</td><td>'+Number(g.activeRooms?.playing||0).toLocaleString("ja-JP")+'</td></tr>').join(""):'<tr><td colspan="5">対応ゲーム情報がありません。</td></tr>';
+  const roomRows=Array.isArray(data.activeRooms)?data.activeRooms:[];
+  $("#opsAiRoomsBody").innerHTML=roomRows.length?roomRows.map(row=>'<tr><td>'+esc(row.gameName||row.gameId)+'</td><td>'+esc(row.statusLabel||row.status)+'</td><td>'+Number(row.roomCount||0).toLocaleString("ja-JP")+'</td></tr>').join(""):'<tr><td colspan="3">現在AI参加中のルームはありません。</td></tr>';
+  const totalWaiting=roomRows.filter(x=>x.status==="waiting").reduce((n,x)=>n+Number(x.roomCount||0),0);
+  const totalPlaying=roomRows.filter(x=>x.status==="playing").reduce((n,x)=>n+Number(x.roomCount||0),0);
+  status.textContent="待機 "+totalWaiting.toLocaleString("ja-JP")+" · 対戦中 "+totalPlaying.toLocaleString("ja-JP")+" · 試合結果保存: "+(data.results?.persisted===true?"有効":"未実装");
+  updated.textContent="最終確認 "+new Date(data.checkedAt||Date.now()).toLocaleTimeString("ja-JP");
+ }catch(e){
+  $("#opsAiD1Gate").textContent="取得失敗";$("#opsAiUnonGate").textContent="取得失敗";$("#opsAiActiveRooms").textContent="—";
+  $("#opsAiAivenStatus").textContent="未確認";
+  $("#opsAiGamesBody").innerHTML='<tr><td colspan="5" class="error">取得に失敗しました：'+esc(e.message)+'</td></tr>';
+  $("#opsAiRoomsBody").innerHTML='<tr><td colspan="3">管理者APIから取得できませんでした。</td></tr>';
+  status.textContent="AI運用状況を取得できませんでした。";
+  updated.textContent="通信エラー";
+ }
+}
 async function loadOpsFlags(){
  $("#opsFlagsList").innerHTML='<div class="empty">読み込み中…</div>';
  try{
@@ -3018,6 +3084,7 @@ function startAdminPolling(){
    else if(opsView==="announcements")loadOpsAnnouncements();
    else if(opsView==="messages")loadOpsMessages();
    else if(opsView==="flags")loadOpsFlags();
+   else if(opsView==="ai")loadOpsAi();
    else if(opsView==="realtime")loadOpsRealtime();
    else if(opsView==="logs")loadOpsLogs();
    else loadOpsAnalytics();
@@ -3131,6 +3198,7 @@ $("#labAnnList").addEventListener("click",e=>{const b=e.target.closest("[data-la
 $("#snsAnnList").addEventListener("click",e=>{const b=e.target.closest("[data-sns-ann-stop]");if(b)unpublishOpsMessage(b.dataset.snsAnnStop,b);});
 
 $("#opsFlagsRefresh").addEventListener("click",loadOpsFlags);
+$("#opsAiRefresh").addEventListener("click",loadOpsAi);
 $("#opsAnalyticsRefresh").addEventListener("click",loadOpsAnalytics);
 $("#opsOverviewRefresh").addEventListener("click",loadOpsOverview);
 $("#opsRealtimeRefresh").addEventListener("click",loadOpsRealtime);
