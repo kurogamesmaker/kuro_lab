@@ -197,7 +197,7 @@ test("AI release validates game IDs and caps total release size", async () => {
   assert.equal(excessive.status, 400);
 });
 
-test("AI release inserts bots into the existing D1 matchmaking queue and supports three Daifugo AI seats", async () => {
+test("AI release stores AI-only permission and supports four Daifugo AI seats", async () => {
   const statements = [];
   const makeStatement = query => ({
     query,
@@ -214,7 +214,7 @@ test("AI release inserts bots into the existing D1 matchmaking queue and support
   const result = await handleKuroAiAdminRelease(
     new Request("https://kurolab.cc.cd/api/kuro-d1/ai-admin-release", {
       method: "POST", headers: { Authorization: "Bearer test", "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "create", gameId: "2eb37847-1b7e-43e4-ad98-901d5b830ac4", count: 3, difficulty: "hard", testMode: true })
+      body: JSON.stringify({ action: "create", gameId: "2eb37847-1b7e-43e4-ad98-901d5b830ac4", count: 3, difficulty: "hard", testMode: true, allowAiOnly: true })
     }),
     { KURO_GAME_ONLINE_DB: database, KURO_AI_ENABLED: "true" },
     { checkAdmin: async () => response({ isAdmin: true, userId: "admin-test" }) }
@@ -225,6 +225,10 @@ test("AI release inserts bots into the existing D1 matchmaking queue and support
   assert.equal(data.maxAiPerRoom, 3);
   const queueWrites = statements.filter(item => String(item.query).includes("INSERT INTO kuro_d1_matchmaking_queue"));
   const botWrites = statements.filter(item => String(item.query).includes("INSERT INTO kuro_ai_release_bots"));
+  const optionWrite = statements.find(item => String(item.query).includes("INSERT INTO kuro_ai_release_job_options"));
+  assert.ok(optionWrite);
+  assert.equal(optionWrite.values[1], 1);
+  assert.equal(data.allowAiOnly, true);
   assert.equal(new Set(queueWrites).size, 3);
   assert.equal(new Set(botWrites).size, 3);
   assert.ok(queueWrites.every(item => String(item.query).includes("'official'")));
@@ -233,9 +237,54 @@ test("AI release inserts bots into the existing D1 matchmaking queue and support
 
 test("KURO Admin displays four-player Daifugo AI capacity and AI release controls", async () => {
   const html = await readFile(new URL("../admin/index.html", import.meta.url), "utf8");
-  assert.ok(html.includes("大富豪（最大3体/試合）"));
+  assert.ok(html.includes("大富豪（最大4体/試合）"));
+  assert.ok(html.includes('id="opsAiReleaseAllowAiOnly"'));
+  assert.ok(html.includes('id="opsAiMatches"'));
+  assert.ok(html.includes("loadOpsAiReleaseMatches"));
   assert.ok(html.includes('id="opsAiReleasePanel"'));
   assert.ok(html.includes('id="opsAiReleaseCount"'));
   assert.ok(html.includes('data-ai-game-max-per-room='));
   assert.ok(html.includes("/api/kuro-d1/ai-admin-release"));
+});
+
+test("AI live monitor returns public state only and never exposes private hands", async () => {
+  const sessionState = {
+    public: { phase: "playing", currentUserId: "00000000-0000-4000-8000-000000000001", players: [{ userId: "00000000-0000-4000-8000-000000000001", displayName: "AI A", cardCount: 13 }] },
+    hands: { "00000000-0000-4000-8000-000000000001": [{ id: 1, rank: 3 }] }
+  };
+  const database = {
+    prepare(query) {
+      return {
+        values: [],
+        bind(...values) { this.values = values; return this; },
+        all: async () => {
+          if (String(query).includes("SELECT DISTINCT r.id")) return { results: [{
+            id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            game_id: "4ccccb72-d5db-4098-a7d4-1c28a0755e7b",
+            status: "playing", player_count: 2, max_players: 4,
+            created_at: new Date(Date.now() - 60000).toISOString(), game_data: "{}"
+          }] };
+          if (String(query).includes("SELECT m.user_id,p.username,p.display_name")) return { results: [
+            { user_id: "00000000-0000-4000-8000-000000000001", username: "ai_one", display_name: "AI A" },
+            { user_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", username: "player", display_name: "Player" }
+          ] };
+          return { results: [] };
+        },
+        first: async () => ({ session_state: JSON.stringify(sessionState), version: 8, updated_at: new Date().toISOString() })
+      };
+    }
+  };
+  const result = await handleKuroAiAdminRelease(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/ai-admin-release?view=matches", {
+      method: "GET", headers: { Authorization: "Bearer test" }
+    }),
+    { KURO_GAME_ONLINE_DB: database },
+    { checkAdmin: async () => response({ isAdmin: true, userId: "admin-test" }) }
+  );
+  const data = await result.json();
+  assert.equal(result.status, 200);
+  assert.equal(data.matches.length, 1);
+  assert.equal(data.matches[0].aiCount, 1);
+  assert.equal(data.matches[0].publicState.phase, "playing");
+  assert.equal("hands" in data.matches[0].publicState, false);
 });
