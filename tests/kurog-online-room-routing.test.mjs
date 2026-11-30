@@ -134,3 +134,12 @@ test("Daifugo AI timeout reservation check is narrowly allowed through the authe
   assert.match(launcherSource, /preserveDaifugoReservation = action === "daifugo_matchmaking_cancel"\s*&&\s*requestBody\.preserveMatched === true\s*&&\s*requestGameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4"/);
   assert.match(launcherSource, /!d1RoomActions\.has\(action\)&&!preserveUnonReservation&&!preserveDaifugoReservation/);
 });
+
+
+test("Durable ticket relay uses the active game ID and a game-neutral diagnostic label", () => {
+  assert.match(sdkSource, /gameId: gameId,/);
+  assert.match(launcherSource, /if \(msg\.gameId !== kuroGameFrameGameId\)/);
+  assert.match(launcherSource, /body: JSON\.stringify\(\{ roomId: roomId, gameId: msg\.gameId \}\)/);
+  assert.match(launcherSource, /\\[KURO ticket relay\\] response/);
+  assert.doesNotMatch(launcherSource, /\\[UNON ticket relay\\]/);
+});
