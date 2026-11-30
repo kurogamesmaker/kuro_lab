@@ -781,19 +781,29 @@ function kuroGameAvatarDisplayUrl(value){
   const request=++gameCosmeticRequest;gameCosmeticUserId=userId;
   try{
    const client=window.kuroGameAuthClient;if(!client)throw new Error("KURO認証クライアントを読み込めませんでした。");
-   const [catalogResult,profileResult]=await Promise.all([
-    client.functions.invoke("kurogames-store",{body:{action:"catalog"}}),
+   const [cosmeticsResponse,profileResult]=await Promise.all([
+    fetch("/api/kuro-economy/public-cosmetics?userId="+encodeURIComponent(userId),{
+     method:"GET",credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json"}
+    }),
     client.from("profiles").select("avatar_url").eq("id",userId).maybeSingle()
    ]);
+   const cosmeticsData=await cosmeticsResponse.json().catch(()=>({}));
    if(request!==gameCosmeticRequest)return;
-   if(catalogResult.error)console.warn("KURO Store cosmetics could not be loaded for game header:",catalogResult.error);
+   if(!cosmeticsResponse.ok)throw new Error(cosmeticsData.error||("公開コスメ情報の取得に失敗しました（HTTP "+cosmeticsResponse.status+"）。"));
    if(profileResult.error)console.warn("KURO account avatar could not be loaded for game header:",profileResult.error);
-   if(catalogResult.data&&catalogResult.data.error)console.warn("KURO Store cosmetics response:",catalogResult.data.error);
-   renderGameCosmetics(Object.assign({},catalogResult.data||{equipped:[]},{profileAvatarUrl:profileResult.data&&profileResult.data.avatar_url||"",accountAvatarEnabled:true}));
+   const equipped=Object.entries(cosmeticsData.cosmetics||{}).map(([slot,item])=>({
+    slot,
+    item:{
+     item_key:item.itemKey||"",name:item.name||"",category:item.category||"",
+     icon:item.icon||"",image_url:item.imageUrl||"",rarity:item.rarity||"common"
+    }
+   }));
+   renderGameCosmetics({equipped,profileAvatarUrl:profileResult.data&&profileResult.data.avatar_url||"",accountAvatarEnabled:true});
   }catch(error){
    if(request===gameCosmeticRequest){
     gameCosmeticUserId=null;
-    console.warn("KURO Store equipped cosmetics could not be loaded in game header:",error);
+    renderGameCosmetics({equipped:[],accountAvatarEnabled:true});
+    console.warn("KURO account cosmetics could not be loaded in game header:",error);
    }
   }
  }
