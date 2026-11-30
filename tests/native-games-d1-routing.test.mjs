@@ -182,3 +182,30 @@ test("Clients cannot create or replace the server-owned AI registration", () => 
 });
 
 
+
+test("D1 Daifugo and Seven matchmaking allocate up to three AI seats inside four-player rooms", () => {
+  assert.match(worker, /gameSettings\.maxAiPerRoom/);
+  assert.match(worker, /const aiMaxPerRoom = aiQueueEnabled[\s\S]*Math\.min\(3/);
+  assert.match(worker, /ORDER BY is_ai ASC,created_at ASC,user_id ASC LIMIT 4/);
+  assert.match(worker, /gameId, roomCode, hostPlayerId, 4, playerIds\.length/);
+  assert.match(worker, /if \(playerIds\.length < 2 \|\| playerIds\.length > 4/);
+  assert.doesNotMatch(worker, /participant_type|ai_job_id|ai_test_mode|ai_difficulty/);
+});
+
+test("server-owned AI release descriptors survive client lobby updates", () => {
+  const room = {
+    kuroAiPlayers: [
+      { playerId: "00000000-0000-4000-8000-123456789abc", difficulty: "hard", testMode: true },
+      { playerId: "00000000-0000-4000-8000-123456789def", difficulty: "normal", testMode: true }
+    ],
+    kuroAiTestMode: true
+  };
+  const next = preserveKuroAiRoomMetadata(room, { phase: "started", rules: { revolution: true } });
+  assert.deepEqual(next.kuroAiPlayers, room.kuroAiPlayers);
+  assert.equal(next.kuroAiTestMode, true);
+  const forged = preserveKuroAiRoomMetadata({}, {
+    phase: "started",
+    kuroAiPlayers: [{ playerId: "attacker-controlled-id" }]
+  });
+  assert.equal(Object.hasOwn(forged, "kuroAiPlayers"), false);
+});
