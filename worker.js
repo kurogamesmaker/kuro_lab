@@ -23,7 +23,7 @@ const FORCE_SECURITY_GATE_VERSION = "20261128gate5";
 function applyKuroOnlineSdkVersion(html) {
   return String(html || "").replace(
     /(<script\b[^>]*\bsrc\s*=\s*["'])\/game-studio\/kurog-online\.js(?:\?[^"']*)?(["'][^>]*>)/gi,
-    "$1/game-studio/kurog-online.js?v=20261129-cloudflare-d1-save$2"
+    "$1/game-studio/kurog-online.js?v=20261130-kuro-ai-opponent$2"
   );
 }
 
