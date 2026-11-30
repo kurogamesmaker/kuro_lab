@@ -79,5 +79,40 @@ test("KURO Admin contains a dedicated AI management tab and refresh flow", async
   assert.match(html, /data-ops-tab="ai"/);
   assert.match(html, /id="opsAiView"/);
   assert.match(html, /api\\/kuro-d1\\/ai-admin-status/);
-  assert.match(html, /opsAiRefresh/);\n  assert.match(html, /Authorization:\\s*"Bearer "/);
+  assert.match(html, /opsAiRefresh/);
+  assert.match(html, /Authorization:\\s*"Bearer "/);
+});
+
+test("AI admin status handles preview D1 without room tables without reporting false zeroes", async () => {
+  const result = await handleKuroAiAdminStatus(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/ai-admin-status", { headers: { Authorization: "Bearer test" } }),
+    {
+      KURO_GAME_ONLINE_DB: { prepare: () => ({ bind: () => ({ all: async () => { throw new Error("no such table"); } }) }) },
+      KURO_AI_ENABLED: "false"
+    },
+    {
+      checkAdmin: async () => response({ isAdmin: true }),
+      fetch: async () => response({ ok: true, aiEnabled: false })
+    }
+  );
+  const data = await result.json();
+  assert.equal(result.status, 200);
+  assert.equal(data.activeRoomStats.available, false);
+  assert.equal(data.games[0].activeRooms.waiting, 0);
+});
+
+test("AI admin status permits only the configured Admin origins", async () => {
+  const allowed = await handleKuroAiAdminStatus(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/ai-admin-status", {
+      method: "OPTIONS", headers: { Origin: "https://admin.kurolab.cc.cd" }
+    }), {}
+  );
+  assert.equal(allowed.status, 204);
+  assert.equal(allowed.headers.get("Access-Control-Allow-Origin"), "https://admin.kurolab.cc.cd");
+  const rejected = await handleKuroAiAdminStatus(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/ai-admin-status", {
+      method: "OPTIONS", headers: { Origin: "https://attacker.example" }
+    }), {}
+  );
+  assert.equal(rejected.status, 403);
 });
