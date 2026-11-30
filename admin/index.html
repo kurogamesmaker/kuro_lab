@@ -538,7 +538,42 @@
 
 .ops-coin-ratio-inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.ops-coin-ratio-inputs label{display:grid;gap:6px;color:var(--muted);font-size:12px}.ops-coin-ratio-inputs input{width:100%;background:#0b1524;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:9px 11px}@media(max-width:600px){.ops-coin-ratio-inputs{grid-template-columns:1fr}}
 
-.ops-level-panel{margin:0 0 16px}.ops-level-settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:center}.ops-level-settings-grid>label:not(.ops-check){display:grid;gap:6px;color:var(--muted);font-size:12px}.ops-level-settings-grid input[type=number],.ops-level-game-row input[type=number],.ops-level-threshold-row input{width:100%;min-width:0;background:#0b1524;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:8px 10px}.ops-level-list{display:grid;gap:0;padding:0 14px}.ops-level-game-row{display:grid;grid-template-columns:minmax(150px,1fr) auto 120px auto;align-items:center;gap:12px;padding:12px 2px;border-bottom:1px solid var(--line)}.ops-level-game-copy{min-width:0;display:grid;gap:2px}.ops-level-game-copy strong{font-size:13px}.ops-level-game-copy small{font-size:10px;color:var(--muted);overflow-wrap:anywhere}.ops-level-game-row>label:not(.ops-check){display:grid;gap:4px;font-size:10px;color:var(--muted)}.ops-level-thresholds{display:grid;gap:8px;padding:14px}.ops-level-threshold-row{display:grid;grid-template-columns:120px minmax(120px,1fr) auto;gap:10px;align-items:end}.ops-level-threshold-row label{display:grid;gap:5px;color:var(--muted);font-size:11px}.ops-level-threshold-row:first-child [data-level-number]{opacity:.65}.ops-level-threshold-row:first-child [data-level-number]{pointer-events:none}.ops-level-threshold-row:first-child [data-level-threshold-remove]{opacity:.4;pointer-events:none}.ops-level-panel>.ops-form-actions{padding:0 16px 16px}.ops-level-settings-grid .ops-check{margin:0}.ops-level-game-row .btn{padding:7px 10px;font-size:11px}@media(max-width:720px){.ops-level-settings-grid{grid-template-columns:1fr}.ops-level-game-row{grid-template-columns:minmax(0,1fr) auto;gap:8px}.ops-level-game-row>label:not(.ops-check){grid-column:1}.ops-level-game-row>.btn{grid-column:2;grid-row:2}.ops-level-threshold-row{grid-template-columns:90px minmax(100px,1fr) auto}}.ops-level-threshold-row[data-level-coin-reward-row]{grid-template-columns:110px minmax(130px,1fr) auto auto}@media(max-width:720px){.ops-level-threshold-row[data-level-coin-reward-row]{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ops-level-threshold-row[data-level-coin-reward-row] .ops-check{grid-column:1}.ops-level-threshold-row[data-level-coin-reward-row] [data-level-coin-remove]{grid-column:2;justify-self:end}}</style>
+.ops-level-panel{margin:0 0 16px}.ops-level-settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:center}.ops-level-settings-grid>label:not(.ops-check){display:grid;gap:6px;color:var(--muted);font-size:12px}.ops-level-settings-grid input[type=number],.ops-level-game-row input[type=number],.ops-level-threshold-row input{width:100%;min-width:0;background:#0b1524;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:8px 10px}.ops-level-list{display:grid;gap:0;padding:0 14px}.ops-level-game-row{display:grid;grid-template-columns:minmax(150px,1fr) auto 120px auto;align-items:center;gap:12px;padding:12px 2px;border-bottom:1px solid var(--line)}.ops-level-game-copy{min-width:0;display:grid;gap:2px}.ops-level-game-copy strong{font-size:13px}.ops-level-game-copy small{font-size:10px;color:var(--muted);overflow-wrap:anywhere}.ops-level-game-row>label:not(.ops-check){display:grid;gap:4px;font-size:10px;color:var(--muted)}.ops-level-thresholds{display:grid;gap:8px;padding:14px}.ops-level-threshold-row{display:grid;grid-template-columns:120px minmax(120px,1fr) auto;gap:10px;align-items:end}.ops-level-threshold-row label{display:grid;gap:5px;color:var(--muted);font-size:11px}.ops-level-threshold-row:first-child [data-level-number]{opacity:.65}.ops-level-threshold-row:first-child [data-level-number]{pointer-events:none}.ops-level-threshold-row:first-child [data-level-threshold-remove]{opacity:.4;pointer-events:none}.ops-level-panel>.ops-form-actions{padding:0 16px 16px}.ops-level-settings-grid .ops-check{margin:0}.ops-level-game-row .btn{padding:7px 10px;font-size:11px}@media(max-width:720px){.ops-level-settings-grid{grid-template-columns:1fr}.ops-level-game-row{grid-template-columns:minmax(0,1fr) auto;gap:8px}.ops-level-game-row>label:not(.ops-check){grid-column:1}.ops-level-game-row>.btn{grid-column:2;grid-row:2}.ops-level-threshold-row{grid-template-columns:90px minmax(100px,1fr) auto}}.ops-level-threshold-row[data-level-coin-reward-row]{grid-template-columns:110px minmax(130px,1fr) auto auto}@media(max-width:720px){.ops-level-threshold-row[data-level-coin-reward-row]{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ops-level-threshold-row[data-level-coin-reward-row] .ops-check{grid-column:1}.ops-level-threshold-row[data-level-coin-reward-row] [data-level-coin-remove]{grid-column:2;justify-self:end}}
+.ops-user-management-callout{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 16px;padding:16px 18px;border:1px solid #344b66;border-radius:13px;background:linear-gradient(110deg,#14283b,#151d2c)}
+.ops-user-management-callout strong{display:block;font-size:14px}.ops-user-management-callout p{margin:4px 0 0;color:var(--muted);font-size:12px}
+.ops-user-detail-button{margin-top:8px;padding:5px 9px;font-size:11px}
+.ops-user-detail-overlay{position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;padding:22px}
+.ops-user-detail-backdrop{position:absolute;inset:0;width:100%;height:100%;border:0;background:rgba(2,7,15,.78);backdrop-filter:blur(8px)}
+.ops-user-detail-panel{position:relative;z-index:1;width:min(1050px,100%);max-height:calc(100vh - 44px);overflow:auto;padding:22px;border:1px solid #354763;border-radius:18px;background:linear-gradient(145deg,#152338,#0d1727);box-shadow:0 28px 100px #0009}
+.ops-user-detail-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.ops-user-detail-kicker{color:#8ecbff;font-size:10px;font-weight:850;letter-spacing:.16em}.ops-user-detail-head h2{margin:4px 0 2px;font-size:25px;line-height:1.3}
+.ops-user-detail-head p{margin:4px 0;color:var(--muted);font-size:12px;overflow-wrap:anywhere}.ops-user-detail-head small{color:#8398b4;font:10px ui-monospace,monospace;overflow-wrap:anywhere}
+.ops-user-detail-loading{padding:34px 12px;text-align:center;color:var(--muted)}
+.ops-user-detail-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}
+.ops-user-detail-metric{min-width:0;padding:13px 15px;border:1px solid var(--line);border-radius:12px;background:#0c1727}
+.ops-user-detail-metric small{display:block;color:var(--muted);font-size:10px}.ops-user-detail-metric strong{display:block;margin-top:4px;font-size:25px;line-height:1.25;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ops-user-detail-metric em{display:block;margin-top:4px;color:#94a8c2;font-size:10px;font-style:normal}
+.ops-user-detail-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+.ops-user-detail-card{min-width:0;margin:0 0 12px;padding:15px;border:1px solid var(--line);border-radius:13px;background:rgba(7,15,27,.42)}
+.ops-user-detail-section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}.ops-user-detail-section-head strong{font-size:14px}
+.ops-user-detail-section-head span{color:#8397b2;font-size:9px;font-weight:850;letter-spacing:.12em}.ops-user-detail-section-head p{margin:4px 0 0;color:var(--muted);font-size:11px}
+.ops-user-detail-info{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.ops-user-detail-info>div{min-width:0;padding:9px 10px;border-radius:9px;background:#0a1422}.ops-user-detail-info small{display:block;color:var(--muted);font-size:10px}
+.ops-user-detail-info strong{display:block;margin-top:3px;font-size:12px;overflow-wrap:anywhere}
+.ops-user-detail-adjust-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ops-user-adjust-form{display:grid;align-content:start;gap:10px;padding:14px;border:1px solid var(--line);border-radius:11px;background:#0a1422}
+.ops-user-adjust-form>div:first-child strong{display:block;font-size:13px}.ops-user-adjust-form>div:first-child small{display:block;margin-top:3px;color:var(--muted);font-size:10px}
+.ops-user-adjust-form label{display:grid;gap:5px;color:var(--muted);font-size:11px}
+.ops-user-adjust-form input{width:100%;min-width:0;padding:10px 11px;border:1px solid #35445c;border-radius:9px;background:#0c1727;color:var(--text);font:inherit}
+.ops-user-adjust-preview{padding:10px;border:1px solid #31445d;border-radius:9px;color:#dce9fa;background:#101e30;font-size:11px;line-height:1.7}
+.ops-user-adjust-status{min-height:17px;color:var(--muted);font-size:10px;overflow-wrap:anywhere}
+.ops-user-detail-ledger{overflow:auto}.ops-user-detail-ledger table{width:100%;border-collapse:collapse;font-size:11px}
+.ops-user-detail-ledger th,.ops-user-detail-ledger td{padding:8px 7px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.ops-user-detail-ledger th{color:var(--muted);font-size:10px;white-space:nowrap}.ops-user-detail-ledger td small{display:block;color:var(--muted);margin-top:2px}
+.ops-user-detail-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:12px;border-top:1px solid var(--line);color:var(--muted);font-size:10px}
+@media(max-width:760px){.ops-user-detail-overlay{padding:0}.ops-user-detail-panel{width:100%;height:100%;max-height:100vh;border-radius:0;padding:16px}.ops-user-detail-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.ops-user-detail-columns,.ops-user-detail-adjust-grid{grid-template-columns:1fr}.ops-user-management-callout{align-items:stretch;flex-direction:column}.ops-user-management-callout .btn{width:100%}.ops-user-detail-head h2{font-size:21px}}
+@media(max-width:430px){.ops-user-detail-info{grid-template-columns:1fr}.ops-user-detail-footer{align-items:flex-start;flex-direction:column}.ops-user-detail-footer .btn{width:100%}}
+</style>
 \n</head>
 <body>
 <section id="loginView" class="login">
@@ -606,11 +641,11 @@
    <button data-ops-tab="ai"><b>11</b><span>KURO AI Brain管理</span></button>
    <button data-ops-tab="flags"><b>12</b><span>システム設定・機能フラグ</span></button>
   </div>
-<div class="ops-nav-group"><small>09 / ECONOMY</small>
-   <button data-ops-tab="coins"><b>13</b><span>KURO COIN経済管理</span></button>
+<div class="ops-nav-group"><small>09 / REWARDS</small>
+   <button data-ops-tab="coins"><b>13</b><span>報酬・経済設定</span></button>
   </div>
-  <div class="ops-nav-group"><small>10 / LEVEL SYSTEM</small>
-   <button data-ops-tab="levels"><b>14</b><span>レベル・XP管理</span></button>
+  <div class="ops-nav-group"><small>10 / LEVEL SETTINGS</small>
+   <button data-ops-tab="levels"><b>14</b><span>レベル制度設定</span></button>
   </div>
   <div class="ops-nav-group"><small>11 / STORE</small>
    <button data-ops-tab="store"><b>15</b><span>KURO GAMES ストア管理</span></button>
@@ -648,7 +683,8 @@
     <div class="ops-coin-help">報酬対象はUNON・大富豪・七並べ・人狼ゲームのサーバー検証済みオンライン勝利のみです。CPU戦・ソロプレイ・タイピング・通常モード・敗北・途中退出には付与されません。</div>
     <div class="list ops-coin-game-list" id="opsCoinRewardsList"><div class="empty">報酬設定を読み込み中…</div></div>
    </section>
-  <section class="panel ops-coin-adjust-panel" style="margin:0 0 16px">
+  <div class="ops-user-management-callout"><div><strong>ユーザーごとのポイント管理は「ユーザー詳細」に統合しました</strong><p>ユーザー管理から対象者の詳細を開くと、ポイント・XP・レベル・履歴を同じ画面で確認・補正できます。</p></div><button class="btn" type="button" data-open-user-admin>ユーザー管理を開く</button></div>
+  <section class="panel ops-coin-adjust-panel" style="margin:0 0 16px" hidden>
    <div class="toolbar"><div><strong>ユーザー残高の管理者補正</strong><div class="sns-muted">ユーザーを検索して選択し、残高と履歴を確認してから補正できます。</div></div></div>
    <div class="ops-coin-adjust-body">
     <div class="ops-coin-search-box">
@@ -727,7 +763,8 @@
    <div class="ops-form-actions" style="padding:0 16px 16px"><button class="btn primary" type="button" id="opsLevelCoinRewardSave">到達報酬を保存</button><span id="opsLevelCoinRewardStatus" class="sns-muted" role="status"></span></div>
    <div class="sns-muted" style="padding:0 16px 16px">レベルを一度に複数上げた場合は途中の対象レベルも判定します。同じユーザー・同じレベルの報酬は1回限りです。</div>
   </section>
-  <section class="panel ops-level-panel">
+  <div class="ops-user-management-callout"><div><strong>ユーザーごとのXP管理は「ユーザー詳細」に統合しました</strong><p>対象ユーザーを開き、ポイント・XP・レベルと各履歴を同じ画面から管理できます。</p></div><button class="btn" type="button" data-open-user-admin>ユーザー管理を開く</button></div>
+  <section class="panel ops-level-panel" hidden>
    <div class="toolbar"><div><strong>プレイヤーのレベル</strong><div class="sns-muted">経験値上位50人を表示します。ユーザーを選ぶと手動補正フォームに反映します。</div></div><span id="opsLevelUserCount" class="sns-muted">—</span></div>
    <div class="ops-tablewrap" id="opsLevelUsersList"><div class="empty">読み込み中…</div></div>
    <form id="opsLevelAdjustForm" class="ops-form">
@@ -839,6 +876,39 @@
    <div class="ops-meta" id="opsUsersMeta">アカウント一覧を読み込みます。</div>
    <div class="ops-tablewrap" id="opsUsersList"><div class="empty">読み込み中…</div></div>
    <div class="ops-inline-actions" id="opsUsersPager"><button class="btn" id="opsUsersPrev" disabled>前へ</button><span class="ops-meta" id="opsUsersPageLabel">1ページ目</span><button class="btn" id="opsUsersNext" disabled>次へ</button></div>
+  </section>
+ </div>
+ <div id="opsUserDetailDialog" class="ops-user-detail-overlay" hidden>
+  <button class="ops-user-detail-backdrop" type="button" data-user-detail-close aria-label="詳細を閉じる"></button>
+  <section class="ops-user-detail-panel" role="dialog" aria-modal="true" aria-labelledby="opsUserDetailName">
+   <header class="ops-user-detail-head"><div><div class="ops-user-detail-kicker">ACCOUNT / ECONOMY PROFILE</div><h2 id="opsUserDetailName">ユーザー詳細</h2><p id="opsUserDetailMeta">アカウント情報を確認しています…</p><small id="opsUserDetailUuid"></small></div><button class="btn ops-user-detail-close" id="opsUserDetailClose" type="button">閉じる ×</button></header>
+   <div id="opsUserDetailLoading" class="ops-user-detail-loading" role="status">ポイント・XP・履歴を読み込んでいます…</div>
+   <div id="opsUserDetailContent" hidden>
+    <div class="ops-user-detail-metrics" id="opsUserDetailMetrics"></div>
+    <div class="ops-user-detail-columns">
+     <section class="ops-user-detail-card"><div class="ops-user-detail-section-head"><strong>アカウント情報</strong><span>PROFILE</span></div><div id="opsUserDetailProfile" class="ops-user-detail-info"></div></section>
+     <section class="ops-user-detail-card"><div class="ops-user-detail-section-head"><strong>活動・セキュリティ</strong><span>ACTIVITY</span></div><div id="opsUserDetailActivity" class="ops-user-detail-info"></div></section>
+    </div>
+    <section class="ops-user-detail-card"><div class="ops-user-detail-section-head"><div><strong>経済情報をまとめて管理</strong><p>ポイントとXPはCloudflare D1の現在値を表示します。補正操作は監査ログに記録されます。</p></div><span>ECONOMY</span></div>
+     <div class="ops-user-detail-adjust-grid">
+      <form id="opsUserPointForm" class="ops-user-adjust-form"><div><strong>KURO COIN / ポイント</strong><small>現在残高を確認し、増減量を指定します。</small></div>
+       <label>増減量（+ / -）<input id="opsUserPointDelta" type="number" min="-100000" max="100000" step="1" required placeholder="例：500 または -100"></label>
+       <label>補正理由<input id="opsUserPointReason" type="text" minlength="3" maxlength="200" required placeholder="問い合わせ対応・不具合修正など"></label>
+       <div class="ops-user-adjust-preview" id="opsUserPointPreview">現在残高を読み込んでいます。</div><button class="btn primary" type="submit" id="opsUserPointSubmit" disabled>ポイントを補正</button><div class="ops-user-adjust-status" id="opsUserPointStatus" role="status"></div>
+      </form>
+      <form id="opsUserXpForm" class="ops-user-adjust-form"><div><strong>レベル / XP</strong><small>XPを増減し、必要XP設定に合わせてレベルを再計算します。</small></div>
+       <label>XP増減量（+ / -）<input id="opsUserXpDelta" type="number" min="-1000000" max="1000000" step="1" required placeholder="例：500 または -100"></label>
+       <label>補正理由<input id="opsUserXpReason" type="text" minlength="1" maxlength="200" required placeholder="補正理由"></label>
+       <div class="ops-user-adjust-preview" id="opsUserXpPreview">現在XPを読み込んでいます。</div><button class="btn primary" type="submit" id="opsUserXpSubmit" disabled>XPを補正</button><div class="ops-user-adjust-status" id="opsUserXpStatus" role="status"></div>
+      </form>
+     </div>
+    </section>
+    <div class="ops-user-detail-columns">
+     <section class="ops-user-detail-card"><div class="ops-user-detail-section-head"><strong>ポイント取引履歴</strong><span>最新15件</span></div><div id="opsUserCoinLedger" class="ops-user-detail-ledger"></div></section>
+     <section class="ops-user-detail-card"><div class="ops-user-detail-section-head"><strong>XP獲得・補正履歴</strong><span>最新15件</span></div><div id="opsUserXpLedger" class="ops-user-detail-ledger"></div></section>
+    </div>
+   </div>
+   <div class="ops-user-detail-footer"><span id="opsUserDetailStatus" role="status">管理操作は理由とともに監査ログへ記録されます。</span><button class="btn" type="button" data-user-detail-close>閉じる</button></div>
   </section>
  </div>
  <div id="opsSuspension-appealsView" hidden>
@@ -1231,6 +1301,7 @@ function syncProductSelector(){if(productSelect)productSelect.value=activeProduc
 
 let rows=[],filter="all",channel=null,seen=new Set(),firstLoad=true;
 let opsUsers=[],opsAuditLogs=[],opsAnnouncements=[],opsMessages=[],opsFlags=[],opsView='overview',editingAnnouncementId=null,opsUsersPage=1,opsUsersTotal=null,opsCanManageAdmins=false;
+let opsUserDetailId=null,opsUserDetailData=null;
 let opsLogEntries=[],opsLogPaused=false,opsLogFilter="all",opsLogSeenKeys=new Set();
 let snsProfiles=[],snsPosts=[],snsReplies=[],snsChatMessages=[],snsTab="posts",snsUserFilterId=null,refreshTimer=null;
 let snsRealtimeChannel=null,snsReloadTimer=null,analyticsRefreshTimer=null,snsLikesTotal=0,snsFollowsTotal=0;
@@ -1573,6 +1644,66 @@ async function deleteSnsItem(type,id,button){
 function opsIsBanned(user){return !!user.banned_until&&new Date(user.banned_until).getTime()>Date.now();}
 function opsIsTemporarilySuspended(user){return !!user.temporary_suspension&&new Date(user.temporary_suspension.starts_at).getTime()<=Date.now()&&new Date(user.temporary_suspension.ends_at).getTime()>Date.now()&&!user.temporary_suspension.revoked_at;}
 function opsHasScheduledSuspension(user){return !!user.temporary_suspension&&new Date(user.temporary_suspension.starts_at).getTime()>Date.now()&&new Date(user.temporary_suspension.ends_at).getTime()>Date.now()&&!user.temporary_suspension.revoked_at;}
+function opsUserAccountState(user){
+ const banned=opsIsBanned(user),suspended=opsIsTemporarilySuspended(user),scheduled=opsHasScheduledSuspension(user);
+ return banned?"アカウント停止中":suspended?"一時停止中":scheduled?"一時停止予定":"利用可能";
+}
+function openOpsUserDetail(userId){
+ const user=opsUsers.find(row=>row.id===userId);if(!user)return;
+ opsUserDetailId=userId;opsUserDetailData=null;$("#opsUserDetailDialog").hidden=false;document.body.style.overflow="hidden";
+ $("#opsUserDetailName").textContent=user.display_name||user.username||user.email||"名称未設定";
+ $("#opsUserDetailMeta").textContent=[user.username?"@"+user.username:"",user.email||"メール未登録"].filter(Boolean).join(" · ");
+ $("#opsUserDetailUuid").textContent="ユーザーID："+user.id;
+ $("#opsUserDetailLoading").hidden=false;$("#opsUserDetailLoading").textContent="ポイント・XP・履歴を読み込んでいます…";$("#opsUserDetailContent").hidden=true;
+ $("#opsUserDetailStatus").textContent="管理操作は理由とともに監査ログへ記録されます。";
+ ["opsUserPointDelta","opsUserPointReason","opsUserXpDelta","opsUserXpReason"].forEach(id=>$("#"+id).value="");
+ ["opsUserPointStatus","opsUserXpStatus"].forEach(id=>$("#"+id).textContent="");
+ loadOpsUserDetail(userId);
+}
+function closeOpsUserDetail(){$("#opsUserDetailDialog").hidden=true;document.body.style.overflow="";opsUserDetailId=null;opsUserDetailData=null;}
+async function loadOpsUserDetail(userId){
+ try{
+  const data=await opsInvoke({action:"get_user_economy_detail",userId});if(opsUserDetailId!==userId)return;
+  if(!data?.user?.id||data.user.id!==userId)throw new Error("取得したユーザー情報が一致しません。");
+  opsUserDetailData=data;$("#opsUserDetailLoading").hidden=true;$("#opsUserDetailContent").hidden=false;renderOpsUserDetail();
+ }catch(error){if(opsUserDetailId!==userId)return;$("#opsUserDetailLoading").hidden=false;$("#opsUserDetailLoading").textContent="ユーザー情報を取得できませんでした："+(error?.message||"通信エラー");$("#opsUserDetailStatus").textContent="取得エラー：管理者APIの接続状態を確認してください。";}
+}
+function renderOpsUserDetail(){
+ const data=opsUserDetailData;if(!data)return;const user=data.user||{},listed=opsUsers.find(row=>row.id===opsUserDetailId)||{},coin=data.coin||{},level=data.level||{};
+ const balance=Number(coin.balance||0),totalXp=Number(level.total_xp||0),currentLevel=Math.max(1,Number(level.current_level||1)),name=user.display_name||user.username||listed.display_name||listed.username||user.email||"名称未設定";
+ $("#opsUserDetailName").textContent=name;$("#opsUserDetailMeta").textContent=[user.username?"@"+user.username:"",user.kuro_id?"KURO ID："+user.kuro_id:"",user.email||listed.email||""].filter(Boolean).join(" · ");$("#opsUserDetailUuid").textContent="ユーザーID："+opsUserDetailId;
+ const state=opsUserAccountState(listed),metrics=[["LEVEL","Lv."+levelFormat(currentLevel),level.next_level?("次のLv."+levelFormat(level.next_level)+"まで "+levelFormat(level.xp_to_next_level)+" XP"):"最高設定レベル"],["TOTAL XP",levelFormat(totalXp)+" XP",level.updated_at?"更新 "+date(level.updated_at):"XP記録なし"],["KURO COIN",coinFormat(balance)+" P",coin.updated_at?"更新 "+date(coin.updated_at):"ポイント取引なし"],["ACCOUNT",state,listed.last_activity_at?"最終活動 "+date(listed.last_activity_at):"活動記録なし"]];
+ $("#opsUserDetailMetrics").innerHTML=metrics.map(([label,value,note])=>'<div class="ops-user-detail-metric"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong><em>'+esc(note)+'</em></div>').join("");
+ const registered=user.created_at||listed.created_at;
+ $("#opsUserDetailProfile").innerHTML=[["表示名",name],["ユーザー名",user.username?"@"+user.username:"未設定"],["メール",user.email||listed.email||"未登録"],["KURO ID",user.kuro_id||"未設定"],["登録日時",registered?date(registered):"—"],["UUID",opsUserDetailId]].map(([label,value])=>'<div><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>').join("");
+ $("#opsUserDetailActivity").innerHTML=[["アカウント状態",state],["最終ログイン",user.last_sign_in_at?date(user.last_sign_in_at):(listed.last_sign_in_at?date(listed.last_sign_in_at):"記録なし")],["最終活動元",({sns:"KURO SNS",games:"KURO GAMES",portal:"KURO Lab",auth:"ログイン"})[listed.last_activity_source]||"—"],["ボード / ウィジェット",Number(listed.board_count||0)+" / "+Number(listed.widget_count||0)],["活動日時",listed.last_activity_at?date(listed.last_activity_at):"記録なし"]].map(([label,value])=>'<div><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>').join("");
+ const coinRows=Array.isArray(coin.ledger)?coin.ledger:[];
+ $("#opsUserCoinLedger").innerHTML=coinRows.length?'<table><thead><tr><th>日時</th><th>内容</th><th>増減</th><th>残高</th></tr></thead><tbody>'+coinRows.map(row=>{const amount=Number(row.amount)||0;return '<tr><td>'+esc(row.created_at?date(row.created_at):"—")+'</td><td>'+esc(row.description||row.transaction_type||"取引")+'</td><td style="font-weight:800;color:'+(amount>=0?"#46c69a":"#ef7777")+'">'+(amount>0?"+":"")+coinFormat(amount)+' P</td><td>'+coinFormat(row.balance_after)+' P</td></tr>';}).join("")+'</tbody></table>':'<div class="empty">ポイント取引はまだありません。</div>';
+ const xpRows=Array.isArray(data.xp_ledger)?data.xp_ledger:[];
+ $("#opsUserXpLedger").innerHTML=xpRows.length?'<table><thead><tr><th>日時</th><th>内容</th><th>増減</th><th>累計XP</th></tr></thead><tbody>'+xpRows.map(row=>{const amount=Number(row.xp_amount)||0,detail=[row.game_title,row.source_mode].filter(Boolean).join(" · ");return '<tr><td>'+esc(row.created_at?date(row.created_at):"—")+'</td><td>'+esc(row.reason||detail||"XP")+(detail?'<small>'+esc(detail)+'</small>':"")+'</td><td style="font-weight:800;color:'+(amount>=0?"#46c69a":"#ef7777")+'">'+(amount>0?"+":"")+levelFormat(amount)+' XP</td><td>'+levelFormat(row.total_xp_after)+' XP</td></tr>';}).join("")+'</tbody></table>':'<div class="empty">XP履歴はまだありません。</div>';
+ updateOpsUserAdjustmentPreview("point");updateOpsUserAdjustmentPreview("xp");
+}
+function updateOpsUserAdjustmentPreview(kind){
+ const data=opsUserDetailData;if(!data)return;const coin=kind==="point",input=$("#"+(coin?"opsUserPointDelta":"opsUserXpDelta")),reason=$("#"+(coin?"opsUserPointReason":"opsUserXpReason")),submit=$("#"+(coin?"opsUserPointSubmit":"opsUserXpSubmit")),preview=$("#"+(coin?"opsUserPointPreview":"opsUserXpPreview"));
+ const current=coin?Number(data.coin?.balance||0):Number(data.level?.total_xp||0),amount=Number(input.value),limit=coin?100000:1000000,reasonValid=coin?reason.value.trim().length>=3:reason.value.trim().length>=1,valid=Number.isSafeInteger(amount)&&amount!==0&&Math.abs(amount)<=limit&&current+amount>=0&&reasonValid;
+ submit.disabled=!valid;
+ if(!input.value||!Number.isSafeInteger(amount)||amount===0){preview.textContent="現在："+(coin?coinFormat(current)+" P":levelFormat(current)+" XP")+" · 増減量を入力してください。";return;}
+ if(Math.abs(amount)>limit||current+amount<0){preview.textContent="この増減量は適用できません。範囲と変更後の値を確認してください。";return;}
+ const after=current+amount;if(coin){preview.textContent="現在 "+coinFormat(current)+" P　→　変更後 "+coinFormat(after)+" P（"+(amount>0?"+":"")+coinFormat(amount)+" P）";return;}
+ const thresholds=Array.isArray(data.thresholds)?data.thresholds:[];let nextLevel=1;for(const item of thresholds){if(Number(item.required_xp)<=after)nextLevel=Math.max(nextLevel,Number(item.level));}
+ preview.textContent="現在 Lv."+levelFormat(data.level?.current_level||1)+" / "+levelFormat(current)+" XP　→　変更後 Lv."+levelFormat(nextLevel)+" / "+levelFormat(after)+" XP";
+}
+async function submitOpsUserAdjustment(kind,event){
+ event.preventDefault();const coin=kind==="point",userId=opsUserDetailId;if(!userId||!opsUserDetailData)return;
+ const amount=Number($("#"+(coin?"opsUserPointDelta":"opsUserXpDelta")).value),reason=$("#"+(coin?"opsUserPointReason":"opsUserXpReason")).value.trim(),current=coin?Number(opsUserDetailData.coin?.balance||0):Number(opsUserDetailData.level?.total_xp||0),limit=coin?100000:1000000;
+ if(!Number.isSafeInteger(amount)||amount===0||Math.abs(amount)>limit||current+amount<0||!reason||(coin&&reason.length<3)||reason.length>200){$("#"+(coin?"opsUserPointStatus":"opsUserXpStatus")).textContent="増減量・補正理由・変更後の値を確認してください。";return;}
+ if(!window.confirm((coin?"ポイント":"XP")+"を "+(amount>0?"+":"")+amount+" "+(coin?"P":"XP")+" 補正します。理由："+reason+"。続行しますか？"))return;
+ const button=$("#"+(coin?"opsUserPointSubmit":"opsUserXpSubmit")),status=$("#"+(coin?"opsUserPointStatus":"opsUserXpStatus"));button.disabled=true;status.textContent="保存中…";
+ try{await opsInvoke({action:coin?"adjust_coin_balance":"adjust_level_xp",userId,amount,reason});$("#"+(coin?"opsUserPointDelta":"opsUserXpDelta")).value="";$("#"+(coin?"opsUserPointReason":"opsUserXpReason")).value="";status.textContent="補正を保存しました。最新値を取得しています…";await loadOpsUserDetail(userId);await loadOpsUsers(opsUsersPage);status.textContent="補正を保存しました。管理操作は監査ログに記録されています。";}
+ catch(error){status.textContent="補正に失敗しました："+(error?.message||"通信エラー");console.error("KURO Admin user economy adjustment failed:",{kind,error});}
+ finally{button.disabled=false;updateOpsUserAdjustmentPreview(kind);}
+}
+
 function renderOpsUsers(){
  const query=($("#opsUsersSearch").value||"").trim().toLowerCase();
  const status=$("#opsStatusFilter").value,created=$("#opsCreatedFilter").value;
@@ -1617,7 +1748,7 @@ function renderOpsUsers(){
   const resetAction=hasRealEmail
     ?'<button class="btn" data-ops-action="reset" data-user-id="'+esc(u.id)+'">再設定メール</button>'
     :'<button class="btn" type="button" disabled title="メール未登録のため送信できません">再設定不可</button>';
-  return '<tr><td><strong>'+esc(u.display_name||u.username||"名称未設定")+'</strong><small>'+esc(u.email||"メール未登録")+'</small><small>'+esc(u.id)+'</small></td>'+
+  return '<tr><td><strong>'+esc(u.display_name||u.username||"名称未設定")+'</strong><small>'+esc(u.email||"メール未登録")+'</small><small>'+esc(u.id)+'</small><button class="btn ops-user-detail-button" type="button" data-user-detail="'+esc(u.id)+'">詳細・経済管理</button></td>'+
    '<td>'+esc(u.created_at?date(u.created_at):"—")+'</td>'+
    '<td>'+esc(activityAt?date(activityAt):"記録なし")+(activitySourceLabel?'<small>'+esc(activitySourceLabel)+'</small>':"")+'</td>'+
    '<td>'+Number(u.board_count||0)+'</td><td>'+Number(u.widget_count||0)+'</td>'+
@@ -3212,6 +3343,15 @@ $("#notifyButton").addEventListener("click",async()=>{if(!("Notification" in win
 $("#filters").addEventListener("click",e=>{const b=e.target.closest("button[data-filter]");if(!b)return;filter=b.dataset.filter;$("#filters").querySelectorAll("button").forEach(x=>x.classList.toggle("active",x===b));render();});
 $("#search").addEventListener("input",render);
 $("#productSelect").addEventListener("change",switchProduct);
+$("#opsUserDetailClose").addEventListener("click",closeOpsUserDetail);
+$("#opsUserDetailDialog").addEventListener("click",e=>{if(e.target.closest("[data-user-detail-close]"))closeOpsUserDetail();});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#opsUserDetailDialog").hidden)closeOpsUserDetail();});
+$("#opsUserPointForm").addEventListener("submit",e=>submitOpsUserAdjustment("point",e));
+$("#opsUserXpForm").addEventListener("submit",e=>submitOpsUserAdjustment("xp",e));
+["opsUserPointDelta","opsUserPointReason"].forEach(id=>$("#"+id).addEventListener("input",()=>updateOpsUserAdjustmentPreview("point")));
+["opsUserXpDelta","opsUserXpReason"].forEach(id=>$("#"+id).addEventListener("input",()=>updateOpsUserAdjustmentPreview("xp")));
+$("#opsCoinsView").addEventListener("click",e=>{if(e.target.closest("[data-open-user-admin]"))setOpsView("users");});
+$("#opsLevelsView").addEventListener("click",e=>{if(e.target.closest("[data-open-user-admin]"))setOpsView("users");});
 $("#opsUsersRefresh").addEventListener("click",()=>loadOpsUsers(opsUsersPage));
 $("#opsUsersPrev").addEventListener("click",()=>loadOpsUsers(Math.max(1,opsUsersPage-1)));
 $("#opsUsersNext").addEventListener("click",()=>loadOpsUsers(opsUsersPage+1));
@@ -3220,7 +3360,7 @@ $("#opsSuspensionAppealsRefresh").addEventListener("click",loadSuspensionAppeals
 $("#opsSuspensionAppealsStatus").addEventListener("change",loadSuspensionAppeals);
 $("#opsSuspensionAppealsList").addEventListener("click",e=>{const send=e.target.closest("[data-suspension-send]"),save=e.target.closest("[data-suspension-status-save]");if(send)sendSuspensionAppealReply(send.dataset.suspensionSend,send);if(save)saveSuspensionAppealStatus(save.dataset.suspensionStatusSave,save);});
 ["opsStatusFilter","opsCreatedFilter","opsActivityFilter","opsBoardsFilter"].forEach(id=>$("#"+id).addEventListener("change",renderOpsUsers));
-$("#opsUsersList").addEventListener("click",e=>{const b=e.target.closest("button[data-ops-action]");if(b)runOpsUserAction(b);});
+$("#opsUsersList").addEventListener("click",e=>{const detail=e.target.closest("button[data-user-detail]");if(detail){openOpsUserDetail(detail.dataset.userDetail);return;}const b=e.target.closest("button[data-ops-action]");if(b)runOpsUserAction(b);});
 $("#opsTabs").addEventListener("click",e=>{const b=e.target.closest("button[data-ops-tab]");if(b)setOpsView(b.dataset.opsTab);});
 $("#opsIpBansRefresh").addEventListener("click",loadOpsIpBans);
 $("#opsIpBanForm").addEventListener("submit",createOpsIpBan);
