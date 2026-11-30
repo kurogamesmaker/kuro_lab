@@ -80,3 +80,23 @@ test("Daifugo AI system identity is excluded from Auth-linked result persistence
   assert.equal(isPersistableDaifugoResultUserId(DAIFUGO_AI_PLAYER_ID), false);
   assert.equal(isPersistableDaifugoResultUserId("12ac892d-1392-40cf-9fd2-6b2580501e26"), true);
 });
+
+
+test("UNON automatic AI join waits until the game client has initialized its lobby", async () => {
+  const sdk = await read("../game-studio/kurog-online.js");
+  const unon = await read("../game-source/published/kuro-game-mwr4r29p--faa155cb-2143-4361-9a96-dc759d334e46/extra.js");
+  const fallbackStart = sdk.indexOf("async function tryKuroAiAutomaticMatch");
+  const deferredJoin = sdk.indexOf('if (kind === "unon") {', fallbackStart);
+  const genericJoin = sdk.indexOf("await room.addAiOpponent({ difficulty: KURO_AI_AUTO_MATCH_DIFFICULTY })", fallbackStart);
+  assert.ok(fallbackStart >= 0 && deferredJoin > fallbackStart);
+  assert.ok(genericJoin > deferredJoin);
+  assert.match(sdk, /autoAiPending: true/);
+  assert.match(unon, /await setRoom\(conn,uiMembers\(conn\.getPlayers\(\)\),"match"\);\s*if\(res\.autoAiPending===true\)/);
+  assert.match(unon, /await conn\.addAiOpponent\(\{difficulty:"normal"\}\)/);
+});
+
+test("opaque sandbox origins use the authenticated parent ticket relay first", async () => {
+  const sdk = await read("../game-studio/kurog-online.js");
+  assert.match(sdk, /window\.location\.origin === "null" && window\.parent !== window/);
+  assert.match(sdk, /const bridged = await requestParentDurableTicket\(roomData\)/);
+});
