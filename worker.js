@@ -24,7 +24,7 @@ const FORCE_SECURITY_GATE_VERSION = "20261128gate5";
 function applyKuroOnlineSdkVersion(html) {
   return String(html || "").replace(
     /(<script\b[^>]*\bsrc\s*=\s*["'])\/game-studio\/kurog-online\.js(?:\?[^"']*)?(["'][^>]*>)/gi,
-    "$1/game-studio/kurog-online.js?v=20261130-kuro-ai-opponent$2"
+    "$1/game-studio/kurog-online.js?v=20261130-kuro-ai-auto-match$2"
   );
 }
 
@@ -1518,6 +1518,19 @@ async function handleKuroD1OnlineRoom(request, env) {
         const result = await addKuroD1AiOpponent(
           onlineDb, gameId, roomId, userId, body.difficulty
         );
+        if (result?.ok === true) {
+          const room = await onlineDb.prepare(
+            "SELECT id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data " +
+            "FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+          ).bind(roomId, gameId).first();
+          const members = await getKuroD1OnlineRoomMembers(onlineDb, roomId, true);
+          return json({
+            ...result,
+            room: room ? { ...room, game_data: parseKuroD1OnlineJson(room.game_data, null) } : null,
+            members,
+            source: "cloudflare-d1"
+          }, result.status || 200);
+        }
         return json(result, result.status || 200);
       } catch (error) {
         console.error("KURO AI D1 opponent join failed", error?.message || error);
@@ -1739,6 +1752,12 @@ async function handleKuroD1OnlineRoom(request, env) {
         const queueRoomId = String(current.room_id || "");
         if (!validQueueRoomId(queueRoomId)) {
           return json({ ok: true, cancelled: false, status: "matched", roomId: queueRoomId, playerIds: [], source: "cloudflare-d1" });
+        }
+        if (body.preserveMatched === true) {
+          return json({
+            ok: true, cancelled: false, status: "matched", roomId: queueRoomId,
+            playerIds: await getQueuePlayers(queueRoomId), source: "cloudflare-d1"
+          });
         }
         const room = await queue.prepare(
           "SELECT status FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
@@ -2011,6 +2030,12 @@ async function handleKuroD1OnlineRoom(request, env) {
         const queueRoomId = String(current.room_id || "");
         const actualRule = String(current.match_rule || ruleMode);
         const playerIds = validQueueRoomId(queueRoomId) ? await getQueuePlayersForRule(queueRoomId, actualRule) : [];
+        if (body.preserveMatched === true && validQueueRoomId(queueRoomId)) {
+          return json({
+            ok: true, cancelled: false, status: "matched", roomId: queueRoomId,
+            ruleMode: actualRule, playerIds, source: "cloudflare-d1"
+          });
+        }
         if (kind === "sevens") {
           const room = await queue.prepare(
             "SELECT status FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
