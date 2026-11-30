@@ -155,7 +155,7 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
   catch (error) { return respond({ error: "AI運用設定を読み込めません。", detail: String(error?.message || error).slice(0, 120) }, 503); }
   const gameSettings = getKuroAiGameSettings(settings, gameId);
   if (gameSettings.enabled !== true) return respond({ error: "AI全体または対象ゲームの稼働がOFFです。" }, 409);
-  const seats = gameId === SEVENS_GAME_ID ? 3 : 1;
+  const seats = [SEVENS_GAME_ID, DAIFUGO_GAME_ID].includes(gameId) ? 3 : 1;
   if (gameSettings.maxAiPerRoom < 1) return respond({ error: "このゲームの1試合AI上限が0です。" }, 409);
 
   const jobId = crypto.randomUUID();
