@@ -1256,12 +1256,17 @@ async function checkAdmin(user){
 }
 async function load(){
  $("#requestList").innerHTML='<div class="empty">読み込み中…</div>';
- const {data,error}=await db.from("portal_requests").select("id,message,status,created_at,user_id,admin_reply,replied_at").order("created_at",{ascending:false}).limit(300);
- if(error){$("#requestList").innerHTML='<div class="error">読み込みに失敗しました：'+esc(error.message)+'</div>';return;}
- rows=data||[];
- if(!firstLoad){rows.forEach(r=>{if(!seen.has(r.id)){seen.add(r.id);}});}
- else {rows.forEach(r=>seen.add(r.id));firstLoad=false;}
- render();
+ try{
+  const {data,error}=await db.from("portal_requests").select("id,message,status,created_at,user_id,admin_reply,replied_at").order("created_at",{ascending:false}).limit(300);
+  if(error)throw error;
+  rows=data||[];
+  if(!firstLoad){rows.forEach(r=>{if(!seen.has(r.id)){seen.add(r.id);}});}
+  else {rows.forEach(r=>seen.add(r.id));firstLoad=false;}
+  render();
+ }catch(error){
+  $("#requestList").innerHTML='<div class="error">読み込みに失敗しました：'+esc(error?.message||"通信エラー")+'</div>';
+  $("#connection").textContent="通信エラー";
+ }
 }
 function render(){
  const counts={pending:0,reviewing:0,done:0};rows.forEach(r=>counts[r.status]=(counts[r.status]||0)+1);
@@ -1274,22 +1279,27 @@ function render(){
  $("#requestList").querySelectorAll("[data-send-reply]").forEach(b=>b.addEventListener("click",()=>saveReply(b.dataset.sendReply,b)));
 }
 async function saveReply(id,button){
- const field=$("#requestList [data-reply='"+CSS.escape(id)+"']"),reply=field.value.trim();
+ const field=$("#requestList [data-reply='"+CSS.escape(id)+"']"),reply=field?.value.trim()||"";
  if(!reply){alert("返信内容を入力してください。");return;}
  button.disabled=true;
- const {error}=await db.from("portal_requests").update({admin_reply:reply,replied_at:new Date().toISOString()}).eq("id",id);
- button.disabled=false;
- if(error){alert("返信を保存できませんでした："+error.message);return;}
- const row=rows.find(x=>x.id===id);if(row){row.admin_reply=reply;row.replied_at=new Date().toISOString();}
- render();
+ try{
+  const {error}=await db.from("portal_requests").update({admin_reply:reply,replied_at:new Date().toISOString()}).eq("id",id);
+  if(error)throw error;
+  const row=rows.find(x=>x.id===id);if(row){row.admin_reply=reply;row.replied_at=new Date().toISOString();}
+  render();
+ }catch(error){alert("返信を保存できませんでした："+(error?.message||"通信エラー"));}
+ finally{button.disabled=false;}
 }
 async function saveStatus(id,button){
  const select=$("#requestList [data-status='"+CSS.escape(id)+"']");
+ if(!select)return;
  const status=select.value;button.disabled=true;
- const {error}=await db.from("portal_requests").update({status}).eq("id",id);
- button.disabled=false;
- if(error){alert("更新できませんでした："+error.message);return;}
- const row=rows.find(x=>x.id===id);if(row)row.status=status;render();
+ try{
+  const {error}=await db.from("portal_requests").update({status}).eq("id",id);
+  if(error)throw error;
+  const row=rows.find(x=>x.id===id);if(row)row.status=status;render();
+ }catch(error){alert("更新できませんでした："+(error?.message||"通信エラー"));}
+ finally{button.disabled=false;}
 }
 function subscribe(){
  if(channel){db.removeChannel(channel);channel=null;}
@@ -1626,18 +1636,19 @@ async function loadOpsUsers(page=opsUsersPage){
  opsUsersPage=Math.max(1,Number(page)||1);
  $("#opsUsersList").innerHTML='<div class="empty">読み込み中…</div>';
  $("#opsConnection").textContent="アカウント情報を取得中…";
- const {data,error}=await db.functions.invoke("admin-console",{body:{action:"list_users",page:opsUsersPage}});
- if(error||data?.error){
-  const message=error?.message||data?.error||"不明なエラー";
-  $("#opsUsersList").innerHTML='<div class="error">読み込みに失敗しました：'+esc(message)+'</div>';
+ try{
+  const {data,error}=await db.functions.invoke("admin-console",{body:{action:"list_users",page:opsUsersPage}});
+  if(error||data?.error)throw new Error(error?.message||data?.error||"不明なエラー");
+  opsUsers=Array.isArray(data?.users)?data.users:[];
+  opsCanManageAdmins=data?.can_manage_admins===true;
+  opsUsersTotal=data?.total!==null&&data?.total!==undefined&&Number.isFinite(Number(data.total))?Number(data.total):null;
+  renderOpsUsers();
+  $("#opsConnection").textContent="接続済み · "+new Date().toLocaleTimeString("ja-JP");
+ }catch(error){
+  $("#opsUsersList").innerHTML='<div class="error">読み込みに失敗しました：'+esc(error?.message||"通信エラー")+'</div>';
   $("#opsConnection").textContent="通信エラー";
-  return;
+  console.error("KURO Admin user list failed:",error);
  }
- opsUsers=Array.isArray(data?.users)?data.users:[];
- opsCanManageAdmins=data?.can_manage_admins===true;
- opsUsersTotal=data?.total!==null&&data?.total!==undefined&&Number.isFinite(Number(data.total))?Number(data.total):null;
- renderOpsUsers();
- $("#opsConnection").textContent="接続済み · "+new Date().toLocaleTimeString("ja-JP");
 }
 async function runOpsUserAction(button){
  const action=button.dataset.opsAction,userId=button.dataset.userId,user=opsUsers.find(u=>u.id===userId);
@@ -1690,11 +1701,15 @@ async function runOpsUserAction(button){
   payload={action:"set_admin_role",userId,role:"none"};
  }else return;
  button.disabled=true;
- const {data,error}=await db.functions.invoke("admin-console",{body:payload});
- button.disabled=false;
- if(error||data?.error){alert("操作に失敗しました："+(error?.message||data?.error||"不明なエラー"));return;}
- alert(action==="grant_admin"?"管理者権限を付与しました。":action==="revoke_admin"?"管理者権限を解除しました。":action==="ban"?"アカウントを停止しました。":action==="unban"?"停止を解除しました。":action==="suspend_temp"?"一時停止を設定しました。":action==="resume_temp"?"一時停止を解除しました。":action==="reset"?"再設定メールの送信を要求しました。":action==="email"?"メールアドレス変更を受け付けました。":"アカウントを削除しました。");
- await loadOpsUsers();
+ try{
+  const {data,error}=await db.functions.invoke("admin-console",{body:payload});
+  if(error||data?.error)throw new Error(error?.message||data?.error||"不明なエラー");
+  alert(action==="grant_admin"?"管理者権限を付与しました。":action==="revoke_admin"?"管理者権限を解除しました。":action==="ban"?"アカウントを停止しました。":action==="unban"?"停止を解除しました。":action==="suspend_temp"?"一時停止を設定しました。":action==="resume_temp"?"一時停止を解除しました。":action==="reset"?"再設定メールの送信を要求しました。":action==="email"?"メールアドレス変更を受け付けました。":"アカウントを削除しました。");
+  await loadOpsUsers();
+ }catch(error){
+  alert("操作に失敗しました："+(error?.message||"通信エラー"));
+  console.error("KURO Admin user action failed:",{action,error});
+ }finally{button.disabled=false;}
 }
 
 
@@ -2293,6 +2308,27 @@ async function opsInvoke(body){
  if(data?.error)throw new Error(data.error);
  return data;
 }
+async function opsAdminContentInvoke(body){
+ const {data:sessionData,error:sessionError}=await db.auth.getSession();
+ if(sessionError)throw sessionError;
+ const accessToken=sessionData.session?.access_token;
+ if(!accessToken)throw new Error("管理者ログインが必要です。再ログインしてください。");
+ let response;
+ try{
+  response=await fetch("/api/kuro-d1/admin-content",{
+   method:"POST",credentials:"same-origin",cache:"no-store",
+   headers:{Authorization:"Bearer "+accessToken,"Content-Type":"application/json",Accept:"application/json"},
+   body:JSON.stringify(body)
+  });
+ }catch(error){
+  throw new Error("Cloudflare管理コンテンツAPIに接続できません："+(error?.message||"ネットワークエラー"));
+ }
+ const payload=await response.json().catch(()=>null);
+ if(!response.ok||!payload||payload.error){
+  throw new Error(payload?.error||("Cloudflare管理コンテンツAPIでエラーが発生しました（HTTP "+response.status+"）。"));
+ }
+ return payload;
+}
 async function loadOpsIpBans(){
  const status=$("#opsIpBansStatus"),list=$("#opsIpBanList"),logs=$("#opsIpBanLogs");
  status.textContent="読み込み中…";list.innerHTML='<div class="empty">読み込み中…</div>';logs.innerHTML='<div class="empty">読み込み中…</div>';
@@ -2428,7 +2464,7 @@ async function loadOpsGameBanners(){
  const box=$("#opsGameBannersList");if(!box)return;
  box.innerHTML='<div class="empty">読み込み中…</div>';
  try{
-  const data=await opsInvoke({action:"list_game_banners"});
+  const data=await opsAdminContentInvoke({action:"list_game_banners"});
   opsGameBanners=Array.isArray(data.banners)?data.banners:[];
   const speeds=[...new Set(opsGameBanners.map(row=>row.speed||"normal"))];$("#opsGameBannerSpeed").value=speeds.length===1?speeds[0]:"normal";
   box.innerHTML=opsGameBanners.length?opsGameBanners.map(item=>{
@@ -2465,7 +2501,7 @@ async function saveOpsGameBanner(event){
  if(ends&&starts&&new Date(ends)<=new Date(starts)){alert("終了日時は開始日時より後にしてください。");return;}
  const button=$("#opsGameBannerSave");button.disabled=true;$("#opsGameBannerStatus").textContent="保存しています…";
  try{
-  await opsInvoke({
+  await opsAdminContentInvoke({
    action:"save_game_banner",id:id||undefined,name,message,href:$("#opsGameBannerHref").value.trim(),
    text_color:$("#opsGameBannerTextColor").value,
    font_size:Number($("#opsGameBannerSize").value),
@@ -2484,7 +2520,7 @@ async function applyOpsGameBannerSpeed(){
  const button=$("#opsGameBannersApplySpeed");button.disabled=true;
  try{
   for(const item of opsGameBanners){
-   await opsInvoke({action:"save_game_banner",id:item.id,name:item.name,message:item.message,href:item.href||"",text_color:item.text_color,font_size:item.font_size,speed,sort_order:item.sort_order,starts_at:item.starts_at,ends_at:item.ends_at,enabled:!!item.enabled,is_bold:!!item.is_bold});
+   await opsAdminContentInvoke({action:"save_game_banner",id:item.id,name:item.name,message:item.message,href:item.href||"",text_color:item.text_color,font_size:item.font_size,speed,sort_order:item.sort_order,starts_at:item.starts_at,ends_at:item.ends_at,enabled:!!item.enabled,is_bold:!!item.is_bold});
   }
   await loadOpsGameBanners();
   $("#opsGameBannerStatus").textContent="全バナーの速度を一括変更しました。";
@@ -2494,7 +2530,7 @@ async function applyOpsGameBannerSpeed(){
 async function toggleOpsGameBanner(id){
  const item=opsGameBanners.find(row=>row.id===id);if(!item)return;
  try{
-  await opsInvoke({
+  await opsAdminContentInvoke({
    action:"save_game_banner",id:item.id,name:item.name,message:item.message,href:item.href||"",
    text_color:item.text_color,font_size:item.font_size,
    speed:item.speed,sort_order:item.sort_order,starts_at:item.starts_at,ends_at:item.ends_at,
@@ -2506,7 +2542,7 @@ async function toggleOpsGameBanner(id){
 async function deleteOpsGameBanner(id){
  const item=opsGameBanners.find(row=>row.id===id);if(!item)return;
  if(!confirm("「"+item.name+"」を削除しますか？この操作は取り消せません。"))return;
- try{await opsInvoke({action:"delete_game_banner",id});await loadOpsGameBanners();if(typeof loadOpsAudit==="function")await loadOpsAudit();}
+ try{await opsAdminContentInvoke({action:"delete_game_banner",id});await loadOpsGameBanners();if(typeof loadOpsAudit==="function")await loadOpsAudit();}
  catch(e){alert("バナーを削除できませんでした："+e.message);}
 }
 
