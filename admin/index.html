@@ -1076,59 +1076,6 @@
    <div class="ops-meta" id="opsAiStatus">最新状態を取得すると、ここに確認結果が表示されます。</div>
   </section>
  </div>
-  <div id="opsSecretView" hidden>
-  <section class="panel">
-   <div class="toolbar"><div><strong>SECRET ACCESS CODES</strong><div class="sns-muted">複数の数字コードを発行できます。どのコードでも同じ秘密ターミナルが開きます。コード自体は一覧に表示せず、ハッシュで安全に管理します。</div></div><button class="btn" id="opsSecretRefresh">更新</button></div>
-   <form id="opsSecretCodeForm" class="ops-form">
-    <input id="opsSecretCodeId" type="hidden">
-    <div class="ops-form-grid">
-     <label>コード名<input id="opsSecretCodeLabel" maxlength="80" required placeholder="初期メンバー用"></label>
-     <label>秘密コード（4〜12桁）<input id="opsSecretCodeValue" type="text" inputmode="numeric" pattern="[0-9]{4,12}" maxlength="12" autocomplete="off" required placeholder="新しいコード。編集時は空欄で維持"></label>
-    </div>
-    <div class="ops-form-grid">
-     <input id="opsSecretRoomKey" type="hidden" value="secret-hub"><input id="opsSecretRoomTitle" type="hidden" value="KURO // CLASSIFIED TERMINAL"><div class="sns-muted">すべての秘密コードは共通の「KURO // CLASSIFIED TERMINAL」に接続します。</div>
-    </div>
-    <label>コードの説明<input id="opsSecretCodeDescription" maxlength="500" placeholder="どのような利用者向けのコードか"></label>
-    <div class="ops-form-grid">
-     <label>有効開始日時<input id="opsSecretStartsAt" type="datetime-local"></label>
-     <label>有効終了日時<input id="opsSecretExpiresAt" type="datetime-local"></label>
-    </div>
-    <div class="ops-form-grid">
-     <label>利用回数上限（空欄は無制限）<input id="opsSecretMaxUses" type="number" min="1" max="1000000" step="1" placeholder="無制限"></label>
-     <label class="ops-check"><input id="opsSecretCodeEnabled" type="checkbox" checked> このコードを有効にする</label>
-    </div>
-    <div class="ops-form-actions"><button type="submit" class="btn primary" id="opsSecretCodeSave">秘密コードを保存</button><button type="reset" class="btn">入力をクリア</button><button type="button" class="btn" id="opsSecretCodeCancel" hidden>編集をやめる</button></div>
-   </form>
-   <div class="list" id="opsSecretCodesList"><div class="empty">秘密コードを読み込み中…</div></div>
-  </section>
-  <section class="panel" style="margin-top:16px">
-   <div class="toolbar"><div><strong>SECRET CONTENT STUDIO</strong><div class="sns-muted">共通ターミナルに、隠しゲーム・開発者日誌・ミッション・限定お知らせを追加します。</div></div></div>
-   <form id="opsSecretContentForm" class="ops-form">
-    <input id="opsSecretContentId" type="hidden">
-    <div class="ops-form-grid">
-     <label>コンテンツ種類<select id="opsSecretContentType"><option value="game">隠しゲーム</option><option value="diary">開発者日誌</option><option value="mission">隠しミッション</option><option value="news">限定お知らせ</option></select></label>
-     <input id="opsSecretContentRoomKey" type="hidden" value="secret-hub"><div class="sns-muted">このコンテンツは共通ターミナルに表示されます。</div>
-    </div>
-    <label>タイトル<input id="opsSecretContentTitle" maxlength="120" required placeholder="秘密のゲーム"></label>
-    <label>本文・説明<textarea id="opsSecretContentBody" rows="4" maxlength="12000" placeholder="表示する内容"></textarea></label>
-    <div class="ops-form-grid">
-     <label>リンクURL（ゲームは必須）<input id="opsSecretContentHref" type="text" maxlength="1000" placeholder="/game/example/ または https://kurolab.cc.cd/..."></label>
-     <label>アイコン・絵文字<input id="opsSecretContentIcon" maxlength="24" placeholder="✦"></label>
-    </div>
-    <div class="ops-form-grid">
-     <label>ミッション報酬・称号<input id="opsSecretContentReward" maxlength="120" placeholder="SECRET VISITOR"></label>
-     <label>表示順<input id="opsSecretContentOrder" type="number" min="-10000" max="10000" step="1" value="100"></label>
-    </div>
-    <div class="ops-form-grid">
-     <label>公開開始日時<input id="opsSecretContentStartsAt" type="datetime-local"></label>
-     <label>公開終了日時<input id="opsSecretContentEndsAt" type="datetime-local"></label>
-    </div>
-    <label class="ops-check"><input id="opsSecretContentPublished" type="checkbox"> 公開する（秘密の部屋に表示）</label>
-    <div class="ops-form-actions"><button type="submit" class="btn primary" id="opsSecretContentSave">コンテンツを保存</button><button type="reset" class="btn">入力をクリア</button><button type="button" class="btn" id="opsSecretContentCancel" hidden>編集をやめる</button></div>
-   </form>
-   <div class="list" id="opsSecretContentList"><div class="empty">秘密コンテンツを読み込み中…</div></div>
-  </section>
- </div>
  <div id="opsAnalyticsView" hidden>
   <div class="toolbar" style="padding-left:0;padding-right:0;border:0">
    <div><strong>KURO Lab 利用状況</strong><div class="sns-muted">全訪問者・ログイン利用者・ゲスト利用者を分けて集計します。個人を特定しないランダムな訪問IDでゲストを計測します。</div></div>
@@ -2910,118 +2857,6 @@ async function loadOpsFlags(){
   ).join(""):'<div class="empty">フラグはまだ登録されていません。</div>';
  }catch(e){$("#opsFlagsList").innerHTML='<div class="error">読み込みに失敗しました：'+esc(e.message)+'</div>';}
 }
-let opsSecretCodes=[];
-let opsSecretItems=[];
-function opsSecretLocalInput(value){
- if(!value)return "";
- const d=new Date(value);if(Number.isNaN(d.getTime()))return "";
- return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
-}
-function opsSecretIso(value){
- if(!value)return null;
- const d=new Date(value);return Number.isNaN(d.getTime())?null:d.toISOString();
-}
-function resetSecretCodeForm(){
- if(!$("#opsSecretCodeForm"))return;
- $("#opsSecretCodeId").value="";$("#opsSecretCodeLabel").value="";
- $("#opsSecretCodeDescription").value="";$("#opsSecretRoomKey").value="";
- $("#opsSecretRoomTitle").value="";$("#opsSecretCodeValue").value="";
- $("#opsSecretCodeValue").required=true;$("#opsSecretStartsAt").value="";
- $("#opsSecretExpiresAt").value="";$("#opsSecretMaxUses").value="";
- $("#opsSecretCodeEnabled").checked=true;
- $("#opsSecretCodeSave").textContent="秘密コードを保存";$("#opsSecretCodeCancel").hidden=true;
-}
-function resetSecretContentForm(){
- if(!$("#opsSecretContentForm"))return;
- $("#opsSecretContentId").value="";$("#opsSecretContentType").value="game";
- $("#opsSecretContentRoomKey").value="";$("#opsSecretContentTitle").value="";
- $("#opsSecretContentBody").value="";$("#opsSecretContentHref").value="";
- $("#opsSecretContentIcon").value="";$("#opsSecretContentReward").value="";
- $("#opsSecretContentOrder").value=100;$("#opsSecretContentStartsAt").value="";
- $("#opsSecretContentEndsAt").value="";$("#opsSecretContentPublished").checked=false;
- $("#opsSecretContentSave").textContent="コンテンツを保存";$("#opsSecretContentCancel").hidden=true;
-}
-async function loadOpsSecretManager(){
- $("#opsSecretCodesList").innerHTML='<div class="empty">秘密コードを読み込み中…</div>';
- $("#opsSecretContentList").innerHTML='<div class="empty">秘密コンテンツを読み込み中…</div>';
- try{
-  const [codes,items]=await Promise.all([opsInvoke({action:"list_secret_codes"}),opsInvoke({action:"list_secret_content"})]);
-  opsSecretCodes=codes.codes||[];opsSecretItems=items.items||[];
-  $("#opsSecretCodesList").innerHTML=opsSecretCodes.length?opsSecretCodes.map(item=>
-   '<article class="ops-flag-item"><div class="ops-flag-copy"><div class="meta"><strong>'+esc(item.label)+'</strong><span class="ops-flag-key">'+esc(item.room_key)+'</span><span class="ops-status '+(item.enabled?"":"banned")+'">'+(item.enabled?"有効":"無効")+'</span><span>利用 '+Number(item.use_count||0)+(item.max_uses===null?" / ∞":" / "+Number(item.max_uses))+'</span></div><div class="sns-muted">'+esc(item.room_title)+' · '+esc(item.description||"説明なし")+'</div><small class="sns-muted">期間：'+esc(item.starts_at?date(item.starts_at):"即時")+' 〜 '+esc(item.expires_at?date(item.expires_at):"無期限")+'</small></div><div class="ops-inline-actions"><button class="btn" data-secret-code-edit="'+esc(item.id)+'">編集</button><button class="btn" data-secret-code-delete="'+esc(item.id)+'">削除</button></div></article>'
-  ).join(""):'<div class="empty">秘密コードはまだありません。上のフォームから追加してください。</div>';
-  const types={game:"隠しゲーム",diary:"開発者日誌",mission:"隠しミッション",news:"限定お知らせ"};
-  $("#opsSecretContentList").innerHTML=opsSecretItems.length?opsSecretItems.map(item=>
-   '<article class="ops-flag-item"><div class="ops-flag-copy"><div class="meta"><strong>'+esc(item.icon?item.icon+" ":"")+esc(item.title)+'</strong><span class="ops-flag-key">'+esc(types[item.content_type]||item.content_type)+'</span><span>'+esc(item.room_key)+'</span><span class="ops-status '+(item.published?"":"banned")+'">'+(item.published?"公開":"非公開")+'</span></div><div class="sns-muted">'+esc((item.body||"").slice(0,180)||"本文なし")+'</div><small class="sns-muted">表示順：'+Number(item.sort_order||0)+'</small></div><div class="ops-inline-actions"><button class="btn" data-secret-content-edit="'+esc(item.id)+'">編集</button><button class="btn" data-secret-content-delete="'+esc(item.id)+'">削除</button></div></article>'
-  ).join(""):'<div class="empty">秘密コンテンツはまだありません。</div>';
- }catch(e){
-  $("#opsSecretCodesList").innerHTML='<div class="error">コード一覧を読み込めませんでした：'+esc(e.message)+'</div>';
-  $("#opsSecretContentList").innerHTML='<div class="error">コンテンツ一覧を読み込めませんでした：'+esc(e.message)+'</div>';
- }
-}
-function editSecretCode(id){
- const item=opsSecretCodes.find(x=>x.id===id);if(!item)return;
- $("#opsSecretCodeId").value=item.id;$("#opsSecretCodeLabel").value=item.label||"";
- $("#opsSecretCodeDescription").value=item.description||"";$("#opsSecretRoomKey").value=item.room_key||"";
- $("#opsSecretRoomTitle").value=item.room_title||"";$("#opsSecretCodeValue").value="";
- $("#opsSecretCodeValue").required=false;$("#opsSecretCodeStartsAt").value=opsSecretLocalInput(item.starts_at);
- $("#opsSecretCodeExpiresAt").value=opsSecretLocalInput(item.expires_at);
- $("#opsSecretMaxUses").value=item.max_uses??"";$("#opsSecretCodeEnabled").checked=!!item.enabled;
- $("#opsSecretCodeSave").textContent="変更を保存";$("#opsSecretCodeCancel").hidden=false;
- $("#opsSecretCodeForm").scrollIntoView({behavior:"smooth",block:"start"});
-}
-async function saveSecretCode(event){
- event.preventDefault();const button=$("#opsSecretCodeSave");button.disabled=true;
- try{
-  await opsInvoke({action:"save_secret_code",id:$("#opsSecretCodeId").value||null,
-   label:$("#opsSecretCodeLabel").value,code:$("#opsSecretCodeValue").value,
-   description:$("#opsSecretCodeDescription").value,room_key:$("#opsSecretRoomKey").value,
-   room_title:$("#opsSecretRoomTitle").value,starts_at:opsSecretIso($("#opsSecretStartsAt").value),
-   expires_at:opsSecretIso($("#opsSecretExpiresAt").value),
-   max_uses:$("#opsSecretMaxUses").value===""?null:Number($("#opsSecretMaxUses").value),
-   enabled:$("#opsSecretCodeEnabled").checked});
-  resetSecretCodeForm();await loadOpsSecretManager();await loadOpsAudit();
- }catch(e){alert("秘密コードを保存できませんでした："+e.message);}
- finally{button.disabled=false;}
-}
-async function deleteSecretCode(id){
- const item=opsSecretCodes.find(x=>x.id===id);
- if(!item||!confirm("「"+item.label+"」の秘密コードを削除しますか？このコードでは入室できなくなります。"))return;
- try{await opsInvoke({action:"delete_secret_code",id});await loadOpsSecretManager();await loadOpsAudit();}
- catch(e){alert("秘密コードを削除できませんでした："+e.message);}
-}
-function editSecretContent(id){
- const item=opsSecretItems.find(x=>x.id===id);if(!item)return;
- $("#opsSecretContentId").value=item.id;$("#opsSecretContentType").value=item.content_type;
- $("#opsSecretContentRoomKey").value=item.room_key||"";$("#opsSecretContentTitle").value=item.title||"";
- $("#opsSecretContentBody").value=item.body||"";$("#opsSecretContentHref").value=item.href||"";
- $("#opsSecretContentIcon").value=item.icon||"";$("#opsSecretContentReward").value=item.reward||"";
- $("#opsSecretContentOrder").value=item.sort_order??100;$("#opsSecretContentPublished").checked=!!item.published;
- $("#opsSecretContentStartsAt").value=opsSecretLocalInput(item.starts_at);
- $("#opsSecretContentEndsAt").value=opsSecretLocalInput(item.ends_at);
- $("#opsSecretContentSave").textContent="変更を保存";$("#opsSecretContentCancel").hidden=false;
- $("#opsSecretContentForm").scrollIntoView({behavior:"smooth",block:"start"});
-}
-async function saveSecretContent(event){
- event.preventDefault();const button=$("#opsSecretContentSave");button.disabled=true;
- try{
-  await opsInvoke({action:"save_secret_content",id:$("#opsSecretContentId").value||null,
-   content_type:$("#opsSecretContentType").value,room_key:$("#opsSecretContentRoomKey").value,
-   title:$("#opsSecretContentTitle").value,body:$("#opsSecretContentBody").value,
-   href:$("#opsSecretContentHref").value,icon:$("#opsSecretContentIcon").value,
-   reward:$("#opsSecretContentReward").value,sort_order:Number($("#opsSecretContentOrder").value),
-   starts_at:opsSecretIso($("#opsSecretContentStartsAt").value),ends_at:opsSecretIso($("#opsSecretContentEndsAt").value),
-   published:$("#opsSecretContentPublished").checked});
-  resetSecretContentForm();await loadOpsSecretManager();await loadOpsAudit();
- }catch(e){alert("秘密コンテンツを保存できませんでした："+e.message);}
- finally{button.disabled=false;}
-}
-async function deleteSecretContent(id){
- const item=opsSecretItems.find(x=>x.id===id);
- if(!item||!confirm("「"+item.title+"」を削除しますか？"))return;
- try{await opsInvoke({action:"delete_secret_content",id});await loadOpsSecretManager();await loadOpsAudit();}
- catch(e){alert("秘密コンテンツを削除できませんでした："+e.message);}
-}
 function resetAnnouncementForm(){
  editingAnnouncementId=null;$("#opsAnnouncementForm").reset();
  const local=new Date(Date.now()-new Date().getTimezoneOffset()*60000);
@@ -3433,7 +3268,6 @@ $("#opsAnnouncementsList").addEventListener("click",e=>{const edit=e.target.clos
 $("#opsFlagForm").addEventListener("submit",saveFeatureFlag);
 $("#opsFlagForm").addEventListener("reset",()=>{setTimeout(()=>{$("#opsFlagKey").readOnly=false;$("#opsFlagRollout").value=100;},0);});
 $("#opsFlagsList").addEventListener("click",e=>{const edit=e.target.closest("[data-flag-edit]"),del=e.target.closest("[data-flag-delete]");if(edit)editFeatureFlag(edit.dataset.flagEdit);if(del)deleteFeatureFlag(del.dataset.flagDelete);});
-$("#opsSecretRefresh").addEventListener("click",loadOpsSecretManager);
 $("#opsCoinsRefresh").addEventListener("click",loadOpsCoins);
 $("#opsLevelsRefresh").addEventListener("click",loadOpsLevels);
 $("#opsLevelSettingsForm").addEventListener("submit",saveOpsLevelSettings);
@@ -3509,20 +3343,7 @@ $("#opsCoinAdjustAmount").addEventListener("input",updateOpsCoinAdjustPreview);
 $("#opsCoinAdjustReasonType").addEventListener("change",updateOpsCoinAdjustPreview);
 $("#opsCoinAdjustReasonNote").addEventListener("input",updateOpsCoinAdjustPreview);
 $("#opsCoinAdjustForm").addEventListener("submit",adjustOpsCoinBalance);
-$("#opsSecretCodeForm").addEventListener("submit",saveSecretCode);
-$("#opsSecretCodeForm").addEventListener("reset",()=>setTimeout(resetSecretCodeForm,0));
-$("#opsSecretCodeCancel").addEventListener("click",resetSecretCodeForm);
-$("#opsSecretCodesList").addEventListener("click",e=>{
- const edit=e.target.closest("[data-secret-code-edit]"),del=e.target.closest("[data-secret-code-delete]");
- if(edit)editSecretCode(edit.dataset.secretCodeEdit);if(del)deleteSecretCode(del.dataset.secretCodeDelete);
-});
-$("#opsSecretContentForm").addEventListener("submit",saveSecretContent);
-$("#opsSecretContentForm").addEventListener("reset",()=>setTimeout(resetSecretContentForm,0));
-$("#opsSecretContentCancel").addEventListener("click",resetSecretContentForm);
-$("#opsSecretContentList").addEventListener("click",e=>{
- const edit=e.target.closest("[data-secret-content-edit]"),del=e.target.closest("[data-secret-content-delete]");
- if(edit)editSecretContent(edit.dataset.secretContentEdit);if(del)deleteSecretContent(del.dataset.secretContentDelete);
-});
+
 
 
 $("#snsTabs").addEventListener("click",async e=>{
