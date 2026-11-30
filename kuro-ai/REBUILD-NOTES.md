@@ -1,45 +1,66 @@
-# KURO AI Brain — rebuilt from live KURO GAMES rules
+# KURO AI Brain — rebuilt and server-connected (preview branch)
 
-## Recovery note
+## Recovery
 
-The former `kuro-ai-source.tar.gz` in the old pre-integration branch is corrupt. The original archive and its extracted modules were not present in the current `main` branch. This branch therefore contains a clean-room reconstruction, not a byte-for-byte recovery of the old source.
+The former `kuro-ai-source.tar.gz` in the old pre-integration branch is corrupt, and the original archive was not supplied. This is a clean-room rebuild based on the current KURO GAMES rule handlers, not a byte-for-byte recovery.
 
-## Source of truth
+## Brain modules
 
-The game-specific legality rules were checked against the current production code:
+- `index.mjs`: snapshot adapters and rule-based heuristic decision engine for UNON, Seven, and Daifugo.
+- `d1-runner.mjs`: server-callback-driven turn loop for Seven and Daifugo. It never trusts a player ID supplied by the browser; the calling Worker provides the already-authorized server-side AI identity.
+- Stable system player ID: `00000000-0000-4000-8000-0000000000a1` (`KURO AI`).
+- Difficulty levels: easy / normal / hard / expert.
 
-- UNON: `online-room-worker.js`, exported `UNON_RULES`; the acting participant's private hand comes from its own decrypted private snapshot. Official mode plays one card; local mode permits same-value groups and draw-card stacking. Local mode does not permit pass. Existing server code remains authoritative.
-- Seven: `kuro-sevens-game-d1.js`; the 7s begin on the board, a card is playable only beside the current frontier, pass is rejected while any card is playable, and a fourth pass causes a bust.
-- Daifugo: `kuro-daifugo-game-d1.js`; two players, combinations of 1–4 cards, matching natural ranks with at most one Joker, same-card-count responses, reversal, 8-cut, Joker, and optional Spade-3 counter.
+This is a rule-based heuristic engine, not a trained ML model or an LLM.
 
-The game implementation itself is still stored in the dedicated Cloudflare D1 `kuro-game-code`; the AI engine source is stored in GitHub as versioned Worker source and is not written into the game-code D1 table.
+## Preview connection added
 
-## What is implemented
+### Seven and Daifugo (Cloudflare D1)
 
-`index.mjs` provides:
+- The signed-in room host calls `room.addAiOpponent({ difficulty })` or `KuroGames.multiplayer.addAiOpponent(room, { difficulty })`.
+- The SDK makes the normal authenticated `/api/kuro-d1/online-room` request. The Worker validates the user's Supabase session and verifies that the caller is the current room host and member.
+- The Worker creates/uses the stable AI profile, adds the AI as a D1 room member, and records the AI difficulty in room metadata. Seven Ready/Start and Daifugo Ready entries are written through the existing D1 room tables.
+- On start/state/action requests, the Worker reads the AI's own private state through the existing game action handler, calls the brain, and submits the move through the same authoritative game action handler. No browser code submits an AI `userId` or bypasses the game validator.
+- Sevens public leaderboard output filters the stable AI player ID so the bot is not listed among human players.
 
-- Snapshot adapters for UNON, Seven, and Daifugo.
-- `chooseAction`, `chooseUnoAction`, `chooseSevensAction`, and `chooseDaifugoAction`.
-- Easy / Normal / Hard / Expert selection behavior with deterministic seeded randomness.
-- Session context and stable per-turn action IDs.
-- Transport descriptors for the existing server action shapes.
+### UNON (Durable Object)
 
-This is a rule-based heuristic engine, not a trained ML model or an LLM. It sees only the acting participant's private hand and public opponent state. It never reads or exposes other players' private hands.
+- The signed-in room host calls `room.addAiOpponent({ difficulty })` on the existing Durable Objects room.
+- The DO creates the AI's P-256 public-key entry using its own server-side key pair. The AI runner reads only the AI participant's hand from the DO's authoritative private game state.
+- Brain decisions are applied within the existing `UNON_RULES` reducer. The DO stores the authoritative update and continues using recipient-specific encrypted hand envelopes for connected human players.
+- The AI does not receive a browser socket or an account access token.
 
-## Deliberate integration boundary
+## Feature gate — OFF by default
 
-This branch does not create an account, sign a participant ticket, insert an AI into a lobby, mutate matchmaking, write to production game D1, or change production Worker/DO code. A trusted server-side runner is still required to provision and authorize the system AI. This is especially important for UNON, whose private hands are delivered via recipient-specific encrypted envelopes.
+Both paths require the server environment flag `KURO_AI_ENABLED=true`. This flag is not set in the production Worker configs. If it is absent, D1 `ai_join` returns `ai_disabled`, UNON refuses `unon-ai-join`, and the AI turn loops do not execute.
 
-The existing server action validators remain authoritative. Do not accept a browser-supplied `playerId` as proof of identity. Keep Aiven's `kuro-ai-main.is_enabled` and `engine_enabled` false until the trusted runner and end-to-end human-vs-AI tests are complete.
+Aiven's `kuro-ai-main.is_enabled` and `engine_enabled` settings remain false. No production AI account, production room member, matchmaking queue entry, game session, or AI match result has been created.
+
+## Not implemented yet
+
+- Automatic/queue-based human-vs-AI matchmaking. The current branch only adds an AI to a room after a signed-in host explicitly asks for it.
+- Aiven PostgreSQL session/result/statistics persistence. Aiven remains the future registry/analytics store; no Worker Postgres connector/secret is configured by this change.
+- Cross-account end-to-end human-vs-AI tests against a live room, including result/ranking verification.
+- AI win/loss leaderboard policy and rating/reward policy. The Sevens human leaderboard excludes the bot; other ranking/result pipelines have not been changed.
+
+## Security and production boundary
+
+- The existing Supabase Auth identity provider is unchanged.
+- The AI stable player ID is only used by server code after a signed-in host passes the current room/host checks.
+- Existing server-side game reducers remain authoritative.
+- UNON's private state remains inside its Durable Object; no all-player hands are sent to the browser.
+- No production Worker deployment, production D1 write, Aiven enablement, or PR merge has been performed.
 
 ## Validation
 
-Run:
+- `node --check` for the brain, D1 runner, main Worker, online-room Worker, game SDK, and relevant game reducers.
+- AI rules/runner plus UNON DO tests: 54 passed, 0 failed.
+- Existing online Worker validation: 5 passed, 0 failed.
+- Existing D1 authentication validation: 13 passed, 0 failed.
+
+Run locally:
 
 ```sh
-node --check kuro-ai/index.mjs
-node --check kuro-sevens-game-d1.js
-node --check kuro-daifugo-game-d1.js
-node --check online-room-worker.js
-node --test tests/kuro-ai-rebuilt.test.mjs
+node --test tests/kuro-ai-rebuilt.test.mjs tests/online-room-worker.test.mjs
 ```
+
