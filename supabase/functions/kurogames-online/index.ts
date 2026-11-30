@@ -2732,10 +2732,7 @@ async function handle(req: Request) {
     }
 
     if (action === "sevens_matchmaking_cancel") {
-      const result = await requestNativeD1Matchmaking(
-        req, game.id, "sevens", "cancel",
-        body.preserveMatched === true ? { preserveMatched: true } : {}
-      );
+      const result = await requestNativeD1Matchmaking(req, game.id, "sevens", "cancel");
       return reply(200, {
         ok: true,
         cancelled: result.cancelled === true,
