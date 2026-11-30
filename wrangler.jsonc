@@ -6,6 +6,9 @@
   "vars": {
     "KURO_AI_ENABLED": "true"
   },
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
