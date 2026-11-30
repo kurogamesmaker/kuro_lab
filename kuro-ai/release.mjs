@@ -227,6 +227,7 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
   if (gameSettings.enabled !== true) return respond({ error: "AI全体または対象ゲームの稼働がOFFです。" }, 409);
   const seats = [SEVENS_GAME_ID, DAIFUGO_GAME_ID].includes(gameId) ? 4 : 1;
   if (gameSettings.maxAiPerRoom < 1) return respond({ error: "このゲームの1試合AI上限が0です。" }, 409);
+  if (allowAiOnly && gameSettings.maxAiPerRoom < 2) return respond({ error: "AI同士の試合には、1試合のAI上限を2体以上に設定してください。" }, 409);
 
   const jobId = crypto.randomUUID();
   const statements = [
