@@ -1958,8 +1958,8 @@ async function handleKuroD1OnlineRoom(request, env) {
         "WHERE game_id=? AND status='waiting' AND participant_type='human' AND last_seen_at<?"
       ).bind(gameId, staleBefore).run();
       await queue.prepare(
-        "DELETE FROM kuro_d1_matchmaking_queue q WHERE q.game_id=? AND q.status='waiting' AND q.participant_type='ai' " +
-        "AND NOT EXISTS(SELECT 1 FROM kuro_ai_release_jobs j WHERE j.id=q.ai_job_id AND j.status='active')"
+        "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='waiting' AND participant_type='ai' " +
+        "AND NOT EXISTS(SELECT 1 FROM kuro_ai_release_jobs j WHERE j.id=kuro_d1_matchmaking_queue.ai_job_id AND j.status IN ('active','paused'))"
       ).bind(gameId).run();
       await queue.prepare(
         "DELETE FROM kuro_d1_matchmaking_queue " +
@@ -2222,7 +2222,7 @@ async function handleKuroD1OnlineRoom(request, env) {
       ).bind(gameId, staleBefore).run();
       await queue.prepare(
         "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='waiting' AND participant_type='ai' AND " +
-        "NOT EXISTS(SELECT 1 FROM kuro_ai_release_jobs j WHERE j.id=kuro_d1_matchmaking_queue.ai_job_id AND j.status='active')"
+        "NOT EXISTS(SELECT 1 FROM kuro_ai_release_jobs j WHERE j.id=kuro_d1_matchmaking_queue.ai_job_id AND j.status IN ('active','paused'))"
       ).bind(gameId).run();
       await queue.prepare(
         "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='matched' AND matched_at<?"
