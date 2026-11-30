@@ -465,11 +465,12 @@ window.addEventListener("message", async event => {
   try {
    const activeSession = await getKuroGameAuthSession();
    const bytes = msg.bodyBase64 ? Uint8Array.from(atob(msg.bodyBase64), ch => ch.charCodeAt(0)) : new Uint8Array();
-   let action = "", requestGameId = "";
+   let action = "", requestGameId = "", preserveUnonReservation = false;
    try {
     const requestBody=JSON.parse(new TextDecoder().decode(bytes));
     action=String(requestBody.action||"");
     requestGameId=String(requestBody.gameId||"");
+    preserveUnonReservation = action === "unon_matchmaking_cancel" && requestBody.preserveMatched === true;
    } catch (_) {}
    if((isD1OnlineRoomRequest||isD1GameSaveRequest)&&requestGameId!==kuroGameFrameGameId){
     const bodyBase64=btoa(unescape(encodeURIComponent(JSON.stringify({error:"game_id_mismatch"}))));
@@ -477,7 +478,9 @@ window.addEventListener("message", async event => {
     return;
    }
    const d1RoomActions=new Set(["room_list","room_create","room_join","room_disband","room_leave","room_heartbeat","room_send","room_poll","room_state_get","room_state_update","member_check","world_list","world_create","world_delete","world_join","world_blocks_get","world_blocks_save"]);
-   if(isD1OnlineRoomRequest&&!d1RoomActions.has(action))return;
+   // UNON's timeout fallback must check the D1 reservation before making an AI room.
+   // Permit only the special preserveMatched=true cancellation through this parent relay.
+   if(isD1OnlineRoomRequest&&!d1RoomActions.has(action)&&!preserveUnonReservation)return;
    if(isD1GameSaveRequest&&!new Set(["get","set","delete","list"]).has(action))return;
    const isMatchmakingAction=/^(?:unon_|sevens_)?matchmaking_(?:join|status|cancel|ack)$/.test(action);
    if (isMatchmakingAction && /(?:join|status)$/.test(action)) setKuroGameActivity("waiting","human");
