@@ -271,6 +271,13 @@ async function connectRoomPolling(roomData, members, session) {
     onRoomClosed(callback) { if (typeof callback !== "function") return () => {}; closeCallbacks.add(callback); return () => closeCallbacks.delete(callback); },
     async disband() { const result = await invoke("room_disband", { roomId: roomData.id }); active = false; if (timer) clearInterval(timer); closeCallbacks.forEach(cb => { try { cb({ reason: "host_disband" }); } catch (e) { console.error(e); } }); return result; },
     onMessage(callback) { if (typeof callback !== "function") return () => {}; messageCallbacks.add(callback); return () => messageCallbacks.delete(callback); },
+    async addAiOpponent(options) {
+      options = options || {};
+      const difficulty = ["easy", "normal", "hard", "expert"].includes(options.difficulty) ? options.difficulty : "normal";
+      const result = await invoke("ai_join", { roomId: roomData.id, difficulty });
+      if (!result || result.ok !== true) throw new Error(result && result.error || "AIをルームに追加できませんでした。");
+      return result.aiOpponent || result;
+    },
     async send(type, data) {
       if (!active) throw new Error("このルームから退出済みです。");
       if (typeof type !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(type)) throw new TypeError("イベント名は英数字・_・-の40文字以内で指定してください。");
@@ -665,6 +672,18 @@ async function connectRoomDurable(roomData, members, session, endpoint) {
       if (result.patch) emitMessage({ type: "unon-patch", data: result.patch, from: session.user.id, sentAt: Date.now() });
       return result;
     },
+    async addAiOpponent(options) {
+      options = options || {};
+      const difficulty = ["easy", "normal", "hard", "expert"].includes(options.difficulty) ? options.difficulty : "normal";
+      if (gameId === "faa155cb-2143-4361-9a96-dc759d334e46") {
+        const result = await sendRequest("unon-ai-join", { difficulty });
+        if (!result || result.ok !== true) throw new Error(result && result.error || "AIをルームに追加できませんでした。");
+        return result.aiOpponent || result;
+      }
+      const result = await invoke("ai_join", { roomId: roomData.id, difficulty });
+      if (!result || result.ok !== true) throw new Error(result && result.error || "AIをルームに追加できませんでした。");
+      return result.aiOpponent || result;
+    },
     onPlayersChange(callback) {
       if (typeof callback !== "function") return function () {};
       playerCallbacks.add(callback);
@@ -991,6 +1010,12 @@ const KuroGames = {
   },
 
   multiplayer: {
+    async addAiOpponent(room, options) {
+      if (!room || typeof room.addAiOpponent !== "function") {
+        throw new TypeError("接続済みのルームを指定してください。");
+      }
+      return room.addAiOpponent(options || {});
+    },
     async setDaifugoReady(roomId, ready) {
       return invoke("daifugo_ready_set", { roomId: roomId, ready: !!ready });
     },
