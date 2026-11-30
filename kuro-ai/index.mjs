@@ -221,19 +221,25 @@ function unoCandidates(state) {
     return candidates;
   }
 
-  const byValue = new Map();
-  for (const card of playable) {
+  const allByValue = new Map();
+  for (const card of state.hand) {
     const key = String(card.value);
-    if (!byValue.has(key)) byValue.set(key, []);
-    byValue.get(key).push(card);
+    if (!allByValue.has(key)) allByValue.set(key, []);
+    allByValue.get(key).push(card);
   }
-  for (const cards of byValue.values()) {
-    add([cards[0]]);
-    if (cards.length > 1) add(cards);
+  for (const firstCard of playable) {
+    add([firstCard]);
+    const matching = allByValue.get(String(firstCard.value)) || [];
+    if (matching.length > 1) {
+      add([firstCard, ...matching.filter(card => String(card.id) !== String(firstCard.id))]);
+    }
   }
   if (state.pendingDraw > 0) {
-    const stack = playable.filter(unoPlus);
-    if (stack.length > 1) add(stack);
+    for (const firstCard of playable.filter(unoPlus)) {
+      const stack = [firstCard, ...state.hand.filter(card =>
+        String(card.id) !== String(firstCard.id) && unoPlus(card))];
+      if (stack.length > 1) add(stack);
+    }
   }
   return candidates;
 }
