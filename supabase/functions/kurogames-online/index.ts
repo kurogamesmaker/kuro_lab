@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
+import { isPersistableSevensResultUserId } from "./sevens-result-sink.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -635,8 +636,13 @@ async function persistSevensCompletedResults(roomId: string, completedResults: u
   // This insert intentionally remains on PostgreSQL: its existing INSERT
   // triggers create the verified win event and aggregate win/loss records.
   // ON CONFLICT DO NOTHING makes retries safe after a D1 state commit.
+  // KURO AI uses a stable synthetic player UUID that is deliberately not
+  // an auth.users row. Preserve its placement for human rating calculations,
+  // but only persist actual account holders into the Auth-linked result table.
+  const persistableRows = rows.filter(row => isPersistableSevensResultUserId(row.user_id));
+  if (!persistableRows.length) return;
   const { error } = await admin.from("game_sevens_results")
-    .upsert(rows, { onConflict: "room_id,user_id", ignoreDuplicates: true });
+    .upsert(persistableRows, { onConflict: "room_id,user_id", ignoreDuplicates: true });
   if (error) {
     console.error("[kurogames-online] Seven result trigger sink failed", error);
     throw new HttpError(503, "七並べの勝敗記録を確定できませんでした。もう一度同期してください。");
