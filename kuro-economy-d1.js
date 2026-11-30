@@ -63,9 +63,31 @@ async function authenticate(request, db, env, options = {}) {
     throw new KuroEconomyError(403, "このアカウントは一時停止中のため、経済機能を利用できません。");
   }
 
-  if (options.adminTool || options.studioTool) {
-    const tool = options.adminTool ? "admin" : "shop-studio";
-    const origin = options.adminTool ? "https://admin.kurolab.cc.cd" : "https://kurolab.cc.cd";
+  if (options.adminTool) {
+    // admin-console has already passed the browser-facing KURO Security Gate
+    // and re-validates the caller's Supabase JWT and D1 admin role for every
+    // privileged action. This hop is server-to-server, so replaying the
+    // browser risk check here would compare the Supabase Edge Runtime's IP /
+    // user-agent with the administrator's browser and incorrectly reject it.
+    // Re-check the authoritative D1 role here instead of trusting a header
+    // forwarded by the Edge Function.
+    const adminDb = env?.KURO_ADMIN_DB;
+    if (!adminDb) {
+      throw new KuroEconomyError(503, "Cloudflare D1の管理者権限を確認できません。");
+    }
+    let adminRole;
+    try {
+      adminRole = await adminDb.prepare(
+        "SELECT user_id, role FROM admin_users WHERE user_id = ? LIMIT 1"
+      ).bind(user.id).first();
+    } catch (_) {
+      throw new KuroEconomyError(503, "Cloudflare D1の管理者権限を確認できません。");
+    }
+    if (!adminRole) {
+      throw new KuroEconomyError(403, "このアカウントには管理者権限がありません。");
+    }
+  } else if (options.studioTool) {
+    const origin = "https://kurolab.cc.cd";
     let gateResponse;
     try {
       const gateHeaders = new Headers(request.headers);
@@ -73,7 +95,7 @@ async function authenticate(request, db, env, options = {}) {
       gateHeaders.set("Origin", origin);
       gateHeaders.set("Content-Type", "application/json");
       const gateRequest = new Request("https://kurolab.cc.cd/api/kuro-d1/security-gate", {
-        method: "POST", headers: gateHeaders, body: JSON.stringify({ action: "check", tool })
+        method: "POST", headers: gateHeaders, body: JSON.stringify({ action: "check", tool: "shop-studio" })
       });
       gateResponse = await handleKuroD1SecurityGate(gateRequest, env);
     } catch (_) {
