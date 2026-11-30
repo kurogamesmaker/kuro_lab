@@ -31,11 +31,19 @@ This is a rule-based heuristic engine, not a trained ML model or an LLM.
 - Brain decisions are applied within the existing `UNON_RULES` reducer. The DO stores the authoritative update and continues using recipient-specific encrypted hand envelopes for connected human players.
 - The AI does not receive a browser socket or an account access token.
 
+### Automatic human-first matchmaking
+
+- UNON, Daifugo, and Seven wait up to 30 seconds for human opponents before creating an AI room.
+- If a human reservation wins at the timeout boundary, the client reconnects to that human room instead of replacing it with AI.
+- The AI is added through the existing host-authorized D1 or Durable Object join path. AI moves remain server-side and use the same authoritative game reducers.
+- If `KURO_AI_ENABLED` is OFF, the temporary empty room is closed and human matchmaking is re-queued. The feature does not silently enable the production AI gate.
+- Seven's game runtime refreshes the room roster after the AI join so the bot's Ready/Start vote is visible to the normal lobby flow.
+
 ## KURO Admin integration
 
 - The KURO Admin Operations navigation includes a dedicated KURO AI Brain page.
 - It reads the D1 Worker gate, the separate UNON Durable Objects Worker gate, and current D1 rooms containing the stable AI participant ID.
-- The Admin status endpoint re-checks the caller against the Cloudflare D1 admin role and is read-only. It does not alter Worker environment variables, production switches, match results, or Aiven.
+- The Admin status endpoint re-checks the caller against the Cloudflare D1 admin role and is read-only. It does not alter Worker environment variables, production switches, match results, or Aiven. The page documents the 30-second human-first automatic AI fallback and its environment gate.
 - Aiven persistence and completed-match statistics are explicitly shown as not connected until a server-side PostgreSQL integration is implemented.
 
 ## Feature gate — OFF by default
@@ -46,7 +54,6 @@ Aiven's `kuro-ai-main.is_enabled` and `engine_enabled` settings remain false. No
 
 ## Not implemented yet
 
-- Automatic/queue-based human-vs-AI matchmaking. The current branch only adds an AI to a room after a signed-in host explicitly asks for it.
 - Aiven PostgreSQL session/result/statistics persistence. Aiven remains the future registry/analytics store; no Worker Postgres connector/secret is configured by this change.
 - Cross-account end-to-end human-vs-AI tests against a live room, including result/ranking verification.
 - AI win/loss leaderboard policy and rating/reward policy. The Sevens human leaderboard excludes the bot; other ranking/result pipelines have not been changed.
@@ -57,7 +64,7 @@ Aiven's `kuro-ai-main.is_enabled` and `engine_enabled` settings remain false. No
 - The AI stable player ID is only used by server code after a signed-in host passes the current room/host checks.
 - Existing server-side game reducers remain authoritative.
 - UNON's private state remains inside its Durable Object; no all-player hands are sent to the browser.
-- No production Worker deployment, production D1 write, Aiven enablement, or PR merge has been performed.
+- No production player room, matchmaking queue, AI match result, or Aiven setting has been changed by the feature implementation. The published Seven source update is kept separate from live queue/game state.
 
 ## Validation
 
