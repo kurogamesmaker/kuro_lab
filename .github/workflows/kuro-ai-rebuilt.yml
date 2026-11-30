@@ -28,5 +28,5 @@ jobs:
           node --check game-studio/kurog-online.js
           node --check kuro-sevens-game-d1.js
           node --check kuro-daifugo-game-d1.js
-      - name: Run AI rules, server-runner and UNON DO tests
-        run: node --test tests/kuro-ai-rebuilt.test.mjs tests/online-room-worker.test.mjs
+      - name: Run AI rules, server-runner, UNON DO and lobby UI integration tests
+        run: node --test tests/kuro-ai-rebuilt.test.mjs tests/online-room-worker.test.mjs tests/kuro-ai-ui-integration.test.mjs
