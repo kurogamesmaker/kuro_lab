@@ -368,13 +368,28 @@ window.addEventListener("message", async event => {
   return;
  }
  if (msg.type === "kuro-online-proxy-request") {
+  const isD1OnlineRoomRequest=msg.path==="/api/kuro-d1/online-room";
+  const isD1GameSaveRequest=msg.path==="/api/kuro-d1/game-save";
+  const isLegacyOnlineRequest=msg.path==="/functions/v1/kurogames-online";
   if (!KURO_CLOUDFLARE_TRANSPORT || typeof msg.requestId !== "string" || msg.requestId.length > 120 ||
-      msg.path !== "/functions/v1/kurogames-online" || msg.method !== "POST") return;
+      (!isD1OnlineRoomRequest&&!isD1GameSaveRequest&&!isLegacyOnlineRequest) || msg.method !== "POST") return;
   try {
    const activeSession = await getKuroGameAuthSession();
    const bytes = msg.bodyBase64 ? Uint8Array.from(atob(msg.bodyBase64), ch => ch.charCodeAt(0)) : new Uint8Array();
-   let action = "";
-   try { action = String(JSON.parse(new TextDecoder().decode(bytes)).action || ""); } catch (_) {}
+   let action = "", requestGameId = "";
+   try {
+    const requestBody=JSON.parse(new TextDecoder().decode(bytes));
+    action=String(requestBody.action||"");
+    requestGameId=String(requestBody.gameId||"");
+   } catch (_) {}
+   if((isD1OnlineRoomRequest||isD1GameSaveRequest)&&requestGameId!==kuroGameFrameGameId){
+    const bodyBase64=btoa(unescape(encodeURIComponent(JSON.stringify({error:"game_id_mismatch"}))));
+    event.source.postMessage({type:"kuro-online-proxy-response",requestId:msg.requestId,response:{status:403,headers:{"content-type":"application/json"},bodyBase64}}, "*");
+    return;
+   }
+   const d1RoomActions=new Set(["room_list","room_create","room_join","room_disband","room_leave","room_heartbeat","room_send","room_poll","room_state_get","room_state_update","member_check","world_join","world_blocks_get","world_blocks_save"]);
+   if(isD1OnlineRoomRequest&&!d1RoomActions.has(action))return;
+   if(isD1GameSaveRequest&&!new Set(["get","set","delete","list"]).has(action))return;
    const isMatchmakingAction=/^(?:unon_|sevens_)?matchmaking_(?:join|status|cancel|ack)$/.test(action);
    if (isMatchmakingAction && /(?:join|status)$/.test(action)) setKuroGameActivity("waiting","human");
    // 公開ランキングの閲覧だけはゲストにも許可。記録・設定変更・セーブ等はログイン必須。
@@ -387,14 +402,28 @@ window.addEventListener("message", async event => {
     event.source.postMessage({type:"kuro-online-proxy-response",requestId:msg.requestId,response:{status:401,headers:{"content-type":"application/json"},bodyBase64}},"*");
     return;
    }
-   const proxyHeaders = new Headers(msg.headers || {});
-   proxyHeaders.set("apikey", "sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn");
-   if (activeSession?.access_token) proxyHeaders.set("Authorization", "Bearer " + activeSession.access_token);
-   else proxyHeaders.delete("Authorization");
-   const request = new Request("https://cprvpphlfpmiegjiutjn.supabase.co" + msg.path, {
-    method: "POST", headers: proxyHeaders, body: bytes
-   });
-   const response = await kuroCloudflareFetch(request);
+   let response;
+   if(isD1OnlineRoomRequest||isD1GameSaveRequest){
+    if(!activeSession?.access_token){
+     const bodyBase64=btoa(unescape(encodeURIComponent(JSON.stringify({error:"unauthorized"}))));
+     event.source.postMessage({type:"kuro-online-proxy-response",requestId:msg.requestId,response:{status:401,headers:{"content-type":"application/json"},bodyBase64}}, "*");
+     return;
+    }
+    response=await fetch(new URL(msg.path,window.location.origin).href,{
+     method:"POST",credentials:"same-origin",cache:"no-store",
+     headers:{"Content-Type":"application/json","Authorization":"Bearer "+activeSession.access_token},
+     body:bytes
+    });
+   }else{
+    const proxyHeaders = new Headers(msg.headers || {});
+    proxyHeaders.set("apikey", "sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn");
+    if (activeSession?.access_token) proxyHeaders.set("Authorization", "Bearer " + activeSession.access_token);
+    else proxyHeaders.delete("Authorization");
+    const request = new Request("https://cprvpphlfpmiegjiutjn.supabase.co" + msg.path, {
+     method: "POST", headers: proxyHeaders, body: bytes
+    });
+    response = await kuroCloudflareFetch(request);
+   }
    const responseBytes = new Uint8Array(await response.arrayBuffer());
    if (isMatchmakingAction) {
     if (!response.ok) setKuroGameActivity("playing","unknown");
