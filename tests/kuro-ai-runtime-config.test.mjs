@@ -14,8 +14,8 @@ test("KURO AI defaults are derived from the existing master environment gate", (
   assert.equal(defaultKuroAiSettings(true).enabled, true);
   assert.equal(defaultKuroAiSettings(false).enabled, false);
   assert.equal(defaultKuroAiSettings(true).games.length, 3);
-  assert.equal(defaultKuroAiSettings(true).games.find(item => item.gameId === SEVENS).maxAiPerRoom, 3);
-  assert.equal(defaultKuroAiSettings(true).games.find(item => item.gameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4").maxAiPerRoom, 3);
+  assert.equal(defaultKuroAiSettings(true).games.find(item => item.gameId === SEVENS).maxAiPerRoom, 4);
+  assert.equal(defaultKuroAiSettings(true).games.find(item => item.gameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4").maxAiPerRoom, 4);
 });
 
 test("settings normalization clamps capacity and only accepts supported game IDs and difficulties", () => {
@@ -36,7 +36,7 @@ test("settings normalization clamps capacity and only accepts supported game IDs
   const zero = normalizeKuroAiSettings({ games: [{ gameId: SEVENS, maxAiPerRoom: 0 }] });
   assert.equal(zero.games.find(item => item.gameId === SEVENS).maxAiPerRoom, 0);
   const daifugo = settings.games.find(item => item.gameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4");
-  assert.equal(daifugo.maxAiPerRoom, 3);
+  assert.equal(daifugo.maxAiPerRoom, 4);
   const limited = normalizeKuroAiSettings({
     games: [{ gameId: "2eb37847-1b7e-43e4-ad98-901d5b830ac4", maxAiPerRoom: 99 }]
   });
