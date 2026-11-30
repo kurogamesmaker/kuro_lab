@@ -110,3 +110,12 @@ test("UNON automatic matchmaking never exposes the manual AI difficulty panel", 
   assert.match(sdk, /automaticMatch: kind === "unon"/);
   assert.match(sdk, /disableUnonAiControls: options\.automaticMatch === true/);
 });
+
+test("AI release auto-match respects the configured four-seat cap and separates AI-only games from human queues", async () => {
+  const worker = await read("../worker.js");
+  const runtime = await read("../kuro-ai/runtime-config.mjs");
+  assert.match(runtime, /includes\(game\.gameId\) \? 4 : 1/);
+  assert.match(worker, /Math\.min\(4, Number\(aiSettings\.maxAiPerRoom\)/);
+  assert.equal((worker.match(/AND EXISTS\(SELECT 1 FROM selected WHERE is_ai=0\)/g) || []).length, 2);
+  assert.match(worker, /JOIN kuro_ai_release_job_options o ON o\.job_id=j\.id AND o\.allow_ai_only=1/);
+});
