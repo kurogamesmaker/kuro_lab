@@ -659,7 +659,13 @@ async function runAutonomousE2E(gameId) {
   }
 
   const bots = [BOT_A, BOT_B].map(userId => database.bots.get(database.botKey(gameId, userId)));
-  assert.equal(totalCreated, 1, "two waiting AI queue entries should create exactly one match");
+  assert.equal(totalCreated, 1, "two waiting AI queue entries should create exactly one match: " + JSON.stringify({
+    latest,
+    queue: database.queue,
+    bots: [BOT_A, BOT_B].map(userId => database.bots.get(database.botKey(gameId, userId))),
+    rooms: [...database.rooms.values()],
+    activeRooms: [...database.activeRooms.values()],
+  }));
   assert.ok(bots.every(bot => bot.status === "completed"),
     "both AI participants should finish: " + JSON.stringify(bots));
   assert.equal(database.jobs.get(jobId).status, "completed");
