@@ -454,9 +454,10 @@ test("server-only D1 runner chooses a legal Daifugo action and stops after one t
       const cards = hand.filter(card => action.cardIds.includes(card.id));
       assert.ok(createDaifugoCombination(cards));
       assert.ok(daifugoBeats(createDaifugoCombination(cards), snapshot.publicState.lastPlay, false, true));
-      return { ok: true, version: 4 };
+      return { ok: true, version: 4, completedResults: [{ winnerId: KURO_AI_PLAYER_ID, placement: 1 }] };
     },
   });
   assert.equal(result.status, "action_limit");
   assert.equal(submitCount, 1);
+  assert.deepEqual(result.lastActionResult.completedResults, [{ winnerId: KURO_AI_PLAYER_ID, placement: 1 }]);
 });
