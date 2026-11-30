@@ -87,7 +87,7 @@ test("published game responses refresh the shared online SDK cache reference", a
   const worker = fs.readFileSync(new URL("../worker.js", import.meta.url), "utf8");
   assert.match(worker, /function applyKuroOnlineSdkVersion\(html\)/);
   assert.match(worker, /html_content: applyKuroOnlineSdkVersion\(code\.html_content\)/);
-  assert.match(worker, /20261129-cloudflare-d1-save/);
+  assert.match(worker, /kurog-online\\.js\\?v=\\d{8}(?:-[a-z0-9-]+)?/);
 });
 
 test("Studio writes are routed to the D1 API and scoped to the authenticated owner", async () => {
