@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
+import { preserveKuroAiRoomMetadata } from "../kuro-ai/room-metadata.mjs";
+
 const read = (path) => fs.readFileSync(new URL(path, import.meta.url), "utf8");
 const worker = read("../worker.js");
 const edge = read("../supabase/functions/kurogames-online/index.ts");
@@ -117,4 +119,71 @@ test("Daifugo AI result sink routes server-verified CPU wins to the dedicated bo
   assert.match(worker, /json_extract\(s\.metadata, '\$\.opponentMode'\) = 'ai'/);
   assert.match(worker, /\["wins-online", "wins-bot"\]\.includes\(mode\)/);
   assert.doesNotMatch(worker, /unavailableReason: "CPU戦のサーバー検証移行中です。"/);
+});
+
+
+test("Daifugo lobby updates preserve the server-owned AI registration", () => {
+  const registered = {
+    kind: "daifugo-random-match",
+    phase: "ready",
+    kuroAi: {
+      enabled: true,
+      aiId: "kuro-ai-main",
+      playerId: "00000000-0000-4000-8000-0000000000a1",
+      difficulty: "hard",
+      addedBy: "human-host"
+    }
+  };
+  const countdown = preserveKuroAiRoomMetadata(registered, {
+    kind: "daifugo-random-match",
+    phase: "countdown",
+    startedAt: 123456,
+    rules: { revolution: true }
+  });
+  assert.deepEqual(countdown.kuroAi, registered.kuroAi);
+  assert.equal(countdown.phase, "countdown");
+  assert.deepEqual(countdown.rules, { revolution: true });
+
+  const started = preserveKuroAiRoomMetadata(countdown, {
+    kind: "daifugo-random-match",
+    phase: "started",
+    startedAt: 123456,
+    rules: { revolution: true }
+  });
+  assert.deepEqual(started.kuroAi, registered.kuroAi);
+});
+
+test("Clients cannot create or replace the server-owned AI registration", () => {
+  const forged = {
+    enabled: true,
+    aiId: "kuro-ai-main",
+    playerId: "attacker-controlled-id",
+    difficulty: "expert"
+  };
+  const withoutAi = preserveKuroAiRoomMetadata({}, {
+    kind: "daifugo-random-match",
+    kuroAi: forged
+  });
+  assert.equal(Object.hasOwn(withoutAi, "kuroAi"), false);
+
+  const registered = {
+    kuroAi: {
+      enabled: true,
+      aiId: "kuro-ai-main",
+      playerId: "00000000-0000-4000-8000-0000000000a1",
+      difficulty: "normal"
+    }
+  };
+  const attemptedReplacement = preserveKuroAiRoomMetadata(registered, {
+    kind: "daifugo-random-match",
+    kuroAi: forged
+  });
+  assert.deepEqual(attemptedReplacement.kuroAi, registered.kuroAi);
+});
+
+test("Worker only runs the D1 AI for a registered system-AI room member and recovers missing lobby metadata", () => {
+  assert.match(worker, /preserveKuroAiRoomMetadata\(currentRoomState, body\.state\)/);
+  assert.match(worker, /SELECT 1 AS member FROM game_online_room_members WHERE room_id=\? AND user_id=\? LIMIT 1/);
+  assert.match(worker, /const config = storedConfig && storedConfig\.enabled === true/);
+  assert.match(worker, /playerId: KURO_AI_PLAYER_ID, difficulty: "normal"/);
 });
