@@ -480,7 +480,7 @@ window.addEventListener("message", async event => {
     event.source.postMessage({type:"kuro-online-proxy-response",requestId:msg.requestId,response:{status:403,headers:{"content-type":"application/json"},bodyBase64}}, "*");
     return;
    }
-   const d1RoomActions=new Set(["room_list","room_create","room_join","room_disband","room_leave","room_heartbeat","room_send","room_poll","room_state_get","room_state_update","member_check","world_list","world_create","world_delete","world_join","world_blocks_get","world_blocks_save"]);
+   const d1RoomActions=new Set(["room_list","room_create","room_join","room_disband","room_leave","room_heartbeat","room_send","room_poll","room_state_get","room_state_update","member_check","ai_join","ai_status","world_list","world_create","world_delete","world_join","world_blocks_get","world_blocks_save"]);
    // Timeout fallbacks may check their own native D1 reservation before creating an AI room.
    // Keep these exceptions narrowly scoped to preserveMatched=true and the matching game ID.
    if(isD1OnlineRoomRequest&&!d1RoomActions.has(action)&&!preserveUnonReservation&&!preserveDaifugoReservation)return;

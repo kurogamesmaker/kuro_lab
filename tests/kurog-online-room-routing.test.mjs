@@ -31,6 +31,7 @@ test("generic room and shared-world actions are marked for direct D1 routing", (
   for (const action of [
     "room_list", "room_create", "room_join", "room_disband", "room_leave",
     "room_heartbeat", "room_send", "room_poll", "room_state_get", "room_state_update",
+    "ai_join", "ai_status",
     "world_list", "world_create", "world_delete", "world_join", "world_blocks_get", "world_blocks_save"
   ]) {
     assert.equal(D1_ROOM_ACTIONS.has(action), true, action);
@@ -40,6 +41,14 @@ test("generic room and shared-world actions are marked for direct D1 routing", (
   assert.equal(D1_ROOM_ACTIONS.has("daifugo_action"), false);
   assert.equal(D1_ROOM_ACTIONS.has("unon_matchmaking_join"), false);
   assert.equal(D1_ROOM_ACTIONS.has("sevens_matchmaking_join"), false);
+});
+
+
+test("Daifugo AI join and status actions are permitted through the authenticated parent D1 relay", () => {
+  assert.match(sdkSource, /"ai_join", "ai_status"/);
+  assert.match(launcherSource, /const d1RoomActions=new Set\(\[[^\]]*"ai_join","ai_status"[^\]]*\]\)/);
+  assert.match(sdkSource, /invoke\("ai_join", \{ roomId: roomData\.id, difficulty \}\)/);
+  assert.match(launcherSource, /getKuroGameAuthSession\(\)/);
 });
 
 test("D1 room request carries the verified access token and exact action payload", async () => {
