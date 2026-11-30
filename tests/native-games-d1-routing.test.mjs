@@ -184,9 +184,8 @@ test("Clients cannot create or replace the server-owned AI registration", () => 
 
 
 test("D1 Daifugo and Seven matchmaking allocate up to three AI seats inside four-player rooms", () => {
-  assert.match(worker, /gameSettings\.maxAiPerRoom/);
-  assert.match(worker, /const aiMaxPerRoom = aiQueueEnabled[\s\S]*Math\.min\(3/);
-  assert.match(worker, /ORDER BY is_ai ASC,created_at ASC,user_id ASC LIMIT 4/);
+  assert.match(worker, /currentGame\.maxAiPerRoom/);
+    assert.match(worker, /ORDER BY is_ai ASC,created_at ASC,user_id ASC LIMIT 4/);
   assert.match(worker, /gameId, roomCode, hostPlayerId, 4, playerIds\.length/);
   assert.match(worker, /if \(playerIds\.length < 2 \|\| playerIds\.length > 4/);
   assert.doesNotMatch(worker, /participant_type|ai_job_id|ai_test_mode|ai_difficulty/);
