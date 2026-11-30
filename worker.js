@@ -1930,7 +1930,7 @@ async function handleKuroD1OnlineRoom(request, env) {
       const name = String(body.name || "").trim();
       const passwordHash = String(body.passwordHash || "");
       const seed = Math.max(0, Math.min(9972, Math.floor(Number(body.seed) || 0)));
-      if (!name || Array.from(name).length > 32 || /[\\u0000-\\u001f]/.test(name)) {
+      if (!name || Array.from(name).length > 32 || Array.from(name).some(char => char.charCodeAt(0) < 32)) {
         return json({ error: "invalid_world_name" }, 400);
       }
       if (passwordHash && !/^[0-9a-f]{64}$/i.test(passwordHash)) {
