@@ -78,7 +78,7 @@ async function callD1Economy(req: Request, payload: Record<string, unknown>) {
   if (!authorization.startsWith("Bearer ")) throw new Error("ログイン状態を確認できません。");
   let upstream: Response;
   try {
-    upstream = await fetch("https://kuro-lab.kurogamesmaker.workers.dev/api/kuro-economy/admin", {
+    upstream = await fetch("https://kurolab.cc.cd/api/kuro-economy/admin", {
       method: "POST",
       headers: {
         "Authorization": authorization,
@@ -133,7 +133,7 @@ async function callD1AdminActivity(req: Request, payload: Record<string, unknown
   if (!authorization.startsWith("Bearer ")) throw new Error("ログイン状態を確認できません。");
   let upstream: Response;
   try {
-    upstream = await fetch("https://kuro-lab.kurogamesmaker.workers.dev/api/kuro-d1/admin-activity", {
+    upstream = await fetch("https://kurolab.cc.cd/api/kuro-d1/admin-activity", {
       method: "POST",
       headers: {
         "Authorization": authorization,
@@ -167,7 +167,7 @@ async function callD1AdminContent(req: Request, payload: Record<string, unknown>
       const value = req.headers.get(name);
       if (value) headers.set(name, value);
     }
-    upstream = await fetch("https://kuro-lab.kurogamesmaker.workers.dev/api/kuro-d1/admin-content", {
+    upstream = await fetch("https://kurolab.cc.cd/api/kuro-d1/admin-content", {
       method: "POST", headers, body: JSON.stringify(payload), signal: AbortSignal.timeout(10000)
     });
   } catch (_) {
@@ -236,7 +236,7 @@ Deno.serve(async (req: Request) => {
     // action without misclassifying the Supabase Edge Runtime as a new device.
     let adminCheckResponse: Response;
     try {
-      adminCheckResponse = await fetch("https://kuro-lab.kurogamesmaker.workers.dev/api/kuro-d1/admin-check", {
+      adminCheckResponse = await fetch("https://kurolab.cc.cd/api/kuro-d1/admin-check", {
         method: "GET",
         headers: {
           "Authorization": authHeader,
@@ -883,7 +883,7 @@ Deno.serve(async (req: Request) => {
       };
       const authorization = req.headers.get("Authorization") || "";
       const d1ActivityPromise = (async () => {
-        const upstream = await fetch("https://kuro-lab.kurogamesmaker.workers.dev/api/kuro-d1/sns-posts?action=admin-activity&since=" + encodeURIComponent(since30), {
+        const upstream = await fetch("https://kurolab.cc.cd/api/kuro-d1/sns-posts?action=admin-activity&since=" + encodeURIComponent(since30), {
           method: "GET",
           headers: { "Authorization": authorization, "Accept": "application/json" },
           signal: AbortSignal.timeout(12000)
@@ -893,7 +893,7 @@ Deno.serve(async (req: Request) => {
         return payload;
       })();
       const d1ChatStatsPromise = (async () => {
-        const upstream = await fetch("https://kuro-lab.kurogamesmaker.workers.dev/api/kuro-d1/chat-admin-stats?since=" + encodeURIComponent(since30), {
+        const upstream = await fetch("https://kurolab.cc.cd/api/kuro-d1/chat-admin-stats?since=" + encodeURIComponent(since30), {
           method: "GET",
           headers: { "Authorization": authorization, "Accept": "application/json" },
           signal: AbortSignal.timeout(12000)
