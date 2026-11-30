@@ -827,18 +827,19 @@ async function readKuroAdminUserDetailExtras(env, userId) {
   if (snsDb) {
     try {
       const socialRows = await getAll(snsDb.prepare(
-        "SELECT 'posts' AS metric,COUNT(*) AS total FROM posts WHERE user_id=? " +
-        "UNION ALL SELECT 'replies',COUNT(*) FROM post_replies WHERE user_id=? AND deleted_at IS NULL " +
-        "UNION ALL SELECT 'likes_given',COUNT(*) FROM post_likes WHERE user_id=? " +
-        "UNION ALL SELECT 'likes_received',COUNT(*) FROM post_likes l JOIN posts p ON p.id=l.post_id WHERE p.user_id=? " +
-        "UNION ALL SELECT 'followers',COUNT(*) FROM follows WHERE following_id=? " +
-        "UNION ALL SELECT 'following',COUNT(*) FROM follows WHERE follower_id=? " +
-        "UNION ALL SELECT 'direct_messages_sent',COUNT(*) FROM chat_messages WHERE sender_id=? " +
-        "UNION ALL SELECT 'group_messages_sent',COUNT(*) FROM group_chat_messages WHERE sender_id=? " +
-        "UNION ALL SELECT 'groups_joined',COUNT(*) FROM group_chat_members WHERE user_id=? " +
-        "UNION ALL SELECT 'direct_conversations',COUNT(*) FROM chat_conversations WHERE user_a=? OR user_b=?"
+        "SELECT (SELECT COUNT(*) FROM posts WHERE user_id=?) AS posts," +
+        "(SELECT COUNT(*) FROM post_replies WHERE user_id=? AND deleted_at IS NULL) AS replies," +
+        "(SELECT COUNT(*) FROM post_likes WHERE user_id=?) AS likes_given," +
+        "(SELECT COUNT(*) FROM post_likes l JOIN posts p ON p.id=l.post_id WHERE p.user_id=?) AS likes_received," +
+        "(SELECT COUNT(*) FROM follows WHERE following_id=?) AS followers," +
+        "(SELECT COUNT(*) FROM follows WHERE follower_id=?) AS following," +
+        "(SELECT COUNT(*) FROM chat_messages WHERE sender_id=?) AS direct_messages_sent," +
+        "(SELECT COUNT(*) FROM group_chat_messages WHERE sender_id=?) AS group_messages_sent," +
+        "(SELECT COUNT(*) FROM group_chat_members WHERE user_id=?) AS groups_joined," +
+        "(SELECT COUNT(*) FROM chat_conversations WHERE user_a=? OR user_b=?) AS direct_conversations"
       ).bind(userId,userId,userId,userId,userId,userId,userId,userId,userId,userId,userId));
-      for (const row of socialRows) if (Object.prototype.hasOwnProperty.call(social,row.metric)) social[row.metric]=Number(row.total||0);
+      const socialTotals = socialRows[0] || {};
+      for (const key of Object.keys(social)) if (key !== "available") social[key] = Number(socialTotals[key] || 0);
       social.available=true;
     } catch (error) {
       console.error("KURO Admin user social statistics read failed", String(error?.message || error).slice(0, 180));
