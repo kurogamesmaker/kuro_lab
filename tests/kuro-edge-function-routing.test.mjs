@@ -123,3 +123,13 @@ test("KURO Admin user details combine points and XP in one authenticated D1 view
   assert.match(page, /opsUserCoinLedger/);
   assert.match(page, /opsUserXpLedger/);
 });
+
+test("KURO Admin user list returns profile avatars and renders a safe fallback", () => {
+  const edge = read("supabase/functions/admin-console/index.ts");
+  const page = read("admin/index.html");
+  assert.ok(edge.includes('select("id,username,display_name,avatar_url").in("id", ids)'));
+  assert.ok(edge.includes("avatar_url: profile?.avatar_url || null"));
+  assert.ok(page.includes('data-user-avatar src='));
+  assert.ok(page.includes("ops-user-avatar-fallback"));
+  assert.ok(page.includes('addEventListener("error"'));
+});
