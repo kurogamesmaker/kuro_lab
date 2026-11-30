@@ -633,7 +633,7 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
     const list=$('onlineReadyPlayers');
     if(!list)return;
     list.innerHTML='';
-    players=(players||[]).slice(0,2);
+    players=(players||[]).slice(0,4);
     players.forEach(function(player){
       const isReady=!!(readyState&&Array.isArray(readyState.readyUserIds)&&readyState.readyUserIds.includes(player.userId));
       const card=document.createElement('div');
@@ -649,10 +649,10 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
       status.textContent=isReady?'準備完了':'準備中';
       card.appendChild(avatar);card.appendChild(name);card.appendChild(status);list.appendChild(card);
     });
-    if(players.length<2){
+    if(players.length<4){
       const waiting=document.createElement('div');
       waiting.className='online-ready-player';
-      waiting.innerHTML='<div class="online-ready-avatar">?</div><div class="online-ready-name">接続を確認中</div><span class="online-ready-state">待機中</span>';
+      waiting.innerHTML='<div class="online-ready-avatar">＋</div><div class="online-ready-name">'+(4-players.length)+'人参加できます</div><span class="online-ready-state">空席</span>';
       list.appendChild(waiting);
     }
     const ownReady=!!(readyState&&Array.isArray(readyState.readyUserIds)&&readyState.readyUserIds.includes(daifugoOnlineUserId));
@@ -663,7 +663,7 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
     button.disabled=!!(started||finished||daifugoOnlineReadyBusy);
     button.classList.toggle('is-ready',ownReady);
     button.textContent=finished?'対戦開始済み':started?'開始カウント中…':ownReady?'準備を取り消す':'準備完了';
-    $('onlineReadyStatus').textContent=finished?'両プレイヤーの準備が揃いました。対戦開始の合図を同期しました。':started?'準備完了！まもなく対戦開始です。':ownReady?'準備完了。相手の準備を待っています。':'準備ができたら「準備完了」を押してください。';
+    $('onlineReadyStatus').textContent=finished?'参加者全員の準備が揃いました。対戦開始の合図を同期しました。':started?'準備完了！まもなく対戦開始です。':ownReady?'準備完了。他の参加者の準備を待っています。':'準備ができたら「準備完了」を押してください。';
   }
   async function syncDaifugoReadyState(){
     if(!daifugoOnlineRoom||daifugoReadySyncBusy)return;
