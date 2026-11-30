@@ -203,7 +203,7 @@ test("AI release stores AI-only permission and supports four Daifugo AI seats", 
     query,
     values: [],
     bind(...values) { this.values = values; return this; },
-    first: async () => String(this?.query || "").includes("kuro_ai_runtime_settings") ? { settings_json: JSON.stringify({ enabled: true, games: [{ gameId: "2eb37847-1b7e-43e4-ad98-901d5b830ac4", enabled: true, maxAiPerRoom: 4 }] }) } : null,
+    first: async () => String(query).includes("kuro_ai_runtime_settings") ? { settings_json: JSON.stringify({ enabled: true, games: [{ gameId: "2eb37847-1b7e-43e4-ad98-901d5b830ac4", enabled: true, maxAiPerRoom: 4 }] }) } : null,
     all: async () => ({ results: [] }),
     run: async () => ({ meta: { changes: 1 } })
   });
