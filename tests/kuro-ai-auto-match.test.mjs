@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { DAIFUGO_AI_PLAYER_ID, isPersistableDaifugoResultUserId } from "../supabase/functions/kurogames-online/daifugo-result-sink.mjs";
 
 const read = path => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -71,4 +72,11 @@ test("KURO Admin documents the production AI gate for automatic matchmaking", as
   assert.match(admin, /人間の対戦相手を30秒優先検索/);
   assert.match(admin, /KURO_AI_ENABLED/);
   assert.match(admin, /実装済み/);
+});
+
+
+test("Daifugo AI system identity is excluded from Auth-linked result persistence", () => {
+  assert.equal(DAIFUGO_AI_PLAYER_ID, "00000000-0000-4000-8000-0000000000a1");
+  assert.equal(isPersistableDaifugoResultUserId(DAIFUGO_AI_PLAYER_ID), false);
+  assert.equal(isPersistableDaifugoResultUserId("12ac892d-1392-40cf-9fd2-6b2580501e26"), true);
 });
