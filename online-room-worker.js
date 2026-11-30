@@ -390,6 +390,9 @@ export class Room {
     if (!roomState || roomState.phase !== "lobby") {
       return this.unonFailure(ws, requestId, "ゲーム開始前のロビーでのみAIを追加できます。", "UNON_LOBBY_NOT_AVAILABLE");
     }
+    if (!roster.some(item => item && item.id === player.id)) {
+      return this.unonFailure(ws, requestId, "プレイヤーの接続準備が完了していません。", "UNON_PLAYER_NOT_READY");
+    }
     if (roster.some(item => item && item.id === KURO_AI_PLAYER_ID)) {
       const current = roomState.aiOpponent || {};
       this.send(ws, { type: "unon-result", requestId, result: {
