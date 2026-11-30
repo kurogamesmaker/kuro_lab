@@ -5,7 +5,7 @@ if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 import { Room, UNON_RULES } from "../online-room-worker.js";
 import { runKuroAiD1TurnLoop, KURO_AI_PLAYER_ID } from "../kuro-ai/d1-runner.mjs";
-import { defaultKuroAiSettings } from "../kuro-ai/runtime-config.mjs";
+import { defaultKuroAiSettings, readKuroAiRuntimeSettings, getKuroAiGameSettings } from "../kuro-ai/runtime-config.mjs";
 import { runKuroAiAutonomousMatches } from "../worker.js";
 
 const GAME = Object.freeze({
@@ -629,6 +629,24 @@ function seedAutonomousBots(db, gameId) {
 async function runAutonomousE2E(gameId) {
   const database = new MemoryD1(gameId);
   const jobId = seedAutonomousBots(database, gameId);
+  const runtime = await readKuroAiRuntimeSettings(database);
+  const gameSettings = getKuroAiGameSettings(runtime, gameId);
+  const candidates = await database.prepare(
+    "SELECT q.user_id,q.created_at FROM kuro_d1_matchmaking_queue q " +
+    "JOIN kuro_ai_release_bots b ON b.game_id=q.game_id AND b.user_id=q.user_id AND b.status='waiting' " +
+    "JOIN kuro_ai_release_jobs j ON j.id=b.job_id AND j.status='active' " +
+    "JOIN kuro_ai_release_job_options o ON o.job_id=j.id AND o.allow_ai_only=1 " +
+    "WHERE q.game_id=? AND q.status='waiting' AND q.match_rule='official' ORDER BY q.created_at ASC LIMIT ?"
+  ).bind(gameId, 4).all();
+  const humanWaiting = await database.prepare(
+    "SELECT 1 AS found FROM kuro_d1_matchmaking_queue q WHERE q.game_id=? AND q.status='waiting' " +
+    "AND q.last_seen_at>=? AND NOT EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=q.game_id AND b.user_id=q.user_id) LIMIT 1"
+  ).bind(gameId, new Date(Date.now() - 20000).toISOString()).first();
+  assert.equal(runtime.enabled, true, "test runtime must enable AI");
+  assert.equal(gameSettings.enabled, true, "test game runtime must enable the selected game");
+  assert.equal(gameSettings.maxAiPerRoom, 2, "test runtime must allow two bots");
+  assert.equal(candidates.results.length, 2, "the isolated fixture must expose both AI queue entries: " + JSON.stringify(candidates));
+  assert.equal(humanWaiting, null, "the fixture must not contain a waiting human");
   let totalCreated = 0;
   let latest = null;
   for (let tick = 0; tick < 30; tick++) {
