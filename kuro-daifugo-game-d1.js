@@ -113,9 +113,13 @@ export function beatsCombination(current, previous, revolution, spade3) {
     ? Number(current.comboRank) < Number(previous.comboRank)
     : Number(current.comboRank) > Number(previous.comboRank);
 }
-function nextPlayer(order, currentId, hands) {
+function nextPlayer(order, currentId, hands, excluded = new Set()) {
   const index = order.indexOf(String(currentId));
   if (index < 0) throw new DaifugoD1Error("DAIFUGO_INVALID_PLAYER_STATE", 500);
+  for (let step = 1; step <= order.length; step++) {
+    const candidate = order[(index + step) % order.length];
+    if ((hands[candidate] || []).length > 0 && !excluded.has(candidate)) return candidate;
+  }
   for (let step = 1; step <= order.length; step++) {
     const candidate = order[(index + step) % order.length];
     if ((hands[candidate] || []).length > 0) return candidate;
@@ -124,8 +128,8 @@ function nextPlayer(order, currentId, hands) {
 }
 
 function validatePlayers(order, roomMembers) {
-  if (order.length !== 2 || new Set(order).size !== 2) {
-    throw new DaifugoD1Error("DAIFUGO_REQUIRES_TWO_PLAYERS");
+  if (order.length < 2 || order.length > 4 || new Set(order).size !== order.length) {
+    throw new DaifugoD1Error("DAIFUGO_REQUIRES_TWO_TO_FOUR_PLAYERS");
   }
   const members = new Set(roomMembers.map(row => String(row.user_id)));
   if (order.some(id => !members.has(id))) throw new DaifugoD1Error("ROOM_MEMBERSHIP_REQUIRED", 403);
@@ -174,14 +178,25 @@ async function readyState(db, roomId, userId) {
     "JOIN game_online_room_members m ON m.room_id=r.room_id AND m.user_id=r.user_id " +
     "WHERE r.room_id=? AND r.game_id=?",
     [roomId, DAIFUGO_GAME_ID]);
+  const members = await all(db,
+    "SELECT user_id FROM game_online_room_members WHERE room_id=?",
+    [roomId]);
   const readyUserIds = rows.filter(row => Number(row.is_ready) === 1).map(row => String(row.user_id));
-  return { readyUserIds, bothReady: rows.length === 2 && readyUserIds.length === 2 };
+  const allReady = members.length >= 2 && members.length <= 4 &&
+    rows.length === members.length && readyUserIds.length === members.length;
+  return {
+    readyUserIds,
+    bothReady: allReady,
+    allReady,
+    playerCount: members.length,
+    readyCount: readyUserIds.length
+  };
 }
 
 async function setReady(db, roomId, userId, ready) {
   const { room, members } = await loadContext(db, roomId, userId);
   if (room.status !== "waiting") throw new DaifugoD1Error("ROOM_NOT_WAITING");
-  if (members.length !== 2) throw new DaifugoD1Error("DAIFUGO_REQUIRES_TWO_PLAYERS");
+  if (members.length < 2 || members.length > 4) throw new DaifugoD1Error("DAIFUGO_REQUIRES_TWO_TO_FOUR_PLAYERS");
   const now = new Date().toISOString();
   await db.prepare(
     "INSERT INTO game_daifugo_room_ready(room_id,game_id,user_id,is_ready,updated_at) VALUES(?,?,?,?,?) " +
@@ -192,7 +207,7 @@ async function setReady(db, roomId, userId, ready) {
 
 async function startGame(db, roomId, userId, body) {
   const { room, members } = await loadContext(db, roomId, userId);
-  if (members.length !== 2) throw new DaifugoD1Error("DAIFUGO_REQUIRES_TWO_PLAYERS");
+  if (members.length < 2 || members.length > 4) throw new DaifugoD1Error("DAIFUGO_REQUIRES_TWO_TO_FOUR_PLAYERS");
   const existing = await loadSession(db, roomId);
   if (existing) return personalSnapshot(existing.state, userId, existing.version);
   if (room.status !== "waiting") throw new DaifugoD1Error("ROOM_NOT_WAITING");
@@ -204,7 +219,7 @@ async function startGame(db, roomId, userId, body) {
   const readyRows = await all(db,
     "SELECT user_id,is_ready FROM game_daifugo_room_ready WHERE room_id=? AND game_id=?",
     [roomId, DAIFUGO_GAME_ID]);
-  if (readyRows.length !== 2 || readyRows.some(row => Number(row.is_ready) !== 1) ||
+  if (readyRows.length !== members.length || readyRows.some(row => Number(row.is_ready) !== 1) ||
       members.some(member => !readyRows.some(row => String(row.user_id) === String(member.user_id)))) {
     throw new DaifugoD1Error("DAIFUGO_PLAYERS_NOT_READY");
   }
@@ -280,7 +295,7 @@ function buildCompletedResults(publicState, roomId) {
     gameId: DAIFUGO_GAME_ID,
     roomId,
     winnerId: String(finish[0]),
-    loserId: String(finish[1]),
+    loserId: String(finish[finish.length - 1]),
     submissionId: String(roomId),
     mode: "wins-online"
   }];
@@ -359,9 +374,9 @@ async function submitAction(db, roomId, userId, body) {
     publicState.revolution = revolution;
     publicState.finishOrder = finishOrder;
 
-    if (finishOrder.length >= 1) {
-      const loser = order.find(id => id !== String(userId));
-      if (loser && !finishOrder.includes(loser)) finishOrder.push(loser);
+    if (finishOrder.length >= order.length - 1) {
+      const loser = order.find(id => !finishOrder.includes(id));
+      if (loser) finishOrder.push(loser);
       publicState.finishOrder = finishOrder;
       publicState.phase = "finished";
       publicState.currentUserId = null;
@@ -381,15 +396,19 @@ async function submitAction(db, roomId, userId, body) {
     const leader = String(lastPlay.userId);
     const passed = Array.isArray(publicState.passedUserIds) ? publicState.passedUserIds.map(String) : [];
     if (!passed.includes(String(userId))) passed.push(String(userId));
-    const other = order.find(id => id !== String(userId));
-    if (other === leader || (hands[other] || []).length === 0) {
+    const activePlayers = order.filter(id => (hands[id] || []).length > 0);
+    const otherActivePlayers = activePlayers.filter(id => id !== leader);
+    const passedSet = new Set(passed);
+    if (otherActivePlayers.every(id => passedSet.has(id))) {
       publicState.lastPlay = null;
       publicState.passedUserIds = [];
-      publicState.currentUserId = (hands[leader] || []).length > 0 ? leader : other;
+      publicState.currentUserId = (hands[leader] || []).length > 0
+        ? leader
+        : nextPlayer(order, userId, hands);
       message = "全員がパス。場が流れました！";
     } else {
       publicState.passedUserIds = passed;
-      publicState.currentUserId = other;
+      publicState.currentUserId = nextPlayer(order, userId, hands, passedSet);
       message = "パスしました。";
     }
     publicState.message = message;
