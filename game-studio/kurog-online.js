@@ -990,7 +990,9 @@ const KuroGames = {
     },
     async create(options) {
       options = options || {};
+      const worldId = String(options.id || crypto.randomUUID());
       const result = await invoke("world_create", {
+        worldId: worldId,
         name: String(options.name || "").trim(),
         passwordHash: String(options.passwordHash || ""),
         seed: Math.max(0, Math.min(9972, Math.floor(Number(options.seed) || 0)))
