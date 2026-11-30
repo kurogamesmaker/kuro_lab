@@ -1970,4 +1970,6 @@ window.KURO_WORLD_CONTEXT = {
     refresh();
   }
 };
-\nstartHome();\n\n})();
+startHome();
+
+})();
