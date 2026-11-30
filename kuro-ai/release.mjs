@@ -122,8 +122,9 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
           database.prepare("UPDATE kuro_ai_release_jobs SET status=?,updated_at=?,stopped_at=? WHERE id=?")
             .bind(nextStatus, now, now, jobId),
           database.prepare(
-            "DELETE FROM kuro_d1_matchmaking_queue WHERE ai_job_id=? AND status='waiting'"
-          ).bind(jobId),
+            "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='waiting' " +
+            "AND user_id IN (SELECT user_id FROM kuro_ai_release_bots WHERE job_id=? AND status='waiting')"
+          ).bind(String(job.game_id), jobId),
           database.prepare(
             "UPDATE kuro_ai_release_bots SET status='stopped',updated_at=? WHERE job_id=? AND status='waiting'"
           ).bind(now, jobId)
@@ -189,9 +190,9 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
           "VALUES(?,?,?,'waiting',?,?,?,?)"
         ).bind(bot.userId, jobId, gameId, difficulty, testMode ? 1 : 0, now, now));
         batch.push(database.prepare(
-          "INSERT INTO kuro_d1_matchmaking_queue(game_id,user_id,status,room_id,created_at,last_seen_at,matched_at,match_rule,acknowledged_at,lobby_open,participant_type,ai_job_id,ai_test_mode,ai_difficulty) " +
-          "VALUES(?,?,'waiting',NULL,?,?,NULL,'official',NULL,1,'ai',?,?,?)"
-        ).bind(gameId, bot.userId, now, now, jobId, testMode ? 1 : 0, difficulty));
+          "INSERT INTO kuro_d1_matchmaking_queue(game_id,user_id,status,room_id,created_at,last_seen_at,matched_at,match_rule,acknowledged_at) " +
+          "VALUES(?,?,'waiting',NULL,?,?,NULL,'official',NULL)"
+        ).bind(gameId, bot.userId, now, now));
       }
       await database.batch(batch);
     }
@@ -208,7 +209,10 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
   } catch (error) {
     await database.batch([
       database.prepare("UPDATE kuro_ai_release_jobs SET status='failed',updated_at=? WHERE id=?").bind(now, jobId),
-      database.prepare("DELETE FROM kuro_d1_matchmaking_queue WHERE ai_job_id=? AND status='waiting'").bind(jobId),
+      database.prepare(
+        "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='waiting' " +
+        "AND user_id IN (SELECT user_id FROM kuro_ai_release_bots WHERE job_id=? AND status='waiting')"
+      ).bind(gameId, jobId),
       database.prepare("UPDATE kuro_ai_release_bots SET status='failed',updated_at=? WHERE job_id=?").bind(now, jobId)
     ]).catch(() => {});
     return respond({ error: "AIをマッチング待機キューへ放出できませんでした。", detail: String(error?.message || error).slice(0, 180) }, 503);
