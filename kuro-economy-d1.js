@@ -775,6 +775,78 @@ async function handleNotifications(request, db, user, mirrorDbs = []) {
   throw new KuroEconomyError(400, "通知操作が正しくありません。");
 }
 
+async function readKuroAdminUserDetailExtras(env, userId) {
+  const gameDb = env?.KURO_GAME_DATA_DB;
+  const snsDb = env?.KURO_SNS_DB;
+  let gameStatsAvailable = false;
+  let gameStats = [];
+  if (gameDb) {
+    try {
+      const rawStats = await getAll(gameDb.prepare(
+        "SELECT s.game_id,s.mode,s.plays,s.wins,s.losses,s.draws,s.best_score,s.best_time_ms,s.best_time_us,s.total_time_ms,s.last_played_at,s.updated_at,s.metric,s.metadata,g.title AS game_title,g.icon AS game_icon " +
+        "FROM kuro_game_user_stats s LEFT JOIN game_studio_games g ON g.id=s.game_id " +
+        "WHERE s.user_id=? ORDER BY COALESCE(s.last_played_at,s.updated_at) DESC LIMIT 1000"
+      ).bind(userId));
+      gameStats = rawStats.filter(row => {
+        let metadata = row.metadata;
+        if (typeof metadata === "string") { try { metadata = JSON.parse(metadata); } catch (_) { metadata = {}; } }
+        return !(metadata && typeof metadata === "object" && metadata.internalRankingMode === true);
+      }).map(row => ({
+        game_id: row.game_id, game_title: row.game_title || "名称未取得のゲーム", game_icon: row.game_icon || "",
+        mode: row.mode || "default", plays: Number(row.plays || 0), wins: Number(row.wins || 0),
+        losses: Number(row.losses || 0), draws: Number(row.draws || 0),
+        best_score: row.best_score == null ? null : Number(row.best_score),
+        best_time_ms: row.best_time_ms == null ? null : Number(row.best_time_ms),
+        best_time_us: row.best_time_us == null ? null : Number(row.best_time_us),
+        total_time_ms: Number(row.total_time_ms || 0), last_played_at: row.last_played_at || null,
+        updated_at: row.updated_at || null, metric: row.metric || null
+      }));
+      gameStatsAvailable = true;
+    } catch (error) {
+      console.error("KURO Admin user game statistics read failed", String(error?.message || error).slice(0, 180));
+    }
+  }
+  const gameSummary = gameStats.reduce((summary, row) => {
+    summary.total_plays += row.plays; summary.total_wins += row.wins;
+    summary.total_losses += row.losses; summary.total_draws += row.draws;
+    summary.total_time_ms += row.total_time_ms;
+    if (row.game_id) summary.game_ids.add(row.game_id);
+    const playedAt = row.last_played_at || row.updated_at;
+    if (playedAt && (!summary.last_played_at || Date.parse(playedAt) > Date.parse(summary.last_played_at))) summary.last_played_at = playedAt;
+    return summary;
+  }, { total_plays:0,total_wins:0,total_losses:0,total_draws:0,total_time_ms:0,last_played_at:null,game_ids:new Set() });
+  const game_summary = {
+    total_plays:gameSummary.total_plays, recorded_game_count:gameSummary.game_ids.size,
+    total_wins:gameSummary.total_wins,total_losses:gameSummary.total_losses,total_draws:gameSummary.total_draws,
+    total_time_ms:gameSummary.total_time_ms,last_played_at:gameSummary.last_played_at
+  };
+  const social = {
+    available:false,posts:0,replies:0,likes_given:0,likes_received:0,followers:0,following:0,
+    direct_messages_sent:0,group_messages_sent:0,groups_joined:0,direct_conversations:0
+  };
+  if (snsDb) {
+    try {
+      const socialRows = await getAll(snsDb.prepare(
+        "SELECT 'posts' AS metric,COUNT(*) AS total FROM posts WHERE user_id=? " +
+        "UNION ALL SELECT 'replies',COUNT(*) FROM post_replies WHERE user_id=? AND deleted_at IS NULL " +
+        "UNION ALL SELECT 'likes_given',COUNT(*) FROM post_likes WHERE user_id=? " +
+        "UNION ALL SELECT 'likes_received',COUNT(*) FROM post_likes l JOIN posts p ON p.id=l.post_id WHERE p.user_id=? " +
+        "UNION ALL SELECT 'followers',COUNT(*) FROM follows WHERE following_id=? " +
+        "UNION ALL SELECT 'following',COUNT(*) FROM follows WHERE follower_id=? " +
+        "UNION ALL SELECT 'direct_messages_sent',COUNT(*) FROM chat_messages WHERE sender_id=? " +
+        "UNION ALL SELECT 'group_messages_sent',COUNT(*) FROM group_chat_messages WHERE sender_id=? " +
+        "UNION ALL SELECT 'groups_joined',COUNT(*) FROM group_chat_members WHERE user_id=? " +
+        "UNION ALL SELECT 'direct_conversations',COUNT(*) FROM chat_conversations WHERE user_a=? OR user_b=?"
+      ).bind(userId,userId,userId,userId,userId,userId,userId,userId,userId,userId,userId));
+      for (const row of socialRows) if (Object.prototype.hasOwnProperty.call(social,row.metric)) social[row.metric]=Number(row.total||0);
+      social.available=true;
+    } catch (error) {
+      console.error("KURO Admin user social statistics read failed", String(error?.message || error).slice(0, 180));
+    }
+  }
+  return { game_summary, game_stats:gameStats, game_stats_available:gameStatsAvailable, social };
+}
+
 export async function handleKuroEconomyRequest(request, env) {
   const origin = request.headers.get("Origin") || null;
   if (request.method === "OPTIONS") {
@@ -836,9 +908,14 @@ export async function handleKuroEconomyRequest(request, env) {
     const requiresD1Authority = (isAdmin && ADMIN_WRITE_ACTIONS.has(action)) ||
       (isStore && (STORE_WRITE_ACTIONS.has(action) || STORE_STUDIO_WRITE_ACTIONS.has(action)));
     if (requiresD1Authority) await requireD1WriteAuthority(db);
-    const data = isAdmin
+    let data = isAdmin
       ? await handleAdmin(action, body, db, user)
       : await handleStore(action, body, db, user);
+    if (isAdmin && action === "get_user_economy_detail") {
+      const targetUserId = String(body.userId || "").trim();
+      const extras = await readKuroAdminUserDetailExtras(env, targetUserId);
+      data = { ...data, ...extras };
+    }
     return response(data, 200, origin);
   } catch (error) {
     const status = Number(error?.status) || 500;
