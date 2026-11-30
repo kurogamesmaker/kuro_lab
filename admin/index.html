@@ -1000,7 +1000,7 @@
    <div class="toolbar"><div><strong>接続・運用メモ</strong><div class="sns-muted">未実装の機能や、管理画面から変更できない安全スイッチを明示します。</div></div></div>
    <div class="list" id="opsAiNotes">
     <article class="ops-flag-item"><div class="ops-flag-copy"><strong>Aivenへの戦績保存</strong><div class="sns-muted">PostgreSQL接続・試合結果保存はまだ接続されていません。</div></div><span class="ops-status banned">未接続</span></article>
-    <article class="ops-flag-item"><div class="ops-flag-copy"><strong>自動AIマッチング</strong><div class="sns-muted">現在はホストがルームにAIを追加する方式です。</div></div><span class="ops-status banned">未実装</span></article>
+    <article class="ops-flag-item"><div class="ops-flag-copy"><strong>自動AIマッチング</strong><div class="sns-muted">人間の対戦相手を30秒優先検索し、見つからない場合はKURO AIを自動追加します。KURO_AI_ENABLEDがONのときのみ動作します。</div></div><span class="ops-status">実装済み</span></article>
     <article class="ops-flag-item"><div class="ops-flag-copy"><strong>本番有効化</strong><div class="sns-muted">Worker環境のマスターゲートを別途確認し、デプロイで有効化します。この画面から環境変数や秘密情報は変更しません。</div></div><span class="ops-status">デプロイ管理</span></article>
    </div>
    <div class="ops-meta" id="opsAiStatus">最新状態を取得すると、ここに確認結果が表示されます。</div>

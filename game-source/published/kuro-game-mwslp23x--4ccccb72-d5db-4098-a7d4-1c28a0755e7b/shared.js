@@ -800,12 +800,97 @@ async function sevensStartRoomGame(){
 async function sevensAcceptMatch(result){
   if(!result||result.status!=='matched'||!result.room)return;
   clearMatch();
+  SEVENS_AI_MATCH_STARTED_AT=0;SEVENS_AI_MATCH_FALLBACK_PENDING=false;SEVENS_AI_MATCH_FALLBACK_BLOCKED=false;
   M.state='found';M.room=result.room;M.isHost=result.room.host_user_id===SEVENS_USER_ID;
   M.sec=0;M.names=['あなた',null,null,null];
   sevensSetRoom(result.room,result.members||[],'match');
   renderMatch();
   sevensRequest('sevens_matchmaking_ack',{roomId:result.room.id}).catch(function(error){console.warn('七並べマッチング確認:',error);});
-  callout((result.members||[]).length+'人の対戦相手がそろいました!','done',1100);
+  callout(result.autoAi?'人間の相手が見つからなかったため、KURO AIとマッチしました!':(result.members||[]).length+'人の対戦相手がそろいました!','done',1500);
+}
+function sevensRequestAiOpponent(roomCode){
+  var requestId='sevens-ai-auto-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,9);
+  return new Promise(function(resolve,reject){
+    var settled=false;
+    var timer=setTimeout(function(){
+      if(settled)return;settled=true;window.removeEventListener('message',onMessage);
+      var error=new Error('KURO AI追加の応答がタイムアウトしました。');error.code='ai_request_timeout';reject(error);
+    },18000);
+    function onMessage(event){
+      if(settled||event.source!==window.parent||!event.data||event.data.type!=='kuro-ai-opponent-response'||event.data.requestId!==requestId)return;
+      settled=true;clearTimeout(timer);window.removeEventListener('message',onMessage);
+      if(event.data.ok===true&&event.data.result&&event.data.result.ok===true){resolve(event.data);return;}
+      var message=String(event.data.error||event.data.result&&event.data.result.error||'ai_join_failed');
+      var error=new Error(message);error.code=message;reject(error);
+    }
+    window.addEventListener('message',onMessage);
+    window.parent.postMessage({
+      type:'kuro-ai-opponent-request',requestId:requestId,
+      gameId:SEVENS_GAME_ID,roomCode:String(roomCode||'').toUpperCase(),difficulty:'normal'
+    },'*');
+  });
+}
+function sevensPreserveHumanReservation(){
+  var requestId='sevens-matchmaking-preserve-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,9);
+  return new Promise(function(resolve,reject){
+    var settled=false;
+    var timer=setTimeout(function(){
+      if(settled)return;settled=true;window.removeEventListener('message',onMessage);
+      var error=new Error('人間マッチの予約状態を確認できませんでした。');error.code='matchmaking_preserve_timeout';reject(error);
+    },12000);
+    function onMessage(event){
+      if(settled||event.source!==window.parent||!event.data||event.data.type!=='kuro-sevens-matchmaking-cancel-response'||event.data.requestId!==requestId)return;
+      settled=true;clearTimeout(timer);window.removeEventListener('message',onMessage);
+      if(event.data.ok===true&&event.data.result){resolve(event.data.result);return;}
+      var message=String(event.data.error||event.data.result&&event.data.result.error||'matchmaking_preserve_failed');
+      var error=new Error(message);error.code=message;reject(error);
+    }
+    window.addEventListener('message',onMessage);
+    window.parent.postMessage({
+      type:'kuro-sevens-matchmaking-cancel-request',
+      requestId:requestId,
+      gameId:SEVENS_GAME_ID,
+      preserveMatched:true
+    },'*');
+  });
+}
+async function sevensTryAiFallback(){
+  if(M.state!=='search'||SEVENS_AI_MATCH_FALLBACK_PENDING||SEVENS_AI_MATCH_FALLBACK_BLOCKED)return;
+  if(!SEVENS_AI_MATCH_STARTED_AT)SEVENS_AI_MATCH_STARTED_AT=Date.now();
+  if(Date.now()-SEVENS_AI_MATCH_STARTED_AT<SEVENS_AI_MATCH_WAIT_MS)return;
+  SEVENS_AI_MATCH_FALLBACK_PENDING=true;
+  var created=null;
+  try{
+    // Preserve a human reservation if another player matched at the timeout boundary.
+    var cancelled=await sevensPreserveHumanReservation();
+    if(cancelled&&cancelled.status==='matched'){
+      var human=await sevensRequest('sevens_matchmaking_status');
+      if(human&&human.status==='matched'){await sevensAcceptMatch(human);return;}
+    }
+    created=await sevensRequest('room_create',{maxPlayers:4});
+    if(!created||!created.room||!created.room.id||!created.room.room_code)throw new Error('AI対戦ルームを作成できませんでした。');
+    var aiReply=await sevensRequestAiOpponent(created.room.room_code);
+    var aiResult=aiReply&&aiReply.result||{};
+    var members=Array.isArray(aiResult.members)?aiResult.members:(Array.isArray(created.members)?created.members:[]);
+    var aiId='00000000-0000-4000-8000-0000000000a1';
+    if(!members.some(function(member){return member&&member.userId===aiId;})){
+      members.push({userId:aiId,joinedAt:new Date().toISOString(),user:{kuroId:null,username:'KURO AI',display_name:'KURO AI',avatar_url:null,cosmetics:{},isGuest:false}});
+    }
+    await sevensAcceptMatch({status:'matched',room:aiResult.room||created.room,members:members,autoAi:true});
+  }catch(error){
+    console.warn('七並べの自動AIマッチング:',error);
+    if(created&&created.room&&created.room.id){
+      try{await sevensRequest('room_disband',{roomId:created.room.id});}
+      catch(cleanupError){console.warn('七並べAIルームの後片付け:',cleanupError);}
+    }
+    // Continue human matchmaking when the production AI gate is off or the AI service is unavailable.
+    SEVENS_AI_MATCH_FALLBACK_BLOCKED=true;
+    try{
+      var requeued=await sevensRequest('sevens_matchmaking_join');
+      if(requeued&&requeued.status==='matched'){await sevensAcceptMatch(requeued);return;}
+      $('mstat').textContent='AIとの自動マッチングは利用できないため、人間の対戦相手を引き続き探しています。';
+    }catch(queueError){console.warn('七並べ人間マッチング再開:',queueError);}
+  }finally{SEVENS_AI_MATCH_FALLBACK_PENDING=false;}
 }
 async function sevensPollMatch(){
   if(M.state!=='search'||SEVENS_QUEUE_BUSY)return;
@@ -815,7 +900,10 @@ async function sevensPollMatch(){
     if(result.status==='matched')await sevensAcceptMatch(result);
     else if(result.status==='cancelled'){
       clearMatch();M.state='idle';M.names=['あなた',null,null,null];renderMatch();
+      SEVENS_AI_MATCH_STARTED_AT=0;SEVENS_AI_MATCH_FALLBACK_BLOCKED=false;
       $('mstat').textContent='マッチングが終了しました。もう一度お試しください。';
+    }else if(result.status==='waiting'&&!SEVENS_AI_MATCH_FALLBACK_BLOCKED){
+      await sevensTryAiFallback();
     }
   }catch(error){console.warn('七並べマッチング状態:',error);}
   finally{SEVENS_QUEUE_BUSY=false;}
@@ -827,6 +915,7 @@ function sevensExitRoom(){
   if(typeof M!=='undefined'&&M.state==='search'){
     jobs.push(sevensRequest('sevens_matchmaking_cancel').catch(function(){}));
   }
+  SEVENS_AI_MATCH_STARTED_AT=0;SEVENS_AI_MATCH_FALLBACK_PENDING=false;SEVENS_AI_MATCH_FALLBACK_BLOCKED=false;
   var oldRoom=SEVENS_ROOM;
   SEVENS_ROOM=null;SEVENS_ROOM_MODE='';SEVENS_ROOM_MEMBERS=[];SEVENS_ROOM_AFTER_ID=null;
   if(typeof M!=='undefined'&&M.state==='found'){
@@ -872,6 +961,7 @@ function slotsHtml(members,votes){
   return cards.join('');
 }
 var hubTab='match',rankRequest=0,M={state:'idle',names:[],timers:[],iv:null,sec:0,isHost:false,room:null},rcode=null;
+var SEVENS_AI_MATCH_WAIT_MS=30000,SEVENS_AI_MATCH_STARTED_AT=0,SEVENS_AI_MATCH_FALLBACK_PENDING=false,SEVENS_AI_MATCH_FALLBACK_BLOCKED=false;
 
 function renderRank(){
   var list=$('rkl');
@@ -951,6 +1041,7 @@ function renderMatch(){
 function resetMatch(){
   if(M.state==='search')Online.cancelMatch().catch(function(){});
   clearMatch();
+  SEVENS_AI_MATCH_STARTED_AT=0;SEVENS_AI_MATCH_FALLBACK_PENDING=false;SEVENS_AI_MATCH_FALLBACK_BLOCKED=false;
   M.state='idle';M.names=['あなた',null,null,null];M.sec=0;M.isHost=false;M.room=null;
   renderMatch();
 }
@@ -959,6 +1050,7 @@ async function startMatch(){
   audio();
   clearMatch();
   M.state='search';M.sec=0;M.names=['あなた',null,null,null];M.isHost=false;M.room=null;
+  SEVENS_AI_MATCH_STARTED_AT=Date.now();SEVENS_AI_MATCH_FALLBACK_PENDING=false;SEVENS_AI_MATCH_FALLBACK_BLOCKED=false;
   renderMatch();sfx('whoosh');
   M.iv=setInterval(function(){M.sec++;if(M.state==='search')renderMatch();},1000);
   try{

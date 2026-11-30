@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const read = path => readFile(new URL(path, import.meta.url), "utf8");
+
+test("UNON and Daifugo preserve human matchmaking for 30 seconds before AI fallback", async () => {
+  const sdk = await read("../game-studio/kurog-online.js");
+  assert.match(sdk, /KURO_AI_AUTO_MATCH_WAIT_MS = 30000/);
+  assert.match(sdk, /beginKuroAiMatchSearch\("daifugo"\)/);
+  assert.match(sdk, /beginKuroAiMatchSearch\("unon"\)/);
+  assert.match(sdk, /maybeUseKuroAiAutomaticMatch\("daifugo"/);
+  assert.match(sdk, /maybeUseKuroAiAutomaticMatch\("unon"/);
+  assert.match(sdk, /addAiOpponent\(\{ difficulty: KURO_AI_AUTO_MATCH_DIFFICULTY \}\)/);
+});
+
+test("automatic fallback checks a human reservation before it creates an AI room", async () => {
+  const sdk = await read("../game-studio/kurog-online.js");
+  const cancelDaifugo = sdk.indexOf('invoke("daifugo_matchmaking_cancel", { preserveMatched: true })');
+  const cancelUnon = sdk.indexOf('invoke("unon_matchmaking_cancel", { ruleMode: ruleMode, preserveMatched: true })');
+  const humanCheck = sdk.indexOf("if (humanResult && humanResult.status === \"matched\")");
+  const createRoom = sdk.indexOf("room = await KuroGames.multiplayer.createRoom", humanCheck);
+  assert.ok(cancelDaifugo >= 0);
+  assert.ok(cancelUnon >= 0);
+  assert.ok(humanCheck > cancelDaifugo && humanCheck > cancelUnon);
+  assert.ok(createRoom > humanCheck);
+  assert.match(sdk, /ai_join/);
+  assert.match(sdk, /daifugo_matchmaking_cancel/);
+});
+
+test("disabled or failed AI re-queues human matchmaking instead of leaving an empty room", async () => {
+  const sdk = await read("../game-studio/kurog-online.js");
+  assert.match(sdk, /function isKuroAiDisabledError/);
+  assert.match(sdk, /async function resumeKuroHumanMatchmaking/);
+  assert.match(sdk, /state\.blocked = true/);
+  assert.match(sdk, /invoke\("matchmaking_join"\)/);
+  assert.match(sdk, /invoke\("unon_matchmaking_join", \{ ruleMode: ruleMode \}\)/);
+  assert.match(sdk, /disposeKuroAiFallbackRoom\(room\)/);
+  assert.match(sdk, /return await resumeKuroHumanMatchmaking\(kind, ruleMode\)/);
+});
+
+test("D1 AI join returns the refreshed room roster for the normal lobby", async () => {
+  const worker = await read("../worker.js");
+  assert.match(worker, /const members = await getKuroD1OnlineRoomMembers\(onlineDb, roomId, true\)/);
+  assert.match(worker, /room: room \? \{ \.\.\.room, game_data: parseKuroD1OnlineJson/);
+  assert.match(worker, /"ai_join", "ai_status"/);
+});
+
+test("D1 cancel handlers can preserve a matched human reservation at the AI timeout boundary", async () => {
+  const worker = await read("../worker.js");
+  const launcher = await read("../games/play/launcher.js");
+  assert.match(worker, /if \(body\.preserveMatched === true\)/);
+  assert.match(launcher, /kuro-sevens-matchmaking-cancel-request/);
+  assert.match(launcher, /action:"sevens_matchmaking_cancel",preserveMatched:true/);
+  assert.match(launcher, /getKuroGameAuthSession\(\)/);
+});
+
+test("Seven waits for humans then requests AI through the authenticated parent bridge", async () => {
+  const sevens = await read("../game-source/published/kuro-game-mwslp23x--4ccccb72-d5db-4098-a7d4-1c28a0755e7b/shared.js");
+  assert.match(sevens, /SEVENS_AI_MATCH_WAIT_MS=30000/);
+  assert.match(sevens, /sevensPreserveHumanReservation\(\)/);
+  assert.match(sevens, /kuro-ai-opponent-request/);
+  assert.match(sevens, /kuro-sevens-matchmaking-cancel-request/);
+  assert.match(sevens, /sevensRequest\('room_create',\{maxPlayers:4\}\)/);
+  assert.match(sevens, /sevensRequest\('sevens_matchmaking_join'\)/);
+  assert.match(sevens, /result\.autoAi/);
+});
+
+test("KURO Admin documents the production AI gate for automatic matchmaking", async () => {
+  const admin = await read("../admin/index.html");
+  assert.match(admin, /人間の対戦相手を30秒優先検索/);
+  assert.match(admin, /KURO_AI_ENABLED/);
+  assert.match(admin, /実装済み/);
+});

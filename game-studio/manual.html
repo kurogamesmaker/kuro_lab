@@ -352,7 +352,7 @@ console.log(ai.displayName); // KURO AI</code></pre>
   </div>
  </div>
  <div class="callout warn">現在は接続コードとプレビュー用テストまで実装済みですが、サーバー環境変数 <code>KURO_AI_ENABLED=true</code> がない環境では利用できません。このフラグは本番設定に追加していません。Aivenの <code>kuro-ai-main</code> も無効のままです。</div>
- <div class="callout">現段階はホストがルームへ明示的にAIを追加する方式です。自動マッチメイキング、AI戦績のAiven保存、人間ランキングへのAI結果反映はまだ実装していません。</div>
+ <div class="callout">ランダムマッチは人間の対戦相手を最大30秒優先して探し、見つからない場合はKURO AIを自動で追加します。自動AI参加はKURO_AI_ENABLED=trueのときだけ動作し、OFFの場合は人間の検索を継続します。AivenへのAI戦績保存とAI結果のランキング・報酬方針は別途対応です。</div>
 </section>
 
 <section class="section" id="ranking">
