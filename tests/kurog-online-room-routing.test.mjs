@@ -116,6 +116,12 @@ const launcherSource = fs.readFileSync(new URL("../games/play/launcher.js", impo
 test("UNON preserve-matched cancellation is narrowly allowed through the authenticated parent D1 relay", () => {
   assert.match(sdkSource, /action === "unon_matchmaking_cancel" && params && params\.preserveMatched === true/);
   assert.match(launcherSource, /preserveUnonReservation = action === "unon_matchmaking_cancel" && requestBody\.preserveMatched === true/);
-  assert.match(launcherSource, /!d1RoomActions\.has\(action\)&&!preserveUnonReservation/);
+  assert.match(launcherSource, /!d1RoomActions\.has\(action\)&&!preserveUnonReservation&&!preserveDaifugoReservation/);
   assert.match(launcherSource, /getKuroGameAuthSession\(\)/);
+});
+
+test("Daifugo AI timeout reservation check is narrowly allowed through the authenticated parent D1 relay", () => {
+  assert.match(sdkSource, /"daifugo_matchmaking_cancel"/);
+  assert.match(launcherSource, /preserveDaifugoReservation = action === "daifugo_matchmaking_cancel"\s*&&\s*requestBody\.preserveMatched === true\s*&&\s*requestGameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4"/);
+  assert.match(launcherSource, /!d1RoomActions\.has\(action\)&&!preserveUnonReservation&&!preserveDaifugoReservation/);
 });

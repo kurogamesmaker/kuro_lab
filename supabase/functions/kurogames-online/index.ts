@@ -512,16 +512,20 @@ async function persistDaifugoCompletedResults(completedResults: unknown) {
     throw new HttpError(503, "大富豪の最終結果を確認できませんでした。");
   }
   const hasAiOpponent = winnerId === DAIFUGO_AI_PLAYER_ID || loserId === DAIFUGO_AI_PLAYER_ID;
+  const rankingMode = hasAiOpponent ? "wins-bot" : "wins-online";
   // KURO AI is a synthetic server participant, not an auth.users account.
-  // Persist only the human player's win/loss; the AI itself never gets a public rank row.
+  // Persist only the human player's outcome, in a mode selected from the server-owned room result.
   if (isPersistableDaifugoResultUserId(winnerId)) {
     const { error: winError } = await admin.rpc("kuro_submit_game_score", {
       p_game_id: DAIFUGO_GAME_ID,
       p_user_id: winnerId,
-      p_mode: "wins-online",
+      p_mode: rankingMode,
       p_score: 1,
       p_submission_id: roomId,
-      p_metadata: { metric: "wins", game: "daifugo", opponentMode: hasAiOpponent ? "ai" : "online", roomId },
+      p_metadata: {
+        metric: "wins", source: "daifugo-server", serverVerified: true,
+        game: "daifugo", opponentMode: hasAiOpponent ? "ai" : "online", roomId
+      },
       p_level: null,
       p_cpu_difficulty: null
     });
@@ -535,11 +539,14 @@ async function persistDaifugoCompletedResults(completedResults: unknown) {
       p_submission_id: roomId,
       p_user_id: loserId,
       p_game_id: DAIFUGO_GAME_ID,
-      p_mode: "wins-online",
+      p_mode: rankingMode,
       p_result: "loss",
       p_score: null,
       p_duration_ms: null,
-      p_metadata: { source: "daifugo-server", serverVerified: true, opponentMode: hasAiOpponent ? "ai" : "online", roomId }
+      p_metadata: {
+        source: "daifugo-server", serverVerified: true,
+        metric: "wins", opponentMode: hasAiOpponent ? "ai" : "online", roomId
+      }
     });
     if (lossError && lossError.code !== "23505") {
       console.error("[kurogames-online] Daifugo loser result sink failed", lossError);
@@ -1556,11 +1563,7 @@ async function handle(req: Request) {
     requirePublished(game);
     requireFeature(settings.features, "ranking");
     const mode = safeMode(body.mode);
-    if (game.id === DAIFUGO_GAME_ID && mode === "wins-bot") {
-      // CPU bot actions are still client-simulated. Keep legacy client claims out of the public ranking.
-      return reply(200, { mode, scores: [], serverVerified: true, unavailableReason: "CPU戦のサーバー検証移行中です。" });
-    }
-    if (game.id === DAIFUGO_GAME_ID && mode !== "wins-online") {
+    if (game.id === DAIFUGO_GAME_ID && !["wins-online", "wins-bot"].includes(mode)) {
       throw new HttpError(400, "大富豪のランキングモードが正しくありません。");
     }
     if (game.id === WEREWOLF_GAME_ID && !(KNOWN_RANKING_MODES[game.id] ?? []).includes(mode)) {

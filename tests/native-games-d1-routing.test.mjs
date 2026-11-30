@@ -106,8 +106,15 @@ test("Daifugo AI joins a ready lobby and waits for the human readiness countdown
   assert.match(daifugoClient, /if\(readyState\.phase==='started'\)/);
 });
 
-test("Daifugo AI result sink persists the human outcome only", () => {
-  assert.match(edge, /isPersistableDaifugoResultUserId\(winnerId\)/);
-  assert.match(edge, /isPersistableDaifugoResultUserId\(loserId\)/);
-  assert.match(edge, /opponentMode: hasAiOpponent \? "ai" : "online"/);
+test("Daifugo AI result sink routes server-verified CPU wins to the dedicated bot ranking", () => {
+  assert.match(edge, /const rankingMode = hasAiOpponent \? "wins-bot" : "wins-online"/);
+  assert.match(edge, /p_mode: rankingMode/);
+  assert.match(edge, /source: "daifugo-server", serverVerified: true/);
+  assert.match(edge, /if \(game\.id === DAIFUGO_GAME_ID && mode === "wins-bot"\)/);
+  assert.match(edge, /大富豪のCPU戦ランキングはサーバー検証方式への移行中です/);
+  assert.match(worker, /json_extract\(s\.metadata, '\$\.source'\) = 'daifugo-server'/);
+  assert.match(worker, /json_extract\(s\.metadata, '\$\.serverVerified'\) = 1/);
+  assert.match(worker, /json_extract\(s\.metadata, '\$\.opponentMode'\) = 'ai'/);
+  assert.match(worker, /\["wins-online", "wins-bot"\]\.includes\(mode\)/);
+  assert.doesNotMatch(worker, /unavailableReason: "CPU戦のサーバー検証移行中です。"/);
 });

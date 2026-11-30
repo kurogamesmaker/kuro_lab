@@ -3277,16 +3277,6 @@ async function handleKuroD1Leaderboard(request, env) {
     }
     if (features?.ranking !== true) return json({ error: "ranking_disabled" }, 403);
 
-    if (gameId === KURO_RANKING_DAIFUGO_ID && mode === "wins-bot") {
-      return json({
-        mode,
-        scores: [],
-        serverVerified: true,
-        unavailableReason: "CPU戦のサーバー検証移行中です。",
-        source: "cloudflare-d1"
-      });
-    }
-
     if (gameId === KURO_RANKING_DAIFUGO_ID && !["wins-online", "wins-bot"].includes(mode)) {
       return json({ error: "invalid_mode" }, 400);
     }
@@ -3401,7 +3391,12 @@ async function handleKuroD1Leaderboard(request, env) {
     }
 
     let metadataFilter = "";
-    if (gameId === KURO_RANKING_PRIME_ID) {
+    if (gameId === KURO_RANKING_DAIFUGO_ID && mode === "wins-bot") {
+      metadataFilter =
+        " AND json_extract(s.metadata, '$.source') = 'daifugo-server'" +
+        " AND json_extract(s.metadata, '$.serverVerified') = 1" +
+        " AND json_extract(s.metadata, '$.opponentMode') = 'ai'";
+    } else if (gameId === KURO_RANKING_PRIME_ID) {
       metadataFilter = " AND json_extract(s.metadata, '$.source') = 'prime-factor-server' AND json_extract(s.metadata, '$.serverVerified') = 'prime-breaker-v1'";
     } else if (gameId === KURO_RANKING_SUSHI_ID) {
       metadataFilter = " AND json_extract(s.metadata, '$.source') = 'sushi-typing-server' AND json_extract(s.metadata, '$.serverVerified') = 'sushi-typing-v1'";
@@ -3424,7 +3419,7 @@ async function handleKuroD1Leaderboard(request, env) {
     }
     const isTimeRanking = /(^|[_-])(time|duration|elapsed|seconds?|milliseconds?|ms|fastest|clear_time)([_-]|$)/i.test(mode);
     const isWinCountRanking =
-      (gameId === KURO_RANKING_DAIFUGO_ID && mode === "wins-online") ||
+      (gameId === KURO_RANKING_DAIFUGO_ID && ["wins-online", "wins-bot"].includes(mode)) ||
       (gameId === KURO_RANKING_WEREWOLF_ID &&
         ["werewolf_villager_wins", "werewolf_wolf_wins"].includes(mode));
     const canonicalMetric = isTimeRanking ? "time" : isWinCountRanking ? "wins" :
