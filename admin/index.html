@@ -2978,9 +2978,12 @@ async function saveOpsAiSettings(){
   const enabled=$('[data-ai-game-enabled="'+game.gameId+'"]');
   const difficulty=$('[data-ai-game-difficulty="'+game.gameId+'"]');
   const limit=$('[data-ai-game-limit="'+game.gameId+'"]');
+  const aiLimitInput=$('[data-ai-game-max-per-room="'+game.gameId+'"]');
+  const aiSeatCap=["4ccccb72-d5db-4098-a7d4-1c28a0755e7b","2eb37847-1b7e-43e4-ad98-901d5b830ac4"].includes(game.gameId)?3:1;
+  const aiSeatLimit=Math.max(1,Math.min(aiSeatCap,Math.floor(Number(aiLimitInput?.value)||1)));
   return {...game,enabled:enabled?.checked===true,difficulty:difficulty?.value||"normal",
    maxConcurrentRooms:Math.max(1,Math.min(200,Math.floor(Number(limit?.value)||1))),
-   maxAiPerRoom:Math.max(1,Math.min(game.gameId==="4ccccb72-d5db-4098-a7d4-1c28a0755e7b"?3:1,Math.floor(Number($('[data-ai-game-max-per-room="'+game.gameId+'"]')?.value)||(game.gameId==="4ccccb72-d5db-4098-a7d4-1c28a0755e7b"?3:1))))};
+   maxAiPerRoom:aiSeatLimit};
  });
  const settings={
   enabled:$("#opsAiGlobalEnabled").checked===true,
