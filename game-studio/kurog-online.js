@@ -902,7 +902,9 @@ function attachUnonAiLobbyControl(room, session) {
   }
 }
 
-async function connectRoom(roomData, members) {
+async function connectRoom(roomData, members, options) {
+  options = options || {};
+  const disableUnonAiControls = options.disableUnonAiControls === true;
   const session = await requestParentSession();
   if (!session.accessToken || !session.user || !session.user.id) {
     throw new Error("KUROアカウントの認証情報を取得できませんでした。");
@@ -918,7 +920,7 @@ async function connectRoom(roomData, members) {
   if (configuredEndpoint) {
     try {
       const connection = await connectRoomDurable(roomData, members, session, configuredEndpoint);
-      attachUnonAiLobbyControl(connection, session);
+      if (!disableUnonAiControls) attachUnonAiLobbyControl(connection, session);
       return connection;
     } catch (error) {
       if (["unauthorized", "room_membership_required", "room_full"].includes(error && error.code)) throw error;
@@ -933,7 +935,7 @@ async function connectRoom(roomData, members) {
     }
   }
   const connection = await connectRoomPolling(roomData, members, session);
-  attachUnonAiLobbyControl(connection, session);
+  if (!disableUnonAiControls) attachUnonAiLobbyControl(connection, session);
   return connection;
 }
 
@@ -1021,7 +1023,7 @@ async function tryKuroAiAutomaticMatch(kind, ruleMode) {
       }
     }
 
-    room = await KuroGames.multiplayer.createRoom({ maxPlayers: kind === "daifugo" ? 2 : 4 });
+    room = await KuroGames.multiplayer.createRoom({ maxPlayers: kind === "daifugo" ? 2 : 4, automaticMatch: kind === "unon" });
     if (!room || typeof room.addAiOpponent !== "function") {
       throw new Error("AI対戦ルームを初期化できませんでした。");
     }
@@ -1088,7 +1090,7 @@ async function connectMatchedUnonMatchmakingResult(result, ruleMode) {
   if (!result || result.status !== "matched" || !result.room || !result.room.id) {
     return { status: result && result.status === "cancelled" ? "cancelled" : "waiting" };
   }
-  const room = await connectRoom(result.room, result.members || []);
+  const room = await connectRoom(result.room, result.members || [], { disableUnonAiControls: true });
   try {
     await invoke("unon_matchmaking_ack", { roomId: result.room.id, ruleMode: ruleMode === "local" ? "local" : "official" });
   } catch (error) {
@@ -1426,7 +1428,7 @@ const KuroGames = {
       options = options || {};
       const maxAllowed = gameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4" ? 2 : (gameId === "faa155cb-2143-4361-9a96-dc759d334e46" ? 4 : 35);
       const result = await invoke("room_create", { maxPlayers: Math.max(2, Math.min(maxAllowed, Math.floor(Number(options.maxPlayers) || 4))) });
-      return connectRoom(result.room, result.members);
+      return connectRoom(result.room, result.members, { disableUnonAiControls: options.automaticMatch === true });
     },
     async joinRoom(roomCode) {
       const result = await invoke("room_join", { roomCode: roomCode });
