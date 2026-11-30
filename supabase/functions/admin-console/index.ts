@@ -88,8 +88,7 @@ async function callD1Economy(req: Request, payload: Record<string, unknown>) {
         ...(req.headers.get("User-Agent") ? { "User-Agent": req.headers.get("User-Agent")! } : {}),
         ...(req.headers.get("Sec-CH-UA-Platform") ? { "Sec-CH-UA-Platform": req.headers.get("Sec-CH-UA-Platform")! } : {}),
         ...(req.headers.get("Accept-Language") ? { "Accept-Language": req.headers.get("Accept-Language")! } : {}),
-        ...(req.headers.get("X-Real-IP") ? { "X-Real-IP": req.headers.get("X-Real-IP")! } : {}),
-        ...(req.headers.get("CF-Connecting-IP") ? { "CF-Connecting-IP": req.headers.get("CF-Connecting-IP")! } : {})
+        // Do not forward Cloudflare-generated client IP headers across a Worker-to-Worker hop.
       },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(12000)
@@ -164,7 +163,7 @@ async function callD1AdminContent(req: Request, payload: Record<string, unknown>
       "Accept": "application/json",
       "Origin": req.headers.get("Origin") || "https://admin.kurolab.cc.cd"
     });
-    for (const name of ["User-Agent", "Sec-CH-UA-Platform", "Accept-Language", "X-Real-IP", "CF-Connecting-IP"]) {
+    for (const name of ["User-Agent", "Sec-CH-UA-Platform", "Accept-Language"]) {
       const value = req.headers.get(name);
       if (value) headers.set(name, value);
     }
