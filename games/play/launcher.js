@@ -327,6 +327,33 @@ window.addEventListener("message", async event => {
 window.addEventListener("message", async event => {
  if (!kuroGameFrame || event.source !== kuroGameFrame.contentWindow || !event.data) return;
  const msg = event.data;
+ if (msg.type === "kuro-sevens-matchmaking-cancel-request") {
+  const requestId=String(msg.requestId||"");
+  const reply=payload=>{
+   try{event.source.postMessage(Object.assign({type:"kuro-sevens-matchmaking-cancel-response",requestId:requestId},payload),"*");}
+   catch(error){console.warn("[KURO matchmaking relay] response postMessage failed:",error?.message||error);}
+  };
+  const gameId=String(msg.gameId||"");
+  if(!/^[A-Za-z0-9_-]{1,120}$/.test(requestId)||gameId!=="4ccccb72-d5db-4098-a7d4-1c28a0755e7b"||
+     gameId!==kuroGameFrameGameId||msg.preserveMatched!==true){
+   reply({ok:false,error:"matchmaking_request_invalid"});
+   return;
+  }
+  try{
+   const activeSession=await getKuroGameAuthSession();
+   if(!activeSession?.access_token){reply({ok:false,error:"login_required"});return;}
+   const response=await fetch(new URL("/api/kuro-d1/online-room",window.location.origin).href,{
+    method:"POST",credentials:"same-origin",cache:"no-store",
+    headers:{"Content-Type":"application/json","Authorization":"Bearer "+activeSession.access_token},
+    body:JSON.stringify({gameId:gameId,action:"sevens_matchmaking_cancel",preserveMatched:true})
+   });
+   const result=await response.json().catch(()=>({}));
+   reply({ok:response.ok,result:result,error:result?.error||null,status:response.status});
+  }catch(error){
+   reply({ok:false,error:String(error?.message||error).slice(0,180)});
+  }
+  return;
+ }
  if (msg.type === "kuro-ai-opponent-status" || msg.type === "kuro-ai-opponent-request") {
    const requestId = String(msg.requestId || "");
    const reply = payload => {
