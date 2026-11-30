@@ -20,7 +20,7 @@ export function defaultKuroAiSettings(enabled = false) {
       enabled: true,
       difficulty: "normal",
       maxConcurrentRooms: DEFAULT_GAME_LIMIT,
-      maxAiPerRoom: ["4ccccb72-d5db-4098-a7d4-1c28a0755e7b", "2eb37847-1b7e-43e4-ad98-901d5b830ac4"].includes(game.gameId) ? 3 : 1,
+      maxAiPerRoom: ["4ccccb72-d5db-4098-a7d4-1c28a0755e7b", "2eb37847-1b7e-43e4-ad98-901d5b830ac4"].includes(game.gameId) ? 4 : 1,
     })),
   };
 }
