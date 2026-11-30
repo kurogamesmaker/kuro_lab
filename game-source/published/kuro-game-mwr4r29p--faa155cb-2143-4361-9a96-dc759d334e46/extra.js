@@ -564,7 +564,23 @@ async function acceptMatch(res){
  clearMatch();M.state="found";
  const conn=normalizeConnection(res.room);
  await setRoom(conn,uiMembers(conn.getPlayers()),"match");
+ if(res.autoAiPending===true){
+  try{
+   if(typeof conn.addAiOpponent!=="function")throw new Error("AI追加機能を利用できません。");
+   // setRoom() has now registered the human player's public key and persisted
+   // the initial lobby state required by the Durable Object's lobby guard.
+   await conn.addAiOpponent({difficulty:"normal"});
+  }catch(e){
+   const detail=String(e&& (e.code||e.message)||"ai_join_failed").slice(0,180);
+   console.warn("UNON 自動AI参加:",e);
+   await exitRoom();
+   M.state="idle";M.sec=0;renderMatch();
+   $("mstat").textContent="KURO AIを追加できませんでした："+detail;
+   return;
+  }
+ }
  renderMatch();
+ if(res.autoAi===true)$("mstat").textContent="人間の相手が見つからなかったため、KURO AIとマッチしました。";
 }
 async function pollMatch(){
  if(queueBusy||M.state!=="search")return;queueBusy=true;
