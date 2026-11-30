@@ -275,7 +275,7 @@ window.addEventListener("message", async event => {
     requestId: requestId
    }, payload), "*");
   } catch (error) {
-   console.error("[UNON ticket relay] response postMessage failed", error);
+   console.error("[KURO ticket relay] response postMessage failed", error);
   }
  };
  const roomId = String(msg.roomId || "");
@@ -284,7 +284,7 @@ window.addEventListener("message", async event => {
   return;
  }
  if (!event.source || !kuroGameFrame || event.source !== kuroGameFrame.contentWindow) {
-  console.error("[UNON ticket relay] source frame mismatch");
+  console.error("[KURO ticket relay] source frame mismatch");
   reply({ error: "ticket_source_frame_mismatch" });
   return;
  }
@@ -315,10 +315,10 @@ window.addEventListener("message", async event => {
   });
   let data = {};
   try { data = await response.json(); } catch (_) {}
-  console.info("[UNON ticket relay] response", response.status, data.error || "ticket_response");
+  console.info("[KURO ticket relay] response", response.status, data.error || "ticket_response");
   reply({ ok: response.ok, status: response.status, data: data, endpoint: new URL("/api/online-room", window.location.origin).href });
  } catch (error) {
-  console.error("[UNON ticket relay] fetch failed", error);
+  console.error("[KURO ticket relay] fetch failed", error);
   reply({ error: "ticket_fetch_failed: " + String(error && error.message || error).slice(0, 180) });
  }
 });
