@@ -2282,8 +2282,8 @@ async function handleKuroD1OnlineRoom(request, env) {
       const staleBefore = new Date(Date.now() - 30000).toISOString();
       await onlineDb.batch([
         onlineDb.prepare(
-          "DELETE FROM game_online_room_members WHERE room_id=? AND last_seen_at<?"
-        ).bind(room.id, staleBefore),
+          "DELETE FROM game_online_room_members WHERE room_id=? AND last_seen_at<? AND user_id<>?"
+        ).bind(room.id, staleBefore, KURO_AI_PLAYER_ID),
         onlineDb.prepare(
           "INSERT INTO game_online_room_members(room_id,user_id,joined_at,last_seen_at) " +
           "SELECT id,?,?,? FROM game_online_rooms r WHERE id=? AND game_id=? AND status='waiting' AND expires_at>? " +
@@ -2459,8 +2459,8 @@ async function handleKuroD1OnlineRoom(request, env) {
 
         const staleBefore = new Date(Date.now() - 30000).toISOString();
         const stale = await onlineDb.prepare(
-          "SELECT user_id FROM game_online_room_members WHERE room_id=? AND user_id<>? AND last_seen_at<?"
-        ).bind(roomId, userId, staleBefore).all();
+          "SELECT user_id FROM game_online_room_members WHERE room_id=? AND user_id<>? AND last_seen_at<? AND user_id<>?"
+        ).bind(roomId, userId, staleBefore, KURO_AI_PLAYER_ID).all();
         for (const staleMember of (Array.isArray(stale?.results) ? stale.results : [])) {
           await removeKuroD1OnlineRoomMember(onlineDb, roomId, String(staleMember.user_id));
         }
