@@ -6,6 +6,12 @@ import {
   chooseUnoAction, chooseSevensAction, chooseDaifugoAction,
   createDaifugoCombination, daifugoBeats, buildGameSubmission,
 } from "../kuro-ai/index.mjs";
+import { UNON_RULES } from "../online-room-worker.js";
+import { buildSevensInitialState, applySevensAction } from "../kuro-sevens-game-d1.js";
+import {
+  createCombination as serverCreateDaifugoCombination,
+  beatsCombination as serverDaifugoBeats,
+} from "../kuro-daifugo-game-d1.js";
 
 const AI = "ai-player";
 const HUMAN = "human-player";
@@ -288,4 +294,73 @@ test("random Daifugo states only return server-legal combinations", () => {
       assert.ok(lastPlay);
     }
   }
+});
+
+
+test("UNON decisions are accepted by the current authoritative game engine", () => {
+  for (const ruleMode of ["official", "local"]) {
+    const random = createSeededRandom("server-unon-" + ruleMode);
+    const game = UNON_RULES.createGame({
+      players: [
+        { userId: "00000000-0000-4000-8000-000000000001", name: "KURO AI" },
+        { userId: "00000000-0000-4000-8000-000000000002", name: "Human" },
+      ],
+      rng: () => random(),
+      ruleMode,
+    });
+    const actor = game.players[game.turn].userId;
+    const snapshot = UNON_RULES.split(game);
+    const state = adaptUnoSnapshot(snapshot, actor);
+    const decision = chooseUnoAction(state, { difficulty: "expert", random });
+    assert.ok(["play", "draw", "pass", "uno"].includes(decision.action.type));
+    const result = UNON_RULES.applyAction(game, actor, decision.action, { rng: () => random() });
+    assert.equal(result.ok, true, ruleMode + " decision rejected: " + String(result.code || result.error));
+  }
+});
+
+test("Sevens decisions are accepted by the current authoritative action reducer", () => {
+  const random = createSeededRandom("server-sevens");
+  const playerIds = [
+    "00000000-0000-4000-8000-000000000011",
+    "00000000-0000-4000-8000-000000000012",
+  ];
+  const initial = buildSevensInitialState(playerIds.map((userId, index) => ({
+    userId, displayName: index ? "Human" : "KURO AI",
+  })), max => Math.floor(random() * max));
+  const actor = playerIds[0];
+  const state = adaptSevensSnapshot({
+    publicState: initial.public,
+    hand: initial.hands[actor],
+    version: 1,
+  }, actor);
+  const decision = chooseSevensAction(state, { difficulty: "expert", random });
+  const result = applySevensAction(
+    initial, actor, decision.action.type, decision.action.suit, decision.action.rank, 2
+  );
+  assert.equal(result.state.public.phase === "playing" || result.state.public.phase === "finished", true);
+  assert.ok(result.delta);
+});
+
+test("Daifugo selected combinations pass the current server combination validators", () => {
+  const hand = [
+    { id: 4, rank: 8, suit: "♠", joker: false },
+    { id: 17, rank: 8, suit: "♥", joker: false },
+    { id: 30, rank: 8, suit: "♦", joker: false },
+    { id: 43, rank: 8, suit: "♣", joker: false },
+    { id: 12, rank: 3, suit: "♠", joker: false },
+    { id: 52, rank: 16, suit: "", joker: true },
+  ];
+  const previous = {
+    userId: HUMAN, count: 2, comboRank: 7, hasJoker: false,
+    cards: [{ id: 0, rank: 7, suit: "♠", joker: false }, { id: 13, rank: 7, suit: "♥", joker: false }],
+  };
+  const state = daifugoState({ hand, lastPlay: previous });
+  const decision = chooseDaifugoAction(state, { difficulty: "expert", random: fixed });
+  assert.equal(decision.action.type, "play");
+  const selected = hand.filter(card => decision.action.cardIds.includes(card.id));
+  const serverCombo = serverCreateDaifugoCombination(selected);
+  assert.equal(
+    serverDaifugoBeats({ ...serverCombo, cards: selected }, previous, false, false),
+    true
+  );
 });
