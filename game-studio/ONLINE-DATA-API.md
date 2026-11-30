@@ -28,8 +28,8 @@
 | 公開ゲームのソースバックアップ | GAME CODE D1 → GitHub `game-source/published` | GitHub Actionsで定期同期 |
 | Studio下書きのバックアップ | GAME CODE D1 → GitHub `game-source/studio-projects` | AES-GCM暗号化状態で定期同期 |
 | 共通SDKの個人クラウドセーブ | Cloudflare Worker `/api/kuro-d1/game-save` → GAME DATA D1 | SDKからD1へ直接接続 |
-| 3D Worldの共有ルーム・プレイヤー位置イベント | Cloudflare Worker / 共通ルーム通信 | D1ルーム基盤で参加者同期 |
-| 3D Worldの地形ブロック | GAME ONLINE D1 `game_world_blocks` | D1保存・再読込 |
+| 3D Worldのワールド一覧・作成・削除 | GAME ONLINE D1 `game_worlds` | ワールド所有者・名称・パスワードハッシュ・seedを管理 |
+| 3D Worldの地形ブロック | GAME ONLINE D1 `game_world_saved_blocks` | `world_id`ごとに分離してD1保存・再読込 |
 | Studioのランキング・クラウドセーブ・マルチプレイ設定 | Worker `/api/kuro-d1/game-settings` → GAME ONLINE D1（GAME DATA・STOREへミラー） | D1を正本として移行済み |
 | ログイン・本人識別 | Supabase Auth | 今回の移行対象外 |
 
@@ -37,7 +37,7 @@
 - 公開ゲームの配信はGitHubスナップショットを優先し、GAME CODE D1を予備配信元として使用します。GAME DATA D1にコード本文は保持しません。
 - D1への保存に成功しても互換ミラーが失敗した場合、APIは `compatibilityMirrorPending: true` を返します。画面ではD1保存成功と互換同期待ちを区別して表示します。
 - Studioの未公開プロジェクトはGAME CODE D1へAES-GCM暗号化して保存し、GitHubにも暗号化したバックアップを同期します。削除時は暗号化本文を消去し、復元防止用の削除記録を保持します。
-- 3D Worldのプレイヤー位置はリアルタイムイベントとして同期し、永続保存するのは共有地形ブロックです。位置履歴をD1に保存する仕組みではありません。
+- 3D Worldはユーザーが複数のワールドを作成でき、各ワールドに専用ルームIDを割り当てます。プレイヤー位置・チャットはそのルーム内のリアルタイムイベントとして同期し、地形ブロックは `game_world_saved_blocks` の `world_id` 単位で永続保存します。位置履歴はD1に保存しません。
 - Supabase Authは引き続きログイン・本人識別に使用します。`game_online_settings` はGAME ONLINE D1を正本とし、GAME DATA・STOREへミラーします。旧 `kurogames-online` の設定アクションはWorkerへ転送する互換経路で、通常のStudio画面はEdge Functionを経由しません。Edge Functionの通常ゲーム処理もWorkerのD1設定読み取りを参照します。
 
 ## 1. 基本方針
@@ -287,8 +287,9 @@ KuroGames.storageはKuroGames.saveの別名であり、別の保存領域では�
 ## 5.2 ルーム作成・参加
 
 共通ルームの保存先:
-- 3Dワールドの共有ルームはGAME ONLINE D1に1つだけ保持し、最後の参加者が退出してもルーム自体は閉じない。
-- 共有地形の読み込み・保存（world_blocks_get / world_blocks_save）はGAME ONLINE D1のgame_world_blocksを直接利用する。
+- 3D Worldのユーザー作成ワールドは `game_worlds` に保存し、各ワールドIDを同じIDの `game_online_rooms.id` として扱う。最後の参加者が退出してもワールドと地形は保持する。
+- ワールド一覧・作成・削除は `world_list` / `world_create` / `world_delete`、参加は `world_join` を使用する。地形読み込み・保存は `world_blocks_get` / `world_blocks_save` に `worldId` を指定し、`game_world_saved_blocks` へ保存する。
+- `game_world_blocks` は以前の単一共有ワールド向け互換データとして残す。新しいワールドでは使用しない。
 - 地形更新は1リクエスト200ブロック以内。座標キーとブロック値はサーバー側でも範囲検証する。
 - D1に書き込んだ地形データはSupabase同期イベントで上書きしない。
 - 一般ゲームのルーム・参加者・イベント・公開状態はCloudflare D1のGAME ONLINEを使用する。
@@ -1445,12 +1446,11 @@ window.KURO_GAMES_SET_ACTIVITY("playing", "solo");
 一般ゲームのルーム操作は、SDKから同一オリジンの `POST /api/kuro-d1/online-room` へ直接送信する。
 
 対象action:
-- `room_list`, `room_create`, `room_join`, `room_disband`, `room_leave`
-- `room_heartbeat`, `room_send`, `room_poll`
-- `room_state_get`, `room_state_update`
-- 共有3Dワールドの `world_join`, `world_blocks_get`, `world_blocks_save`
+- 一般ルーム: `room_list`, `room_create`, `room_join`, `room_disband`, `room_leave`, `room_heartbeat`, `room_send`, `room_poll`, `room_state_get`, `room_state_update`
+- 3D World: `world_list`, `world_create`, `world_delete`, `world_join`, `world_blocks_get`, `world_blocks_save`
+- 地形の読み書きは必ず `worldId` を指定し、参加済みルームのメンバーだけがアクセスできる。
 
-WorkerはSupabase Authトークンから本人を特定し、ADMIN D1の利用停止、GAME DATA D1の公開状態、GAME ONLINE D1のmultiplayer設定、ルーム参加状態とホスト権限を検証してからD1へ読み書きする。リクエスト本文のuserIdは本人確認に使わない。
+WorkerはSupabase Authトークンから本人を特定し、ADMIN D1の利用停止、GAME DATA D1の公開状態、GAME ONLINE D1のmultiplayer設定、ワールド所有権・パスワードハッシュ・ルーム参加状態を検証してからD1へ読み書きする。作成者IDは認証済みトークンから決定し、リクエスト本文のuserIdは本人確認に使わない。パスワードはブラウザーで `SHA-256(worldId + ':' + password)` にして送信し、D1にはハッシュだけを保存する。
 
 Workerが `{ useLegacy: true }` を返した場合のみ、SDKは従来の `kurogames-online` Edge Functionへフォールバックする。現在の通常ルームと、大富豪・人狼・七並べのルーム／対局状態はCloudflare D1を使用する。UNONなど既存ネイティブ経路やD1に未登録の古いルームにのみ互換フォールバックを残す。ランキング、クラウドセーブ、設定APIは別の移行単位。
 
