@@ -1095,7 +1095,7 @@
     <label class="ops-check"><input id="opsAiGlobalEnabled" type="checkbox"> KURO AIを全体で稼働</label>
     <label>全ゲーム合計・同時AI参加試合数<input id="opsAiMaxRooms" type="number" min="1" max="500" step="1" value="30"></label>
    </div>
-   <div class="sns-muted" style="margin:8px 0 12px">ゲームごとに稼働ON/OFF・AIの強さ・同時参加試合数・1試合のAI席数を設定できます。七ならべは最大3体、大富豪・UNONは現在のゲーム仕様上1体です。</div>
+   <div class="sns-muted" style="margin:8px 0 12px">ゲームごとに稼働ON/OFF・AIの強さ・同時参加試合数・1試合のAI席数を設定できます。七ならべ・大富豪は最大3体、UNONは現在のロビー仕様上1体です。</div>
    <div class="ops-tablewrap">
     <table class="ops-table" style="min-width:720px">
      <thead><tr><th>ゲーム</th><th>稼働</th><th>AIの強さ</th><th>同時AI試合数</th><th>1試合のAI上限</th></tr></thead>
@@ -1110,7 +1110,7 @@
   <section class="panel ops-analytics-panel" id="opsAiReleasePanel">
    <div class="toolbar"><div><strong>AIマッチング放出</strong><div class="sns-muted">指定数のAIを待機キューへ投入します。人間プレイヤーとマッチすると、通常のゲーム処理で対戦します。</div></div><button class="btn" id="opsAiReleaseRefresh" type="button">一覧更新</button></div>
    <div class="ops-form-grid">
-    <label>対象ゲーム<select id="opsAiReleaseGame"><option value="4ccccb72-d5db-4098-a7d4-1c28a0755e7b">七ならべ（最大3体/試合）</option><option value="2eb37847-1b7e-43e4-ad98-901d5b830ac4">大富豪（最大1体/試合）</option><option value="faa155cb-2143-4361-9a96-dc759d334e46" disabled>UNON（待機キュー放出は未対応）</option></select></label>
+    <label>対象ゲーム<select id="opsAiReleaseGame"><option value="4ccccb72-d5db-4098-a7d4-1c28a0755e7b">七ならべ（最大3体/試合）</option><option value="2eb37847-1b7e-43e4-ad98-901d5b830ac4">大富豪（最大3体/試合）</option><option value="faa155cb-2143-4361-9a96-dc759d334e46" disabled>UNON（待機キュー放出は未対応）</option></select></label>
     <label>放出するAI総数<input id="opsAiReleaseCount" type="number" min="1" max="1000" step="1" value="10"></label>
     <label>AIの強さ<select id="opsAiReleaseDifficulty"><option value="easy">かんたん</option><option value="normal" selected>ふつう</option><option value="hard">強い</option><option value="expert">最強</option></select></label>
     <label class="ops-check"><input id="opsAiReleaseTestMode" type="checkbox" checked> 試運転モード（テストAIとして記録）</label>
