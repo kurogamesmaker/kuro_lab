@@ -1588,9 +1588,27 @@ async function runKuroAiAutonomousMatches(env) {
             result.status === "disabled" || !result.actions?.length) break;
       }
     } catch (error) {
+      const errorCode = String(error?.message || error);
       console.error("KURO AI-only match creation failed", {
-        gameId, roomId, message: String(error?.message || error).slice(0, 160)
+        gameId, roomId, message: errorCode.slice(0, 160)
       });
+      if (errorCode === "ai_limit_reached") {
+        // A full active-room quota is temporary: release this reservation and retry later.
+        await database.batch([
+          database.prepare(
+            "UPDATE kuro_ai_release_bots SET status='waiting',room_id=NULL,updated_at=? " +
+            "WHERE user_id IN (" + playerIds.map(() => "?").join(",") + ") AND room_id=? AND status='matched'"
+          ).bind(now, ...playerIds, roomId),
+          database.prepare(
+            "UPDATE kuro_d1_matchmaking_queue SET status='waiting',room_id=NULL,matched_at=NULL,acknowledged_at=NULL,last_seen_at=? " +
+            "WHERE game_id=? AND room_id=? AND status='matched'"
+          ).bind(now, gameId, roomId),
+          database.prepare(
+            "UPDATE game_online_rooms SET status='closed' WHERE id=? AND game_id=? AND status='waiting'"
+          ).bind(roomId, gameId)
+        ]).catch(() => {});
+        continue;
+      }
       await database.batch([
         database.prepare(
           "UPDATE kuro_ai_release_bots SET status='failed',room_id=?,updated_at=? " +
