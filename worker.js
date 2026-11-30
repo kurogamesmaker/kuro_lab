@@ -1936,7 +1936,12 @@ async function handleKuroD1OnlineRoom(request, env) {
       if (passwordHash && !/^[0-9a-f]{64}$/i.test(passwordHash)) {
         return json({ error: "invalid_world_password_hash" }, 400);
       }
-      const worldId = crypto.randomUUID();
+      const worldId = String(body.worldId || "");
+      if (!validKuroPublicUserId(worldId)) return json({ error: "invalid_world_id" }, 400);
+      const existingWorldId = await onlineDb.prepare(
+        "SELECT id FROM game_worlds WHERE id=? LIMIT 1"
+      ).bind(worldId).first();
+      if (existingWorldId) return json({ error: "world_id_conflict" }, 409);
       const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
       const expiresAt = "2099-12-31T23:59:59.000Z";
       let created = false;
