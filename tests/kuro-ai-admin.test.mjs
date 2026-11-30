@@ -300,3 +300,32 @@ test("AI-only release metadata is persisted per job and the match scheduler only
   assert.match(worker, /AND EXISTS\(SELECT 1 FROM selected WHERE is_ai=0\)/);
   assert.match(release, /allowAiOnly: body\.allowAiOnly === true/);
 });
+
+test("AI-only release requires at least two AI seats in the configured per-match cap", async () => {
+  const statements = [];
+  const database = {
+    prepare(query) {
+      return {
+        query,
+        values: [],
+        bind(...values) { this.values = values; return this; },
+        first: async () => String(query).includes("kuro_ai_runtime_settings")
+          ? { settings_json: JSON.stringify({ enabled: true, games: [{ gameId: "2eb37847-1b7e-43e4-ad98-901d5b830ac4", enabled: true, maxAiPerRoom: 1 }] }) }
+          : null,
+        all: async () => ({ results: [] }),
+        run: async () => ({ meta: { changes: 1 } })
+      };
+    },
+    async batch(batch) { statements.push(...batch); return batch.map(() => ({ meta: { changes: 1 } })); }
+  };
+  const result = await handleKuroAiAdminRelease(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/ai-admin-release", {
+      method: "POST", headers: { Authorization: "Bearer test", "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "create", gameId: "2eb37847-1b7e-43e4-ad98-901d5b830ac4", count: 4, allowAiOnly: true })
+    }),
+    { KURO_GAME_ONLINE_DB: database, KURO_AI_ENABLED: "true" },
+    { checkAdmin: async () => response({ isAdmin: true, userId: "admin-test" }) }
+  );
+  assert.equal(result.status, 409);
+  assert.equal(statements.length, 0);
+});
