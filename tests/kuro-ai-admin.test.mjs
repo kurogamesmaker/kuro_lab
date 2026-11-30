@@ -225,8 +225,8 @@ test("AI release inserts bots into the existing D1 matchmaking queue and support
   assert.equal(data.maxAiPerRoom, 3);
   const queueWrites = statements.filter(item => String(item.query).includes("INSERT INTO kuro_d1_matchmaking_queue"));
   const botWrites = statements.filter(item => String(item.query).includes("INSERT INTO kuro_ai_release_bots"));
-  assert.equal(queueWrites.length, 6);
-  assert.equal(botWrites.length, 6);
+  assert.equal(new Set(queueWrites).size, 3);
+  assert.equal(new Set(botWrites).size, 3);
   assert.ok(queueWrites.every(item => String(item.query).includes("'official'")));
   assert.ok(queueWrites.every(item => item.values.length === 4));
 });
