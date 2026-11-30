@@ -1395,7 +1395,7 @@ async function handleKuroD1OnlineRoom(request, env) {
     "sevens_matchmaking_ack", "sevens_matchmaking_clear", "sevens_matchmaking_leave",
     "sevens_room_vote", "sevens_game_start", "sevens_game_state", "sevens_game_action",
     "daifugo_ready_set", "daifugo_ready_state", "daifugo_start", "daifugo_state", "daifugo_action",
-    "werewolf_action"
+    "werewolf_action", "ai_join"
   ]);
   if (!actions.has(action)) return json({ error: "unsupported_action" }, 400);
 
@@ -1412,7 +1412,7 @@ async function handleKuroD1OnlineRoom(request, env) {
     ["daifugo_ready_set", "daifugo_ready_state", "daifugo_start", "daifugo_state", "daifugo_action"].includes(action);
   const isWerewolfGameAction = gameId === werewolfGameId && action === "werewolf_action";
   const isSevensRoomAction = gameId === sevensGameId &&
-    ["room_list", "room_create", "room_join", "room_disband", "room_leave", "room_heartbeat", "room_send", "room_poll"].includes(action);
+    ["room_list", "room_create", "room_join", "room_disband", "room_leave", "room_heartbeat", "room_send", "room_poll", "ai_join"].includes(action);
   const isNativeMatchmaking = isDaifugoMatchmaking || isUnonMatchmaking || isSevensMatchmaking;
   if ((isDaifugoMatchmaking && gameId !== daifugoGameId) ||
       (isUnonMatchmaking && gameId !== unonGameId) ||
@@ -1480,9 +1480,29 @@ async function handleKuroD1OnlineRoom(request, env) {
     const validRoomId = validKuroPublicUserId(roomId);
     const fallback = () => json({ useLegacy: true, source: "supabase-fallback" });
 
+    if (action === "ai_join") {
+      try {
+        const result = await addKuroD1AiOpponent(
+          onlineDb, gameId, roomId, userId, body.difficulty
+        );
+        return json(result, result.status || 200);
+      } catch (error) {
+        console.error("KURO AI D1 opponent join failed", error?.message || error);
+        return json({ error: "ai_join_failed" }, 503);
+      }
+    }
+
     if (isSevensGameAction) {
       try {
         const result = await runKuroD1SevensGameAction(onlineDb, userId, action, body);
+        if (["sevens_game_start", "sevens_game_state", "sevens_game_action"].includes(action)) {
+          const aiResult = await runKuroD1AiTurns(onlineDb, sevensGameId, roomId);
+          if (aiResult.status === "runner_error" || aiResult.status === "action_rejected") {
+            console.warn("KURO AI Seven turn did not complete", aiResult);
+          }
+          const refreshed = await runKuroD1SevensGameAction(onlineDb, userId, "sevens_game_state", { roomId });
+          return json(refreshed);
+        }
         return json(result);
       } catch (error) {
         if (error instanceof SevensD1Error) return json({ error: error.code }, error.status);
@@ -1493,6 +1513,14 @@ async function handleKuroD1OnlineRoom(request, env) {
     if (isDaifugoGameAction) {
       try {
         const result = await runKuroD1DaifugoGameAction(onlineDb, userId, action, body);
+        if (["daifugo_start", "daifugo_state", "daifugo_action"].includes(action)) {
+          const aiResult = await runKuroD1AiTurns(onlineDb, gameId, roomId);
+          if (aiResult.status === "runner_error" || aiResult.status === "action_rejected") {
+            console.warn("KURO AI Daifugo turn did not complete", aiResult);
+          }
+          const refreshed = await runKuroD1DaifugoGameAction(onlineDb, userId, "daifugo_state", { roomId });
+          return json(refreshed);
+        }
         return json(result);
       } catch (error) {
         if (error instanceof DaifugoD1Error) return json({ error: error.code }, error.status);
