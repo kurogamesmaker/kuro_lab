@@ -556,6 +556,26 @@
 .ops-user-detail-head p{margin:4px 0;color:var(--muted);font-size:12px;overflow-wrap:anywhere}.ops-user-detail-head small{color:#8398b4;font:10px ui-monospace,monospace;overflow-wrap:anywhere}
 .ops-user-detail-loading{padding:34px 12px;text-align:center;color:var(--muted)}
 .ops-user-detail-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}
+.ops-user-detail-heading{display:flex;align-items:center;gap:14px;min-width:0}.ops-user-detail-heading-copy{min-width:0}
+.ops-user-detail-avatar{display:grid;place-items:center;flex:0 0 64px;width:64px;height:64px;overflow:hidden;border:1px solid #36516d;border-radius:50%;background:linear-gradient(145deg,#23415a,#122235);color:#a9d8f7;font-size:21px;font-weight:850}
+.ops-user-detail-avatar img{display:block;width:100%;height:100%;object-fit:cover}
+.ops-user-game-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:4px 0 14px}
+.ops-user-game-summary-item,.ops-user-social-stat{padding:12px;border:1px solid var(--line);border-radius:10px;background:#0a1422;min-width:0}
+.ops-user-game-summary-item small,.ops-user-social-stat small{display:block;color:var(--muted);font-size:10px}
+.ops-user-game-summary-item strong,.ops-user-social-stat strong{display:block;margin-top:4px;font-size:20px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ops-user-game-summary-note{grid-column:1/-1;color:var(--muted);font-size:10px}
+.ops-user-game-stats{display:grid;gap:10px}
+.ops-user-game-card{display:flex;align-items:flex-start;gap:12px;padding:12px;border:1px solid var(--line);border-radius:11px;background:#0a1422;min-width:0}
+.ops-user-game-icon{display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;overflow:hidden;border:1px solid #334a63;border-radius:10px;background:#14243a;font-size:21px}
+.ops-user-game-icon img{width:100%;height:100%;object-fit:cover}
+.ops-user-game-card-body{min-width:0;flex:1}
+.ops-user-game-card-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.ops-user-game-card-head strong{font-size:13px}.ops-user-game-card-head span,.ops-user-game-card-sub{color:var(--muted);font-size:10px}
+.ops-user-game-card-sub{margin:2px 0 8px}
+.ops-user-social-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px}
+.ops-user-social-stat strong{font-size:19px}
+@media(max-width:760px){.ops-user-detail-heading{gap:10px}.ops-user-detail-avatar{flex-basis:52px;width:52px;height:52px}.ops-user-game-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.ops-user-social-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.ops-user-game-card-head{align-items:flex-start;flex-direction:column;gap:2px}}
+
 .ops-user-detail-metric{min-width:0;padding:13px 15px;border:1px solid var(--line);border-radius:12px;background:#0c1727}
 .ops-user-detail-metric small{display:block;color:var(--muted);font-size:10px}.ops-user-detail-metric strong{display:block;margin-top:4px;font-size:25px;line-height:1.25;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .ops-user-detail-metric em{display:block;margin-top:4px;color:#94a8c2;font-size:10px;font-style:normal}
@@ -887,14 +907,16 @@
  <div id="opsUserDetailDialog" class="ops-user-detail-overlay" hidden>
   <button class="ops-user-detail-backdrop" type="button" data-user-detail-close aria-label="詳細を閉じる"></button>
   <section class="ops-user-detail-panel" role="dialog" aria-modal="true" aria-labelledby="opsUserDetailName">
-   <header class="ops-user-detail-head"><div><div class="ops-user-detail-kicker">ACCOUNT / ECONOMY PROFILE</div><h2 id="opsUserDetailName">ユーザー詳細</h2><p id="opsUserDetailMeta">アカウント情報を確認しています…</p><small id="opsUserDetailUuid"></small></div><button class="btn ops-user-detail-close" id="opsUserDetailClose" type="button">閉じる ×</button></header>
-   <div id="opsUserDetailLoading" class="ops-user-detail-loading" role="status">ポイント・XP・履歴を読み込んでいます…</div>
+   <header class="ops-user-detail-head"><div class="ops-user-detail-heading"><span class="ops-user-detail-avatar" id="opsUserDetailAvatar"><span aria-hidden="true">K</span></span><div class="ops-user-detail-heading-copy"><div class="ops-user-detail-kicker">ACCOUNT / ECONOMY PROFILE</div><h2 id="opsUserDetailName">ユーザー詳細</h2><p id="opsUserDetailMeta">アカウント情報を確認しています…</p><small id="opsUserDetailUuid"></small></div></div><button class="btn ops-user-detail-close" id="opsUserDetailClose" type="button">閉じる ×</button></header>
+   <div id="opsUserDetailLoading" class="ops-user-detail-loading" role="status">プロフィール・ゲーム記録・SNS・経済情報を読み込んでいます…</div>
    <div id="opsUserDetailContent" hidden>
     <div class="ops-user-detail-metrics" id="opsUserDetailMetrics"></div>
     <div class="ops-user-detail-columns">
      <section class="ops-user-detail-card"><div class="ops-user-detail-section-head"><strong>アカウント情報</strong><span>PROFILE</span></div><div id="opsUserDetailProfile" class="ops-user-detail-info"></div></section>
      <section class="ops-user-detail-card"><div class="ops-user-detail-section-head"><strong>活動・セキュリティ</strong><span>ACTIVITY</span></div><div id="opsUserDetailActivity" class="ops-user-detail-info"></div></section>
     </div>
+    <section class="ops-user-detail-card"><div class="ops-user-detail-section-head"><div><strong>KURO GAMES プレイ記録</strong><p>ゲーム別・モード別の集計を表示します。過去の一部記録はプレイ回数が未集計の場合があります。</p></div><span>GAME ACTIVITY</span></div><div id="opsUserGameSummary" class="ops-user-game-summary"></div><div id="opsUserGameStats" class="ops-user-game-stats"></div></section>
+    <section class="ops-user-detail-card"><div class="ops-user-detail-section-head"><div><strong>KURO SNS 利用状況</strong><p>投稿・交流・メッセージなどの件数です。メッセージ本文は表示しません。</p></div><span>SOCIAL</span></div><div id="opsUserSocialStats" class="ops-user-social-stats"></div></section>
     <section class="ops-user-detail-card"><div class="ops-user-detail-section-head"><div><strong>経済情報をまとめて管理</strong><p>ポイントとXPはCloudflare D1の現在値を表示します。補正操作は監査ログに記録されます。</p></div><span>ECONOMY</span></div>
      <div class="ops-user-detail-adjust-grid">
       <form id="opsUserPointForm" class="ops-user-adjust-form"><div><strong>KURO COIN / ポイント</strong><small>現在残高を確認し、増減量を指定します。</small></div>
@@ -1621,15 +1643,68 @@ async function loadOpsUserDetail(userId){
   opsUserDetailData=data;$("#opsUserDetailLoading").hidden=true;$("#opsUserDetailContent").hidden=false;renderOpsUserDetail();
  }catch(error){if(opsUserDetailId!==userId)return;$("#opsUserDetailLoading").hidden=false;$("#opsUserDetailLoading").textContent="ユーザー情報を取得できませんでした："+(error?.message||"通信エラー");$("#opsUserDetailStatus").textContent="取得エラー：管理者APIの接続状態を確認してください。";}
 }
+function opsUserPlayTime(value){
+ const ms=Math.max(0,Number(value)||0);if(ms<1000)return "0秒";
+ const totalSeconds=Math.floor(ms/1000),hours=Math.floor(totalSeconds/3600),minutes=Math.floor((totalSeconds%3600)/60),seconds=totalSeconds%60;
+ return hours?hours+"時間"+minutes+"分":minutes?minutes+"分"+seconds+"秒":seconds+"秒";
+}
+function opsUserModeLabel(value){
+ const labels={default:"通常",normal:"通常",easy:"かんたん",hard:"むずかしい",expert:"エキスパート",master:"マスター",legend:"レジェンド","wins-bot":"CPU戦","wins-online":"オンライン対戦","wins-solo":"ひとりで遊ぶ",official:"公式ルール",local:"ローカルルール","normal-bot":"通常・CPU戦","normal-online":"通常・オンライン"};
+ const mode=String(value||"default"),numberMode=mode.match(/^number-(classic|time)-(.+)$/);
+ if(numberMode)return (numberMode[1]==="time"?"タイムアタック":"通常")+"・"+(labels[numberMode[2]]||numberMode[2]);
+ return labels[mode]||mode.replace(/[_-]+/g,"・");
+}
+function renderOpsUserGameStats(data){
+ const summary=data.game_summary||{},stats=Array.isArray(data.game_stats)?data.game_stats:[];
+ const outcomes=Number(summary.total_wins||0)+Number(summary.total_losses||0)+Number(summary.total_draws||0);
+ const winRate=outcomes?((Number(summary.total_wins||0)/outcomes)*100).toFixed(1)+"%":"—";
+ const tiles=[["記録済みプレイ回数",levelFormat(summary.total_plays||0)+"回"],["プレイゲーム数",levelFormat(summary.recorded_game_count||0)+"本"],["勝率",winRate],["累計プレイ時間",opsUserPlayTime(summary.total_time_ms||0)]];
+ $("#opsUserGameSummary").innerHTML=tiles.map(([label,value])=>'<div class="ops-user-game-summary-item"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>').join("")+
+  '<div class="ops-user-game-summary-note">'+(data.game_stats_available===false?"ゲーム記録データベースに接続できませんでした。":"最終プレイ："+(summary.last_played_at?esc(date(summary.last_played_at)):"記録なし"))+'</div>';
+ if(!stats.length){$("#opsUserGameStats").innerHTML=data.game_stats_available===false?'<div class="empty">ゲーム記録を取得できませんでした。</div>':'<div class="empty">ゲームの集計記録はまだありません。</div>';return;}
+ const grouped=new Map();stats.forEach(row=>{const key=String(row.game_id||row.game_title||"unknown");if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(row);});
+ $("#opsUserGameStats").innerHTML=Array.from(grouped.values()).map(items=>{
+  const first=items[0],icon=String(first.game_icon||"").trim();
+  const iconMarkup=icon&&/^(https?:\/\/|\/)/i.test(icon)?'<span class="ops-user-game-icon"><img src="'+esc(opsAvatarImageUrl(icon))+'" alt="" loading="lazy"></span>':'<span class="ops-user-game-icon">'+esc(icon||"🎮")+'</span>';
+  const played=items.reduce((sum,row)=>sum+Number(row.plays||0),0);
+  const latest=items.map(row=>row.last_played_at||row.updated_at).filter(Boolean).sort((a,b)=>Date.parse(b)-Date.parse(a))[0]||null;
+  const modes=items.map(row=>{
+   const outcomes=Number(row.wins||0)+Number(row.losses||0)+Number(row.draws||0),best=[];
+   if(row.best_score!==null&&row.best_score!==undefined)best.push("最高スコア "+levelFormat(row.best_score));
+   if(row.best_time_us!==null&&row.best_time_us!==undefined)best.push("最速 "+(Number(row.best_time_us)/1000000).toFixed(3)+"秒");
+   else if(row.best_time_ms!==null&&row.best_time_ms!==undefined)best.push("最速 "+(Number(row.best_time_ms)/1000).toFixed(2)+"秒");
+   return '<tr><td>'+esc(opsUserModeLabel(row.mode))+'</td><td>'+levelFormat(row.plays)+'回</td><td>'+levelFormat(row.wins)+'勝 / '+levelFormat(row.losses)+'敗 / '+levelFormat(row.draws)+'分</td><td>'+esc(outcomes?((Number(row.wins||0)/outcomes)*100).toFixed(1)+"%":"—")+'</td><td>'+esc(best.join(" / ")||"—")+'</td></tr>';
+  }).join("");
+  return '<article class="ops-user-game-card">'+iconMarkup+'<div class="ops-user-game-card-body"><div class="ops-user-game-card-head"><strong>'+esc(first.game_title||"名称未取得のゲーム")+'</strong><span>合計 '+levelFormat(played)+' 回</span></div><div class="ops-user-game-card-sub">最終プレイ：'+esc(latest?date(latest):"記録なし")+'</div><div class="ops-user-detail-ledger"><table><thead><tr><th>モード</th><th>プレイ</th><th>勝敗</th><th>勝率</th><th>ベスト記録</th></tr></thead><tbody>'+modes+'</tbody></table></div></div></article>';
+ }).join("");
+}
+function renderOpsUserSocialStats(data){
+ const social=data.social||{},items=[["投稿",social.posts],["返信・コメント",social.replies],["いいねした数",social.likes_given],["いいねされた数",social.likes_received],["フォロワー",social.followers],["フォロー中",social.following],["DM送信数",social.direct_messages_sent],["グループ送信数",social.group_messages_sent],["参加グループ",social.groups_joined],["DM会話",social.direct_conversations]];
+ $("#opsUserSocialStats").innerHTML=social.available===false?'<div class="empty">SNS利用状況を取得できませんでした。</div>':items.map(([label,value])=>'<div class="ops-user-social-stat"><small>'+esc(label)+'</small><strong>'+levelFormat(value||0)+'</strong></div>').join("");
+}
 function renderOpsUserDetail(){
  const data=opsUserDetailData;if(!data)return;const user=data.user||{},listed=opsUsers.find(row=>row.id===opsUserDetailId)||{},coin=data.coin||{},level=data.level||{};
  const balance=Number(coin.balance||0),totalXp=Number(level.total_xp||0),currentLevel=Math.max(1,Number(level.current_level||1)),name=user.display_name||user.username||listed.display_name||listed.username||user.email||"名称未設定";
  $("#opsUserDetailName").textContent=name;$("#opsUserDetailMeta").textContent=[user.username?"@"+user.username:"",user.kuro_id?"KURO ID："+user.kuro_id:"",user.email||listed.email||""].filter(Boolean).join(" · ");$("#opsUserDetailUuid").textContent="ユーザーID："+opsUserDetailId;
- const state=opsUserAccountState(listed),metrics=[["LEVEL","Lv."+levelFormat(currentLevel),level.next_level?("次のLv."+levelFormat(level.next_level)+"まで "+levelFormat(level.xp_to_next_level)+" XP"):"最高設定レベル"],["TOTAL XP",levelFormat(totalXp)+" XP",level.updated_at?"更新 "+date(level.updated_at):"XP記録なし"],["KURO COIN",coinFormat(balance)+" P",coin.updated_at?"更新 "+date(coin.updated_at):"ポイント取引なし"],["ACCOUNT",state,listed.last_activity_at?"最終活動 "+date(listed.last_activity_at):"活動記録なし"]];
+ const avatarHost=$("#opsUserDetailAvatar");avatarHost.replaceChildren();const avatarUrl=user.avatar_url||listed.avatar_url;
+ if(avatarUrl){const image=document.createElement("img");image.src=opsAvatarImageUrl(avatarUrl);image.alt="";image.loading="lazy";image.referrerPolicy="no-referrer";image.addEventListener("error",()=>{avatarHost.innerHTML='<span aria-hidden="true">K</span>';},{once:true});avatarHost.appendChild(image);}
+ else avatarHost.innerHTML='<span aria-hidden="true">K</span>';
+ const state=opsUserAccountState(listed),gameSummary=data.game_summary||{},social=data.social||{},outcomes=Number(gameSummary.total_wins||0)+Number(gameSummary.total_losses||0)+Number(gameSummary.total_draws||0);
+ const metrics=[
+  ["記録済みプレイ",levelFormat(gameSummary.total_plays||0)+" 回",Number(gameSummary.recorded_game_count||0)+" 本のゲーム"],
+  ["勝率",outcomes?((Number(gameSummary.total_wins||0)/outcomes)*100).toFixed(1)+"%":"—",levelFormat(gameSummary.total_wins||0)+" 勝 / "+levelFormat(gameSummary.total_losses||0)+" 敗"],
+  ["LEVEL","Lv."+levelFormat(currentLevel),level.next_level?("次のLv."+levelFormat(level.next_level)+"まで "+levelFormat(level.xp_to_next_level)+" XP"):"最高設定レベル"],
+  ["TOTAL XP",levelFormat(totalXp)+" XP",level.updated_at?"更新 "+date(level.updated_at):"XP記録なし"],
+  ["KURO COIN",coinFormat(balance)+" P",coin.updated_at?"更新 "+date(coin.updated_at):"ポイント取引なし"],
+  ["SNS 投稿",levelFormat(social.posts||0)+" 件",social.available===false?"取得不可":"返信 "+levelFormat(social.replies||0)+" 件"],
+  ["SNS メッセージ",levelFormat(Number(social.direct_messages_sent||0)+Number(social.group_messages_sent||0))+" 件","DM・グループ送信合計"],
+  ["ACCOUNT",state,listed.last_activity_at?"最終活動 "+date(listed.last_activity_at):"活動記録なし"]
+ ];
  $("#opsUserDetailMetrics").innerHTML=metrics.map(([label,value,note])=>'<div class="ops-user-detail-metric"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong><em>'+esc(note)+'</em></div>').join("");
  const registered=user.created_at||listed.created_at;
- $("#opsUserDetailProfile").innerHTML=[["表示名",name],["ユーザー名",user.username?"@"+user.username:"未設定"],["メール",user.email||listed.email||"未登録"],["KURO ID",user.kuro_id||"未設定"],["登録日時",registered?date(registered):"—"],["UUID",opsUserDetailId]].map(([label,value])=>'<div><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>').join("");
- $("#opsUserDetailActivity").innerHTML=[["アカウント状態",state],["最終ログイン",user.last_sign_in_at?date(user.last_sign_in_at):(listed.last_sign_in_at?date(listed.last_sign_in_at):"記録なし")],["最終活動元",({sns:"KURO SNS",games:"KURO GAMES",portal:"KURO Lab",auth:"ログイン"})[listed.last_activity_source]||"—"],["ボード / ウィジェット",Number(listed.board_count||0)+" / "+Number(listed.widget_count||0)],["活動日時",listed.last_activity_at?date(listed.last_activity_at):"記録なし"]].map(([label,value])=>'<div><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>').join("");
+ $("#opsUserDetailProfile").innerHTML=[["表示名",name],["ユーザー名",user.username?"@"+user.username:"未設定"],["メール",user.email||listed.email||"未登録"],["KURO ID",user.kuro_id||"未設定"],["登録日時",registered?date(registered):"—"],["最終ログイン",user.last_sign_in_at?date(user.last_sign_in_at):"記録なし"],["UUID",opsUserDetailId]].map(([label,value])=>'<div><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>').join("");
+ $("#opsUserDetailActivity").innerHTML=[["アカウント状態",state],["最終ログイン",user.last_sign_in_at?date(user.last_sign_in_at):(listed.last_sign_in_at?date(listed.last_sign_in_at):"記録なし")],["最終活動元",({sns:"KURO SNS",games:"KURO GAMES",portal:"KURO Lab",auth:"ログイン"})[listed.last_activity_source]||"—"],["ボード / ウィジェット",Number(listed.board_count||0)+" / "+Number(listed.widget_count||0)],["活動日時",listed.last_activity_at?date(listed.last_activity_at):"記録なし"],["最終ゲームプレイ",gameSummary.last_played_at?date(gameSummary.last_played_at):"記録なし"]].map(([label,value])=>'<div><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>').join("");
+ renderOpsUserGameStats(data);renderOpsUserSocialStats(data);
  const coinRows=Array.isArray(coin.ledger)?coin.ledger:[];
  $("#opsUserCoinLedger").innerHTML=coinRows.length?'<table><thead><tr><th>日時</th><th>内容</th><th>増減</th><th>残高</th></tr></thead><tbody>'+coinRows.map(row=>{const amount=Number(row.amount)||0;return '<tr><td>'+esc(row.created_at?date(row.created_at):"—")+'</td><td>'+esc(row.description||row.transaction_type||"取引")+'</td><td style="font-weight:800;color:'+(amount>=0?"#46c69a":"#ef7777")+'">'+(amount>0?"+":"")+coinFormat(amount)+' P</td><td>'+coinFormat(row.balance_after)+' P</td></tr>';}).join("")+'</tbody></table>':'<div class="empty">ポイント取引はまだありません。</div>';
  const xpRows=Array.isArray(data.xp_ledger)?data.xp_ledger:[];
