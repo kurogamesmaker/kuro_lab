@@ -25,9 +25,10 @@ test("Seven and Daifugo expose the D1 AI panel only after server status confirms
   assert.match(worker, /hasCapacity: Number\(room\.player_count \|\| 0\) < limit/);
 });
 
-test("D1 AI join resolves a six-character room code but still applies the server feature gate", async () => {
+test("D1 AI join resolves a six-character room code and enforces saved server-side game settings", async () => {
   const worker = await read("../worker.js");
   assert.match(worker, /SELECT id FROM game_online_rooms WHERE game_id=\? AND room_code=\? LIMIT 1/);
-  assert.match(worker, /if \(env\.KURO_AI_ENABLED !== "true"\) return json\(\{ error: "ai_disabled" \}, 403\)/);
+  assert.match(worker, /getKuroAiGameSettings\(runtimeSettings, gameId\)/);
+  assert.match(worker, /if \(gameSettings\.enabled !== true\) return \{ error: "ai_disabled", status: 403 \}/);
   assert.match(worker, /if \(!validRoomId\) return json\(\{ error: "room_not_found" \}, 404\)/);
 });
