@@ -29,5 +29,18 @@ export function preserveKuroAiRoomMetadata(currentState, requestedState) {
     delete nextState.kuroAi;
   }
 
+  const currentAiPlayers = currentState && typeof currentState === "object" && !Array.isArray(currentState)
+    ? currentState.kuroAiPlayers
+    : null;
+  if (Array.isArray(currentAiPlayers) && currentAiPlayers.length > 0 &&
+      currentAiPlayers.every(item => item && typeof item.playerId === "string" &&
+        item.playerId.startsWith("00000000-0000-4000-8000-"))) {
+    nextState.kuroAiPlayers = currentAiPlayers.map(item => ({ ...item }));
+    nextState.kuroAiTestMode = currentState.kuroAiTestMode === true;
+  } else {
+    delete nextState.kuroAiPlayers;
+    delete nextState.kuroAiTestMode;
+  }
+
   return nextState;
 }
