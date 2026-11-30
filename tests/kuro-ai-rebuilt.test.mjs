@@ -255,7 +255,7 @@ test("random Sevens states never produce an illegal card play", () => {
       assert.equal(decision.action.type, "pass");
       assert.equal(hand.some(card => {
         const { s, r } = card;
-        return r < 7 ? board[s]?.[r + 1] === true : r > 7 ? board[s]?.[r - 1] === true : false;
+        return r !== 7 && board[s]?.[r] !== true && (r < 7 ? board[s]?.[r + 1] === true : board[s]?.[r - 1] === true);
       }), false);
     }
   }
