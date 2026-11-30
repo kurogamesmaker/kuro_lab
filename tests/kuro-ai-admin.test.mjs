@@ -59,7 +59,7 @@ test("AI admin status reports real server gates and aggregates AI room counts wi
   assert.equal(data.gates.unon.enabled, true);
   assert.equal(data.games.find(game => game.name === "七ならべ").activeRooms.waiting, 2);
   assert.equal(data.games.find(game => game.name === "大富豪").activeRooms.playing, 1);
-  assert.equal(data.games.find(game => game.name === "UNON").roomStatsAvailable, false);
+  assert.equal(data.games.find(game => game.name === "UNON").roomStatsAvailable, true);
   assert.equal(data.games.find(game => game.name === "七ならべ").roomStatsAvailable, true);
   assert.equal(data.results.persisted, false);
   assert.equal(data.aiven.persistenceConnected, false);

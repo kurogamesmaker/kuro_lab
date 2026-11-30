@@ -7,6 +7,33 @@ import { KURO_AI_PLAYER_ID } from "../kuro-ai/d1-runner.mjs";
 
 const ROOM_IDLE_TTL_MS = 15 * 60 * 1000;
 
+function createAiSettingsDatabase(difficulty = "normal") {
+  const settings = {
+    enabled: true,
+    maxConcurrentRooms: 30,
+    games: [
+      { gameId: "faa155cb-2143-4361-9a96-dc759d334e46", name: "UNON", enabled: true, difficulty, maxConcurrentRooms: 15, maxAiPerRoom: 1 },
+      { gameId: "4ccccb72-d5db-4098-a7d4-1c28a0755e7b", name: "七ならべ", enabled: true, difficulty: "normal", maxConcurrentRooms: 15, maxAiPerRoom: 1 },
+      { gameId: "2eb37847-1b7e-43e4-ad98-901d5b830ac4", name: "大富豪", enabled: true, difficulty: "normal", maxConcurrentRooms: 15, maxAiPerRoom: 1 },
+    ],
+  };
+  return {
+    prepare(query) {
+      return {
+        first: async () => query.includes("kuro_ai_runtime_settings")
+          ? { settings_json: JSON.stringify(settings) }
+          : null,
+        bind() {
+          return {
+            first: async () => null,
+            run: async () => ({ meta: { changes: query.startsWith("INSERT") ? 1 : 0 } }),
+          };
+        },
+      };
+    },
+  };
+}
+
 function createRoom() {
   const values = new Map();
   const pending = [];
@@ -1138,7 +1165,7 @@ test("only the authenticated room host can add the server-owned UNON AI particip
   fixture.room.loaded = true;
   fixture.room.gameId = "faa155cb-2143-4361-9a96-dc759d334e46";
   fixture.room.roomId = "test-room";
-  fixture.room.env = { KURO_AI_ENABLED: "true" };
+  fixture.room.env = { KURO_AI_ENABLED: "true", KURO_GAME_ONLINE_DB: createAiSettingsDatabase("hard") };
   const sent = [];
   const socket = { send(payload) { sent.push(JSON.parse(payload)); } };
   const host = { id: "host-user", isHost: true };
