@@ -233,7 +233,7 @@ class MemoryD1 {
     const statement = {
       bind(...values) { params = values; return statement; },
       first() { return db.first(query, params); },
-      all() { return db.all(query, params); },
+      async all() { return { results: await db.all(query, params) }; },
       run() { return db.run(query, params); },
     };
     return statement;
