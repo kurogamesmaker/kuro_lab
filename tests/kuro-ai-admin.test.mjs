@@ -139,7 +139,12 @@ test("KURO Admin inline JavaScript parses successfully", async () => {
   const start = html.lastIndexOf("<script>");
   const end = start >= 0 ? html.indexOf("</script>", start) : -1;
   assert.ok(start >= 0 && end > start, "inline admin script should exist");
-  new Script(html.slice(start + "<script>".length, end), { filename: "admin/index.html:inline-script" });
+  try {
+    new Script(html.slice(start + "<script>".length, end), { filename: "admin/index.html:inline-script" });
+  } catch (error) {
+    error.message += " [inline script parser details: " + (error.stack || error.message) + "]";
+    throw error;
+  }
 });
 
 
@@ -222,7 +227,7 @@ test("AI release inserts bots into the existing D1 matchmaking queue and support
   const botWrites = statements.filter(item => String(item.query).includes("INSERT INTO kuro_ai_release_bots"));
   assert.equal(queueWrites.length, 6);
   assert.equal(botWrites.length, 6);
-  assert.ok(queueWrites.every(item => item.values.includes("official")));
+  assert.ok(queueWrites.every(item => String(item.query).includes("'official'")));
   assert.ok(queueWrites.every(item => item.values.length === 4));
 });
 
