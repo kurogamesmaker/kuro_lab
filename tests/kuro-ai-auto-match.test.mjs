@@ -59,7 +59,8 @@ test("Seven waits for humans then requests AI through the authenticated parent b
   const sevens = await read("../game-source/published/kuro-game-mwslp23x--4ccccb72-d5db-4098-a7d4-1c28a0755e7b/shared.js");
   assert.match(sevens, /SEVENS_AI_MATCH_WAIT_MS=30000/);
   assert.match(sevens, /sevensPreserveHumanReservation\(\)/);
-  assert.match(sevens, /kuro-ai-opponent-request/);\n  assert.match(sevens, /kuro-sevens-matchmaking-cancel-request/);
+  assert.match(sevens, /kuro-ai-opponent-request/);
+  assert.match(sevens, /kuro-sevens-matchmaking-cancel-request/);
   assert.match(sevens, /sevensRequest\('room_create',\{maxPlayers:4\}\)/);
   assert.match(sevens, /sevensRequest\('sevens_matchmaking_join'\)/);
   assert.match(sevens, /result\.autoAi/);
