@@ -1215,6 +1215,7 @@ async function handleKuroD1OnlineRoom(request, env) {
   const actions = new Set([
     "room_list", "room_create", "room_join", "room_disband", "room_leave",
     "room_heartbeat", "room_send", "room_poll", "room_state_get", "room_state_update", "member_check",
+    "world_list", "world_create", "world_delete",
     "world_join", "world_blocks_get", "world_blocks_save",
     "daifugo_matchmaking_join", "daifugo_matchmaking_status",
     "daifugo_matchmaking_cancel", "daifugo_matchmaking_ack",
@@ -1907,7 +1908,163 @@ async function handleKuroD1OnlineRoom(request, env) {
       });
     }
 
+    if (action === "world_list") {
+      const activeBefore = new Date(Date.now() - 90000).toISOString();
+      const rows = await onlineDb.prepare(
+        "SELECT w.id,w.name,w.owner_user_id AS ownerId,w.seed,w.created_at AS createdAt,w.updated_at AS updatedAt," +
+        "CASE WHEN w.password_hash<>'' THEN 1 ELSE 0 END AS hasPassword," +
+        "(SELECT COUNT(*) FROM game_online_room_members m WHERE m.room_id=w.id AND m.last_seen_at>=?) AS playerCount " +
+        "FROM game_worlds w WHERE w.game_id=? ORDER BY w.updated_at DESC,w.created_at DESC LIMIT 100"
+      ).bind(activeBefore, gameId).all();
+      return json({
+        worlds: (Array.isArray(rows?.results) ? rows.results : []).map(row => ({
+          id: String(row.id), name: String(row.name), ownerId: String(row.ownerId),
+          seed: Number(row.seed) || 0, createdAt: row.createdAt, updatedAt: row.updatedAt,
+          hasPassword: Number(row.hasPassword) === 1, playerCount: Number(row.playerCount) || 0
+        })),
+        source: "cloudflare-d1"
+      });
+    }
+
+    if (action === "world_create") {
+      const name = String(body.name || "").trim();
+      const passwordHash = String(body.passwordHash || "");
+      const seed = Math.max(0, Math.min(9972, Math.floor(Number(body.seed) || 0)));
+      if (!name || Array.from(name).length > 32 || /[\\u0000-\\u001f]/.test(name)) {
+        return json({ error: "invalid_world_name" }, 400);
+      }
+      if (passwordHash && !/^[0-9a-f]{64}$/i.test(passwordHash)) {
+        return json({ error: "invalid_world_password_hash" }, 400);
+      }
+      const worldId = crypto.randomUUID();
+      const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      const expiresAt = "2099-12-31T23:59:59.000Z";
+      let created = false;
+      for (let attempt = 0; attempt < 8 && !created; attempt++) {
+        const bytes = new Uint8Array(6);
+        crypto.getRandomValues(bytes);
+        const roomCode = Array.from(bytes, byte => alphabet[byte % alphabet.length]).join("");
+        const world = {
+          kind: "user-world", worldVersion: 2, worldId, name, seed,
+          createdBy: userId
+        };
+        try {
+          await onlineDb.batch([
+            onlineDb.prepare(
+              "INSERT INTO game_worlds(id,game_id,owner_user_id,name,password_hash,seed,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)"
+            ).bind(worldId, gameId, userId, name, passwordHash.toLowerCase(), seed, now, now),
+            onlineDb.prepare(
+              "INSERT INTO game_online_rooms(id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data) " +
+              "VALUES(?,?,?,?,?,1,'waiting',?,?,?)"
+            ).bind(worldId, gameId, roomCode, userId, 35, now, expiresAt, JSON.stringify(world)),
+            onlineDb.prepare(
+              "INSERT INTO game_online_room_members(room_id,user_id,joined_at,last_seen_at) VALUES(?,?,?,?)"
+            ).bind(worldId, userId, now, now)
+          ]);
+          created = true;
+        } catch (error) {
+          const existing = await onlineDb.prepare(
+            "SELECT id FROM game_worlds WHERE id=? LIMIT 1"
+          ).bind(worldId).first();
+          if (existing) throw error;
+          if (attempt === 7) {
+            console.error("KURO D1 world creation failed", error?.message || error);
+            return json({ error: "world_create_failed" }, 503);
+          }
+        }
+      }
+      const room = await onlineDb.prepare(
+        "SELECT id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data " +
+        "FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+      ).bind(worldId, gameId).first();
+      if (!room) return json({ error: "world_create_failed" }, 503);
+      return json({
+        world: { id: worldId, name, ownerId: userId, seed, hasPassword: !!passwordHash, createdAt: now, updatedAt: now, playerCount: 1 },
+        room: { ...room, game_data: parseKuroD1OnlineJson(room.game_data, {}) },
+        members: await getKuroD1OnlineRoomMembers(onlineDb, worldId, true),
+        source: "cloudflare-d1"
+      });
+    }
+
+    if (action === "world_delete") {
+      const worldId = String(body.worldId || "");
+      if (!validKuroPublicUserId(worldId)) return json({ error: "invalid_world_id" }, 400);
+      const world = await onlineDb.prepare(
+        "SELECT id,owner_user_id FROM game_worlds WHERE id=? AND game_id=? LIMIT 1"
+      ).bind(worldId, gameId).first();
+      if (!world) return json({ error: "world_not_found" }, 404);
+      if (String(world.owner_user_id) !== userId) return json({ error: "world_owner_required" }, 403);
+      await onlineDb.batch([
+        onlineDb.prepare("DELETE FROM game_world_saved_blocks WHERE game_id=? AND world_id=?").bind(gameId, worldId),
+        onlineDb.prepare("DELETE FROM game_online_room_messages WHERE room_id=?").bind(worldId),
+        onlineDb.prepare("DELETE FROM game_online_room_members WHERE room_id=?").bind(worldId),
+        onlineDb.prepare("DELETE FROM game_online_rooms WHERE id=? AND game_id=?").bind(worldId, gameId),
+        onlineDb.prepare("DELETE FROM game_worlds WHERE id=? AND game_id=? AND owner_user_id=?").bind(worldId, gameId, userId)
+      ]);
+      return json({ ok: true, worldId, source: "cloudflare-d1" });
+    }
+
     if (action === "world_join") {
+      const worldId = String(body.worldId || "");
+      if (worldId) {
+        if (!validKuroPublicUserId(worldId)) return json({ error: "invalid_world_id" }, 400);
+        const world = await onlineDb.prepare(
+          "SELECT id,name,owner_user_id,password_hash,seed,created_at,updated_at " +
+          "FROM game_worlds WHERE id=? AND game_id=? LIMIT 1"
+        ).bind(worldId, gameId).first();
+        if (!world) return json({ error: "world_not_found" }, 404);
+        const suppliedPasswordHash = String(body.passwordHash || "").toLowerCase();
+        if (world.password_hash && (!/^[0-9a-f]{64}$/.test(suppliedPasswordHash) || suppliedPasswordHash !== String(world.password_hash))) {
+          return json({ error: suppliedPasswordHash ? "world_password_invalid" : "world_password_required" }, 403);
+        }
+        const staleBefore = new Date(Date.now() - 90000).toISOString();
+        const roomExists = await onlineDb.prepare(
+          "SELECT id,status FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+        ).bind(worldId, gameId).first();
+        if (!roomExists || roomExists.status === "closed") return json({ error: "world_not_found" }, 404);
+        await onlineDb.batch([
+          onlineDb.prepare("DELETE FROM game_online_room_members WHERE room_id=? AND last_seen_at<?")
+            .bind(worldId, staleBefore),
+          onlineDb.prepare(
+            "INSERT INTO game_online_room_members(room_id,user_id,joined_at,last_seen_at) " +
+            "SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM game_online_room_members WHERE room_id=?)<35 " +
+            "OR EXISTS(SELECT 1 FROM game_online_room_members WHERE room_id=? AND user_id=?) " +
+            "ON CONFLICT(room_id,user_id) DO UPDATE SET last_seen_at=excluded.last_seen_at"
+          ).bind(worldId, userId, now, now, worldId, worldId, userId),
+          onlineDb.prepare(
+            "UPDATE game_online_rooms SET status='waiting',expires_at='2099-12-31T23:59:59.000Z'," +
+            "player_count=(SELECT COUNT(*) FROM game_online_room_members WHERE room_id=?)," +
+            "host_user_id=CASE WHEN EXISTS(SELECT 1 FROM game_online_room_members WHERE room_id=? AND user_id=host_user_id) " +
+            "THEN host_user_id ELSE (SELECT user_id FROM game_online_room_members WHERE room_id=? ORDER BY joined_at,user_id LIMIT 1) END " +
+            "WHERE id=? AND game_id=?"
+          ).bind(worldId, worldId, worldId, worldId, gameId)
+        ]);
+        const membership = await onlineDb.prepare(
+          "SELECT 1 AS member FROM game_online_room_members WHERE room_id=? AND user_id=? LIMIT 1"
+        ).bind(worldId, userId).first();
+        if (!membership) return json({ error: "world_full" }, 409);
+        const room = await onlineDb.prepare(
+          "SELECT id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data " +
+          "FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+        ).bind(worldId, gameId).first();
+        if (!room) return json({ error: "world_not_found" }, 404);
+        const playerCount = await onlineDb.prepare(
+          "SELECT COUNT(*) AS count FROM game_online_room_members WHERE room_id=?"
+        ).bind(worldId).first();
+        return json({
+          world: {
+            id: String(world.id), name: String(world.name), ownerId: String(world.owner_user_id),
+            seed: Number(world.seed) || 0, hasPassword: !!world.password_hash,
+            createdAt: world.created_at, updatedAt: world.updated_at,
+            playerCount: Number(playerCount?.count) || 0
+          },
+          room: { ...room, game_data: parseKuroD1OnlineJson(room.game_data, {}) },
+          members: await getKuroD1OnlineRoomMembers(onlineDb, worldId),
+          source: "cloudflare-d1"
+        });
+      }
+
+      // Compatibility with the former single shared world. New clients always provide worldId.
       const staleBefore = new Date(Date.now() - 30000).toISOString();
       const expiresAt = "2099-12-31T23:59:59.000Z";
       const worldData = JSON.stringify({ kind: "shared-world", worldVersion: 1 });
@@ -1948,51 +2105,82 @@ async function handleKuroD1OnlineRoom(request, env) {
     }
 
     if (action === "world_blocks_get" || action === "world_blocks_save") {
+      const worldId = String(body.worldId || "");
+      if (worldId) {
+        if (!validKuroPublicUserId(worldId)) return json({ error: "invalid_world_id" }, 400);
+        const membership = await onlineDb.prepare(
+          "SELECT 1 AS member FROM game_online_room_members WHERE room_id=? AND user_id=? LIMIT 1"
+        ).bind(worldId, userId).first();
+        if (!membership) return json({ error: "world_membership_required" }, 403);
+        const world = await onlineDb.prepare(
+          "SELECT id FROM game_worlds WHERE id=? AND game_id=? LIMIT 1"
+        ).bind(worldId, gameId).first();
+        if (!world) return json({ error: "world_not_found" }, 404);
+        if (action === "world_blocks_get") {
+          const limit = Math.max(500, Math.min(5000, Math.floor(Number(body.limit) || 5000)));
+          const offset = Math.max(0, Math.min(1000000, Math.floor(Number(body.offset) || 0)));
+          const rows = await onlineDb.prepare(
+            "SELECT block_key AS key,block_value AS value FROM game_world_saved_blocks WHERE game_id=? AND world_id=? " +
+            "ORDER BY block_key ASC LIMIT ? OFFSET ?"
+          ).bind(gameId, worldId, limit, offset).all();
+          const blocks = (Array.isArray(rows?.results) ? rows.results : []).map(row => ({
+            key: Number(row.key), value: Number(row.value)
+          }));
+          return json({ blocks, nextOffset: blocks.length === limit ? offset + blocks.length : null, source: "cloudflare-d1" });
+        }
+        if (!Array.isArray(body.changes) || body.changes.length < 1 || body.changes.length > 200) {
+          return json({ error: "invalid_world_changes" }, 400);
+        }
+        const changes = new Map();
+        for (const change of body.changes) {
+          const key = Number(change?.key), value = Number(change?.value);
+          if (!Number.isSafeInteger(key) || key < 0 || key >= KURO_SHARED_WORLD_BLOCK_LIMIT ||
+              !Number.isInteger(value) || value < 0 || value > 255) return json({ error: "invalid_world_block" }, 400);
+          changes.set(key, value);
+        }
+        const updatedAt = new Date().toISOString();
+        const statements = Array.from(changes.entries()).map(([key, value]) =>
+          onlineDb.prepare(
+            "INSERT INTO game_world_saved_blocks(game_id,world_id,block_key,block_value,updated_by,updated_at) VALUES(?,?,?,?,?,?) " +
+            "ON CONFLICT(game_id,world_id,block_key) DO UPDATE SET block_value=excluded.block_value,updated_by=excluded.updated_by,updated_at=excluded.updated_at"
+          ).bind(gameId, worldId, key, value, userId, updatedAt)
+        );
+        statements.push(onlineDb.prepare(
+          "UPDATE game_worlds SET updated_at=? WHERE id=? AND game_id=?"
+        ).bind(updatedAt, worldId, gameId));
+        await onlineDb.batch(statements);
+        return json({ ok: true, saved: changes.size, updatedAt, source: "cloudflare-d1" });
+      }
+
+      // Compatibility with the legacy single shared map.
       const membership = await onlineDb.prepare(
         "SELECT 1 AS member FROM game_online_room_members WHERE room_id=? AND user_id=? LIMIT 1"
       ).bind(KURO_SHARED_WORLD_ROOM_ID, userId).first();
       if (!membership) return json({ error: "shared_world_membership_required" }, 403);
-
       if (action === "world_blocks_get") {
         const limit = Math.max(500, Math.min(5000, Math.floor(Number(body.limit) || 5000)));
         const offset = Math.max(0, Math.min(1000000, Math.floor(Number(body.offset) || 0)));
         const rows = await onlineDb.prepare(
-          "SELECT block_key AS key,block_value AS value FROM game_world_blocks WHERE game_id=? " +
-          "ORDER BY block_key ASC LIMIT ? OFFSET ?"
+          "SELECT block_key AS key,block_value AS value FROM game_world_blocks WHERE game_id=? ORDER BY block_key ASC LIMIT ? OFFSET ?"
         ).bind(KURO_SHARED_WORLD_GAME_ID, limit, offset).all();
-        const blocks = (Array.isArray(rows?.results) ? rows.results : []).map(row => ({
-          key: Number(row.key), value: Number(row.value)
-        }));
-        return json({
-          blocks,
-          nextOffset: blocks.length === limit ? offset + blocks.length : null,
-          source: "cloudflare-d1"
-        });
+        const blocks = (Array.isArray(rows?.results) ? rows.results : []).map(row => ({ key: Number(row.key), value: Number(row.value) }));
+        return json({ blocks, nextOffset: blocks.length === limit ? offset + blocks.length : null, source: "cloudflare-d1" });
       }
-
-      if (!Array.isArray(body.changes) || body.changes.length < 1 || body.changes.length > 200) {
-        return json({ error: "invalid_world_changes" }, 400);
-      }
+      if (!Array.isArray(body.changes) || body.changes.length < 1 || body.changes.length > 200) return json({ error: "invalid_world_changes" }, 400);
       const changes = new Map();
       for (const change of body.changes) {
-        const key = Number(change?.key);
-        const value = Number(change?.value);
-        if (!Number.isSafeInteger(key) || key < 0 || key >= KURO_SHARED_WORLD_BLOCK_LIMIT ||
-            !Number.isInteger(value) || value < 0 || value > 255) {
-          return json({ error: "invalid_world_block" }, 400);
-        }
-        changes.set(key, value);
+        const key=Number(change?.key),value=Number(change?.value);
+        if(!Number.isSafeInteger(key)||key<0||key>=KURO_SHARED_WORLD_BLOCK_LIMIT||!Number.isInteger(value)||value<0||value>255) return json({error:"invalid_world_block"},400);
+        changes.set(key,value);
       }
-      const updatedAt = new Date().toISOString();
-      const statements = Array.from(changes.entries()).map(([key, value]) =>
-        onlineDb.prepare(
-          "INSERT INTO game_world_blocks(game_id,block_key,block_value,updated_by,updated_at) VALUES(?,?,?,?,?) " +
-          "ON CONFLICT(game_id,block_key) DO UPDATE SET block_value=excluded.block_value,updated_by=excluded.updated_by,updated_at=excluded.updated_at"
-        ).bind(KURO_SHARED_WORLD_GAME_ID, key, value, userId, updatedAt)
-      );
-      await onlineDb.batch(statements);
-      return json({ ok: true, saved: changes.size, updatedAt, source: "cloudflare-d1" });
+      const updatedAt=new Date().toISOString();
+      await onlineDb.batch(Array.from(changes.entries()).map(([key,value])=>onlineDb.prepare(
+        "INSERT INTO game_world_blocks(game_id,block_key,block_value,updated_by,updated_at) VALUES(?,?,?,?,?) " +
+        "ON CONFLICT(game_id,block_key) DO UPDATE SET block_value=excluded.block_value,updated_by=excluded.updated_by,updated_at=excluded.updated_at"
+      ).bind(KURO_SHARED_WORLD_GAME_ID,key,value,userId,updatedAt)));
+      return json({ok:true,saved:changes.size,updatedAt,source:"cloudflare-d1"});
     }
+
     const findRoom = async () => validRoomId
       ? onlineDb.prepare("SELECT * FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1").bind(roomId, gameId).first()
       : null;
