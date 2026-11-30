@@ -373,6 +373,31 @@ async function handleAdmin(action, body, db, user) {
     return { balance: Number(balance?.balance || 0), balanceUpdatedAt: balance?.updated_at || null, ledger };
   }
 
+  if (action === "get_user_economy_detail") {
+    const userId = String(body.userId || "").trim();
+    if (!UUID_RE.test(userId)) throw new KuroEconomyError(400, "ユーザーIDが正しくありません。");
+    const [balance, coinLedger, level, xpLedger, thresholds] = await Promise.all([
+      db.prepare("SELECT balance, updated_at FROM kuro_coin_balances WHERE user_id=?").bind(userId).first(),
+      getAll(db.prepare("SELECT id,amount,balance_after,transaction_type,description,created_at FROM kuro_coin_ledger WHERE user_id=? ORDER BY created_at DESC LIMIT 15").bind(userId)),
+      db.prepare("SELECT total_xp,current_level,updated_at FROM kuro_level_users WHERE user_id=?").bind(userId).first(),
+      getAll(db.prepare("SELECT l.id,l.xp_amount,l.total_xp_after,l.source_game_id,l.source_mode,l.reason,l.created_at,g.title AS game_title FROM kuro_level_ledger l LEFT JOIN game_studio_games g ON g.id=l.source_game_id WHERE l.user_id=? ORDER BY l.created_at DESC LIMIT 15").bind(userId)),
+      getAll(db.prepare("SELECT level,required_xp FROM kuro_level_thresholds ORDER BY level"))
+    ]);
+    const totalXp = Number(level?.total_xp || 0);
+    const currentLevel = Math.max(1, Number(level?.current_level || 1));
+    const nextThreshold = thresholds.find(row => Number(row.level) > currentLevel) || null;
+    return {
+      coin: { balance: Number(balance?.balance || 0), updated_at: balance?.updated_at || null, ledger: coinLedger },
+      level: {
+        total_xp: totalXp, current_level: currentLevel, updated_at: level?.updated_at || null,
+        next_level: nextThreshold ? Number(nextThreshold.level) : null,
+        next_level_xp: nextThreshold ? Number(nextThreshold.required_xp) : null,
+        xp_to_next_level: nextThreshold ? Math.max(0, Number(nextThreshold.required_xp) - totalXp) : null
+      },
+      thresholds, xp_ledger: xpLedger
+    };
+  }
+
   if (action === "get_coin_economy") {
     const [balances, totals, rewards, ledger, games] = await Promise.all([
       db.prepare("SELECT COALESCE(SUM(balance),0) AS total_balance, COUNT(*) AS funded_users FROM kuro_coin_balances WHERE balance > 0").first(),
