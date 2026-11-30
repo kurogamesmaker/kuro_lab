@@ -107,3 +107,19 @@ test("Storefront loads the public catalog directly from the same-origin D1 API",
   assert.match(page, /personalDataError/);
   assert.doesNotMatch(page, /storeDb\.functions\.invoke\(["']kurogames-store["']/);
 });
+
+test("KURO Admin user details combine points and XP in one authenticated D1 view", () => {
+  const economy = read("kuro-economy-d1.js");
+  const edge = read("supabase/functions/admin-console/index.ts");
+  const page = read("admin/index.html");
+  assert.match(economy, /action === "get_user_economy_detail"/);
+  assert.match(economy, /FROM kuro_coin_ledger WHERE user_id=/);
+  assert.match(economy, /FROM kuro_level_ledger l LEFT JOIN game_studio_games/);
+  assert.match(edge, /"get_user_economy_detail"/);
+  assert.match(edge, /admin\\.auth\\.admin\\.getUserById\\(userId\\)/);
+  assert.match(page, /data-user-detail=/);
+  assert.match(page, /adjust_coin_balance/);
+  assert.match(page, /adjust_level_xp/);
+  assert.match(page, /opsUserCoinLedger/);
+  assert.match(page, /opsUserXpLedger/);
+});
