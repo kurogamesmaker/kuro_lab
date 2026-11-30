@@ -1,0 +1,23 @@
+name: KURO Lab CI
+
+on:
+  push:
+    branches:
+      - main
+      - "kuro-ai/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kuro-lab-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Complete test suite
+    uses: ./.github/workflows/test-suite.yml

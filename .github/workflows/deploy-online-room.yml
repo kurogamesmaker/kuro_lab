@@ -1,4 +1,5 @@
 name: Deploy KURO Durable Online Worker
+
 on:
   push:
     branches: [main]
@@ -8,8 +9,22 @@ on:
       - wrangler-online-room.toml
       - .github/workflows/deploy-online-room.yml
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kuro-online-room-production
+  cancel-in-progress: false
+
 jobs:
+  test:
+    name: Complete test suite (required before production)
+    uses: ./.github/workflows/test-suite.yml
+
   deploy:
+    name: Deploy Durable Online Worker
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,7 +33,8 @@ jobs:
           node-version: 22
       - name: Check online-room and shared AI runtime code
         run: node --check online-room-worker.js && node --check kuro-ai/runtime-config.mjs
-      - run: npx wrangler deploy --config wrangler-online-room.toml
+      - name: Deploy online-room Worker
+        run: npx --yes wrangler@4 deploy --config wrangler-online-room.toml
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}

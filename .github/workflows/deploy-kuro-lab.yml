@@ -19,8 +19,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    name: Complete test suite (required before production)
+    uses: ./.github/workflows/test-suite.yml
+
   deploy:
     name: Deploy site and Worker assets
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -36,9 +41,6 @@ jobs:
       # PC game launcher and layout fixes are part of the production static asset bundle.
       - name: Check Cloudflare and Studio JavaScript syntax
         run: node --check games/recommendations.js && node --check game-source/published/kuro-game-mwq79r56--2eb37847-1b7e-43e4-ad98-901d5b830ac4/extra.js && node --check worker.js && node --check kuro-economy-d1.js && node --check kuro-push-d1.js && node --check kuro-auth-gate-d1.js && node --check kuro-auth-credentials-d1.js && node --check kuro-studio-d1.js && node --check kuro-store-studio-d1.js && node --check kuro-admin-content-d1.js && node --check scripts/sync-studio-projects-to-github.mjs && node --check game-studio/kurog-online.js && node --check game-source/published/kuro-game-mwslp23x--4ccccb72-d5db-4098-a7d4-1c28a0755e7b/shared.js && node --check games/play/launcher.js && node --check game-studio/code-core-v4.js
-
-      - name: Test D1 game activity aggregation
-        run: node --test tests/kuro-game-recommendations.test.mjs tests/game-code-d1.test.mjs tests/game-activity-d1.test.mjs tests/kurog-online-room-routing.test.mjs tests/sevens-leaderboard-d1.test.mjs tests/sevens-game-d1.test.mjs tests/daifugo-game-d1.test.mjs tests/werewolf-game-d1.test.mjs tests/native-games-d1-routing.test.mjs tests/kuro-admin-security-d1.test.mjs tests/kuro-usage-events-d1.test.mjs tests/kurog-online-game-save-routing.test.mjs tests/kuro-game-settings-d1.test.mjs tests/kuro-auth-gate-d1.test.mjs tests/kuro-auth-credentials-d1.test.mjs tests/kuro-push-d1.test.mjs tests/kuro-push-ui.test.mjs tests/kuro-edge-function-routing.test.mjs tests/kuro-store-studio-d1.test.mjs tests/kuro-admin-content-d1.test.mjs tests/kuro-ai-auto-match.test.mjs tests/kuro-ai-admin.test.mjs tests/kuro-ai-runtime-config.test.mjs tests/daifugo-client-optimistic.test.mjs
 
       - name: Apply KURO AI runtime settings schema
         run: npx --yes wrangler@4 d1 execute kuro-game-online --remote --file=migrations/20261130_kuro_ai_runtime.sql --yes
@@ -75,4 +77,3 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
-

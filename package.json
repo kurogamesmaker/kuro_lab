@@ -3,7 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "build": "tailwindcss -c ./tailwind.config.js -i ./sns/tailwind.input.css -o ./tailwind.css --minify"
+    "build": "tailwindcss -c ./tailwind.config.js -i ./sns/tailwind.input.css -o ./tailwind.css --minify",
+    "test": "node --test tests/*.test.mjs",
+    "test:ai": "node --test tests/kuro-ai-*.test.mjs tests/online-room-worker.test.mjs tests/kurog-online-room-routing.test.mjs"
   },
   "devDependencies": {
     "tailwindcss": "3.4.17"
