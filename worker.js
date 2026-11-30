@@ -1481,6 +1481,7 @@ async function handleKuroD1OnlineRoom(request, env) {
     const fallback = () => json({ useLegacy: true, source: "supabase-fallback" });
 
     if (action === "ai_join") {
+      if (env.KURO_AI_ENABLED !== "true") return json({ error: "ai_disabled" }, 403);
       try {
         const result = await addKuroD1AiOpponent(
           onlineDb, gameId, roomId, userId, body.difficulty
