@@ -3125,8 +3125,25 @@ async function readPublishedGameSourceFromGitHub(slug, gameId, expectedUpdatedAt
         signal: AbortSignal.timeout(12000)
       });
       if (!response.ok) return null;
+      const contentType = response.headers.get("content-type") || "";
       const value = await response.text();
       if (new TextEncoder().encode(value).byteLength > 1200000) return null;
+
+      // raw.githubusercontent.com may occasionally return an HTML challenge or
+      // error document. Never treat that response as executable game JavaScript.
+      if (fileName.endsWith(".js") &&
+          (/text\/html/i.test(contentType) || /^\uFEFF?\s*</.test(value))) {
+        console.warn("KURO published game source rejected: non-JavaScript response", {
+          slug: safeSlug,
+          fileName,
+          contentType
+        });
+        return null;
+      }
+      if (fileName === "index.html" &&
+          !/^\uFEFF?\s*(?:<!doctype\s+html|<html\b)/i.test(value)) {
+        return null;
+      }
       return value;
     } catch (_) {
       return null;
@@ -3140,6 +3157,13 @@ async function readPublishedGameSourceFromGitHub(slug, gameId, expectedUpdatedAt
     readText("metadata.json")
   ]);
   if (html === null || metadataText === null) return null;
+
+  // Seven's online runtime is stored in shared.js. If GitHub did not return
+  // that file cleanly, reject this whole snapshot so the caller uses GAME CODE D1.
+  if (gameId === "4ccccb72-d5db-4098-a7d4-1c28a0755e7b" &&
+      (sharedJs === null || !String(sharedJs).trim())) {
+    return null;
+  }
 
   let metadata;
   try { metadata = JSON.parse(metadataText); } catch (_) { return null; }
