@@ -573,6 +573,12 @@ async function loadKuroGameRewards(gameId, db){const bar=document.getElementById
   }
   if(!data){fail("公開が終了したか、URLが正しくありません。");return;}
   let selectedGameHtml=String(data.html_content||"").trim();
+  const isSharedWorld3d=id==="d5cb7d40-5c7e-4b41-a2a6-f0db55a87b7d";
+  if(isSharedWorld3d&&!/src=["']\/game-studio\/kurog-online\.js(?:\?|["'])/i.test(selectedGameHtml)){
+   const onlineSdkTag='<script src="/game-studio/kurog-online.js?v=20261130-world-sync1"><\/script>';
+   if(/<\/head>/i.test(selectedGameHtml))selectedGameHtml=selectedGameHtml.replace(/<\/head>/i,onlineSdkTag+"</head>");
+   else selectedGameHtml=onlineSdkTag+selectedGameHtml;
+  }
   selectedGameHtml=kuroPreparePcGameHtml(selectedGameHtml);
   if(!selectedGameHtml){fail("ゲームの画面コードが登録されていません。");return;}
   const sharedGameJs=String(data.shared_js_content||"");
@@ -584,6 +590,11 @@ async function loadKuroGameRewards(gameId, db){const bar=document.getElementById
    const gameScript=(moduleGameJs?'<script type="module">':'<script>')+safeGameJs+"\n//# sourceURL=KURO_GAME_SHARED.js\n</script>";
    if(/<\/body>/i.test(selectedGameHtml))selectedGameHtml=selectedGameHtml.replace(/<\/body>/i,gameScript+"</body>");
    else selectedGameHtml+=gameScript;
+  }
+  if(isSharedWorld3d&&!/src=["']\/game-studio\/kuro-world-sync\.js(?:\?|["'])/i.test(selectedGameHtml)){
+   const worldSyncTag='<script src="/game-studio/kuro-world-sync.js?v=20261130-world-sync1"><\/script>';
+   if(/<\/body>/i.test(selectedGameHtml))selectedGameHtml=selectedGameHtml.replace(/<\/body>/i,worldSyncTag+"</body>");
+   else selectedGameHtml+=worldSyncTag;
   }
   if(!/<meta\b(?=[^>]*\bname=["']viewport["'])[^>]*>/i.test(selectedGameHtml)){
    const viewportMeta='<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">';
