@@ -175,8 +175,8 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
 
   try {
     await database.batch(statements);
-    for (let offset = 0; offset < bots.length; offset += 40) {
-      const chunk = bots.slice(offset, offset + 40);
+    for (let offset = 0; offset < bots.length; offset += 25) {
+      const chunk = bots.slice(offset, offset + 25);
       const batch = [];
       for (const bot of chunk) {
         batch.push(database.prepare(
