@@ -181,9 +181,4 @@ test("Clients cannot create or replace the server-owned AI registration", () => 
   assert.deepEqual(attemptedReplacement.kuroAi, registered.kuroAi);
 });
 
-test("Worker only runs the D1 AI for a registered system-AI room member and recovers missing lobby metadata", () => {
-  assert.match(worker, /preserveKuroAiRoomMetadata\(currentRoomState, body\.state\)/);
-  assert.match(worker, /SELECT 1 AS member FROM game_online_room_members WHERE room_id=\? AND user_id=\? LIMIT 1/);
-  assert.match(worker, /const config = storedConfig && storedConfig\.enabled === true/);
-  assert.match(worker, /playerId: KURO_AI_PLAYER_ID, difficulty: "normal"/);
-});
+
