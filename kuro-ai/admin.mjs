@@ -8,15 +8,34 @@ const GAME_LIST = [
   { gameId: "2eb37847-1b7e-43e4-ad98-901d5b830ac4", name: "大富豪", runtime: "Cloudflare D1", gate: "d1" }
 ];
 
-function json(data, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }
-  });
+const ALLOWED_ORIGINS = new Set(["https://kurolab.cc.cd", "https://admin.kurolab.cc.cd"]);
+
+function json(data, status = 200, origin = null) {
+  const headers = {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "Access-Control-Allow-Headers": "authorization, content-type",
+    "Access-Control-Allow-Methods": "GET, OPTIONS",
+    "Vary": "Origin"
+  };
+  if (origin && ALLOWED_ORIGINS.has(origin)) headers["Access-Control-Allow-Origin"] = origin;
+  return new Response(JSON.stringify(data), { status, headers });
 }
 
 export async function handleKuroAiAdminStatus(request, env, deps = {}) {
-  if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+  const origin = request.headers.get("Origin");
+  const reply = (data, status = 200) => json(data, status, origin);
+  if (request.method === "OPTIONS") {
+    if (origin && !ALLOWED_ORIGINS.has(origin)) return reply({ error: "Origin not allowed" }, 403);
+    return new Response(null, { status: 204, headers: {
+      ...(origin ? { "Access-Control-Allow-Origin": origin } : {}),
+      "Access-Control-Allow-Headers": "authorization, content-type",
+      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      "Vary": "Origin"
+    } });
+  }
+  if (origin && !ALLOWED_ORIGINS.has(origin)) return reply({ error: "Origin not allowed" }, 403);
+  if (request.method !== "GET") return reply({ error: "Method not allowed" }, 405);
 
   const checkAdmin = deps.checkAdmin || handleKuroD1AdminCheck;
   let checkResponse;
@@ -25,15 +44,15 @@ export async function handleKuroAiAdminStatus(request, env, deps = {}) {
     headers.delete("Origin");
     checkResponse = await checkAdmin(new Request(request.url, { method: "GET", headers }), env);
   } catch (error) {
-    return json({ error: "管理者権限を確認できませんでした。", detail: String(error?.message || error).slice(0, 160) }, 503);
+    return reply({ error: "管理者権限を確認できませんでした。", detail: String(error?.message || error).slice(0, 160) }, 503);
   }
   const auth = await checkResponse.json().catch(() => ({}));
   if (!checkResponse.ok || auth?.isAdmin !== true) {
-    return json({ error: auth?.error || "管理者権限が必要です。" }, checkResponse.status || 403);
+    return reply({ error: auth?.error || "管理者権限が必要です。" }, checkResponse.status || 403);
   }
 
   const onlineDb = env?.KURO_GAME_ONLINE_DB;
-  if (!onlineDb) return json({ error: "オンライン対戦D1に接続できません。" }, 503);
+  if (!onlineDb) return reply({ error: "オンライン対戦D1に接続できません。" }, 503);
 
   let activeRows;
   try {
@@ -44,7 +63,7 @@ export async function handleKuroAiAdminStatus(request, env, deps = {}) {
     ).bind(AI_PLAYER_ID).all();
     activeRows = Array.isArray(result?.results) ? result.results : [];
   } catch (error) {
-    return json({ error: "AI参加ルームを集計できませんでした。", detail: String(error?.message || error).slice(0, 160) }, 503);
+    return reply({ error: "AI参加ルームを集計できませんでした。", detail: String(error?.message || error).slice(0, 160) }, 503);
   }
 
   const fetchImpl = deps.fetch || fetch;
@@ -91,7 +110,7 @@ export async function handleKuroAiAdminStatus(request, env, deps = {}) {
     };
   });
 
-  return json({
+  return reply({
     ok: true,
     checkedAt: new Date().toISOString(),
     gates: {
