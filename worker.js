@@ -19,6 +19,7 @@ import { WerewolfD1Error, runKuroD1WerewolfAction, initializeKuroD1WerewolfRoom,
 import { runKuroAiD1TurnLoop, KURO_AI_PLAYER_ID } from "./kuro-ai/d1-runner.mjs";
 import { preserveKuroAiRoomMetadata } from "./kuro-ai/room-metadata.mjs";
 import { handleKuroAiAdminStatus, handleKuroAiAdminSettings } from "./kuro-ai/admin.mjs";
+import { handleKuroAiAdminRelease } from "./kuro-ai/release.mjs";
 import { readKuroAiRuntimeSettings, getKuroAiGameSettings, reserveKuroAiRoom, setKuroAiRoomStatus, releaseKuroAiRoom } from "./kuro-ai/runtime-config.mjs";
 const FORCE_MARU_ICON_VERSION = "20261122forcefavicon3";
 const FORCE_SECURITY_GATE_VERSION = "20261128gate5";
@@ -4001,6 +4002,15 @@ export default {
       } catch (error) {
         console.error("KURO AI admin settings failed", error?.message || error);
         return json({ error: "AI運用設定を保存できませんでした。" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-d1/ai-admin-release") {
+      try {
+        return await handleKuroAiAdminRelease(request, env);
+      } catch (error) {
+        console.error("KURO AI admin release failed", error?.message || error);
+        return json({ error: "AI放出を処理できませんでした。" }, 503);
       }
     }
 
