@@ -62,6 +62,7 @@ function requestParentSession() {
 const D1_ROOM_ACTIONS = new Set([
   "room_list", "room_create", "room_join", "room_disband", "room_leave",
   "room_heartbeat", "room_send", "room_poll", "room_state_get", "room_state_update",
+  "ai_join", "ai_status", "daifugo_matchmaking_cancel", "unon_matchmaking_cancel",
   "world_list", "world_create", "world_delete", "world_join", "world_blocks_get", "world_blocks_save"
 ]);
 
@@ -924,6 +925,124 @@ async function connectRoom(roomData, members) {
   return connection;
 }
 
+const KURO_AI_AUTO_MATCH_WAIT_MS = 30000;
+const KURO_AI_AUTO_MATCH_DIFFICULTY = "normal";
+const KURO_AI_MATCH_SEARCH = {
+  daifugo: { startedAt: 0, pending: false, blocked: false },
+  unon: { startedAt: 0, pending: false, blocked: false }
+};
+
+function beginKuroAiMatchSearch(kind) {
+  const state = KURO_AI_MATCH_SEARCH[kind];
+  if (!state) return;
+  state.startedAt = Date.now();
+  state.pending = false;
+  state.blocked = false;
+}
+
+function resetKuroAiMatchSearch(kind) {
+  const state = KURO_AI_MATCH_SEARCH[kind];
+  if (!state) return;
+  state.startedAt = 0;
+  state.pending = false;
+  state.blocked = false;
+}
+
+function isKuroAiDisabledError(error) {
+  const message = String(error && (error.code || error.message) || error || "");
+  return /ai[_ -]?disabled|AI_DISABLED|AI対戦は現在無効/i.test(message);
+}
+
+async function disposeKuroAiFallbackRoom(room) {
+  if (!room) return;
+  try {
+    if (typeof room.disband === "function") await room.disband();
+    else if (typeof room.leave === "function") await room.leave();
+  } catch (error) {
+    console.warn("KURO AI automatic-match cleanup failed:", error && error.message || error);
+  }
+}
+
+async function connectKuroAiFallbackQueueResult(kind, rawResult, ruleMode) {
+  if (!rawResult || rawResult.status !== "matched") return { status: rawResult && rawResult.status === "cancelled" ? "cancelled" : "waiting" };
+  resetKuroAiMatchSearch(kind);
+  return kind === "daifugo"
+    ? connectMatchedMatchmakingResult(rawResult)
+    : connectMatchedUnonMatchmakingResult(rawResult, ruleMode);
+}
+
+async function tryKuroAiAutomaticMatch(kind, ruleMode) {
+  const state = KURO_AI_MATCH_SEARCH[kind];
+  if (!state || state.pending || state.blocked) return { status: "waiting" };
+  if (!state.startedAt) state.startedAt = Date.now();
+  if (Date.now() - state.startedAt < KURO_AI_AUTO_MATCH_WAIT_MS) return { status: "waiting" };
+
+  state.pending = true;
+  let room = null;
+  try {
+    // A final reservation check prevents replacing a human match that won the race.
+    const cancelResult = kind === "daifugo"
+      ? await invoke("daifugo_matchmaking_cancel", { preserveMatched: true })
+      : await invoke("unon_matchmaking_cancel", { ruleMode: ruleMode, preserveMatched: true });
+    if (cancelResult && cancelResult.status === "matched") {
+      const humanResult = kind === "daifugo"
+        ? await invoke("matchmaking_status")
+        : await invoke("unon_matchmaking_status", { ruleMode: ruleMode });
+      if (humanResult && humanResult.status === "matched") {
+        return await connectKuroAiFallbackQueueResult(kind, humanResult, ruleMode);
+      }
+    }
+
+    room = await KuroGames.multiplayer.createRoom({ maxPlayers: kind === "daifugo" ? 2 : 4 });
+    if (!room || typeof room.addAiOpponent !== "function") {
+      throw new Error("AI対戦ルームを初期化できませんでした。");
+    }
+    try {
+      await room.addAiOpponent({ difficulty: KURO_AI_AUTO_MATCH_DIFFICULTY });
+    } catch (error) {
+      await disposeKuroAiFallbackRoom(room);
+      room = null;
+      // Production can keep the AI gate disabled while human matchmaking remains usable.
+      if (!isKuroAiDisabledError(error)) throw error;
+      state.blocked = true;
+      const waitingResult = kind === "daifugo"
+        ? await invoke("matchmaking_join")
+        : await invoke("unon_matchmaking_join", { ruleMode: ruleMode });
+      if (waitingResult && waitingResult.status === "matched") {
+        return await connectKuroAiFallbackQueueResult(kind, waitingResult, ruleMode);
+      }
+      return { status: "waiting", autoAiUnavailable: true };
+    }
+
+    resetKuroAiMatchSearch(kind);
+    return { status: "matched", room: room, autoAi: true, opponentType: "ai" };
+  } catch (error) {
+    await disposeKuroAiFallbackRoom(room);
+    state.blocked = true;
+    throw error;
+  } finally {
+    state.pending = false;
+  }
+}
+
+async function maybeUseKuroAiAutomaticMatch(kind, rawResult, ruleMode) {
+  if (rawResult && rawResult.status === "matched") {
+    return await connectKuroAiFallbackQueueResult(kind, rawResult, ruleMode);
+  }
+  if (!rawResult || rawResult.status === "cancelled") {
+    resetKuroAiMatchSearch(kind);
+    return { status: "cancelled" };
+  }
+  if (rawResult.status !== "waiting") return { status: "waiting" };
+  const state = KURO_AI_MATCH_SEARCH[kind];
+  if (!state) return { status: "waiting" };
+  if (!state.startedAt) state.startedAt = Date.now();
+  if (state.blocked || state.pending || Date.now() - state.startedAt < KURO_AI_AUTO_MATCH_WAIT_MS) {
+    return { status: "waiting" };
+  }
+  return await tryKuroAiAutomaticMatch(kind, ruleMode);
+}
+
 async function connectMatchedMatchmakingResult(result) {
   if (!result || result.status !== "matched" || !result.room || !result.room.id) {
     return { status: result && result.status === "cancelled" ? "cancelled" : "waiting" };
@@ -1243,24 +1362,28 @@ const KuroGames = {
       });
     },
     async findRandomMatch() {
-      return connectMatchedMatchmakingResult(await invoke("matchmaking_join"));
+      beginKuroAiMatchSearch("daifugo");
+      return await maybeUseKuroAiAutomaticMatch("daifugo", await invoke("matchmaking_join"), "official");
     },
     async getRandomMatchStatus() {
-      return connectMatchedMatchmakingResult(await invoke("matchmaking_status"));
+      return await maybeUseKuroAiAutomaticMatch("daifugo", await invoke("matchmaking_status"), "official");
     },
     async cancelRandomMatch() {
-      return invoke("matchmaking_cancel");
+      resetKuroAiMatchSearch("daifugo");
+      return invoke("daifugo_matchmaking_cancel");
     },
     async findUnoRandomMatch(ruleMode) {
       const mode = ruleMode === "local" ? "local" : "official";
-      return connectMatchedUnonMatchmakingResult(await invoke("unon_matchmaking_join", { ruleMode: mode }), mode);
+      beginKuroAiMatchSearch("unon");
+      return await maybeUseKuroAiAutomaticMatch("unon", await invoke("unon_matchmaking_join", { ruleMode: mode }), mode);
     },
     async getUnoRandomMatchStatus(ruleMode) {
       const mode = ruleMode === "local" ? "local" : "official";
-      return connectMatchedUnonMatchmakingResult(await invoke("unon_matchmaking_status", { ruleMode: mode }), mode);
+      return await maybeUseKuroAiAutomaticMatch("unon", await invoke("unon_matchmaking_status", { ruleMode: mode }), mode);
     },
     async cancelUnoRandomMatch(ruleMode) {
       const mode = ruleMode === "local" ? "local" : "official";
+      resetKuroAiMatchSearch("unon");
       return invoke("unon_matchmaking_cancel", { ruleMode: mode });
     },
     async joinSharedWorld() {
