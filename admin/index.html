@@ -1123,7 +1123,10 @@
     <thead><tr><th>対象ゲーム</th><th>状態</th><th>放出数</th><th>待機</th><th>マッチ済</th><th>対戦中</th><th>完了</th><th>操作</th></tr></thead>
     <tbody id="opsAiReleaseJobs"><tr><td colspan="8">放出ジョブを取得しています…</td></tr></tbody>
    </table></div>
-   <div class="sns-muted" style="margin-top:8px">放出数は投入するAI総数です。同時試合数は別の上限設定に従います。停止すると待機中AIだけを撤去し、開始済みの試合は継続します。UNONの待機キュー放出とAI同士だけの自動試運転は次段階です。</div>
+   <div class="sns-muted" style="margin-top:8px">放出数は投入するAI総数です。同時試合数と1試合のAI上限は別設定です。AI同士を許可すると、空き席数を満たしたAIグループをサーバーが自動で開始・進行します。</div>
+   <div class="toolbar" style="margin-top:22px"><div><strong>AI試合ライブモニター</strong><div class="sns-muted">D1に保存された実際の試合状態を表示します。手札などの非公開情報は表示しません。</div></div><button class="btn" id="opsAiMatchesRefresh" type="button">試合を更新</button></div>
+   <div class="sns-muted" id="opsAiMatchesStatus">監視対象の試合を読み込んでいます…</div>
+   <div class="ops-tablewrap" style="margin-top:10px"><table class="ops-table" style="min-width:900px"><thead><tr><th>ゲーム / ルーム</th><th>状態</th><th>参加者</th><th>手番</th><th>経過</th><th>公開状態</th></tr></thead><tbody id="opsAiMatches"><tr><td colspan="6">試合を取得しています…</td></tr></tbody></table></div>
   </section>
   <section class="panel ops-analytics-panel">
    <div class="toolbar"><div><strong>ゲーム別AI接続状態</strong><div class="sns-muted">サーバー側の最終ゲートを表示します。</div></div></div>
@@ -3031,6 +3034,35 @@ async function loadOpsAiReleaseJobs(accessToken){
   status.textContent="放出ジョブ "+(data.jobs||[]).length+" 件を取得しました。";
  }catch(error){body.innerHTML='<tr><td colspan="8" class="error">'+esc(error.message)+'</td></tr>';status.textContent="AI放出状況を取得できませんでした。";throw error;}
 }
+async function loadOpsAiReleaseMatches(accessToken){
+ const body=$("#opsAiMatches"),status=$("#opsAiMatchesStatus");
+ if(!body||!status)return;
+ try{
+  if(!accessToken){const session=await db.auth.getSession();if(session.error)throw session.error;accessToken=session.data?.session?.access_token;}
+  if(!accessToken)throw new Error("管理者セッションを確認できません。");
+  const response=await fetch("/api/kuro-d1/ai-admin-release?view=matches",{method:"GET",headers:{Authorization:"Bearer "+accessToken,Accept:"application/json"},cache:"no-store"});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||data?.error)throw new Error(data?.error||"AI試合状態を取得できません。");
+  const matches=Array.isArray(data.matches)?data.matches:[];
+  const states={waiting:"待機中",playing:"対戦中",closed:"終了",completed:"完了"};
+  body.innerHTML=matches.length?matches.map(match=>{
+   const members=Array.isArray(match.members)?match.members:[];
+   const publicState=match.publicState||{};
+   const players=Array.isArray(publicState.players)?publicState.players:[];
+   const currentId=String(publicState.currentUserId||"");
+   const current=players.find(player=>String(player.userId)===currentId);
+   const currentName=current?.displayName||members.find(player=>player.id===currentId)?.name||"—";
+   const phase=String(match.phase||states[match.roomStatus]||match.roomStatus||"—");
+   const memberText=members.map(member=>(member.isAi?"[AI] ":"")+member.name).join(" / ")||"—";
+   const publicJson=JSON.stringify(publicState,null,2);
+   return '<tr><td><strong>'+esc(match.gameName||"ゲーム")+'</strong><div class="sns-muted">'+esc(match.roomId)+'</div></td><td>'+esc(states[match.roomStatus]||phase)+'</td><td>'+esc(String(match.playerCount||members.length))+'人（AI '+esc(String(match.aiCount||0))+'）<div class="sns-muted">'+esc(memberText)+'</div></td><td>'+esc(currentName)+'</td><td>'+esc(String(match.elapsedSeconds??"—"))+'秒</td><td><details><summary>公開状態 / version '+esc(String(match.version||0))+'</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto;font-size:11px">'+esc(publicJson||"状態はまだありません。")+'</pre></details></td></tr>';
+  }).join(""):'<tr><td colspan="6">監視対象のAI試合はありません。</td></tr>';
+  status.textContent=matches.length+"試合を取得 · "+new Date(data.checkedAt||Date.now()).toLocaleTimeString("ja-JP");
+ }catch(error){
+  body.innerHTML='<tr><td colspan="6" class="error">'+esc(error.message)+'</td></tr>';
+  status.textContent="ライブモニターを取得できませんでした。";
+ }
+}
 async function createOpsAiRelease(){
  const button=$("#opsAiReleaseStart"),status=$("#opsAiReleaseStatus");
  const session=await db.auth.getSession();if(session.error)throw session.error;
@@ -3044,6 +3076,7 @@ async function createOpsAiRelease(){
   const data=await response.json().catch(()=>({}));if(!response.ok||data?.error)throw new Error(data?.error||"AI放出に失敗しました。");
   status.textContent=count+"体を待機キューへ投入しました。";
   await loadOpsAiReleaseJobs(accessToken);
+  await loadOpsAiReleaseMatches(accessToken);
  }finally{button.disabled=false;}
 }
 async function opsAiReleaseAction(action,jobId,button){
@@ -3497,6 +3530,7 @@ $("#opsAiRefresh").addEventListener("click",loadOpsAi);
 $("#opsAiSettingsSave").addEventListener("click",()=>saveOpsAiSettings().catch(error=>alert("AI設定を保存できませんでした："+error.message)));
 $("#opsAiReleaseStart").addEventListener("click",()=>createOpsAiRelease().catch(error=>alert("AI放出に失敗しました："+error.message)));
 $("#opsAiReleaseRefresh").addEventListener("click",()=>loadOpsAiReleaseJobs().catch(()=>{}));
+$("#opsAiMatchesRefresh").addEventListener("click",()=>loadOpsAiReleaseMatches().catch(()=>{}));
 $("#opsAiReleaseJobs").addEventListener("click",e=>{const b=e.target.closest("[data-ai-release-action]");if(!b)return;opsAiReleaseAction(b.dataset.aiReleaseAction,b.dataset.aiReleaseJob,b).catch(error=>alert("AI放出ジョブを更新できません："+error.message));});
 $("#opsAnalyticsRefresh").addEventListener("click",loadOpsAnalytics);
 $("#opsOverviewRefresh").addEventListener("click",loadOpsOverview);
