@@ -31,7 +31,7 @@ test("generic room and shared-world actions are marked for direct D1 routing", (
   for (const action of [
     "room_list", "room_create", "room_join", "room_disband", "room_leave",
     "room_heartbeat", "room_send", "room_poll", "room_state_get", "room_state_update",
-    "world_join", "world_blocks_get", "world_blocks_save"
+    "world_list", "world_create", "world_delete", "world_join", "world_blocks_get", "world_blocks_save"
   ]) {
     assert.equal(D1_ROOM_ACTIONS.has(action), true, action);
   }
