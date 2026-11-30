@@ -830,6 +830,30 @@ function sevensRequestAiOpponent(roomCode){
     },'*');
   });
 }
+function sevensPreserveHumanReservation(){
+  var requestId='sevens-matchmaking-preserve-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,9);
+  return new Promise(function(resolve,reject){
+    var settled=false;
+    var timer=setTimeout(function(){
+      if(settled)return;settled=true;window.removeEventListener('message',onMessage);
+      var error=new Error('人間マッチの予約状態を確認できませんでした。');error.code='matchmaking_preserve_timeout';reject(error);
+    },12000);
+    function onMessage(event){
+      if(settled||event.source!==window.parent||!event.data||event.data.type!=='kuro-sevens-matchmaking-cancel-response'||event.data.requestId!==requestId)return;
+      settled=true;clearTimeout(timer);window.removeEventListener('message',onMessage);
+      if(event.data.ok===true&&event.data.result){resolve(event.data.result);return;}
+      var message=String(event.data.error||event.data.result&&event.data.result.error||'matchmaking_preserve_failed');
+      var error=new Error(message);error.code=message;reject(error);
+    }
+    window.addEventListener('message',onMessage);
+    window.parent.postMessage({
+      type:'kuro-sevens-matchmaking-cancel-request',
+      requestId:requestId,
+      gameId:SEVENS_GAME_ID,
+      preserveMatched:true
+    },'*');
+  });
+}
 async function sevensTryAiFallback(){
   if(M.state!=='search'||SEVENS_AI_MATCH_FALLBACK_PENDING||SEVENS_AI_MATCH_FALLBACK_BLOCKED)return;
   if(!SEVENS_AI_MATCH_STARTED_AT)SEVENS_AI_MATCH_STARTED_AT=Date.now();
@@ -838,7 +862,7 @@ async function sevensTryAiFallback(){
   var created=null;
   try{
     // Preserve a human reservation if another player matched at the timeout boundary.
-    var cancelled=await sevensRequest('sevens_matchmaking_cancel',{preserveMatched:true});
+    var cancelled=await sevensPreserveHumanReservation();
     if(cancelled&&cancelled.status==='matched'){
       var human=await sevensRequest('sevens_matchmaking_status');
       if(human&&human.status==='matched'){await sevensAcceptMatch(human);return;}
