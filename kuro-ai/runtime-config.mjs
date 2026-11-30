@@ -20,7 +20,7 @@ export function defaultKuroAiSettings(enabled = false) {
       enabled: true,
       difficulty: "normal",
       maxConcurrentRooms: DEFAULT_GAME_LIMIT,
-      maxAiPerRoom: 1,
+      maxAiPerRoom: game.gameId === "4ccccb72-d5db-4098-a7d4-1c28a0755e7b" ? 3 : 1,
     })),
   };
 }
@@ -43,8 +43,11 @@ export function normalizeKuroAiSettings(input, fallback = defaultKuroAiSettings(
       maxConcurrentRooms: Math.max(1, Math.min(200, Math.floor(Number(
         supplied.maxConcurrentRooms ?? baseItem.maxConcurrentRooms ?? DEFAULT_GAME_LIMIT
       ) || DEFAULT_GAME_LIMIT))),
-      // Each supported game currently has one registered KURO AI identity per room.
-      maxAiPerRoom: 1,
+      // Seven supports four seats (up to three AI); UNON and Daifugo remain two-seat/legacy single-AI paths.
+      maxAiPerRoom: Math.max(1, Math.min(
+        game.gameId === "4ccccb72-d5db-4098-a7d4-1c28a0755e7b" ? 3 : 1,
+        Math.floor(Number(supplied.maxAiPerRoom ?? baseItem.maxAiPerRoom ?? (game.gameId === "4ccccb72-d5db-4098-a7d4-1c28a0755e7b" ? 3 : 1)) || 1)
+      )),
     };
   });
   return {
