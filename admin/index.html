@@ -2694,13 +2694,13 @@ async function loadOpsAi(){
   $("#opsAiUnonNote").textContent=unon.reachable===false?"UNON Workerの状態を取得できません":(unon.enabled===true?"Durable Objects WorkerのマスターゲートがON":"Durable Objects WorkerのマスターゲートがOFF");
   const games=Array.isArray(data.games)?data.games:[];
   const roomStatsAvailable=data.activeRoomStats?.available!==false;
-  const activeRooms=games.reduce((sum,g)=>sum+Number(g.activeRooms?.total||0),0);
+  const activeRooms=games.filter(g=>g.roomStatsAvailable===true).reduce((sum,g)=>sum+Number(g.activeRooms?.total||0),0);
   $("#opsAiActiveRooms").textContent=roomStatsAvailable?activeRooms.toLocaleString("ja-JP"):"—";
   $("#opsAiActiveRooms").setAttribute("aria-label",roomStatsAvailable?"AI参加中ルーム数":"ルーム統計はこの環境では集計できません");
   $("#opsAiAivenStatus").textContent=aiven.persistenceConnected===true?"接続済み":"未接続";
   $("#opsAiAivenNote").textContent=aiven.persistenceConnected===true?"試合結果保存が有効":"AIセッション・戦績の保存は未接続";
   const gateLabel=enabled=>enabled===true?'<span class="ops-status">有効</span>':'<span class="ops-status banned">停止中</span>';
-  $("#opsAiGamesBody").innerHTML=games.length?games.map(g=>'<tr><td><strong>'+esc(g.name||g.gameId)+'</strong></td><td>'+esc(g.runtime||"—")+'</td><td>'+gateLabel(g.enabled)+'</td><td>'+(roomStatsAvailable?Number(g.activeRooms?.waiting||0).toLocaleString("ja-JP"):"—")+'</td><td>'+(roomStatsAvailable?Number(g.activeRooms?.playing||0).toLocaleString("ja-JP"):"—")+'</td></tr>').join(""):'<tr><td colspan="5">対応ゲーム情報がありません。</td></tr>';
+  $("#opsAiGamesBody").innerHTML=games.length?games.map(g=>'<tr><td><strong>'+esc(g.name||g.gameId)+'</strong></td><td>'+esc(g.runtime||"—")+'</td><td>'+gateLabel(g.enabled)+'</td><td>'+(g.roomStatsAvailable===true?Number(g.activeRooms?.waiting||0).toLocaleString("ja-JP"):"—")+'</td><td>'+(g.roomStatsAvailable===true?Number(g.activeRooms?.playing||0).toLocaleString("ja-JP"):"—")+'</td></tr>').join(""):'<tr><td colspan="5">対応ゲーム情報がありません。</td></tr>';
   const roomRows=Array.isArray(data.activeRooms)?data.activeRooms:[];
   $("#opsAiRoomsBody").innerHTML=!roomStatsAvailable?'<tr><td colspan="3">このプレビュー環境のD1ではオンラインルーム統計を取得できません。</td></tr>':(roomRows.length?roomRows.map(row=>'<tr><td>'+esc(row.gameName||row.gameId)+'</td><td>'+esc(row.statusLabel||row.status)+'</td><td>'+Number(row.roomCount||0).toLocaleString("ja-JP")+'</td></tr>').join(""):'<tr><td colspan="3">現在AI参加中のルームはありません。</td></tr>');
   const totalWaiting=roomRows.filter(x=>x.status==="waiting").reduce((n,x)=>n+Number(x.roomCount||0),0);
