@@ -2939,15 +2939,18 @@ function renderOpsAiSettings(){
  $("#opsAiGlobalEnabled").checked=opsAiSettings.enabled===true;
  $("#opsAiMaxRooms").value=String(opsAiSettings.maxConcurrentRooms||30);
  const difficultyLabels={easy:"かんたん",normal:"ふつう",hard:"強い",expert:"最強"};
- $("#opsAiSettingsGames").innerHTML=(opsAiSettings.games||[]).map(game=>
-  '<tr><td><strong>'+esc(game.name||game.gameId)+'</strong></td>'+
-  '<td><label class="ops-check"><input type="checkbox" data-ai-game-enabled="'+esc(game.gameId)+'" '+(game.enabled===true?'checked':'')+'> ON</label></td>'+
-  '<td><select data-ai-game-difficulty="'+esc(game.gameId)+'">'+
-  Object.entries(difficultyLabels).map(([value,label])=>'<option value="'+value+'" '+(game.difficulty===value?'selected':'')+'>'+label+'</option>').join("")+
-  '</select></td>'+
-  '<td><input type="number" min="1" max="200" step="1" value="'+Math.max(1,Number(game.maxConcurrentRooms)||15)+'" data-ai-game-limit="'+esc(game.gameId)+'" style="width:100px"></td>'+
-  '<td><input type="number" min="1" max="'+(["4ccccb72-d5db-4098-a7d4-1c28a0755e7b","2eb37847-1b7e-43e4-ad98-901d5b830ac4"].includes(game.gameId)?3:1)+'" step="1" value="'+Math.max(1,Number(game.maxAiPerRoom)||(["4ccccb72-d5db-4098-a7d4-1c28a0755e7b","2eb37847-1b7e-43e4-ad98-901d5b830ac4"].includes(game.gameId)?3:1))+'" data-ai-game-max-per-room="'+esc(game.gameId)+'" style="width:72px" '+(game.gameId==="faa155cb-2143-4361-9a96-dc759d334e46"?"disabled":"")+'></td></tr>'
- ).join("");
+ const multiAiGames=["4ccccb72-d5db-4098-a7d4-1c28a0755e7b","2eb37847-1b7e-43e4-ad98-901d5b830ac4"];
+ $("#opsAiSettingsGames").innerHTML=(opsAiSettings.games||[]).map(game=>{
+  const maxPerRoom=multiAiGames.includes(game.gameId)?3:1;
+  const currentMax=Math.max(1,Math.min(maxPerRoom,Number(game.maxAiPerRoom)||1));
+  const maxMatches=Math.max(1,Math.min(200,Number(game.maxConcurrentRooms)||15));
+  const difficultyOptions=Object.entries(difficultyLabels).map(([value,label])=>'<option value="'+value+'" '+ (game.difficulty===value?'selected':'') +'>'+label+'</option>').join("");
+  return '<tr><td><strong>'+esc(game.name||game.gameId)+'</strong></td>'+
+   '<td><label class="ops-check"><input type="checkbox" data-ai-game-enabled="'+esc(game.gameId)+'" '+(game.enabled===true?'checked':'')+'> ON</label></td>'+
+   '<td><select data-ai-game-difficulty="'+esc(game.gameId)+'">'+difficultyOptions+'</select></td>'+
+   '<td><input type="number" min="1" max="200" step="1" value="'+maxMatches+'" data-ai-game-limit="'+esc(game.gameId)+'" style="width:100px"></td>'+
+   '<td><input type="number" min="1" max="'+maxPerRoom+'" step="1" value="'+currentMax+'" data-ai-game-max-per-room="'+esc(game.gameId)+'" style="width:72px" '+(game.gameId==="faa155cb-2143-4361-9a96-dc759d334e46"?"disabled":"")+'></td></tr>';
+ }).join("");
 }
 async function loadOpsAiSettings(accessToken){
  const status=$("#opsAiSettingsStatus");
