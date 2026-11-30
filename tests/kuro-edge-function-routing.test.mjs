@@ -116,7 +116,7 @@ test("KURO Admin user details combine points and XP in one authenticated D1 view
   assert.match(economy, /FROM kuro_coin_ledger WHERE user_id=/);
   assert.match(economy, /FROM kuro_level_ledger l LEFT JOIN game_studio_games/);
   assert.match(edge, /"get_user_economy_detail"/);
-  assert.match(edge, /admin\\.auth\\.admin\\.getUserById\\(userId\\)/);
+  assert.ok(edge.includes("admin.auth.admin.getUserById(userId)"));
   assert.match(page, /data-user-detail=/);
   assert.match(page, /adjust_coin_balance/);
   assert.match(page, /adjust_level_xp/);
