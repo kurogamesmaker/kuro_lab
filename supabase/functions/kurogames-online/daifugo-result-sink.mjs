@@ -1,0 +1,8 @@
+// The Daifugo system opponent is a server-side participant, not a Supabase Auth user.
+export const DAIFUGO_AI_PLAYER_ID = "00000000-0000-4000-8000-0000000000a1";
+
+export function isPersistableDaifugoResultUserId(userId) {
+  return typeof userId === "string" &&
+    userId.length > 0 &&
+    userId !== DAIFUGO_AI_PLAYER_ID;
+}
