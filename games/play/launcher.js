@@ -250,7 +250,7 @@ function kuroBuildD1AiOpponentRuntime(gameId) {
    'function scan(){var selector=gameId==="' + daifugoId + '"?"#onlineRoomCodeDisplay":"#rcode";var target=document.querySelector(selector);if(!target||!target.getClientRects().length){if(panel)removePanel();currentCode="";return;}var code=String(target.textContent||"").replace(/\\s+/g,"").toUpperCase();if(!/^[A-Z0-9]{6}$/.test(code)){if(panel)removePanel();currentCode="";return;}if(code!==currentCode)makePanel(code);}' +
    'function start(){scan();if(observer)return;observer=new MutationObserver(scan);observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:["style","class","hidden"]});}' +
    'if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start,{once:true});else start();' +
-   '})();<\\/script>';
+   '})();<\/script>';
 }
 
 function startKuroGameActivity(gameId){
