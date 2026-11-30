@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - kuro-ai/rebuilt-engine-20261130
+      - kuro-ai/automatic-matchmaking-20261130
   pull_request:
     branches:
       - main
@@ -29,5 +30,6 @@ jobs:
           node --check game-studio/kurog-online.js
           node --check kuro-sevens-game-d1.js
           node --check kuro-daifugo-game-d1.js
+          node --check game-source/published/kuro-game-mwslp23x--4ccccb72-d5db-4098-a7d4-1c28a0755e7b/shared.js
       - name: Run AI rules, server-runner, UNON DO and lobby UI integration tests
-        run: node --test tests/kuro-ai-rebuilt.test.mjs tests/online-room-worker.test.mjs tests/kuro-ai-ui-integration.test.mjs tests/kuro-ai-admin.test.mjs
+        run: node --test tests/kuro-ai-rebuilt.test.mjs tests/online-room-worker.test.mjs tests/kuro-ai-ui-integration.test.mjs tests/kuro-ai-admin.test.mjs tests/kuro-ai-auto-match.test.mjs
