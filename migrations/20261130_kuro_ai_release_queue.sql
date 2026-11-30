@@ -1,16 +1,5 @@
--- KURO AI release queue and synthetic participant registry.
-ALTER TABLE kuro_d1_matchmaking_queue
-  ADD COLUMN participant_type TEXT NOT NULL DEFAULT 'human';
-ALTER TABLE kuro_d1_matchmaking_queue
-  ADD COLUMN ai_job_id TEXT;
-ALTER TABLE kuro_d1_matchmaking_queue
-  ADD COLUMN ai_test_mode INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE kuro_d1_matchmaking_queue
-  ADD COLUMN ai_difficulty TEXT NOT NULL DEFAULT 'normal';
-
-CREATE INDEX IF NOT EXISTS idx_kuro_matchmaking_ai_release
-  ON kuro_d1_matchmaking_queue(game_id,status,participant_type,ai_job_id,created_at);
-
+-- KURO AI release jobs and per-bot matchmaking registry.
+-- Synthetic AI users use the existing D1 matchmaking queue schema; no ALTER is required.
 CREATE TABLE IF NOT EXISTS kuro_ai_release_jobs (
   id TEXT PRIMARY KEY,
   game_id TEXT NOT NULL,
