@@ -1,0 +1,141 @@
+export const KURO_AI_GAMES = Object.freeze([
+  { gameId: "faa155cb-2143-4361-9a96-dc759d334e46", name: "UNON", runtime: "Durable Objects" },
+  { gameId: "4ccccb72-d5db-4098-a7d4-1c28a0755e7b", name: "七ならべ", runtime: "Cloudflare D1" },
+  { gameId: "2eb37847-1b7e-43e4-ad98-901d5b830ac4", name: "大富豪", runtime: "Cloudflare D1" },
+]);
+
+export const KURO_AI_DIFFICULTIES = Object.freeze(["easy", "normal", "hard", "expert"]);
+const GAME_IDS = new Set(KURO_AI_GAMES.map(game => game.gameId));
+const DEFAULT_GLOBAL_LIMIT = 30;
+const DEFAULT_GAME_LIMIT = 15;
+const RESERVATION_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function defaultKuroAiSettings(enabled = false) {
+  return {
+    enabled: enabled === true,
+    maxConcurrentRooms: DEFAULT_GLOBAL_LIMIT,
+    games: KURO_AI_GAMES.map(game => ({
+      gameId: game.gameId,
+      name: game.name,
+      enabled: true,
+      difficulty: "normal",
+      maxConcurrentRooms: DEFAULT_GAME_LIMIT,
+      maxAiPerRoom: 1,
+    })),
+  };
+}
+
+export function normalizeKuroAiSettings(input, fallback = defaultKuroAiSettings(false)) {
+  const source = input && typeof input === "object" && !Array.isArray(input) ? input : {};
+  const base = fallback && typeof fallback === "object" ? fallback : defaultKuroAiSettings(false);
+  const sourceGames = Array.isArray(source.games) ? source.games : [];
+  const games = KURO_AI_GAMES.map(game => {
+    const supplied = sourceGames.find(item => item && item.gameId === game.gameId) || {};
+    const baseItem = (Array.isArray(base.games) ? base.games : []).find(item => item && item.gameId === game.gameId) || {};
+    const difficulty = KURO_AI_DIFFICULTIES.includes(supplied.difficulty)
+      ? supplied.difficulty
+      : (KURO_AI_DIFFICULTIES.includes(baseItem.difficulty) ? baseItem.difficulty : "normal");
+    return {
+      gameId: game.gameId,
+      name: game.name,
+      enabled: supplied.enabled === undefined ? baseItem.enabled !== false : supplied.enabled === true,
+      difficulty,
+      maxConcurrentRooms: Math.max(1, Math.min(200, Math.floor(Number(
+        supplied.maxConcurrentRooms ?? baseItem.maxConcurrentRooms ?? DEFAULT_GAME_LIMIT
+      ) || DEFAULT_GAME_LIMIT))),
+      // Each supported game currently has one registered KURO AI identity per room.
+      maxAiPerRoom: 1,
+    };
+  });
+  return {
+    enabled: source.enabled === undefined ? base.enabled === true : source.enabled === true,
+    maxConcurrentRooms: Math.max(1, Math.min(500, Math.floor(Number(
+      source.maxConcurrentRooms ?? base.maxConcurrentRooms ?? DEFAULT_GLOBAL_LIMIT
+    ) || DEFAULT_GLOBAL_LIMIT))),
+    games,
+  };
+}
+
+export async function readKuroAiRuntimeSettings(database, env = {}) {
+  if (!database) throw new Error("KURO_GAME_ONLINE_DB is not configured");
+  const fallback = defaultKuroAiSettings(env?.KURO_AI_ENABLED === "true");
+  const row = await database.prepare(
+    "SELECT settings_json FROM kuro_ai_runtime_settings WHERE config_id='global' LIMIT 1"
+  ).first();
+  if (!row || typeof row.settings_json !== "string") return fallback;
+  let parsed;
+  try { parsed = JSON.parse(row.settings_json); } catch (_) {
+    throw new Error("KURO AI runtime settings are invalid JSON");
+  }
+  return normalizeKuroAiSettings(parsed, fallback);
+}
+
+export function getKuroAiGameSettings(settings, gameId) {
+  const normalized = normalizeKuroAiSettings(settings);
+  const game = normalized.games.find(item => item.gameId === String(gameId));
+  if (!game) return { enabled: false, difficulty: "normal", maxConcurrentRooms: 1, maxAiPerRoom: 0 };
+  return {
+    enabled: normalized.enabled && game.enabled,
+    difficulty: game.difficulty,
+    maxConcurrentRooms: game.maxConcurrentRooms,
+    maxAiPerRoom: game.maxAiPerRoom,
+    globalEnabled: normalized.enabled,
+    globalMaxConcurrentRooms: normalized.maxConcurrentRooms,
+  };
+}
+
+export async function reserveKuroAiRoom(database, gameId, roomId, settings) {
+  const runtime = normalizeKuroAiSettings(settings);
+  const game = runtime.games.find(item => item.gameId === String(gameId));
+  if (!game || !runtime.enabled || !game.enabled) return { ok: false, code: "AI_DISABLED" };
+  const existing = await database.prepare(
+    "SELECT room_id FROM kuro_ai_active_rooms WHERE game_id=? AND room_id=? LIMIT 1"
+  ).bind(String(gameId), String(roomId)).first();
+  if (existing) return { ok: true, alreadyReserved: true };
+
+  const now = Date.now();
+  const timestamp = new Date(now).toISOString();
+  const cutoff = new Date(now - RESERVATION_TTL_MS).toISOString();
+  await database.prepare(
+    "DELETE FROM kuro_ai_active_rooms WHERE reserved_at < ?"
+  ).bind(cutoff).run();
+  const result = await database.prepare(
+    "INSERT OR IGNORE INTO kuro_ai_active_rooms(game_id,room_id,status,reserved_at) " +
+    "SELECT ?,?, 'waiting', ? WHERE " +
+    "(SELECT COUNT(*) FROM kuro_ai_active_rooms WHERE reserved_at>=?) < ? AND " +
+    "(SELECT COUNT(*) FROM kuro_ai_active_rooms WHERE game_id=? AND reserved_at>=?) < ?"
+  ).bind(
+    String(gameId), String(roomId), timestamp, cutoff, runtime.maxConcurrentRooms,
+    String(gameId), cutoff, game.maxConcurrentRooms
+  ).run();
+  if (Number(result?.meta?.changes || 0) === 1) return { ok: true, alreadyReserved: false };
+
+  const raced = await database.prepare(
+    "SELECT room_id FROM kuro_ai_active_rooms WHERE game_id=? AND room_id=? LIMIT 1"
+  ).bind(String(gameId), String(roomId)).first();
+  if (raced) return { ok: true, alreadyReserved: true };
+  const counts = await database.prepare(
+    "SELECT COUNT(*) AS total, SUM(CASE WHEN game_id=? THEN 1 ELSE 0 END) AS game_total " +
+    "FROM kuro_ai_active_rooms WHERE reserved_at>=?"
+  ).bind(String(gameId), cutoff).first();
+  return {
+    ok: false,
+    code: "AI_LIMIT_REACHED",
+    activeRooms: Math.max(0, Number(counts?.total || 0)),
+    activeGameRooms: Math.max(0, Number(counts?.game_total || 0)),
+  };
+}
+
+export async function setKuroAiRoomStatus(database, gameId, roomId, status) {
+  if (!database || !["waiting", "playing"].includes(status)) return;
+  await database.prepare(
+    "UPDATE kuro_ai_active_rooms SET status=? WHERE game_id=? AND room_id=?"
+  ).bind(status, String(gameId), String(roomId)).run();
+}
+
+export async function releaseKuroAiRoom(database, gameId, roomId) {
+  if (!database) return;
+  await database.prepare(
+    "DELETE FROM kuro_ai_active_rooms WHERE game_id=? AND room_id=?"
+  ).bind(String(gameId), String(roomId)).run();
+}
