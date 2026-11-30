@@ -1324,6 +1324,71 @@ async function addKuroD1AiOpponent(database, gameId, roomId, hostUserId, runtime
   }
 }
 
+const KURO_AI_RELEASE_ID_PREFIX = "00000000-0000-4000-8000-";
+
+function isKuroAiReleasePlayerId(value) {
+  return typeof value === "string" && value.startsWith(KURO_AI_RELEASE_ID_PREFIX);
+}
+
+async function attachKuroAiReleaseParticipants(database, gameId, roomId, playerIds, now = new Date().toISOString()) {
+  const ids = Array.isArray(playerIds) ? playerIds.filter(isKuroAiReleasePlayerId) : [];
+  if (!ids.length) return [];
+  const placeholders = ids.map(() => "?").join(",");
+  const result = await database.prepare(
+    "SELECT user_id,job_id,difficulty,test_mode,status FROM kuro_ai_release_bots " +
+    "WHERE game_id=? AND user_id IN (" + placeholders + ")"
+  ).bind(gameId, ...ids).all();
+  const bots = Array.isArray(result?.results) ? result.results : [];
+  if (!bots.length) return [];
+  const runtime = await readKuroAiRuntimeSettings(database);
+  const gameSettings = getKuroAiGameSettings(runtime, gameId);
+  if (gameSettings.enabled !== true) throw Object.assign(new Error("ai_disabled"), { status: 409 });
+  if (bots.length > gameSettings.maxAiPerRoom) {
+    throw Object.assign(new Error("ai_per_room_limit"), { status: 409 });
+  }
+  const reservation = await reserveKuroAiRoom(database, gameId, roomId, runtime);
+  if (!reservation.ok) throw Object.assign(new Error("ai_limit_reached"), { status: 429 });
+  const room = await database.prepare(
+    "SELECT game_data FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+  ).bind(roomId, gameId).first();
+  const current = parseKuroD1OnlineJson(room?.game_data, {});
+  const metadata = current && typeof current === "object" && !Array.isArray(current) ? current : {};
+  const descriptors = bots.map(bot => ({
+    playerId: String(bot.user_id),
+    jobId: String(bot.job_id),
+    difficulty: KURO_AI_ALLOWED_DIFFICULTIES.has(bot.difficulty) ? bot.difficulty : "normal",
+    testMode: Number(bot.test_mode) === 1,
+  }));
+  metadata.kuroAiPlayers = descriptors;
+  metadata.kuroAiTestMode = descriptors.some(bot => bot.testMode);
+  const statements = [
+    database.prepare(
+      "UPDATE game_online_rooms SET game_data=?,game_data_updated_at=? WHERE id=? AND game_id=?"
+    ).bind(JSON.stringify(metadata), now, roomId, gameId),
+    database.prepare(
+      "UPDATE kuro_ai_release_bots SET status='matched',room_id=?,updated_at=? " +
+      "WHERE game_id=? AND user_id IN (" + placeholders + ") AND status IN ('waiting','matched')"
+    ).bind(roomId, now, gameId, ...ids),
+  ];
+  if (gameId === "4ccccb72-d5db-4098-a7d4-1c28a0755e7b") {
+    for (const bot of bots) {
+      statements.push(database.prepare(
+        "INSERT INTO game_sevens_room_votes(room_id,user_id,ready,start_vote,updated_at) VALUES(?,?,1,1,?) " +
+        "ON CONFLICT(room_id,user_id) DO UPDATE SET ready=1,start_vote=1,updated_at=excluded.updated_at"
+      ).bind(roomId, bot.user_id, now));
+    }
+  } else if (gameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4") {
+    for (const bot of bots) {
+      statements.push(database.prepare(
+        "INSERT INTO game_daifugo_room_ready(room_id,game_id,user_id,is_ready,updated_at) VALUES(?,?,?,1,?) " +
+        "ON CONFLICT(room_id,user_id) DO UPDATE SET is_ready=1,updated_at=excluded.updated_at"
+      ).bind(roomId, gameId, bot.user_id, now));
+    }
+  }
+  await database.batch(statements);
+  return descriptors;
+}
+
 async function runKuroD1AiTurns(database, gameId, roomId) {
   const room = await database.prepare(
     "SELECT game_data,status FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
@@ -1331,57 +1396,96 @@ async function runKuroD1AiTurns(database, gameId, roomId) {
   const metadata = parseKuroD1OnlineJson(room?.game_data, {});
   if (room?.status === "closed") return { status: "disabled", actions: [] };
 
-  // The reserved system-AI membership is the authoritative registration.
-  // Older lobby updates may have overwritten the descriptive kuroAi metadata.
-  const aiMember = await database.prepare(
-    "SELECT 1 AS member FROM game_online_room_members WHERE room_id=? AND user_id=? LIMIT 1"
-  ).bind(roomId, KURO_AI_PLAYER_ID).first();
-  if (!aiMember) return { status: "disabled", actions: [] };
-
-  const storedConfig = metadata && typeof metadata === "object" ? metadata.kuroAi : null;
-  const config = storedConfig && storedConfig.enabled === true &&
-    storedConfig.aiId === "kuro-ai-main" && storedConfig.playerId === KURO_AI_PLAYER_ID
-    ? storedConfig
-    : { enabled: true, aiId: "kuro-ai-main", playerId: KURO_AI_PLAYER_ID, difficulty: "normal" };
-
   const isSevens = gameId === "4ccccb72-d5db-4098-a7d4-1c28a0755e7b";
   const isDaifugo = gameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4";
   if (!isSevens && !isDaifugo) return { status: "unsupported", actions: [] };
 
+  const memberRows = await database.prepare(
+    "SELECT user_id FROM game_online_room_members WHERE room_id=? ORDER BY joined_at,user_id"
+  ).bind(roomId).all();
+  const memberIds = (Array.isArray(memberRows?.results) ? memberRows.results : []).map(row => String(row.user_id));
+  const releaseIds = memberIds.filter(isKuroAiReleasePlayerId);
+  const fixedPresent = memberIds.includes(KURO_AI_PLAYER_ID);
+  if (!fixedPresent && !releaseIds.length) return { status: "disabled", actions: [] };
+
+  const configs = [];
+  if (fixedPresent) {
+    const storedConfig = metadata && typeof metadata === "object" ? metadata.kuroAi : null;
+    configs.push({
+      playerId: KURO_AI_PLAYER_ID,
+      difficulty: KURO_AI_ALLOWED_DIFFICULTIES.has(storedConfig?.difficulty) ? storedConfig.difficulty : "normal",
+      release: false,
+    });
+  }
+  if (releaseIds.length) {
+    const placeholders = releaseIds.map(() => "?").join(",");
+    const rows = await database.prepare(
+      "SELECT user_id,difficulty,test_mode FROM kuro_ai_release_bots WHERE game_id=? AND user_id IN (" + placeholders + ")"
+    ).bind(gameId, ...releaseIds).all();
+    for (const row of Array.isArray(rows?.results) ? rows.results : []) {
+      configs.push({
+        playerId: String(row.user_id),
+        difficulty: KURO_AI_ALLOWED_DIFFICULTIES.has(row.difficulty) ? row.difficulty : "normal",
+        release: true,
+      });
+    }
+  }
+  if (!configs.length) return { status: "disabled", actions: [] };
+
   const now = new Date().toISOString();
-  await database.prepare(
+  await database.batch(configs.map(config => database.prepare(
     "UPDATE game_online_room_members SET last_seen_at=? WHERE room_id=? AND user_id=?"
-  ).bind(now, roomId, KURO_AI_PLAYER_ID).run();
+  ).bind(now, roomId, config.playerId)));
+  await database.prepare(
+    "UPDATE kuro_ai_release_bots SET status='playing',room_id=?,updated_at=? WHERE game_id=? AND room_id=? AND status='matched'"
+  ).bind(roomId, now, gameId, roomId).run();
 
   try {
     if (room.status === "playing") await setKuroAiRoomStatus(database, gameId, roomId, "playing");
-    const result = await runKuroAiD1TurnLoop({
-      gameId,
-      roomId,
-      playerId: KURO_AI_PLAYER_ID,
-      difficulty: KURO_AI_ALLOWED_DIFFICULTIES.has(config.difficulty) ? config.difficulty : "normal",
-      maxActions: 4,
-      loadState: async () => isSevens
-        ? runKuroD1SevensGameAction(database, KURO_AI_PLAYER_ID, "sevens_game_state", { roomId })
-        : runKuroD1DaifugoGameAction(database, KURO_AI_PLAYER_ID, "daifugo_state", { roomId }),
-      submitAction: async ({ action }) => isSevens
-        ? runKuroD1SevensGameAction(database, KURO_AI_PLAYER_ID, "sevens_game_action", {
-            roomId,
-            gameAction: action.type,
-            suit: action.suit,
-            rank: action.rank,
-          })
-        : runKuroD1DaifugoGameAction(database, KURO_AI_PLAYER_ID, "daifugo_action", {
-            roomId,
-            gameAction: action.type,
-            cardIds: Array.isArray(action.cardIds) ? action.cardIds : [],
-            actionId: crypto.randomUUID(),
-          }),
-    });
-    if (result.status === "finished" || ["finished", "closed"].includes(String(room.status))) {
+    const allActions = [];
+    let lastActionResult = null;
+    let finalStatus = "not_ai_turn";
+    // A room can contain up to three AI seats; pass the turn between bots without
+    // requiring a separate client connection for each synthetic participant.
+    for (let pass = 0; pass < 4; pass++) {
+      let progressed = false;
+      for (const config of configs) {
+        const result = await runKuroAiD1TurnLoop({
+          gameId,
+          roomId,
+          playerId: config.playerId,
+          difficulty: config.difficulty,
+          maxActions: 1,
+          loadState: async () => isSevens
+            ? runKuroD1SevensGameAction(database, config.playerId, "sevens_game_state", { roomId })
+            : runKuroD1DaifugoGameAction(database, config.playerId, "daifugo_state", { roomId }),
+          submitAction: async ({ action }) => isSevens
+            ? runKuroD1SevensGameAction(database, config.playerId, "sevens_game_action", {
+                roomId, gameAction: action.type, suit: action.suit, rank: action.rank,
+              })
+            : runKuroD1DaifugoGameAction(database, config.playerId, "daifugo_action", {
+                roomId, gameAction: action.type,
+                cardIds: Array.isArray(action.cardIds) ? action.cardIds : [],
+                actionId: crypto.randomUUID(),
+              }),
+        });
+        if (Array.isArray(result.actions) && result.actions.length) {
+          progressed = true;
+          allActions.push(...result.actions);
+          if (result.lastActionResult) lastActionResult = result.lastActionResult;
+        }
+        finalStatus = result.status || finalStatus;
+        if (result.status === "finished") break;
+      }
+      if (!progressed || finalStatus === "finished") break;
+    }
+    if (finalStatus === "finished" || ["finished", "closed"].includes(String(room.status))) {
+      await database.prepare(
+        "UPDATE kuro_ai_release_bots SET status='completed',updated_at=? WHERE game_id=? AND room_id=? AND status IN ('matched','playing')"
+      ).bind(new Date().toISOString(), gameId, roomId).run();
       await releaseKuroAiRoom(database, gameId, roomId);
     }
-    return result;
+    return { status: finalStatus, actions: allActions, lastActionResult };
   } catch (error) {
     console.error("KURO AI D1 turn runner failed", {
       gameId, roomId, code: error?.code || null, message: String(error?.message || error).slice(0, 180),
@@ -1668,6 +1772,7 @@ async function handleKuroD1OnlineRoom(request, env) {
           if (actualIds.length !== 2 || actualIds.slice().sort().join("|") !== playerIds.slice().sort().join("|")) {
             return json({ error: "matchmaking_room_membership_mismatch" }, 409);
           }
+          await attachKuroAiReleaseParticipants(queue, gameId, queueRoomId, playerIds, queueNow);
           return json({
             status: "matched",
             room: { ...existing, game_data: parseKuroD1OnlineJson(existing.game_data, null) },
@@ -1712,6 +1817,7 @@ async function handleKuroD1OnlineRoom(request, env) {
           }
         }
         if (!created) return json({ error: "matchmaking_room_create_failed" }, 503);
+        await attachKuroAiReleaseParticipants(queue, gameId, queueRoomId, playerIds, queueNow);
         const room = await queue.prepare(
           "SELECT id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data " +
           "FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
@@ -1875,10 +1981,11 @@ async function handleKuroD1OnlineRoom(request, env) {
           "SELECT user_id FROM kuro_d1_matchmaking_queue " +
           "WHERE game_id=? AND user_id=? AND status='waiting' AND match_rule='official'" +
         "), peer AS (" +
-          "SELECT user_id FROM kuro_d1_matchmaking_queue " +
-          "WHERE game_id=? AND status='waiting' AND match_rule='official' " +
-          "AND user_id<>? AND last_seen_at>=? " +
-          "ORDER BY created_at ASC,user_id ASC LIMIT 1" +
+          "SELECT user_id FROM kuro_d1_matchmaking_queue q " +
+          "WHERE q.game_id=? AND q.status='waiting' AND q.match_rule='official' " +
+          "AND q.user_id<>? AND (q.last_seen_at>=? OR (q.participant_type='ai' AND EXISTS(" +
+          "SELECT 1 FROM kuro_ai_release_jobs j WHERE j.id=q.ai_job_id AND j.status='active'))) " +
+          "ORDER BY CASE WHEN q.participant_type='human' THEN 0 ELSE 1 END,q.created_at ASC,q.user_id ASC LIMIT 1" +
         "), picked AS (" +
           "SELECT user_id FROM self UNION ALL SELECT user_id FROM peer" +
         ") " +
@@ -1947,6 +2054,7 @@ async function handleKuroD1OnlineRoom(request, env) {
       const includeSevensRoom = async (queueRoomId, playerIds) => {
         if (kind !== "sevens") return {};
         const materialized = await ensureKuroD1SevensMatchRoom(queue, queueRoomId, playerIds, queueNow);
+        await attachKuroAiReleaseParticipants(queue, gameId, queueRoomId, playerIds, queueNow);
         return { room: materialized.room, members: materialized.members };
       };
 
@@ -2032,7 +2140,7 @@ async function handleKuroD1OnlineRoom(request, env) {
         if (!membership) return json({ ok: true, acknowledged: false, source: "cloudflare-d1" });
         const ackState = await queue.prepare(
           "SELECT COUNT(*) AS total, SUM(CASE WHEN acknowledged_at IS NOT NULL THEN 1 ELSE 0 END) AS acknowledged " +
-          "FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=? AND status='matched' AND match_rule=?"
+          "FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=? AND status='matched' AND match_rule=? AND participant_type='human'"
         ).bind(gameId, queueRoomId, ruleMode).first();
         const total = Number(ackState?.total || 0);
         const acknowledged = Number(ackState?.acknowledged || 0);
@@ -2096,8 +2204,12 @@ async function handleKuroD1OnlineRoom(request, env) {
       }
 
       await queue.prepare(
-        "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='waiting' AND last_seen_at<?"
+        "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='waiting' AND participant_type='human' AND last_seen_at<?"
       ).bind(gameId, staleBefore).run();
+      await queue.prepare(
+        "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='waiting' AND participant_type='ai' AND " +
+        "NOT EXISTS(SELECT 1 FROM kuro_ai_release_jobs j WHERE j.id=kuro_d1_matchmaking_queue.ai_job_id AND j.status='active')"
+      ).bind(gameId).run();
       await queue.prepare(
         "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='matched' AND matched_at<?"
       ).bind(gameId, new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).run();
@@ -2162,22 +2274,29 @@ async function handleKuroD1OnlineRoom(request, env) {
         const reservationRoomId = crypto.randomUUID();
         const matchStaleBefore = new Date(Date.now() - (kind === "unon" ? 20000 : 25000)).toISOString();
         await queue.prepare(
-          "WITH candidates AS (" +
-            "SELECT user_id,created_at FROM kuro_d1_matchmaking_queue " +
-            "WHERE game_id=? AND status='waiting' AND match_rule=? AND last_seen_at>=? " +
-            "ORDER BY created_at ASC,user_id ASC LIMIT 4" +
+          "WITH ranked AS (" +
+            "SELECT user_id,created_at,participant_type," +
+            "ROW_NUMBER() OVER (PARTITION BY participant_type ORDER BY CASE WHEN user_id=? THEN 0 ELSE 1 END,created_at,user_id) AS seat_rank " +
+            "FROM kuro_d1_matchmaking_queue q WHERE game_id=? AND status='waiting' AND match_rule=? AND " +
+            "(last_seen_at>=? OR (participant_type='ai' AND EXISTS(SELECT 1 FROM kuro_ai_release_jobs j WHERE j.id=q.ai_job_id AND j.status='active')))" +
+          "), candidates AS (" +
+            "SELECT user_id,created_at,participant_type FROM ranked WHERE participant_type='human' OR seat_rank<=? " +
+          "), selected AS (" +
+            "SELECT user_id,created_at,participant_type FROM candidates " +
+            "ORDER BY CASE WHEN user_id=? THEN 0 WHEN participant_type='human' THEN 1 ELSE 2 END,created_at,user_id LIMIT 4" +
           "), summary AS (" +
-            "SELECT COUNT(*) AS player_count,MIN(created_at) AS oldest_created FROM candidates" +
+            "SELECT COUNT(*) AS player_count,MIN(created_at) AS oldest_created FROM selected" +
           "), eligible AS (" +
-            "SELECT user_id FROM candidates WHERE (SELECT player_count FROM summary)=4 OR " +
+            "SELECT user_id FROM selected WHERE (SELECT player_count FROM summary)=4 OR " +
             "((SELECT player_count FROM summary)>=2 AND datetime((SELECT oldest_created FROM summary))<=datetime(?))" +
           ") " +
           "UPDATE kuro_d1_matchmaking_queue SET status='matched',room_id=?,matched_at=?,last_seen_at=?,acknowledged_at=NULL,lobby_open=1 " +
           "WHERE game_id=? AND status='waiting' AND match_rule=? AND user_id IN (SELECT user_id FROM eligible) " +
           "AND (SELECT player_count FROM summary)>=2 RETURNING user_id"
         ).bind(
-          gameId, ruleMode, matchStaleBefore, waitBefore,
-          reservationRoomId, queueNow, queueNow, gameId, ruleMode
+          userId, gameId, ruleMode, matchStaleBefore, Math.max(0, (await readKuroAiRuntimeSettings(queue, env).catch(() => ({ games: [] })))
+            .games?.find(item => item.gameId === gameId)?.maxAiPerRoom || 0),
+          userId, waitBefore, reservationRoomId, queueNow, queueNow, gameId, ruleMode
         ).all();
         current = await queue.prepare(
           "SELECT status,room_id,match_rule FROM kuro_d1_matchmaking_queue WHERE game_id=? AND user_id=? LIMIT 1"
