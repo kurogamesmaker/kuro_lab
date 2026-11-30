@@ -1502,7 +1502,10 @@ async function handleKuroD1OnlineRoom(request, env) {
             console.warn("KURO AI Seven turn did not complete", aiResult);
           }
           const refreshed = await runKuroD1SevensGameAction(onlineDb, userId, "sevens_game_state", { roomId });
-          return json(refreshed);
+          const completedResults = aiResult.lastActionResult?.completedResults;
+          return json(Array.isArray(completedResults) && completedResults.length
+            ? { ...refreshed, completedResults }
+            : refreshed);
         }
         return json(result);
       } catch (error) {
@@ -1520,7 +1523,10 @@ async function handleKuroD1OnlineRoom(request, env) {
             console.warn("KURO AI Daifugo turn did not complete", aiResult);
           }
           const refreshed = await runKuroD1DaifugoGameAction(onlineDb, userId, "daifugo_state", { roomId });
-          return json(refreshed);
+          const completedResults = aiResult.lastActionResult?.completedResults;
+          return json(Array.isArray(completedResults) && completedResults.length
+            ? { ...refreshed, completedResults }
+            : refreshed);
         }
         return json(result);
       } catch (error) {
