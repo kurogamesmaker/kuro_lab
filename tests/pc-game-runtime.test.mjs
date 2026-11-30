@@ -144,3 +144,20 @@ test("PC launcher removes mobile-only visual overrides without losing UNON state
   assert.ok(worldResult.includes('kuro-pc-controls-layout'));
   assert.ok(worldResult.includes('@media (hover: hover) and (pointer: fine)'));
 });
+
+test("D1 AI opponent runtime returns a properly closed script element", () => {
+  const block = sourceBlock(
+    launcher,
+    "function kuroBuildD1AiOpponentRuntime",
+    "function startKuroGameActivity"
+  );
+  const context = {};
+  vm.runInNewContext(
+    block + "\nglobalThis.buildAiRuntime = kuroBuildD1AiOpponentRuntime;",
+    context
+  );
+  const html = context.buildAiRuntime("4ccccb72-d5db-4098-a7d4-1c28a0755e7b");
+  assert.ok(html.startsWith("<script>"));
+  assert.ok(html.endsWith("</script>"));
+  assert.equal(html.slice(-9), "</script>");
+});
