@@ -888,6 +888,7 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
   async function submitDaifugoOnlineAction(action,cardIds){
     if(!daifugoOnlineGameActive||daifugoOnlineActionBusy||!daifugoOnlineRoom)return;
     daifugoOnlineActionBusy=true;
+    let resyncAfterError=false;
     if(action!=='play'&&state)state.message=action==='pass'?'パスを送信しています…':'送信しています…';
     if(action!=='play')render();
     try{
@@ -896,10 +897,11 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
     }catch(error){
       if(state){state.message=error&&error.message?error.message:'操作を送信できませんでした。';render();}
       console.warn('大富豪オンライン操作:',error);
-      void pollDaifugoOnlineGameState();
+      resyncAfterError=true;
     }finally{
       daifugoOnlineActionBusy=false;
       if(state&&!state.gameOver)render();
+      if(resyncAfterError)void pollDaifugoOnlineGameState();
     }
   }
   async function startDaifugoOnlineGame(rules){
