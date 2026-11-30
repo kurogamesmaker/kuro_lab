@@ -33,12 +33,14 @@ test("settings normalization clamps capacity and only accepts supported game IDs
   assert.equal(unon.difficulty, "expert");
   assert.equal(unon.maxConcurrentRooms, 15);
   assert.equal(unon.maxAiPerRoom, 1);
+  const zero = normalizeKuroAiSettings({ games: [{ gameId: SEVENS, maxAiPerRoom: 0 }] });
+  assert.equal(zero.games.find(item => item.gameId === SEVENS).maxAiPerRoom, 0);
   const daifugo = settings.games.find(item => item.gameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4");
   assert.equal(daifugo.maxAiPerRoom, 3);
   const limited = normalizeKuroAiSettings({
     games: [{ gameId: "2eb37847-1b7e-43e4-ad98-901d5b830ac4", maxAiPerRoom: 99 }]
   });
-  assert.equal(limited.games.find(item => item.gameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4").maxAiPerRoom, 3);
+  assert.equal(limited.games.find(item => item.gameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4").maxAiPerRoom, 4);
   assert.equal(settings.games.some(item => item.gameId === "attacker-game"), false);
 });
 
