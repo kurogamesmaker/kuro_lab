@@ -606,10 +606,7 @@
    <button data-ops-tab="ai"><b>11</b><span>KURO AI Brain管理</span></button>
    <button data-ops-tab="flags"><b>12</b><span>システム設定・機能フラグ</span></button>
   </div>
-  <div class="ops-nav-group"><small>08 / KUROGAMES SECRET</small>
-   <button data-ops-tab="secret"><b>12</b><span>秘密機能管理</span></button>
-  </div>
-  <div class="ops-nav-group"><small>09 / ECONOMY</small>
+<div class="ops-nav-group"><small>09 / ECONOMY</small>
    <button data-ops-tab="coins"><b>13</b><span>KURO COIN経済管理</span></button>
   </div>
   <div class="ops-nav-group"><small>10 / LEVEL SYSTEM</small>
@@ -2264,10 +2261,10 @@ async function deactivateOpsStoreItem(itemId,button){
 
 function setOpsView(view){
  opsView=view;
- const shellNames={overview:"overview",users:"accounts.users",audit:"moderation.audit",reports:"moderation.reports","suspension-appeals":"accounts.suspension_appeals","ip-bans":"moderation.ip_bans",announcements:"content.announcements","game-banners":"content.kurogames_home_banners",messages:"content.broadcast",ai:"kurogames.ai_brain",flags:"config.feature_flags",secret:"kurogames.secret",coins:"economy.kuro_coin",levels:"kurogames.levels",store:"kurogames.store",analytics:"analytics.usage",realtime:"system.realtime",logs:"system.logs"}
+ const shellNames={overview:"overview",users:"accounts.users",audit:"moderation.audit",reports:"moderation.reports","suspension-appeals":"accounts.suspension_appeals","ip-bans":"moderation.ip_bans",announcements:"content.announcements","game-banners":"content.kurogames_home_banners",messages:"content.broadcast",ai:"kurogames.ai_brain",flags:"config.feature_flags",coins:"economy.kuro_coin",levels:"kurogames.levels",store:"kurogames.store",analytics:"analytics.usage",realtime:"system.realtime",logs:"system.logs"}
  const shellName=$("#opsShellName");if(shellName)shellName.textContent=shellNames[view]||view;
  const shellClock=$("#opsShellClock");if(shellClock)shellClock.textContent="LOCAL "+new Date().toLocaleTimeString("ja-JP");
- ["overview","users","audit","reports","suspension-appeals","ip-bans","announcements","game-banners","messages","ai","flags","secret","coins","levels","store","analytics","realtime","logs"].forEach(name=>{
+ ["overview","users","audit","reports","suspension-appeals","ip-bans","announcements","game-banners","messages","ai","flags","coins","levels","store","analytics","realtime","logs"].forEach(name=>{
   const target=$("#ops"+name.charAt(0).toUpperCase()+name.slice(1)+"View");
   if(target)target.hidden=name!==view;
   const button=$("#opsTabs [data-ops-tab='"+name+"']");
@@ -2284,7 +2281,6 @@ function setOpsView(view){
  if(view==="messages")loadOpsMessages();
  if(view==="ai")loadOpsAi();
  if(view==="flags")loadOpsFlags();
- if(view==="secret")loadOpsSecretManager();
  if(view==="coins")loadOpsCoins();
  if(view==="levels")loadOpsLevels();
  if(view==="store")loadOpsStoreItems();
