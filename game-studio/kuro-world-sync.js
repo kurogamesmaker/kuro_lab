@@ -15,6 +15,7 @@
   let ownUserId = "";
   let ready = false;
   let loading = false;
+  let capturing = false;
   let flushPromise = null;
   let flushTimer = 0;
   let noteTimer = 0;
@@ -119,7 +120,7 @@
   }
 
   window.KURO_WORLD_ON_BLOCK_CHANGE = (x, y, z, value) => {
-    if (!ready || window.KURO_WORLD_APPLYING || !ctx.isInside(x, y, z)) return;
+    if (!capturing || window.KURO_WORLD_APPLYING || !ctx.isInside(x, y, z)) return;
     if (ctx.shouldSyncBlockValue && !ctx.shouldSyncBlockValue(value)) return;
     const numeric = Number(value);
     if (!Number.isInteger(numeric) || numeric < 0 || numeric > 255) return;
@@ -263,17 +264,13 @@
 
     if (room && !ctx.titleOpen && now - lastPresenceAt >= 450) {
       const p = ctx.player;
+      const skin = ctx.skin || {};
       const current = {
         x: p.p.x, y: p.p.y, z: p.p.z,
         yaw: p.g.rotation.y || 0, dimension: ctx.dimension,
         skin: {
-          skin: p.skin || undefined,
-          hat: p.hat || undefined,
-          shirt: p.shirt || undefined,
-          pants: p.pants || undefined,
-          style: p.style || undefined,
-          face: p.face || undefined,
-          cape: p.cape || undefined
+          skin: skin.skin, hat: skin.hat, shirt: skin.shirt,
+          pants: skin.pants, style: skin.style, face: skin.face, cape: skin.cape
         }
       };
       const old = lastSentPosition;
@@ -299,6 +296,7 @@
     room = nextRoom;
     worldId = selectedId;
     ready = false;
+    capturing = true;
     loading = true;
     pendingBlocks.clear();
     queuedRemoteBlocks.length = 0;
@@ -333,8 +331,9 @@
       x: p.p.x, y: p.p.y, z: p.p.z,
       yaw: p.g.rotation.y || 0, dimension: ctx.dimension,
       skin: {
-        skin: ctx.player.skin, hat: ctx.player.hat, shirt: ctx.player.shirt,
-        pants: ctx.player.pants, style: ctx.player.style, face: ctx.player.face, cape: ctx.player.cape
+        skin: ctx.skin && ctx.skin.skin, hat: ctx.skin && ctx.skin.hat, shirt: ctx.skin && ctx.skin.shirt,
+        pants: ctx.skin && ctx.skin.pants, style: ctx.skin && ctx.skin.style,
+        face: ctx.skin && ctx.skin.face, cape: ctx.skin && ctx.skin.cape
       }
     }).catch(() => {});
     showNote("「" + String((room.room && room.room.game_data && room.room.game_data.name) || "ワールド") + "」に接続しました");
@@ -343,6 +342,7 @@
   window.KURO_WORLD_CONNECT = connect;
   requestAnimationFrame(tick);
   window.addEventListener("pagehide", () => {
+    capturing = false;
     const wasReady = ready;
     ready = false;
     void (async () => {
