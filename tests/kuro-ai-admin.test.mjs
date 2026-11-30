@@ -241,6 +241,10 @@ test("KURO Admin displays four-player Daifugo AI capacity and AI release control
   assert.ok(html.includes('id="opsAiReleaseAllowAiOnly"'));
   assert.ok(html.includes('id="opsAiMatches"'));
   assert.ok(html.includes("loadOpsAiReleaseMatches"));
+  assert.ok(html.includes("function renderOpsAiMatchSpectator(match)"));
+  assert.ok(html.includes("state.lastPlay"));
+  assert.ok(html.includes("state.board"));
+  assert.ok(html.includes("cardCount"));
   assert.ok(html.includes('id="opsAiReleasePanel"'));
   assert.ok(html.includes('id="opsAiReleaseCount"'));
   assert.ok(html.includes('data-ai-game-max-per-room='));
