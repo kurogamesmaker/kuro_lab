@@ -13,6 +13,9 @@ on:
       - games/index.html
       - games/mypage/index.html
       - supabase/functions/kurogames-online/index.ts
+      - supabase/functions/kurogames-online/sevens-result-sink.mjs
+      - tests/sevens-result-sink.test.mjs
+      - tests/sevens-game-d1.test.mjs
       - worker.js
       - game-source/published/kuro-game-mwslp23x--4ccccb72-d5db-4098-a7d4-1c28a0755e7b/shared.js
       - kuro-data-sync.js
@@ -46,6 +49,9 @@ on:
       - games/index.html
       - games/mypage/index.html
       - supabase/functions/kurogames-online/index.ts
+      - supabase/functions/kurogames-online/sevens-result-sink.mjs
+      - tests/sevens-result-sink.test.mjs
+      - tests/sevens-game-d1.test.mjs
       - worker.js
       - game-source/published/kuro-game-mwslp23x--4ccccb72-d5db-4098-a7d4-1c28a0755e7b/shared.js
       - kuro-data-sync.js
