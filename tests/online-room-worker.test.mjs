@@ -1226,3 +1226,36 @@ test("UNON AI plays inside the Durable Object using its authoritative private ha
   const saved = await fixture.values.get("room-state");
   assert.equal(saved.unonGame.version, fixture.room.data.unonGame.version);
 });
+
+
+test("only the trusted host can announce the virtual AI roster entry", async () => {
+  const fixture = createRoom();
+  fixture.room.loaded = true;
+  const deniedMessages = [];
+  const peerMessages = [];
+  const memberSocket = { send(payload) { deniedMessages.push(JSON.parse(payload)); } };
+  const hostSocket = { send() {} };
+  const peerSocket = { send(payload) { peerMessages.push(JSON.parse(payload)); } };
+  const member = { id: "member-user", isHost: false };
+  const host = { id: "host-user", isHost: true };
+  const peer = { id: "peer-user", isHost: false };
+  fixture.room.sockets.set(memberSocket, member);
+  fixture.room.sockets.set(hostSocket, host);
+  fixture.room.sockets.set(peerSocket, peer);
+
+  const event = {
+    type: "message",
+    requestId: "ai-presence-1",
+    messageType: "kuro-ai-opponent-added",
+    data: { userId: KURO_AI_PLAYER_ID, displayName: "KURO AI" },
+  };
+  await fixture.room.onMessage(memberSocket, member, JSON.stringify(event));
+  assert.equal(deniedMessages.at(-1).type, "error");
+  assert.equal(deniedMessages.at(-1).error, "host_required");
+  assert.equal(peerMessages.length, 0);
+
+  await fixture.room.onMessage(hostSocket, host, JSON.stringify(event));
+  assert.equal(peerMessages.at(-1).type, "message");
+  assert.equal(peerMessages.at(-1).message.type, "kuro-ai-opponent-added");
+  assert.equal(peerMessages.at(-1).message.data.userId, KURO_AI_PLAYER_ID);
+});
