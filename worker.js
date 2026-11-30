@@ -1748,7 +1748,7 @@ async function handleKuroD1OnlineRoom(request, env) {
         const aiRuntime = await readKuroAiRuntimeSettings(queue, env);
         const aiSettings = getKuroAiGameSettings(aiRuntime, gameId);
         aiQueueEnabled = aiSettings.enabled === true;
-        aiMaxPerRoom = aiQueueEnabled ? Math.max(0, Math.min(3, Number(aiSettings.maxAiPerRoom) || 0)) : 0;
+        aiMaxPerRoom = aiQueueEnabled ? Math.max(0, Math.min(4, Number(aiSettings.maxAiPerRoom) || 0)) : 0;
       } catch (_) {
         aiQueueEnabled = false;
         aiMaxPerRoom = 0;
@@ -2022,8 +2022,9 @@ async function handleKuroD1OnlineRoom(request, env) {
         "), summary AS (" +
           "SELECT COUNT(*) AS player_count,MIN(created_at) AS oldest_created FROM selected" +
         "), eligible AS (" +
-          "SELECT user_id FROM selected WHERE (SELECT player_count FROM summary)=4 OR " +
-          "((SELECT player_count FROM summary)>=2 AND datetime((SELECT oldest_created FROM summary))<=datetime(?))" +
+          "SELECT user_id FROM selected WHERE ((SELECT player_count FROM summary)=4 OR " +
+          "((SELECT player_count FROM summary)>=2 AND datetime((SELECT oldest_created FROM summary))<=datetime(?))) " +
+          "AND EXISTS(SELECT 1 FROM selected WHERE is_ai=0)" +
         ") " +
         "UPDATE kuro_d1_matchmaking_queue SET status='matched',room_id=?,matched_at=?,last_seen_at=?,acknowledged_at=NULL " +
         "WHERE game_id=? AND status='waiting' AND match_rule='official' AND user_id IN (SELECT user_id FROM eligible) " +
@@ -2331,8 +2332,9 @@ async function handleKuroD1OnlineRoom(request, env) {
           "), summary AS (" +
             "SELECT COUNT(*) AS player_count,MIN(created_at) AS oldest_created FROM selected" +
           "), eligible AS (" +
-            "SELECT user_id FROM selected WHERE (SELECT player_count FROM summary)=4 OR " +
-            "((SELECT player_count FROM summary)>=2 AND datetime((SELECT oldest_created FROM summary))<=datetime(?))" +
+            "SELECT user_id FROM selected WHERE ((SELECT player_count FROM summary)=4 OR " +
+            "((SELECT player_count FROM summary)>=2 AND datetime((SELECT oldest_created FROM summary))<=datetime(?))) " +
+            "AND EXISTS(SELECT 1 FROM selected WHERE is_ai=0)" +
           ") " +
           "UPDATE kuro_d1_matchmaking_queue SET status='matched',room_id=?,matched_at=?,last_seen_at=?,acknowledged_at=NULL,lobby_open=1 " +
           "WHERE game_id=? AND status='waiting' AND match_rule=? AND user_id IN (SELECT user_id FROM eligible) " +
