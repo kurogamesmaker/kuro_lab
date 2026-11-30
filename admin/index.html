@@ -2212,7 +2212,7 @@ async function loadOpsStoreItems(){
  const host=$("#opsStoreItemsList");if(!host)return;
  host.innerHTML='<div class="empty">ストア商品を読み込み中…</div>';
  try{
-  const data=await opsInvoke({action:"get_store_items"});
+  const data=await opsEconomyAdminInvoke({action:"get_store_items"});
   const items=Array.isArray(data.items)?data.items:[];
   opsStoreItems=items;
   $("#opsStoreCount").textContent=items.length+"件";
@@ -2326,6 +2326,27 @@ async function opsAdminContentInvoke(body){
  const payload=await response.json().catch(()=>null);
  if(!response.ok||!payload||payload.error){
   throw new Error(payload?.error||("Cloudflare管理コンテンツAPIでエラーが発生しました（HTTP "+response.status+"）。"));
+ }
+ return payload;
+}
+async function opsEconomyAdminInvoke(body){
+ const {data:sessionData,error:sessionError}=await db.auth.getSession();
+ if(sessionError)throw sessionError;
+ const accessToken=sessionData.session?.access_token;
+ if(!accessToken)throw new Error("管理者ログインが必要です。再ログインしてください。");
+ let response;
+ try{
+  response=await fetch("/api/kuro-economy/admin",{
+   method:"POST",credentials:"same-origin",cache:"no-store",
+   headers:{Authorization:"Bearer "+accessToken,"Content-Type":"application/json",Accept:"application/json"},
+   body:JSON.stringify(body)
+  });
+ }catch(error){
+  throw new Error("Cloudflare経済管理APIに接続できません："+(error?.message||"ネットワークエラー"));
+ }
+ const payload=await response.json().catch(()=>null);
+ if(!response.ok||!payload||payload.error){
+  throw new Error(payload?.error||("Cloudflare経済管理APIでエラーが発生しました（HTTP "+response.status+"）。"));
  }
  return payload;
 }
