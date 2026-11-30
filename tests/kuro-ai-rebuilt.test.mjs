@@ -1,0 +1,291 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  GAME_IDS, createAiSessionContext, createAiActionId, createSeededRandom,
+  adaptUnoSnapshot, adaptSevensSnapshot, adaptDaifugoSnapshot, chooseAction,
+  chooseUnoAction, chooseSevensAction, chooseDaifugoAction,
+  createDaifugoCombination, daifugoBeats, buildGameSubmission,
+} from "../kuro-ai/index.mjs";
+
+const AI = "ai-player";
+const HUMAN = "human-player";
+const fixed = () => 0.99;
+
+function unoState({ ruleMode = "official", hand, top = { id: "top", color: "red", value: "5" },
+  activeColor = "red", pendingDraw = 0, drawn = null, unoPending = null, turn = AI } = {}) {
+  return adaptUnoSnapshot({
+    version: 4,
+    public: {
+      phase: "playing", ruleMode, players: [
+        { userId: AI, handCount: hand.length }, { userId: HUMAN, handCount: 6 },
+      ],
+      turn, direction: 1, activeColor, top, pendingDraw,
+      drawnPending: drawn != null, unoPending,
+    },
+    private: { [AI]: { hand, drawn } },
+  }, AI);
+}
+
+function sevensState({ hand, board, currentUserId = AI, playerCount = hand.length } = {}) {
+  return adaptSevensSnapshot({
+    version: 2,
+    publicState: {
+      phase: "playing", currentUserId, board,
+      players: [{ userId: AI, cardCount: playerCount }, { userId: HUMAN, cardCount: 13 }],
+    },
+    hand,
+  }, AI);
+}
+
+function emptySevensBoard() {
+  return Array.from({ length: 4 }, () => {
+    const row = Array(15).fill(false);
+    row[7] = true;
+    return row;
+  });
+}
+
+function daifugoState({ hand, lastPlay = null, revolution = false, rules = {}, currentUserId = AI } = {}) {
+  return adaptDaifugoSnapshot({
+    version: 8,
+    publicState: {
+      phase: "playing", currentUserId, rules, lastPlay, revolution,
+      players: [{ userId: AI, cardCount: hand.length }, { userId: HUMAN, cardCount: 8 }],
+      passedUserIds: [], firstMove: !lastPlay,
+    },
+    hand,
+  }, AI);
+}
+
+test("session context and action receipt ID remain within current UNON limits", () => {
+  const session = createAiSessionContext({
+    gameId: GAME_IDS.uno, sessionId: "s".repeat(63), matchId: "match",
+    roomId: "room", playerId: AI, difficulty: "expert",
+  });
+  assert.equal(session.aiId, "kuro-ai-main");
+  assert.equal(session.difficulty, "expert");
+  assert.equal(createAiActionId(session, Number.MAX_SAFE_INTEGER).length, 80);
+  assert.throws(() => createAiSessionContext({
+    gameId: "unknown", sessionId: "s", matchId: "m", roomId: "r", playerId: AI,
+  }), /Unsupported/);
+});
+
+test("seeded random decisions are repeatable", () => {
+  const a = createSeededRandom("same-match-turn");
+  const b = createSeededRandom("same-match-turn");
+  assert.deepEqual(Array.from({ length: 10 }, a), Array.from({ length: 10 }, b));
+});
+
+test("UNO official rule chooses exactly one matching card", () => {
+  const state = unoState({ hand: [
+    { id: "a", color: "red", value: "2" },
+    { id: "b", color: "blue", value: "8" },
+    { id: "c", color: "wild", value: "W" },
+  ] });
+  const decision = chooseUnoAction(state, { difficulty: "expert", random: fixed });
+  assert.equal(decision.action.type, "play");
+  assert.equal(decision.action.cardIds.length, 1);
+  const selected = state.hand.find(card => card.id === decision.action.cardIds[0]);
+  assert.ok(selected.color === "red" || selected.color === "wild");
+  if (selected.color === "wild") assert.ok(["red", "blue", "yellow", "green"].includes(decision.action.color));
+});
+
+test("UNO local rule can group equal values and stack draw cards", () => {
+  const grouped = unoState({
+    ruleMode: "local",
+    hand: [
+      { id: "r7", color: "red", value: "7" },
+      { id: "b7", color: "blue", value: "7" },
+      { id: "g4", color: "green", value: "4" },
+    ],
+  });
+  const groupDecision = chooseUnoAction(grouped, { difficulty: "expert", random: fixed });
+  assert.equal(groupDecision.action.type, "play");
+  assert.deepEqual(new Set(groupDecision.action.cardIds), new Set(["r7", "b7"]));
+
+  const stack = unoState({
+    ruleMode: "local", pendingDraw: 2,
+    hand: [
+      { id: "d2", color: "red", value: "D2" },
+      { id: "w4", color: "wild", value: "W4" },
+      { id: "n", color: "blue", value: "9" },
+    ],
+  });
+  const stackDecision = chooseUnoAction(stack, { difficulty: "expert", random: fixed });
+  assert.equal(stackDecision.action.type, "play");
+  assert.deepEqual(new Set(stackDecision.action.cardIds), new Set(["d2", "w4"]));
+});
+
+test("UNO never passes in local mode and declares UNO during the pending window", () => {
+  const noPlay = unoState({
+    ruleMode: "local",
+    hand: [{ id: "b8", color: "blue", value: "8" }],
+  });
+  assert.equal(chooseUnoAction(noPlay).action.type, "draw");
+
+  const pending = unoState({
+    hand: [{ id: "r8", color: "red", value: "8" }],
+    unoPending: AI, turn: HUMAN,
+  });
+  assert.equal(chooseUnoAction(pending).action.type, "uno");
+});
+
+test("UNO official pass is only chosen after a drawn card cannot be played", () => {
+  const state = unoState({
+    hand: [{ id: "b9", color: "blue", value: "9" }],
+    activeColor: "red", top: { id: "t", color: "red", value: "2" },
+    drawn: "b9",
+  });
+  assert.equal(chooseUnoAction(state).action.type, "pass");
+});
+
+test("Sevens plays a card only at an exposed adjacent frontier", () => {
+  const board = emptySevensBoard();
+  board[0][8] = true;
+  board[2][6] = true;
+  const state = sevensState({
+    board,
+    hand: [{ s: 0, r: 9 }, { s: 2, r: 4 }, { s: 1, r: 7 }],
+  });
+  const decision = chooseSevensAction(state, { difficulty: "expert", random: fixed });
+  assert.deepEqual(decision.action, { type: "play", suit: 0, rank: 9 });
+});
+
+test("Sevens passes only when no held card is currently playable", () => {
+  const state = sevensState({
+    board: emptySevensBoard(),
+    hand: [{ s: 0, r: 2 }, { s: 1, r: 12 }],
+  });
+  assert.equal(chooseSevensAction(state).action.type, "pass");
+});
+
+test("Daifugo follows the two-player combination and strength rules", () => {
+  const hand = [
+    { id: 4, rank: 8, suit: "♠", joker: false },
+    { id: 17, rank: 8, suit: "♥", joker: false },
+    { id: 30, rank: 8, suit: "♦", joker: false },
+    { id: 43, rank: 8, suit: "♣", joker: false },
+    { id: 12, rank: 3, suit: "♠", joker: false },
+  ];
+  const previous = {
+    userId: HUMAN, count: 2, comboRank: 7, hasJoker: false,
+    cards: [{ id: 0, rank: 7, suit: "♠", joker: false }, { id: 13, rank: 7, suit: "♥", joker: false }],
+  };
+  const state = daifugoState({ hand, lastPlay: previous });
+  const decision = chooseDaifugoAction(state, { difficulty: "expert", random: fixed });
+  assert.equal(decision.action.type, "play");
+  assert.ok(decision.action.cardIds.length >= 1 && decision.action.cardIds.length <= 4);
+  const selected = hand.filter(card => decision.action.cardIds.includes(card.id));
+  const combination = createDaifugoCombination(selected);
+  assert.ok(combination);
+  assert.equal(daifugoBeats(combination, previous, false, false), true);
+});
+
+test("Daifugo cannot beat a higher single and chooses pass", () => {
+  const state = daifugoState({
+    hand: [{ id: 2, rank: 4, suit: "♠", joker: false }],
+    lastPlay: {
+      userId: HUMAN, count: 1, comboRank: 14, hasJoker: false,
+      cards: [{ id: 11, rank: 14, suit: "♣", joker: false }],
+    },
+  });
+  assert.equal(chooseDaifugoAction(state).action.type, "pass");
+});
+
+test("Daifugo handles joker and Spade-3 counter as implemented by the server", () => {
+  const joker = { id: 52, rank: 16, suit: "", joker: true };
+  const spade3 = { id: 0, rank: 3, suit: "♠", joker: false };
+  const previousJoker = {
+    userId: HUMAN, count: 1, comboRank: 16, hasJoker: true, cards: [joker],
+  };
+  assert.equal(daifugoBeats(createDaifugoCombination([spade3]), previousJoker, false, true), true);
+  assert.equal(daifugoBeats(createDaifugoCombination([{ id: 1, rank: 4, suit: "♥", joker: false }]), previousJoker, false, true), false);
+});
+
+test("Daifugo revolution reverses rank comparison", () => {
+  const previous = {
+    userId: HUMAN, count: 1, comboRank: 12, hasJoker: false,
+    cards: [{ id: 9, rank: 12, suit: "♠", joker: false }],
+  };
+  const lower = createDaifugoCombination([{ id: 1, rank: 6, suit: "♥", joker: false }]);
+  assert.equal(daifugoBeats(lower, previous, true, false), true);
+  assert.equal(daifugoBeats(lower, previous, false, false), false);
+});
+
+test("game dispatcher and transport descriptors are stable", () => {
+  const uno = unoState({ hand: [{ id: "1", color: "red", value: "4" }] });
+  const decision = chooseAction({ gameId: uno.gameId, state: uno }, { difficulty: "hard", random: fixed });
+  const submission = buildGameSubmission(GAME_IDS.uno, decision, { roomId: "room", actionId: "session:4" });
+  assert.equal(submission.submit, true);
+  assert.equal(submission.roomId, "room");
+  assert.equal(submission.action.type, "play");
+
+  const wait = buildGameSubmission(GAME_IDS.uno, { action: { type: "wait" } }, { roomId: "room" });
+  assert.equal(wait.submit, false);
+  assert.equal(wait.actionId, null);
+});
+
+test("random Sevens states never produce an illegal card play", () => {
+  const random = createSeededRandom("sevens-property");
+  for (let i = 0; i < 500; i++) {
+    const board = emptySevensBoard();
+    const hand = [];
+    const taken = new Set();
+    for (let j = 0; j < 8; j++) {
+      const suit = Math.floor(random() * 4);
+      const rank = Math.floor(random() * 13) + 1;
+      if (rank === 7) continue;
+      const key = suit + ":" + rank;
+      if (taken.has(key)) continue;
+      taken.add(key);
+      hand.push({ s: suit, r: rank });
+    }
+    for (let suit = 0; suit < 4; suit++) {
+      if (random() < 0.5) board[suit][8] = true;
+      if (random() < 0.5) board[suit][6] = true;
+    }
+    const state = sevensState({ board, hand });
+    const decision = chooseSevensAction(state, { difficulty: "expert", random });
+    if (decision.action.type === "play") {
+      const { suit, rank } = decision.action;
+      assert.ok(hand.some(card => card.s === suit && card.r === rank));
+      assert.ok(rank < 7 ? board[suit][rank + 1] === true : board[suit][rank - 1] === true);
+      assert.notEqual(rank, 7);
+    } else {
+      assert.equal(decision.action.type, "pass");
+      assert.equal(hand.some(card => {
+        const { s, r } = card;
+        return r < 7 ? board[s]?.[r + 1] === true : r > 7 ? board[s]?.[r - 1] === true : false;
+      }), false);
+    }
+  }
+});
+
+test("random Daifugo states only return server-legal combinations", () => {
+  const random = createSeededRandom("daifugo-property");
+  const suits = ["♠", "♥", "♦", "♣"];
+  const deck = [];
+  for (let i = 0; i < 52; i++) deck.push({ id: i, rank: 3 + (i % 13), suit: suits[Math.floor(i / 13)], joker: false });
+  deck.push({ id: 52, rank: 16, suit: "", joker: true });
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  for (let i = 0; i < 400; i++) {
+    const hand = deck.slice(i % 30, (i % 30) + 7);
+    const opponentCard = { id: 1000 + i, rank: 3 + Math.floor(random() * 13), suit: suits[Math.floor(random() * 4)], joker: false };
+    const lastPlay = random() < 0.5 ? null : {
+      userId: HUMAN, count: 1, comboRank: opponentCard.rank, hasJoker: false, cards: [opponentCard],
+    };
+    const state = daifugoState({ hand, lastPlay, revolution: random() < 0.5 });
+    const decision = chooseDaifugoAction(state, { difficulty: "expert", random });
+    if (decision.action.type === "play") {
+      const selected = hand.filter(card => decision.action.cardIds.includes(card.id));
+      assert.equal(selected.length, decision.action.cardIds.length);
+      assert.ok(createDaifugoCombination(selected));
+      assert.ok(!lastPlay || daifugoBeats(createDaifugoCombination(selected), lastPlay, state.revolution, state.rules.spade3 === true));
+    } else {
+      assert.ok(lastPlay);
+    }
+  }
+});
