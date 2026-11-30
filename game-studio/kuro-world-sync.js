@@ -141,6 +141,31 @@
     scheduleFlush();
   };
 
+  function showRemoteChat(event) {
+    const text = String(event && event.data && event.data.text || "").trim().slice(0, 100);
+    if (!text || text.startsWith("/")) return;
+    const sender = room && room.getPlayers().find(player => player.userId === String(event.from || ""));
+    const name = String(sender && sender.displayName || "プレイヤー").slice(0, 24);
+    const log = document.getElementById("chatlog");
+    if (!log) return;
+    const line = document.createElement("div");
+    line.textContent = name + ": " + text;
+    log.appendChild(line);
+    while (log.children.length > 6) log.firstChild.remove();
+    setTimeout(() => line.remove(), 9000);
+  }
+
+  // Capture before the game's local form handler clears the input.
+  document.addEventListener("submit", event => {
+    if (!event.target || event.target.id !== "chatform") return;
+    const input = document.getElementById("chatText");
+    const text = String(input && input.value || "").trim().slice(0, 100);
+    if (!room || !text || text.startsWith("/")) return;
+    room.send("world-chat", { text }).catch(error => {
+      console.warn("[KURO world] chat send failed", error);
+    });
+  }, true);
+
   function removeRemotePlayer(id) {
     const player = remotePlayers.get(id);
     if (!player) return;
@@ -287,6 +312,8 @@
         } else if (event.type === "world-blocks" && Array.isArray(event.data.changes)) {
           if (loading) queuedRemoteBlocks.push(event.data.changes);
           else applyBlocks(event.data.changes);
+        } else if (event.type === "world-chat") {
+          showRemoteChat(event);
         }
       });
 
