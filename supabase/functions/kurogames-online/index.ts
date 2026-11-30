@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 import { isPersistableSevensResultUserId } from "./sevens-result-sink.mjs";
+import { DAIFUGO_AI_PLAYER_ID, isPersistableDaifugoResultUserId } from "./daifugo-result-sink.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -510,33 +511,40 @@ async function persistDaifugoCompletedResults(completedResults: unknown) {
       winnerId === loserId || submissionId !== roomId) {
     throw new HttpError(503, "大富豪の最終結果を確認できませんでした。");
   }
-  const { error: winError } = await admin.rpc("kuro_submit_game_score", {
-    p_game_id: DAIFUGO_GAME_ID,
-    p_user_id: winnerId,
-    p_mode: "wins-online",
-    p_score: 1,
-    p_submission_id: roomId,
-    p_metadata: { metric: "wins", game: "daifugo", opponentMode: "online", roomId },
-    p_level: null,
-    p_cpu_difficulty: null
-  });
-  if (winError && winError.code !== "23505") {
-    console.error("[kurogames-online] Daifugo winner result sink failed", winError);
-    throw new HttpError(503, "大富豪の勝利数を確定できませんでした。");
+  const hasAiOpponent = winnerId === DAIFUGO_AI_PLAYER_ID || loserId === DAIFUGO_AI_PLAYER_ID;
+  // KURO AI is a synthetic server participant, not an auth.users account.
+  // Persist only the human player's win/loss; the AI itself never gets a public rank row.
+  if (isPersistableDaifugoResultUserId(winnerId)) {
+    const { error: winError } = await admin.rpc("kuro_submit_game_score", {
+      p_game_id: DAIFUGO_GAME_ID,
+      p_user_id: winnerId,
+      p_mode: "wins-online",
+      p_score: 1,
+      p_submission_id: roomId,
+      p_metadata: { metric: "wins", game: "daifugo", opponentMode: hasAiOpponent ? "ai" : "online", roomId },
+      p_level: null,
+      p_cpu_difficulty: null
+    });
+    if (winError && winError.code !== "23505") {
+      console.error("[kurogames-online] Daifugo winner result sink failed", winError);
+      throw new HttpError(503, "大富豪の勝利数を確定できませんでした。");
+    }
   }
-  const { error: lossError } = await admin.rpc("kuro_record_user_game_event", {
-    p_submission_id: roomId,
-    p_user_id: loserId,
-    p_game_id: DAIFUGO_GAME_ID,
-    p_mode: "wins-online",
-    p_result: "loss",
-    p_score: null,
-    p_duration_ms: null,
-    p_metadata: { source: "daifugo-server", serverVerified: true, roomId }
-  });
-  if (lossError && lossError.code !== "23505") {
-    console.error("[kurogames-online] Daifugo loser result sink failed", lossError);
-    throw new HttpError(503, "大富豪の敗北数を確定できませんでした。");
+  if (isPersistableDaifugoResultUserId(loserId)) {
+    const { error: lossError } = await admin.rpc("kuro_record_user_game_event", {
+      p_submission_id: roomId,
+      p_user_id: loserId,
+      p_game_id: DAIFUGO_GAME_ID,
+      p_mode: "wins-online",
+      p_result: "loss",
+      p_score: null,
+      p_duration_ms: null,
+      p_metadata: { source: "daifugo-server", serverVerified: true, opponentMode: hasAiOpponent ? "ai" : "online", roomId }
+    });
+    if (lossError && lossError.code !== "23505") {
+      console.error("[kurogames-online] Daifugo loser result sink failed", lossError);
+      throw new HttpError(503, "大富豪の敗北数を確定できませんでした。");
+    }
   }
 }
 
