@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - online-room-worker.js
+      - wrangler-online-room.toml
       - game-studio/kurog-online.js
       - game-studio/code.html
       - game-studio/code-core-v4.js
