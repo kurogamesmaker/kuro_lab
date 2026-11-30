@@ -287,6 +287,13 @@ async function connectRoomPolling(roomData, members, session) {
     onRoomClosed(callback) { if (typeof callback !== "function") return () => {}; closeCallbacks.add(callback); return () => closeCallbacks.delete(callback); },
     async disband() { const result = await invoke("room_disband", { roomId: roomData.id }); active = false; if (timer) clearInterval(timer); closeCallbacks.forEach(cb => { try { cb({ reason: "host_disband" }); } catch (e) { console.error(e); } }); return result; },
     onMessage(callback) { if (typeof callback !== "function") return () => {}; messageCallbacks.add(callback); return () => messageCallbacks.delete(callback); },
+    async addAiOpponent(options) {
+      options = options || {};
+      const difficulty = ["easy", "normal", "hard", "expert"].includes(options.difficulty) ? options.difficulty : "normal";
+      const result = await invoke("ai_join", { roomId: roomData.id, difficulty });
+      if (!result || result.ok !== true) throw new Error(result && result.error || "AIをルームに追加できませんでした。");
+      return result.aiOpponent || result;
+    },
     async send(type, data) {
       if (!active) throw new Error("このルームから退出済みです。");
       if (typeof type !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(type)) throw new TypeError("イベント名は英数字・_・-の40文字以内で指定してください。");
@@ -485,6 +492,7 @@ async function connectRoomDurable(roomData, members, session, endpoint) {
             item.resolve(message.result || {});
           }
         } else if (message.type === "state") {
+          if (Array.isArray(message.state?.players)) emitPlayers(message.state.players);
           if (message.from !== session.user.id) {
             emitMessage({
               type: "room-state-updated",
@@ -495,6 +503,15 @@ async function connectRoomDurable(roomData, members, session, endpoint) {
           }
         } else if (message.type === "message" && message.message) {
           const item = message.message;
+          if (item.type === "kuro-ai-opponent-added" && item.data &&
+              item.data.userId === "00000000-0000-4000-8000-0000000000a1") {
+            const exists = cachedPlayers.some(player => player.userId === item.data.userId);
+            if (!exists) {
+              emitPlayers(cachedPlayers.map(player => ({
+                id: player.userId, name: player.displayName, joinedAt: player.joinedAt,
+              })).concat([{ id: item.data.userId, name: "KURO AI", joinedAt: item.at }]));
+            }
+          }
           if (item.from !== session.user.id) {
             emitMessage({ type: item.type, data: item.data, from: item.from, sentAt: item.at });
           }
@@ -681,6 +698,42 @@ async function connectRoomDurable(roomData, members, session, endpoint) {
       if (result.patch) emitMessage({ type: "unon-patch", data: result.patch, from: session.user.id, sentAt: Date.now() });
       return result;
     },
+    async addAiOpponent(options) {
+      options = options || {};
+      const difficulty = ["easy", "normal", "hard", "expert"].includes(options.difficulty) ? options.difficulty : "normal";
+      if (gameId === "faa155cb-2143-4361-9a96-dc759d334e46") {
+        const result = await sendRequest("unon-ai-join", { difficulty });
+        if (!result || result.ok !== true) throw new Error(result && result.error || "AIをルームに追加できませんでした。");
+        const roster = Array.isArray(result.roomState?.players) ? result.roomState.players : [];
+        if (roster.length) {
+          emitPlayers(roster);
+          emitMessage({
+            type: "room-state-updated",
+            data: { state: result.roomState, updatedAt: result.updatedAt || null },
+            from: session.user.id,
+            sentAt: Date.now(),
+          });
+        }
+        return result.aiOpponent || result;
+      }
+      const result = await invoke("ai_join", { roomId: roomData.id, difficulty });
+      if (!result || result.ok !== true) throw new Error(result && result.error || "AIをルームに追加できませんでした。");
+      const opponent = result.aiOpponent || result;
+      const exists = cachedPlayers.some(player => player.userId === opponent.userId);
+      if (!exists && opponent.userId) {
+        emitPlayers(cachedPlayers.map(player => ({
+          id: player.userId, name: player.displayName, joinedAt: player.joinedAt,
+        })).concat([{ id: opponent.userId, name: opponent.displayName || "KURO AI", joinedAt: Date.now() }]));
+        try {
+          await this.send("kuro-ai-opponent-added", {
+            userId: opponent.userId, displayName: opponent.displayName || "KURO AI", difficulty,
+          });
+        } catch (error) {
+          console.warn("KURO AI presence announcement could not be sent:", error);
+        }
+      }
+      return opponent;
+    },
     onPlayersChange(callback) {
       if (typeof callback !== "function") return function () {};
       playerCallbacks.add(callback);
@@ -720,6 +773,122 @@ async function connectRoomDurable(roomData, members, session, endpoint) {
   };
 }
 
+function attachUnonAiLobbyControl(room, session) {
+  const unonGameId = "faa155cb-2143-4361-9a96-dc759d334e46";
+  if (gameId !== unonGameId || !room || !room.room || !session?.user?.id ||
+      String(room.room.host_user_id || "") !== String(session.user.id) ||
+      typeof document === "undefined" || !document.body) return;
+
+  const existing = document.getElementById("kuro-unon-ai-controls");
+  if (existing) existing.remove();
+  const panel = document.createElement("section");
+  panel.id = "kuro-unon-ai-controls";
+  panel.setAttribute("aria-label", "KURO AI対戦設定");
+  panel.style.cssText = "position:fixed;z-index:2147483600;right:12px;bottom:12px;width:min(280px,calc(100vw - 24px));padding:11px;border:2px solid #2347c8;border-radius:12px;background:#fff6e0;color:#131325;box-shadow:0 8px 24px #0005;font:700 13px system-ui,sans-serif;";
+  const header = document.createElement("div");
+  header.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;";
+  const title = document.createElement("strong");
+  title.textContent = "KURO AI";
+  const close = document.createElement("button");
+  close.type = "button";
+  close.textContent = "×";
+  close.setAttribute("aria-label", "閉じる");
+  close.style.cssText = "border:0;background:transparent;color:#53677e;font-size:20px;cursor:pointer;padding:0 4px;";
+  header.append(title, close);
+  const row = document.createElement("div");
+  row.style.cssText = "display:flex;gap:6px;align-items:center;";
+  const select = document.createElement("select");
+  select.setAttribute("aria-label", "AIの難易度");
+  select.style.cssText = "min-width:0;flex:1;padding:8px;border:1px solid #9eb3ca;border-radius:8px;background:white;color:#10233f;font:inherit;";
+  [["easy", "かんたん"], ["normal", "ふつう"], ["hard", "つよい"], ["expert", "最強"]].forEach(([value, label]) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    select.appendChild(option);
+  });
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "AIを追加";
+  button.style.cssText = "border:0;border-radius:8px;padding:9px 11px;background:#245bc0;color:white;font:800 12px system-ui,sans-serif;cursor:pointer;";
+  row.append(select, button);
+  const status = document.createElement("p");
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+  status.style.cssText = "margin:7px 0 0;color:#53677e;font-size:11px;line-height:1.45;";
+  status.textContent = "ホスト専用：このルームにAIを1人追加できます。";
+  panel.append(header, row, status);
+  document.body.appendChild(panel);
+
+  let disposed = false;
+  let unsubscribePlayers = null;
+  let unsubscribeMessages = null;
+  let unsubscribeClosed = null;
+  let observer = null;
+  const cleanup = () => {
+    if (disposed) return;
+    disposed = true;
+    if (unsubscribePlayers) unsubscribePlayers();
+    if (unsubscribeMessages) unsubscribeMessages();
+    if (unsubscribeClosed) unsubscribeClosed();
+    if (observer) observer.disconnect();
+    if (panel.parentNode) panel.parentNode.removeChild(panel);
+  };
+  const updatePlayers = players => {
+    const roster = Array.isArray(players) ? players : room.getPlayers();
+    const humans = roster.filter(player => player && player.userId);
+    panel.hidden = disposed || humans.length !== 1 || humans[0].userId !== session.user.id;
+  };
+  close.addEventListener("click", cleanup);
+  button.addEventListener("click", async () => {
+    if (button.disabled || disposed) return;
+    button.disabled = true;
+    button.textContent = "追加中…";
+    status.textContent = "サーバーにAI参加を依頼しています…";
+    try {
+      await room.addAiOpponent({ difficulty: select.value });
+      status.textContent = "KURO AIを追加しました。準備OKとして参加しています。";
+      button.textContent = "追加済み";
+      setTimeout(cleanup, 1800);
+    } catch (error) {
+      const detail = String(error?.code || error?.message || "ai_join_failed");
+      status.textContent = /ai_disabled|ai-disabled|ai disabled|AI_DISABLED|現在無効/.test(detail)
+        ? "AI対戦機能は現在停止中です。サーバー側の有効化後に利用できます。"
+        : "AIを追加できませんでした：" + detail;
+      button.disabled = false;
+      button.textContent = "もう一度試す";
+    }
+  });
+  if (typeof room.onPlayersChange === "function") unsubscribePlayers = room.onPlayersChange(updatePlayers);
+  if (typeof room.onMessage === "function") unsubscribeMessages = room.onMessage(message => {
+    const state = message?.data?.state;
+    const phase = message?.data?.phase || state?.phase;
+    if (phase === "playing" || phase === "finished" || state?.status === "playing") cleanup();
+  });
+  if (typeof room.onRoomClosed === "function") unsubscribeClosed = room.onRoomClosed(cleanup);
+  const hub = document.getElementById("hub");
+  if (hub && typeof MutationObserver === "function") {
+    observer = new MutationObserver(() => {
+      if (hub.hidden || window.getComputedStyle(hub).display === "none") cleanup();
+    });
+    observer.observe(hub, { attributes: true, attributeFilter: ["style", "class", "hidden"] });
+  }
+  updatePlayers(room.getPlayers());
+  const originalLeave = room.leave;
+  if (typeof originalLeave === "function") {
+    room.leave = async function (...args) {
+      cleanup();
+      return originalLeave.apply(this, args);
+    };
+  }
+  const originalDisband = room.disband;
+  if (typeof originalDisband === "function") {
+    room.disband = async function (...args) {
+      cleanup();
+      return originalDisband.apply(this, args);
+    };
+  }
+}
+
 async function connectRoom(roomData, members) {
   const session = await requestParentSession();
   if (!session.accessToken || !session.user || !session.user.id) {
@@ -735,7 +904,9 @@ async function connectRoom(roomData, members) {
   }
   if (configuredEndpoint) {
     try {
-      return await connectRoomDurable(roomData, members, session, configuredEndpoint);
+      const connection = await connectRoomDurable(roomData, members, session, configuredEndpoint);
+      attachUnonAiLobbyControl(connection, session);
+      return connection;
     } catch (error) {
       if (["unauthorized", "room_membership_required", "room_full"].includes(error && error.code)) throw error;
       console.warn("KUROGAMES Durable Objects connection failed:", error);
@@ -748,7 +919,9 @@ async function connectRoom(roomData, members) {
       }
     }
   }
-  return connectRoomPolling(roomData, members, session);
+  const connection = await connectRoomPolling(roomData, members, session);
+  attachUnonAiLobbyControl(connection, session);
+  return connection;
 }
 
 async function connectMatchedMatchmakingResult(result) {
@@ -1043,6 +1216,12 @@ const KuroGames = {
   },
 
   multiplayer: {
+    async addAiOpponent(room, options) {
+      if (!room || typeof room.addAiOpponent !== "function") {
+        throw new TypeError("接続済みのルームを指定してください。");
+      }
+      return room.addAiOpponent(options || {});
+    },
     async setDaifugoReady(roomId, ready) {
       return invoke("daifugo_ready_set", { roomId: roomId, ready: !!ready });
     },

@@ -26,7 +26,7 @@
  <div class="group">ゲーム設計</div>
  <a href="#instant">04 即時反応・先行反映</a><a href="#animation">05 演出・パフォーマンス</a><a href="#data">06 データ設計</a>
  <div class="group">オンライン</div>
- <a href="#supabase">07 Supabase通信</a><a href="#matching">08 マッチング規格</a><a href="#rooms">09 ルーム・同期</a><a href="#ranking">10 ランキング</a>
+ <a href="#supabase">07 Supabase通信</a><a href="#matching">08 マッチング規格</a><a href="#rooms">09 ルーム・同期</a><a href="#ai-opponent">09.5 AI対戦相手</a><a href="#ranking">10 ランキング</a>
  <div class="group">品質・運用</div>
  <a href="#cache">11 キャッシュ・保存</a><a href="#recovery">12 エラー・再接続</a><a href="#security">13 セキュリティ</a><a href="#testing">14 テスト・公開判定</a><a href="#status">15 実装状況</a><a href="#refs">参考資料</a>
 </nav>
@@ -312,6 +312,47 @@ await room.leave();</code></pre>
  </tbody></table></div>
  <div class="card"><h3>イベントと永続状態を使い分ける</h3><ul><li>一瞬の通知・演出・「誰かが準備OKを押した」通知はイベント向き。</li><li>再読み込み後も必要なルーム状態や進行状態はサーバー側の状態保存を使う。</li><li>イベントだけを唯一の保存場所にしない。再接続時はスナップショットから復元する。</li><li>参加者変更・ルーム終了・ゲーム終了時にすべての購読を解除する。</li></ul></div>
  <div class="callout warn">room.getState() / updateState() は全員に見える公開状態専用です。秘密の手札・役職・山札は保存しません。UNOのサーバー権威型機能などゲーム専用の安全な仕組みがある場合は、その専用APIを使用します。</div>
+</section>
+
+<section class="section" id="ai-opponent">
+ <h2><span class="num">09.5</span>KURO AIを対戦相手に追加</h2>
+ <p class="section-intro">対応オンラインルームでは、ホストの画面にKURO AI追加パネルを表示します。AIのプレイヤーIDや手札をブラウザから指定・変更するAPIではありません。</p>
+ <div class="card">
+  <h3>Studio SDKの呼び出し</h3>
+  <pre><code>// 先にログイン済みのホストとしてルームを作成・接続
+const room = await KuroGames.multiplayer.createRoom({
+  maxPlayers: 2
+});
+
+// ルームホストだけが実行できます
+const ai = await room.addAiOpponent({
+  difficulty: "hard" // easy / normal / hard / expert
+});
+console.log(ai.displayName); // KURO AI</code></pre>
+  <p>UNONではホストのオンラインロビーに追加パネルを表示し、Room SDKからDurable Objectsへ接続します。七ならべ・大富豪ではルームコードを使い、ゲームプレイヤーの認証ブリッジからCloudflare D1のAI追加APIを呼び出します。ホスト・参加者・空席・待機中状態はサーバー側で再検証します。</p>
+  <p>画面を使わず呼び出す場合は、<code>KuroGames.multiplayer.addAiOpponent(room, { difficulty: "normal" })</code> も利用できます。</p>
+ </div>
+ <div class="grid2">
+  <div class="card">
+   <h3>対応ゲーム</h3>
+   <ul>
+    <li>UNON：Durable Object内でAIの手札と合法手を処理</li>
+    <li>七ならべ：Cloudflare D1の参加者・Ready/Start・ターン処理を利用</li>
+    <li>大富豪：Cloudflare D1の2人用ゲーム処理を利用</li>
+   </ul>
+  </div>
+  <div class="card">
+   <h3>ホスト・開始条件</h3>
+   <ul>
+    <li>ログイン済みのルームホストだけが追加できます</li>
+    <li>開始前のロビーで追加してください</li>
+    <li>AIのプレイヤーIDはサーバーが固定値を割り当てます</li>
+    <li>ゲーム開始後の追加はできません</li>
+   </ul>
+  </div>
+ </div>
+ <div class="callout warn">現在は接続コードとプレビュー用テストまで実装済みですが、サーバー環境変数 <code>KURO_AI_ENABLED=true</code> がない環境では利用できません。このフラグは本番設定に追加していません。Aivenの <code>kuro-ai-main</code> も無効のままです。</div>
+ <div class="callout">現段階はホストがルームへ明示的にAIを追加する方式です。自動マッチメイキング、AI戦績のAiven保存、人間ランキングへのAI結果反映はまだ実装していません。</div>
 </section>
 
 <section class="section" id="ranking">

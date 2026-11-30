@@ -14,7 +14,7 @@ export async function readKuroD1SevensLeaderboard(database, gameId, limit = 100)
     "SELECT s.user_id, s.wins AS score, s.updated_at AS created_at,",
     "p.kuro_id, COALESCE(NULLIF(p.display_name, ''), NULLIF(p.username, ''), 'プレイヤー') AS username, p.avatar_url",
     "FROM kuro_game_user_stats s LEFT JOIN profiles p ON p.id = s.user_id",
-    "WHERE s.game_id = ? AND s.mode = 'online' AND s.wins > 0",
+    "WHERE s.game_id = ? AND s.mode = 'online' AND s.wins > 0 AND s.user_id <> '00000000-0000-4000-8000-0000000000a1'",
     "ORDER BY s.wins DESC, s.updated_at ASC LIMIT ?"
   ].join(" ");
   const result = await database.prepare(query).bind(gameId, safeLimit).all();

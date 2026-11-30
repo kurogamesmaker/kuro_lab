@@ -16,13 +16,15 @@ import { SevensD1Error, runKuroD1SevensGameAction, ensureKuroD1SevensMatchRoom }
 import { readKuroD1SevensLeaderboard } from "./kuro-sevens-leaderboard-d1.js";
 import { DaifugoD1Error, runKuroD1DaifugoGameAction } from "./kuro-daifugo-game-d1.js";
 import { WerewolfD1Error, runKuroD1WerewolfAction, initializeKuroD1WerewolfRoom, joinKuroD1WerewolfRoom, syncKuroD1WerewolfRoomMembers, readKuroD1WerewolfState } from "./kuro-werewolf-game-d1.js";
+import { runKuroAiD1TurnLoop, KURO_AI_PLAYER_ID } from "./kuro-ai/d1-runner.mjs";
+import { handleKuroAiAdminStatus } from "./kuro-ai/admin.mjs";
 const FORCE_MARU_ICON_VERSION = "20261122forcefavicon3";
 const FORCE_SECURITY_GATE_VERSION = "20261128gate5";
 
 function applyKuroOnlineSdkVersion(html) {
   return String(html || "").replace(
     /(<script\b[^>]*\bsrc\s*=\s*["'])\/game-studio\/kurog-online\.js(?:\?[^"']*)?(["'][^>]*>)/gi,
-    "$1/game-studio/kurog-online.js?v=20261129-cloudflare-d1-save$2"
+    "$1/game-studio/kurog-online.js?v=20261130-kuro-ai-opponent$2"
   );
 }
 
@@ -1119,9 +1121,9 @@ async function getKuroD1OnlineRoomMembers(db, roomId, includeInactive = false) {
   const cutoff = new Date(Date.now() - 90000).toISOString();
   const query = "SELECT m.user_id,m.joined_at,p.kuro_id,p.username,p.display_name,p.avatar_url " +
     "FROM game_online_room_members m LEFT JOIN profiles p ON p.id=m.user_id " +
-    "WHERE m.room_id=? " + (includeInactive ? "" : "AND m.last_seen_at>=? ") +
+    "WHERE m.room_id=? " + (includeInactive ? "" : "AND (m.last_seen_at>=? OR m.user_id=?) ") +
     "ORDER BY m.joined_at ASC,m.user_id ASC";
-  const rows = await db.prepare(query).bind(...(includeInactive ? [roomId] : [roomId, cutoff])).all();
+  const rows = await db.prepare(query).bind(...(includeInactive ? [roomId] : [roomId, cutoff, KURO_AI_PLAYER_ID])).all();
   const members = (Array.isArray(rows?.results) ? rows.results : []).map(row => {
     const hasProfile = !!row.username;
     const suffix = String(row.user_id || "").replace(/-/g, "").slice(0, 4).toUpperCase();
@@ -1193,6 +1195,174 @@ async function removeKuroD1OnlineRoomMember(db, roomId, userId) {
   return Number(results?.[0]?.meta?.changes || 0) > 0;
 }
 
+
+const KURO_AI_ALLOWED_DIFFICULTIES = new Set(["easy", "normal", "hard", "expert"]);
+
+async function addKuroD1AiOpponent(database, gameId, roomId, hostUserId, requestedDifficulty) {
+  const daifugoGameId = "2eb37847-1b7e-43e4-ad98-901d5b830ac4";
+  const sevensGameId = "4ccccb72-d5db-4098-a7d4-1c28a0755e7b";
+  if (![daifugoGameId, sevensGameId].includes(gameId)) {
+    return { error: "ai_game_not_supported", status: 404 };
+  }
+  if (!validKuroPublicUserId(roomId) || !validKuroPublicUserId(hostUserId)) {
+    return { error: "invalid_room_id", status: 400 };
+  }
+
+  const room = await database.prepare(
+    "SELECT id,game_id,host_user_id,max_players,player_count,status,game_data " +
+    "FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+  ).bind(roomId, gameId).first();
+  if (!room) return { error: "room_not_found", status: 404 };
+  if (String(room.host_user_id || "") !== hostUserId) return { error: "host_required", status: 403 };
+  if (room.status !== "waiting") return { error: "room_not_waiting", status: 409 };
+
+  const memberRows = await database.prepare(
+    "SELECT user_id FROM game_online_room_members WHERE room_id=? ORDER BY joined_at,user_id"
+  ).bind(roomId).all();
+  const members = Array.isArray(memberRows?.results) ? memberRows.results : [];
+  if (members.some(row => String(row.user_id) === KURO_AI_PLAYER_ID)) {
+    const existing = await database.prepare(
+      "SELECT game_data FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+    ).bind(roomId, gameId).first();
+    const metadata = parseKuroD1OnlineJson(existing?.game_data, {});
+    return {
+      ok: true,
+      alreadyAdded: true,
+      aiOpponent: {
+        userId: KURO_AI_PLAYER_ID,
+        displayName: "KURO AI",
+        difficulty: KURO_AI_ALLOWED_DIFFICULTIES.has(metadata?.kuroAi?.difficulty)
+          ? metadata.kuroAi.difficulty : "normal",
+      },
+      source: "cloudflare-d1",
+    };
+  }
+  if (!members.some(row => String(row.user_id) === hostUserId)) {
+    return { error: "room_membership_required", status: 403 };
+  }
+
+  const gameLimit = gameId === daifugoGameId ? 2 : 4;
+  const configuredLimit = Math.max(2, Math.min(gameLimit, Number(room.max_players) || gameLimit));
+  if (members.length >= configuredLimit || (gameId === daifugoGameId && members.length !== 1)) {
+    return { error: "room_full", status: 409 };
+  }
+
+  const difficulty = KURO_AI_ALLOWED_DIFFICULTIES.has(requestedDifficulty)
+    ? requestedDifficulty : "normal";
+  const now = new Date().toISOString();
+  const existingData = parseKuroD1OnlineJson(room.game_data, {});
+  const nextData = {
+    ...(existingData && typeof existingData === "object" && !Array.isArray(existingData) ? existingData : {}),
+    ...(gameId === daifugoGameId ? {
+      kind: "daifugo-random-match",
+      phase: "started",
+      rules: existingData?.rules && typeof existingData.rules === "object" ? existingData.rules : {},
+    } : {}),
+    kuroAi: {
+      enabled: true,
+      aiId: "kuro-ai-main",
+      playerId: KURO_AI_PLAYER_ID,
+      difficulty,
+      addedBy: hostUserId,
+      addedAt: now,
+    },
+  };
+
+  await database.prepare(
+    "INSERT OR IGNORE INTO profiles(" +
+    "id,username,display_name,bio,avatar_url,created_at,updated_at,official_follow_initialized,kuro_id" +
+    ") VALUES(?,?,?,?,NULL,?,?,1,?)"
+  ).bind(
+    KURO_AI_PLAYER_ID, "kuro_ai_main", "KURO AI",
+    "KURO GAMESの対戦用システムAIアカウント", now, now, "KURO-AI"
+  ).run();
+
+  const statements = [
+    database.prepare(
+      "INSERT OR IGNORE INTO game_online_room_members(room_id,user_id,joined_at,last_seen_at) VALUES(?,?,?,?)"
+    ).bind(roomId, KURO_AI_PLAYER_ID, now, now),
+    database.prepare(
+      "UPDATE game_online_rooms SET player_count=(SELECT COUNT(*) FROM game_online_room_members WHERE room_id=?)," +
+      "max_players=MIN(max_players,?),game_data=?,game_data_updated_at=? " +
+      "WHERE id=? AND game_id=? AND status='waiting' AND host_user_id=?"
+    ).bind(roomId, configuredLimit, JSON.stringify(nextData), now, roomId, gameId, hostUserId),
+  ];
+
+  if (gameId === sevensGameId) {
+    statements.push(database.prepare(
+      "INSERT INTO game_sevens_room_votes(room_id,user_id,ready,start_vote,updated_at) VALUES(?,?,1,1,?) " +
+      "ON CONFLICT(room_id,user_id) DO UPDATE SET ready=1,start_vote=1,updated_at=excluded.updated_at"
+    ).bind(roomId, KURO_AI_PLAYER_ID, now));
+  } else {
+    statements.push(database.prepare(
+      "INSERT INTO game_daifugo_room_ready(room_id,game_id,user_id,is_ready,updated_at) VALUES(?,?,?,1,?) " +
+      "ON CONFLICT(room_id,user_id) DO UPDATE SET is_ready=1,updated_at=excluded.updated_at"
+    ).bind(roomId, gameId, KURO_AI_PLAYER_ID, now));
+  }
+
+  const result = await database.batch(statements);
+  if (Number(result?.[1]?.meta?.changes || 0) !== 1) {
+    return { error: "ai_join_conflict", status: 409 };
+  }
+  return {
+    ok: true,
+    alreadyAdded: false,
+    aiOpponent: { userId: KURO_AI_PLAYER_ID, displayName: "KURO AI", difficulty },
+    source: "cloudflare-d1",
+  };
+}
+
+async function runKuroD1AiTurns(database, gameId, roomId) {
+  const room = await database.prepare(
+    "SELECT game_data,status FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+  ).bind(roomId, gameId).first();
+  const metadata = parseKuroD1OnlineJson(room?.game_data, {});
+  const config = metadata && typeof metadata === "object" ? metadata.kuroAi : null;
+  if (!config || config.enabled !== true || config.playerId !== KURO_AI_PLAYER_ID || room?.status === "closed") {
+    return { status: "disabled", actions: [] };
+  }
+
+  const isSevens = gameId === "4ccccb72-d5db-4098-a7d4-1c28a0755e7b";
+  const isDaifugo = gameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4";
+  if (!isSevens && !isDaifugo) return { status: "unsupported", actions: [] };
+
+  const now = new Date().toISOString();
+  await database.prepare(
+    "UPDATE game_online_room_members SET last_seen_at=? WHERE room_id=? AND user_id=?"
+  ).bind(now, roomId, KURO_AI_PLAYER_ID).run();
+
+  try {
+    return await runKuroAiD1TurnLoop({
+      gameId,
+      roomId,
+      playerId: KURO_AI_PLAYER_ID,
+      difficulty: KURO_AI_ALLOWED_DIFFICULTIES.has(config.difficulty) ? config.difficulty : "normal",
+      maxActions: 4,
+      loadState: async () => isSevens
+        ? runKuroD1SevensGameAction(database, KURO_AI_PLAYER_ID, "sevens_game_state", { roomId })
+        : runKuroD1DaifugoGameAction(database, KURO_AI_PLAYER_ID, "daifugo_state", { roomId }),
+      submitAction: async ({ action }) => isSevens
+        ? runKuroD1SevensGameAction(database, KURO_AI_PLAYER_ID, "sevens_game_action", {
+            roomId,
+            gameAction: action.type,
+            suit: action.suit,
+            rank: action.rank,
+          })
+        : runKuroD1DaifugoGameAction(database, KURO_AI_PLAYER_ID, "daifugo_action", {
+            roomId,
+            gameAction: action.type,
+            cardIds: Array.isArray(action.cardIds) ? action.cardIds : [],
+            actionId: crypto.randomUUID(),
+          }),
+    });
+  } catch (error) {
+    console.error("KURO AI D1 turn runner failed", {
+      gameId, roomId, code: error?.code || null, message: String(error?.message || error).slice(0, 180),
+    });
+    return { status: "runner_error", actions: [], error: error?.code || "AI_RUNNER_ERROR" };
+  }
+}
+
 async function handleKuroD1OnlineRoom(request, env) {
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
   const contentLength = Number(request.headers.get("content-length") || 0);
@@ -1227,7 +1397,7 @@ async function handleKuroD1OnlineRoom(request, env) {
     "sevens_matchmaking_ack", "sevens_matchmaking_clear", "sevens_matchmaking_leave",
     "sevens_room_vote", "sevens_game_start", "sevens_game_state", "sevens_game_action",
     "daifugo_ready_set", "daifugo_ready_state", "daifugo_start", "daifugo_state", "daifugo_action",
-    "werewolf_action"
+    "werewolf_action", "ai_join", "ai_status"
   ]);
   if (!actions.has(action)) return json({ error: "unsupported_action" }, 400);
 
@@ -1244,7 +1414,7 @@ async function handleKuroD1OnlineRoom(request, env) {
     ["daifugo_ready_set", "daifugo_ready_state", "daifugo_start", "daifugo_state", "daifugo_action"].includes(action);
   const isWerewolfGameAction = gameId === werewolfGameId && action === "werewolf_action";
   const isSevensRoomAction = gameId === sevensGameId &&
-    ["room_list", "room_create", "room_join", "room_disband", "room_leave", "room_heartbeat", "room_send", "room_poll"].includes(action);
+    ["room_list", "room_create", "room_join", "room_disband", "room_leave", "room_heartbeat", "room_send", "room_poll", "ai_join", "ai_status"].includes(action);
   const isNativeMatchmaking = isDaifugoMatchmaking || isUnonMatchmaking || isSevensMatchmaking;
   if ((isDaifugoMatchmaking && gameId !== daifugoGameId) ||
       (isUnonMatchmaking && gameId !== unonGameId) ||
@@ -1307,14 +1477,68 @@ async function handleKuroD1OnlineRoom(request, env) {
       ? parsedFeatures : {};
     if (features.multiplayer !== true) return json({ error: "multiplayer_disabled" }, 403);
 
-    const roomId = String(body.roomId || "");
+    let roomId = String(body.roomId || "");
     const roomCode = String(body.roomCode || "").trim().toUpperCase();
+    if (action === "ai_join" && !validKuroPublicUserId(roomId) && /^[A-Z0-9]{6}$/.test(roomCode)) {
+      const roomByCode = await onlineDb.prepare(
+        "SELECT id FROM game_online_rooms WHERE game_id=? AND room_code=? LIMIT 1"
+      ).bind(gameId, roomCode).first();
+      roomId = String(roomByCode?.id || "");
+    }
     const validRoomId = validKuroPublicUserId(roomId);
     const fallback = () => json({ useLegacy: true, source: "supabase-fallback" });
+
+    if (action === "ai_status") {
+      if (!["2eb37847-1b7e-43e4-ad98-901d5b830ac4", "4ccccb72-d5db-4098-a7d4-1c28a0755e7b"].includes(gameId)) {
+        return json({ error: "ai_game_not_supported" }, 404);
+      }
+      if (!/^[A-Z0-9]{6}$/.test(roomCode)) return json({ error: "invalid_room_code" }, 400);
+      const room = await onlineDb.prepare(
+        "SELECT id,host_user_id,max_players,player_count,status FROM game_online_rooms WHERE game_id=? AND room_code=? LIMIT 1"
+      ).bind(gameId, roomCode).first();
+      if (!room) return json({ error: "room_not_found" }, 404);
+      const member = await onlineDb.prepare(
+        "SELECT user_id FROM game_online_room_members WHERE room_id=? AND user_id=? LIMIT 1"
+      ).bind(room.id, userId).first();
+      const limit = Math.max(2, Math.min(gameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4" ? 2 : 4, Number(room.max_players) || 4));
+      return json({
+        ok: true,
+        enabled: env.KURO_AI_ENABLED === "true",
+        isHost: String(room.host_user_id || "") === userId,
+        isMember: Boolean(member),
+        isWaiting: room.status === "waiting",
+        hasCapacity: Number(room.player_count || 0) < limit,
+      });
+    }
+
+    if (action === "ai_join") {
+      if (env.KURO_AI_ENABLED !== "true") return json({ error: "ai_disabled" }, 403);
+      if (!validRoomId) return json({ error: "room_not_found" }, 404);
+      try {
+        const result = await addKuroD1AiOpponent(
+          onlineDb, gameId, roomId, userId, body.difficulty
+        );
+        return json(result, result.status || 200);
+      } catch (error) {
+        console.error("KURO AI D1 opponent join failed", error?.message || error);
+        return json({ error: "ai_join_failed" }, 503);
+      }
+    }
 
     if (isSevensGameAction) {
       try {
         const result = await runKuroD1SevensGameAction(onlineDb, userId, action, body);
+        if (["sevens_game_start", "sevens_game_state", "sevens_game_action"].includes(action)) {
+          const aiResult = await runKuroD1AiTurns(onlineDb, sevensGameId, roomId);
+          if (aiResult.status === "runner_error" || aiResult.status === "action_rejected") {
+            console.warn("KURO AI Seven turn did not complete", aiResult);
+          }
+          const refreshed = await runKuroD1SevensGameAction(onlineDb, userId, "sevens_game_state", { roomId });
+          const completedResults = aiResult.lastActionResult?.completedResults;
+          return json(Array.isArray(completedResults) && completedResults.length
+            ? { ...refreshed, completedResults }
+            : refreshed);
+        }
         return json(result);
       } catch (error) {
         if (error instanceof SevensD1Error) return json({ error: error.code }, error.status);
@@ -1325,6 +1549,17 @@ async function handleKuroD1OnlineRoom(request, env) {
     if (isDaifugoGameAction) {
       try {
         const result = await runKuroD1DaifugoGameAction(onlineDb, userId, action, body);
+        if (["daifugo_start", "daifugo_state", "daifugo_action"].includes(action)) {
+          const aiResult = await runKuroD1AiTurns(onlineDb, gameId, roomId);
+          if (aiResult.status === "runner_error" || aiResult.status === "action_rejected") {
+            console.warn("KURO AI Daifugo turn did not complete", aiResult);
+          }
+          const refreshed = await runKuroD1DaifugoGameAction(onlineDb, userId, "daifugo_state", { roomId });
+          const completedResults = aiResult.lastActionResult?.completedResults;
+          return json(Array.isArray(completedResults) && completedResults.length
+            ? { ...refreshed, completedResults }
+            : refreshed);
+        }
         return json(result);
       } catch (error) {
         if (error instanceof DaifugoD1Error) return json({ error: error.code }, error.status);
@@ -2278,8 +2513,8 @@ async function handleKuroD1OnlineRoom(request, env) {
       const staleBefore = new Date(Date.now() - 30000).toISOString();
       await onlineDb.batch([
         onlineDb.prepare(
-          "DELETE FROM game_online_room_members WHERE room_id=? AND last_seen_at<?"
-        ).bind(room.id, staleBefore),
+          "DELETE FROM game_online_room_members WHERE room_id=? AND last_seen_at<? AND user_id<>?"
+        ).bind(room.id, staleBefore, KURO_AI_PLAYER_ID),
         onlineDb.prepare(
           "INSERT INTO game_online_room_members(room_id,user_id,joined_at,last_seen_at) " +
           "SELECT id,?,?,? FROM game_online_rooms r WHERE id=? AND game_id=? AND status='waiting' AND expires_at>? " +
@@ -2455,8 +2690,8 @@ async function handleKuroD1OnlineRoom(request, env) {
 
         const staleBefore = new Date(Date.now() - 30000).toISOString();
         const stale = await onlineDb.prepare(
-          "SELECT user_id FROM game_online_room_members WHERE room_id=? AND user_id<>? AND last_seen_at<?"
-        ).bind(roomId, userId, staleBefore).all();
+          "SELECT user_id FROM game_online_room_members WHERE room_id=? AND user_id<>? AND last_seen_at<? AND user_id<>?"
+        ).bind(roomId, userId, staleBefore, KURO_AI_PLAYER_ID).all();
         for (const staleMember of (Array.isArray(stale?.results) ? stale.results : [])) {
           await removeKuroD1OnlineRoomMember(onlineDb, roomId, String(staleMember.user_id));
         }
@@ -3660,6 +3895,15 @@ export default {
       } catch (error) {
         console.error("KURO D1 admin content failed", error?.message || error);
         return json({ error: "管理コンテンツを保存できませんでした。" }, Number(error?.status) || 503);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-d1/ai-admin-status") {
+      try {
+        return await handleKuroAiAdminStatus(request, env);
+      } catch (error) {
+        console.error("KURO AI admin status failed", error?.message || error);
+        return json({ error: "AI運用状況を取得できませんでした。" }, 503);
       }
     }
 

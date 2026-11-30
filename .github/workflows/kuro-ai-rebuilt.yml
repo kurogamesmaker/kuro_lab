@@ -1,0 +1,33 @@
+name: KURO AI rebuilt brain and connection tests
+
+on:
+  push:
+    branches:
+      - kuro-ai/rebuilt-engine-20261130
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check AI engine, D1 runner, Worker, DO and SDK
+        run: |
+          node --check kuro-ai/index.mjs
+          node --check kuro-ai/d1-runner.mjs
+          node --check kuro-ai/admin.mjs
+          node --check worker.js
+          node --check online-room-worker.js
+          node --check game-studio/kurog-online.js
+          node --check kuro-sevens-game-d1.js
+          node --check kuro-daifugo-game-d1.js
+      - name: Run AI rules, server-runner, UNON DO and lobby UI integration tests
+        run: node --test tests/kuro-ai-rebuilt.test.mjs tests/online-room-worker.test.mjs tests/kuro-ai-ui-integration.test.mjs tests/kuro-ai-admin.test.mjs

@@ -1,5 +1,8 @@
 const encoder = new TextEncoder();
 const SUPABASE_FUNCTION = "kurogames-online";
+import { adaptUnoSnapshot, chooseUnoAction, createSeededRandom } from "./kuro-ai/index.mjs";
+import { KURO_AI_PLAYER_ID } from "./kuro-ai/d1-runner.mjs";
+
 const UNON_GAME_ID = "faa155cb-2143-4361-9a96-dc759d334e46";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_MESSAGE_BYTES = 32 * 1024;
@@ -377,6 +380,127 @@ export class Room {
   unonFailure(ws, requestId, error, code = "UNON_ERROR") {
     this.send(ws, { type: "unon-result", requestId, result: { ok: false, code, error } });
   }
+  async addUnonAiOpponent(ws, player, message) {
+    const requestId = String(message.requestId || "");
+    if (this.env?.KURO_AI_ENABLED !== "true") {
+      return this.unonFailure(ws, requestId, "AI対戦は現在無効です。", "AI_DISABLED");
+    }
+    if (this.gameId !== UNON_GAME_ID || !player.isHost) {
+      return this.unonFailure(ws, requestId, "ホストだけがAI対戦相手を追加できます。", "FORBIDDEN");
+    }
+    const roomState = this.data.state;
+    const roster = roomState && Array.isArray(roomState.players) ? roomState.players : [];
+    if (!roomState || roomState.phase !== "lobby") {
+      return this.unonFailure(ws, requestId, "ゲーム開始前のロビーでのみAIを追加できます。", "UNON_LOBBY_NOT_AVAILABLE");
+    }
+    if (!roster.some(item => item && item.id === player.id)) {
+      return this.unonFailure(ws, requestId, "プレイヤーの接続準備が完了していません。", "UNON_PLAYER_NOT_READY");
+    }
+    if (roster.some(item => item && item.id === KURO_AI_PLAYER_ID)) {
+      const current = roomState.aiOpponent || {};
+      this.send(ws, { type: "unon-result", requestId, result: {
+        ok: true,
+        alreadyAdded: true,
+        aiOpponent: {
+          userId: KURO_AI_PLAYER_ID,
+          displayName: "KURO AI",
+          difficulty: ["easy", "normal", "hard", "expert"].includes(current.difficulty) ? current.difficulty : "normal",
+        },
+        roomState,
+      } });
+      return;
+    }
+    if (roster.length < 1 || roster.length >= 4) {
+      return this.unonFailure(ws, requestId, "このルームにはAIを追加できません。", "ROOM_FULL");
+    }
+    const requestedDifficulty = message.difficulty;
+    const difficulty = ["easy", "normal", "hard", "expert"].includes(requestedDifficulty)
+      ? requestedDifficulty : "normal";
+    let publicKey;
+    try {
+      publicKey = await this.ensureUnonCrypto();
+    } catch (error) {
+      return this.unonFailure(ws, requestId, "AIの暗号鍵を準備できませんでした。", "AI_KEY_SETUP_FAILED");
+    }
+    const aiPlayer = {
+      id: KURO_AI_PLAYER_ID,
+      name: "KURO AI",
+      ready: true,
+      start: true,
+      pub: publicKey,
+      isAi: true,
+    };
+    const nextState = {
+      ...roomState,
+      phase: "lobby",
+      players: roster.concat([aiPlayer]),
+      aiOpponent: { aiId: "kuro-ai-main", difficulty },
+    };
+    this.data.state = nextState;
+    this.data.updatedAt = Math.max(Date.now(), (Number(this.data.updatedAt) || 0) + 1);
+    await this.save();
+    this.broadcast({ type: "state", state: nextState, updatedAt: this.data.updatedAt, from: player.id }, player.id);
+    this.send(ws, { type: "unon-result", requestId, result: {
+      ok: true,
+      alreadyAdded: false,
+      aiOpponent: { userId: KURO_AI_PLAYER_ID, displayName: "KURO AI", difficulty },
+      roomState: nextState,
+      updatedAt: this.data.updatedAt,
+    } });
+  }
+
+  async runUnonAiTurns() {
+    if (this.env?.KURO_AI_ENABLED !== "true") return;
+    for (let step = 0; step < 6; step++) {
+      const game = this.data.unonGame;
+      if (!game || game.phase !== "playing" ||
+          !Array.isArray(game.players) ||
+          !game.players.some(item => item && item.userId === KURO_AI_PLAYER_ID)) return;
+      const currentPlayer = game.players[game.turn];
+      if (!currentPlayer || currentPlayer.userId !== KURO_AI_PLAYER_ID) return;
+
+      const split = UNON_RULES.split(game);
+      const aiPrivate = split.private && split.private[KURO_AI_PLAYER_ID];
+      if (!aiPrivate || !Array.isArray(aiPrivate.hand)) {
+        console.error("[kuro-online-room] KURO AI private hand missing", { roomId: this.roomId });
+        return;
+      }
+      const aiOpponent = this.data.state && this.data.state.aiOpponent || {};
+      const difficulty = ["easy", "normal", "hard", "expert"].includes(aiOpponent.difficulty)
+        ? aiOpponent.difficulty : "normal";
+      const snapshot = {
+        public: split.public,
+        private: { [KURO_AI_PLAYER_ID]: aiPrivate },
+        version: Number(game.version) || 0,
+      };
+      const state = adaptUnoSnapshot(snapshot, KURO_AI_PLAYER_ID);
+      const random = createSeededRandom(String(game.matchId || this.roomId) + ":" + state.version + ":" + step);
+      const decision = chooseUnoAction(state, { difficulty, random });
+      if (!decision || !decision.action || ["wait", "none"].includes(decision.action.type)) return;
+
+      const previousGame = game;
+      const applied = UNON_RULES.applyAction(game, KURO_AI_PLAYER_ID, decision.action);
+      if (!applied || applied.ok !== true) {
+        console.error("[kuro-online-room] KURO AI UNON action rejected", {
+          roomId: this.roomId,
+          code: applied && applied.code || "AI_ACTION_REJECTED",
+          reason: decision.reason || null,
+        });
+        return;
+      }
+      this.data.unonGame = applied.state;
+      this.syncUnonRoomMetadata(applied.state);
+      this.data.unonActionIds = (Array.isArray(this.data.unonActionIds) ? this.data.unonActionIds : [])
+        .concat([KURO_AI_PLAYER_ID + ":ai:" + String(previousGame.version || 0)]).slice(-128);
+      this.data.unoDeadline = applied.state.unoPending ? Date.now() + 3000 : null;
+      this.data.updatedAt = Math.max(Date.now(), (Number(this.data.updatedAt) || 0) + 1);
+      await this.save();
+      await this.scheduleAlarm();
+      await this.broadcastUnonPatch(previousGame, applied.state, applied.events, null, null);
+      if (applied.state.phase !== "playing") return;
+    }
+  }
+
   async startUnonGame(ws, player, message, serverConsensus = false) {
     const requestId = String(message.requestId || "");
     if (!player.isHost && serverConsensus !== true) return this.unonFailure(ws, requestId, "ホストだけがゲームを開始できます。", "FORBIDDEN");
@@ -412,6 +536,7 @@ export class Room {
     const patch = await this.makeUnonPatch(player.id, null, game, [], null, true);
     this.send(ws, { type: "unon-result", requestId, result: { ok: true, patch, roomState: nextState, updatedAt: this.data.updatedAt } });
     await this.broadcastUnonPatch(null, game, [], null, null);
+    await this.runUnonAiTurns();
   }
   async getUnonSnapshot(ws, player, message) {
     const requestId = String(message.requestId || "");
@@ -455,6 +580,7 @@ export class Room {
     const patch = await this.makeUnonPatch(player.id, game, applied.state, applied.events, null, false);
     this.send(ws, { type: "unon-result", requestId, result: { ok: true, patch, updatedAt: this.data.updatedAt } });
     await this.broadcastUnonPatch(game, applied.state, applied.events, null, ws);
+    await this.runUnonAiTurns();
   }
   async removeUnonPlayer(ws, player, message) {
     const requestId = String(message.requestId || "");
@@ -620,6 +746,13 @@ export class Room {
         updatedAt: this.data.updatedAt,
       });
       this.broadcast({ type: "players", players: this.players() }, userId);
+      if (gameId === UNON_GAME_ID) {
+        const resumeAi = this.tail.then(() => this.runUnonAiTurns()).catch(error => {
+          console.error("[kuro-online-room] AI turn resume failed", error?.message || error);
+        });
+        this.tail = resumeAi;
+        this.state.waitUntil(resumeAi);
+      }
       return new Response(null, { status: 101, webSocket: client });
     });
   }
@@ -732,6 +865,7 @@ export class Room {
       }
       return;
     }
+    if (message.type === "unon-ai-join") return this.addUnonAiOpponent(ws, player, message);
     if (message.type === "unon-start") return this.startUnonGame(ws, player, message);
     if (message.type === "unon-get") return this.getUnonSnapshot(ws, player, message);
     if (message.type === "unon-action") return this.submitUnonAction(ws, player, message);
@@ -900,6 +1034,10 @@ export class Room {
         this.send(ws, { type: "error", error: "invalid_event_type" });
         return;
       }
+      if (eventType === "kuro-ai-opponent-added" && player.isHost !== true) {
+        this.send(ws, { type: "error", error: "host_required" });
+        return;
+      }
       if (eventType === "unon-key") {
         const pub = message.data && message.data.pub;
         if (!pub || pub.kty !== "EC" || pub.crv !== "P-256" ||
@@ -991,7 +1129,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/health") {
-      return json({ ok: true, service: "kuro-online-room", transport: "cloudflare-durable-objects", auth: "signed-in-kurolab-account-only" });
+      return json({ ok: true, service: "kuro-online-room", transport: "cloudflare-durable-objects", auth: "signed-in-kurolab-account-only", aiEnabled: env?.KURO_AI_ENABLED === "true" });
     }
     if (url.pathname === "/guest-token" || url.pathname === "/guest/verify") {
       const headers = corsHeaders(request, env);
