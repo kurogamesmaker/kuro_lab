@@ -122,6 +122,16 @@ test("KURO Admin user details combine points and XP in one authenticated D1 view
   assert.match(page, /adjust_level_xp/);
   assert.match(page, /opsUserCoinLedger/);
   assert.match(page, /opsUserXpLedger/);
+  assert.match(economy, /readKuroAdminUserDetailExtras/);
+  assert.match(economy, /KURO_GAME_DATA_DB/);
+  assert.match(economy, /kuro_game_user_stats/);
+  assert.match(economy, /KURO_SNS_DB/);
+  assert.match(economy, /likes_received/);
+  assert.match(page, /opsUserGameSummary/);
+  assert.match(page, /opsUserGameStats/);
+  assert.match(page, /opsUserSocialStats/);
+  assert.match(page, /プレイゲーム数/);
+  assert.match(page, /勝率/);
 });
 
 test("KURO Admin user list returns profile avatars and renders a safe fallback", () => {
