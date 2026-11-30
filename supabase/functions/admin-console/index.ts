@@ -97,16 +97,36 @@ async function callD1Economy(req: Request, payload: Record<string, unknown>) {
   } catch (_) {
     throw new Error("Cloudflareの経済処理に接続できません。少し時間をおいて再度お試しください。");
   }
-  const result = await upstream.json().catch(() => ({}));
+  const responseText = await upstream.text().catch(() => "");
+  let result: Record<string, unknown> = {};
+  try {
+    result = responseText ? JSON.parse(responseText) : {};
+  } catch (_) {
+    // Preserve a short diagnostic for edge-generated HTML/challenge responses.
+  }
   if (!upstream.ok) {
     console.error("admin-console Cloudflare economy upstream rejected", {
       status: upstream.status,
       cfRay: upstream.headers.get("cf-ray") || null,
-      error: typeof result?.error === "string" ? result.error.slice(0, 160) : null
+      cfMitigated: upstream.headers.get("cf-mitigated") || null,
+      contentType: upstream.headers.get("content-type") || null,
+      error: typeof result?.error === "string" ? result.error.slice(0, 160) : null,
+      responsePreview: typeof result?.error === "string"
+        ? undefined
+        : responseText.slice(0, 240).replace(/[\\r\\n\\t]+/g, " ")
     });
-    throw new Error(result?.error || "Cloudflareの経済処理に失敗しました。");
+    throw new Error(
+      (typeof result?.error === "string" && result.error) ||
+      (typeof result?.message === "string" && result.message) ||
+      "Cloudflareの経済処理に失敗しました。"
+    );
   }
-  return result;
+  if (!responseText) return {};
+  try {
+    return JSON.parse(responseText);
+  } catch (_) {
+    throw new Error("Cloudflareの経済処理からJSON以外の応答が返されました。");
+  }
 }
 
 async function callD1AdminActivity(req: Request, payload: Record<string, unknown>) {
