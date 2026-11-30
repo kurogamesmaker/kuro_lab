@@ -1255,7 +1255,7 @@ async function addKuroD1AiOpponent(database, gameId, roomId, hostUserId, request
     ...(existingData && typeof existingData === "object" && !Array.isArray(existingData) ? existingData : {}),
     ...(gameId === daifugoGameId ? {
       kind: "daifugo-random-match",
-      phase: "started",
+      phase: "ready",
       rules: existingData?.rules && typeof existingData.rules === "object" ? existingData.rules : {},
     } : {}),
     kuroAi: {
