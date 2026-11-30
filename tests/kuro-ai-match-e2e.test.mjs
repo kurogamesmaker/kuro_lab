@@ -500,17 +500,28 @@ class MemoryD1 {
     if (sql.startsWith("INSERT INTO game_sevens_room_votes")) {
       const key = this.roomKey(p[0]) + ":" + String(p[1]);
       const previous = this.sevensVotes.get(key) || { room_id: p[0], user_id: p[1], ready: 0, start_vote: 0 };
+      const fixedVotes = sql.includes("VALUES(?,?,1,1,?)");
       this.sevensVotes.set(key, {
-        ...previous, room_id: p[0], user_id: p[1],
-        ready: Math.max(Number(previous.ready), Number(p[2])),
-        start_vote: Math.max(Number(previous.start_vote), Number(p[3])),
-        updated_at: p[4],
+        ...previous,
+        room_id: p[0],
+        user_id: p[1],
+        ready: Math.max(Number(previous.ready), fixedVotes ? 1 : Number(p[2])),
+        start_vote: Math.max(Number(previous.start_vote), fixedVotes ? 1 : Number(p[3])),
+        updated_at: fixedVotes ? p[2] : p[4],
       });
       return { meta: { changes: 1 } };
     }
     if (sql.startsWith("INSERT INTO game_daifugo_room_ready")) {
-      const row = { room_id: p[0], game_id: p[1], user_id: p[2], is_ready: Number(p[3]), updated_at: p[4] };
-      this.daifugoReady.set(this.roomKey(p[0]) + ":" + String(p[2]), row);
+      const fixedReady = sql.includes("VALUES(?,?,?,1,?)");
+      const userId = p[2];
+      const row = {
+        room_id: p[0],
+        game_id: p[1],
+        user_id: userId,
+        is_ready: fixedReady ? 1 : Number(p[3]),
+        updated_at: fixedReady ? p[3] : p[4],
+      };
+      this.daifugoReady.set(this.roomKey(p[0]) + ":" + String(userId), row);
       return { meta: { changes: 1 } };
     }
     if (sql.startsWith("DELETE FROM game_sevens_room_votes")) {
