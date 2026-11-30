@@ -28,13 +28,15 @@ test("automatic fallback checks a human reservation before it creates an AI room
   assert.match(sdk, /daifugo_matchmaking_cancel/);
 });
 
-test("disabled AI re-queues human matchmaking instead of leaving an empty room", async () => {
+test("disabled or failed AI re-queues human matchmaking instead of leaving an empty room", async () => {
   const sdk = await read("../game-studio/kurog-online.js");
   assert.match(sdk, /function isKuroAiDisabledError/);
+  assert.match(sdk, /async function resumeKuroHumanMatchmaking/);
   assert.match(sdk, /state\.blocked = true/);
   assert.match(sdk, /invoke\("matchmaking_join"\)/);
   assert.match(sdk, /invoke\("unon_matchmaking_join", \{ ruleMode: ruleMode \}\)/);
   assert.match(sdk, /disposeKuroAiFallbackRoom\(room\)/);
+  assert.match(sdk, /return await resumeKuroHumanMatchmaking\(kind, ruleMode\)/);
 });
 
 test("D1 AI join returns the refreshed room roster for the normal lobby", async () => {
@@ -46,16 +48,18 @@ test("D1 AI join returns the refreshed room roster for the normal lobby", async 
 
 test("D1 cancel handlers can preserve a matched human reservation at the AI timeout boundary", async () => {
   const worker = await read("../worker.js");
-  const edge = await read("../supabase/functions/kurogames-online/index.ts");
+  const launcher = await read("../games/play/launcher.js");
   assert.match(worker, /if \(body\.preserveMatched === true\)/);
-  assert.match(edge, /body\.preserveMatched === true \? \{ preserveMatched: true \} : \{\}/);
+  assert.match(launcher, /kuro-sevens-matchmaking-cancel-request/);
+  assert.match(launcher, /action:"sevens_matchmaking_cancel",preserveMatched:true/);
+  assert.match(launcher, /getKuroGameAuthSession\(\)/);
 });
 
 test("Seven waits for humans then requests AI through the authenticated parent bridge", async () => {
   const sevens = await read("../game-source/published/kuro-game-mwslp23x--4ccccb72-d5db-4098-a7d4-1c28a0755e7b/shared.js");
   assert.match(sevens, /SEVENS_AI_MATCH_WAIT_MS=30000/);
-  assert.match(sevens, /sevens_matchmaking_cancel/);
-  assert.match(sevens, /kuro-ai-opponent-request/);
+  assert.match(sevens, /sevensPreserveHumanReservation\(\)/);
+  assert.match(sevens, /kuro-ai-opponent-request/);\n  assert.match(sevens, /kuro-sevens-matchmaking-cancel-request/);
   assert.match(sevens, /sevensRequest\('room_create',\{maxPlayers:4\}\)/);
   assert.match(sevens, /sevensRequest\('sevens_matchmaking_join'\)/);
   assert.match(sevens, /result\.autoAi/);
