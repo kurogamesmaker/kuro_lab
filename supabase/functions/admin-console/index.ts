@@ -125,25 +125,6 @@ async function callD1AdminActivity(req: Request, payload: Record<string, unknown
   return result;
 }
 
-async function callD1KuroAiAdminStatus(req: Request) {
-  const authorization = req.headers.get("Authorization") || "";
-  if (!authorization.startsWith("Bearer ")) throw new Error("ログイン状態を確認できません。");
-  let upstream: Response;
-  try {
-    upstream = await fetch("https://kurolab.cc.cd/api/kuro-d1/ai-admin-status", {
-      method: "GET",
-      headers: { "Authorization": authorization, "Accept": "application/json" },
-      cache: "no-store",
-      signal: AbortSignal.timeout(8000)
-    });
-  } catch (_) {
-    throw new Error("CloudflareのAI運用管理APIに接続できません。");
-  }
-  const result = await upstream.json().catch(() => ({}));
-  if (!upstream.ok) throw new Error(result?.error || "AI運用状況を取得できませんでした。");
-  return result;
-}
-
 async function callD1AdminContent(req: Request, payload: Record<string, unknown>) {
   const authorization = req.headers.get("Authorization") || "";
   if (!authorization.startsWith("Bearer ")) throw new Error("ログイン状態を確認できません。");
@@ -252,15 +233,6 @@ Deno.serve(async (req: Request) => {
 
     const body = await req.json().catch(() => ({}));
     const action = typeof body?.action === "string" ? body.action : "";
-
-    if (action === "get_kuro_ai_admin_status") {
-      try {
-        const result = await callD1KuroAiAdminStatus(req);
-        return reply(result, 200, origin);
-      } catch (error) {
-        return reply({ error: safeError(error) }, 503, origin);
-      }
-    }
 
     const d1AdminContentActions = new Set(["list_game_banners", "save_game_banner", "delete_game_banner"]);
     if (d1AdminContentActions.has(action)) {
