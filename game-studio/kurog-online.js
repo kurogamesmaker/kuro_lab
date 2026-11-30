@@ -62,7 +62,7 @@ function requestParentSession() {
 const D1_ROOM_ACTIONS = new Set([
   "room_list", "room_create", "room_join", "room_disband", "room_leave",
   "room_heartbeat", "room_send", "room_poll", "room_state_get", "room_state_update",
-  "world_join", "world_blocks_get", "world_blocks_save"
+  "world_list", "world_create", "world_delete", "world_join", "world_blocks_get", "world_blocks_save"
 ]);
 
 async function tryInvokeD1RoomAction(action, params, gameId, accessToken, fetchImpl = fetch, useCloudflareProxy = false) {
@@ -983,26 +983,60 @@ const KuroGames = {
   },
 
   world: {
+    async list(options) {
+      options = options || {};
+      const result = await invoke("world_list", { limit: Math.min(100, Math.max(1, Math.floor(Number(options.limit) || 100))) });
+      return Array.isArray(result.worlds) ? result.worlds : [];
+    },
+    async create(options) {
+      options = options || {};
+      const result = await invoke("world_create", {
+        name: String(options.name || "").trim(),
+        passwordHash: String(options.passwordHash || ""),
+        seed: Math.max(0, Math.min(9972, Math.floor(Number(options.seed) || 0)))
+      });
+      if (!result.room || !result.room.id) throw new Error("ワールドを作成できませんでした。");
+      const room = await connectRoom(result.room, result.members || []);
+      return { world: result.world, room };
+    },
+    async join(worldId, options) {
+      options = options || {};
+      const result = await invoke("world_join", {
+        worldId: String(worldId || ""),
+        passwordHash: String(options.passwordHash || "")
+      });
+      if (!result.room || !result.room.id) throw new Error("ワールドに参加できませんでした。");
+      const room = await connectRoom(result.room, result.members || []);
+      return { world: result.world, room };
+    },
+    async delete(worldId) {
+      return invoke("world_delete", { worldId: String(worldId || "") });
+    },
     async getBlocks(options) {
       options = options || {};
+      const worldId = String(options.worldId || "");
+      if (!worldId) throw new TypeError("worldIdを指定してください。");
       const limit = Math.max(500, Math.min(5000, Math.floor(Number(options.limit) || 5000)));
       const blocks = [];
       let offset = 0;
       let pages = 0;
       while (pages++ < 200) {
-        const result = await invoke("world_blocks_get", { limit: limit, offset: offset });
+        const result = await invoke("world_blocks_get", { worldId: worldId, limit: limit, offset: offset });
         if (Array.isArray(result.blocks)) blocks.push(...result.blocks);
         if (result.nextOffset === null || result.nextOffset === undefined) return blocks;
         offset = Number(result.nextOffset);
-        if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("共有ワールドの保存データを読み取れませんでした。");
+        if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("ワールドの保存データを読み取れませんでした。");
       }
-      throw new Error("共有ワールドの保存データが多いため、一度に読み込めませんでした。");
+      throw new Error("ワールドの保存データが多いため、一度に読み込めませんでした。");
     },
-    async saveBlocks(changes) {
+    async saveBlocks(changes, options) {
+      options = options || {};
+      const worldId = String(options.worldId || "");
+      if (!worldId) throw new TypeError("worldIdを指定してください。");
       if (!Array.isArray(changes) || changes.length < 1 || changes.length > 200) {
         throw new TypeError("地形変更は1回につき200件以内で指定してください。");
       }
-      return invoke("world_blocks_save", { changes: changes });
+      return invoke("world_blocks_save", { worldId: worldId, changes: changes });
     },
   },
 
