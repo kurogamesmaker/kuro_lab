@@ -1,0 +1,107 @@
+import { handleKuroD1AdminCheck } from "../kuro-security-d1.js";
+
+const AI_PLAYER_ID = "00000000-0000-4000-8000-0000000000a1";
+const ONLINE_ROOM_HEALTH_URL = "https://kuro-online-room.kurogamesmaker.workers.dev/health";
+const GAME_LIST = [
+  { gameId: "faa155cb-2143-4361-9a96-dc759d334e46", name: "UNON", runtime: "Durable Objects", gate: "unon" },
+  { gameId: "4ccccb72-d5db-4098-a7d4-1c28a0755e7b", name: "七ならべ", runtime: "Cloudflare D1", gate: "d1" },
+  { gameId: "2eb37847-1b7e-43e4-ad98-901d5b830ac4", name: "大富豪", runtime: "Cloudflare D1", gate: "d1" }
+];
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }
+  });
+}
+
+export async function handleKuroAiAdminStatus(request, env, deps = {}) {
+  if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+
+  const checkAdmin = deps.checkAdmin || handleKuroD1AdminCheck;
+  let checkResponse;
+  try {
+    const headers = new Headers(request.headers);
+    headers.delete("Origin");
+    checkResponse = await checkAdmin(new Request(request.url, { method: "GET", headers }), env);
+  } catch (error) {
+    return json({ error: "管理者権限を確認できませんでした。", detail: String(error?.message || error).slice(0, 160) }, 503);
+  }
+  const auth = await checkResponse.json().catch(() => ({}));
+  if (!checkResponse.ok || auth?.isAdmin !== true) {
+    return json({ error: auth?.error || "管理者権限が必要です。" }, checkResponse.status || 403);
+  }
+
+  const onlineDb = env?.KURO_GAME_ONLINE_DB;
+  if (!onlineDb) return json({ error: "オンライン対戦D1に接続できません。" }, 503);
+
+  let activeRows;
+  try {
+    const result = await onlineDb.prepare(
+      "SELECT r.game_id AS game_id, r.status AS status, COUNT(DISTINCT r.id) AS room_count " +
+      "FROM game_online_rooms r INNER JOIN game_online_room_members m ON m.room_id=r.id " +
+      "WHERE m.user_id=? AND r.status IN ('waiting','playing') GROUP BY r.game_id,r.status"
+    ).bind(AI_PLAYER_ID).all();
+    activeRows = Array.isArray(result?.results) ? result.results : [];
+  } catch (error) {
+    return json({ error: "AI参加ルームを集計できませんでした。", detail: String(error?.message || error).slice(0, 160) }, 503);
+  }
+
+  const fetchImpl = deps.fetch || fetch;
+  let unonHealth = { reachable: false, enabled: null };
+  try {
+    const response = await fetchImpl(ONLINE_ROOM_HEALTH_URL, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(5000)
+    });
+    if (response.ok) {
+      const health = await response.json().catch(() => ({}));
+      unonHealth = { reachable: true, enabled: health?.aiEnabled === true };
+    }
+  } catch (_) {
+    // A missing health response is presented as unknown, never as disabled.
+  }
+
+  const countFor = (gameId, status) => {
+    const row = activeRows.find(item => item.game_id === gameId && item.status === status);
+    return Math.max(0, Number(row?.room_count || 0));
+  };
+  const d1Enabled = env.KURO_AI_ENABLED === "true";
+  const games = GAME_LIST.map(game => {
+    const enabled = game.gate === "unon" ? unonHealth.enabled === true : d1Enabled;
+    const waiting = countFor(game.gameId, "waiting");
+    const playing = countFor(game.gameId, "playing");
+    return {
+      gameId: game.gameId,
+      name: game.name,
+      runtime: game.runtime,
+      enabled,
+      activeRooms: { waiting, playing, total: waiting + playing }
+    };
+  });
+  const activeRooms = activeRows.map(row => {
+    const game = GAME_LIST.find(item => item.gameId === row.game_id);
+    return {
+      gameId: String(row.game_id || ""),
+      gameName: game?.name || "その他",
+      status: String(row.status || ""),
+      statusLabel: row.status === "waiting" ? "待機中" : row.status === "playing" ? "対戦中" : String(row.status || ""),
+      roomCount: Math.max(0, Number(row.room_count || 0))
+    };
+  });
+
+  return json({
+    ok: true,
+    checkedAt: new Date().toISOString(),
+    gates: {
+      d1: { reachable: true, enabled: d1Enabled },
+      unon: unonHealth
+    },
+    games,
+    activeRooms,
+    aiven: { persistenceConnected: false, note: "Aiven PostgreSQLのセッション・戦績保存は未接続です。" },
+    results: { persisted: false, completedMatches: null },
+    controls: { canChangeWorkerEnvironment: false, note: "Workerのマスターゲートは管理画面では変更せず、Cloudflare環境設定とデプロイで管理します。" }
+  });
+}
