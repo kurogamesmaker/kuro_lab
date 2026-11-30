@@ -99,6 +99,8 @@ export async function handleKuroAiAdminStatus(request, env, deps = {}) {
       name: game.name,
       runtime: game.runtime,
       enabled,
+      // UNON rooms live in Durable Objects, not in the D1 room-members table.
+      roomStatsAvailable: game.gate === "d1" && roomStatsAvailable,
       activeRooms: { waiting, playing, total: waiting + playing }
     };
   });
