@@ -113,7 +113,7 @@ export function beatsCombination(current, previous, revolution, spade3) {
     ? Number(current.comboRank) < Number(previous.comboRank)
     : Number(current.comboRank) > Number(previous.comboRank);
 }
-function nextPlayer(order, currentId, hands, excluded = new Set()) {
+export function nextDaifugoPlayer(order, currentId, hands, excluded = new Set()) {
   const index = order.indexOf(String(currentId));
   if (index < 0) throw new DaifugoD1Error("DAIFUGO_INVALID_PLAYER_STATE", 500);
   for (let step = 1; step <= order.length; step++) {
@@ -127,7 +127,7 @@ function nextPlayer(order, currentId, hands, excluded = new Set()) {
   return String(currentId);
 }
 
-function validatePlayers(order, roomMembers) {
+export function validateDaifugoPlayers(order, roomMembers) {
   if (order.length < 2 || order.length > 4 || new Set(order).size !== order.length) {
     throw new DaifugoD1Error("DAIFUGO_REQUIRES_TWO_TO_FOUR_PLAYERS");
   }
@@ -225,7 +225,7 @@ async function startGame(db, roomId, userId, body) {
   }
 
   const order = members.map(row => String(row.user_id));
-  validatePlayers(order, members);
+  validateDaifugoPlayers(order, members);
   const ruleSource = parseObject(lobby.rules, parseObject(body.rules, {}));
   const rules = {
     revolution: ruleSource.revolution === true,
@@ -328,7 +328,7 @@ async function submitAction(db, roomId, userId, body) {
   if (publicState.phase !== "playing") throw new DaifugoD1Error("DAIFUGO_GAME_FINISHED");
   if (String(publicState.currentUserId) !== String(userId)) throw new DaifugoD1Error("DAIFUGO_NOT_YOUR_TURN");
   const order = Array.isArray(state.playerOrder) ? state.playerOrder.map(String) : [];
-  validatePlayers(order, members);
+  validateDaifugoPlayers(order, members);
   const hands = state.hands || {};
   const hand = Array.isArray(hands[String(userId)]) ? hands[String(userId)] : [];
   let cards = [];
@@ -387,7 +387,7 @@ async function submitAction(db, roomId, userId, body) {
       publicState.currentUserId = String(userId);
       publicState.message = message + " 8切り！場が流れました。";
     } else {
-      publicState.currentUserId = nextPlayer(order, userId, hands);
+      publicState.currentUserId = nextDaifugoPlayer(order, userId, hands);
       publicState.message = message;
     }
   } else {
@@ -404,11 +404,11 @@ async function submitAction(db, roomId, userId, body) {
       publicState.passedUserIds = [];
       publicState.currentUserId = (hands[leader] || []).length > 0
         ? leader
-        : nextPlayer(order, userId, hands);
+        : nextDaifugoPlayer(order, userId, hands);
       message = "全員がパス。場が流れました！";
     } else {
       publicState.passedUserIds = passed;
-      publicState.currentUserId = nextPlayer(order, userId, hands, passedSet);
+      publicState.currentUserId = nextDaifugoPlayer(order, userId, hands, passedSet);
       message = "パスしました。";
     }
     publicState.message = message;
