@@ -1328,10 +1328,20 @@ async function runKuroD1AiTurns(database, gameId, roomId) {
     "SELECT game_data,status FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
   ).bind(roomId, gameId).first();
   const metadata = parseKuroD1OnlineJson(room?.game_data, {});
-  const config = metadata && typeof metadata === "object" ? metadata.kuroAi : null;
-  if (!config || config.enabled !== true || config.playerId !== KURO_AI_PLAYER_ID || room?.status === "closed") {
-    return { status: "disabled", actions: [] };
-  }
+  if (room?.status === "closed") return { status: "disabled", actions: [] };
+
+  // The reserved system-AI membership is the authoritative registration.
+  // Older lobby updates may have overwritten the descriptive kuroAi metadata.
+  const aiMember = await database.prepare(
+    "SELECT 1 AS member FROM game_online_room_members WHERE room_id=? AND user_id=? LIMIT 1"
+  ).bind(roomId, KURO_AI_PLAYER_ID).first();
+  if (!aiMember) return { status: "disabled", actions: [] };
+
+  const storedConfig = metadata && typeof metadata === "object" ? metadata.kuroAi : null;
+  const config = storedConfig && storedConfig.enabled === true &&
+    storedConfig.aiId === "kuro-ai-main" && storedConfig.playerId === KURO_AI_PLAYER_ID
+    ? storedConfig
+    : { enabled: true, aiId: "kuro-ai-main", playerId: KURO_AI_PLAYER_ID, difficulty: "normal" };
 
   const isSevens = gameId === "4ccccb72-d5db-4098-a7d4-1c28a0755e7b";
   const isDaifugo = gameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4";
