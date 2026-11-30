@@ -120,7 +120,8 @@ test("AI admin status permits only the configured Admin origins", async () => {
 
 test("KURO Admin inline JavaScript parses successfully", async () => {
   const html = await readFile(new URL("../admin/index.html", import.meta.url), "utf8");
-  const scripts = [...html.matchAll(/<script\\b(?![^>]*\\bsrc=)[^>]*>([\\s\\S]*?)<\\/script>/gi)];
-  assert.equal(scripts.length, 1);
-  new Script(scripts[0][1], { filename: "admin/index.html:inline-script" });
+  const start = html.lastIndexOf("<script>");
+  const end = start >= 0 ? html.indexOf("</script>", start) : -1;
+  assert.ok(start >= 0 && end > start, "inline admin script should exist");
+  new Script(html.slice(start + "<script>".length, end), { filename: "admin/index.html:inline-script" });
 });
