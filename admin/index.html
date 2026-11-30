@@ -2980,7 +2980,7 @@ async function saveOpsAiSettings(){
   const limit=$('[data-ai-game-limit="'+game.gameId+'"]');
   return {...game,enabled:enabled?.checked===true,difficulty:difficulty?.value||"normal",
    maxConcurrentRooms:Math.max(1,Math.min(200,Math.floor(Number(limit?.value)||1))),
-   maxAiPerRoom:Math.max(1,Math.min(game.gameId==="4ccccb72-d5db-4098-a7d4-1c28a0755e7b"?3:1,Math.floor(Number($('[data-ai-game-max-per-room="'+game.gameId+'"]')?.value)||(game.gameId==="4ccccb72-d5db-4098-a7d4-1c28a0755e7b"?3:1)))};
+   maxAiPerRoom:Math.max(1,Math.min(game.gameId==="4ccccb72-d5db-4098-a7d4-1c28a0755e7b"?3:1,Math.floor(Number($('[data-ai-game-max-per-room="'+game.gameId+'"]')?.value)||(game.gameId==="4ccccb72-d5db-4098-a7d4-1c28a0755e7b"?3:1))))};
  });
  const settings={
   enabled:$("#opsAiGlobalEnabled").checked===true,
