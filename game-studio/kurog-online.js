@@ -349,23 +349,34 @@ async function connectRoomDurable(roomData, members, session, endpoint) {
   const base = String(endpoint).replace(/\/$/, "");
   let ticketOk = false, ticketStatus = 0, ticketData = {};
   let ticketViaParent = false, parentEndpoint = "";
-  try {
-    const ticketResponse = await fetch(base + "/ticket", {
-      method: "POST",
-      headers: { "content-type": "application/json", "authorization": "Bearer " + session.accessToken },
-      body: JSON.stringify({ roomId: roomData.id, gameId: gameId }),
-    });
-    ticketStatus = ticketResponse.status;
-    try { ticketData = await ticketResponse.json(); } catch (_) {}
-    ticketOk = ticketResponse.ok;
-  } catch (directError) {
-    console.warn("KURO Durable ticket direct fetch failed; retrying through parent:", directError);
+  if (window.location.origin === "null" && window.parent !== window) {
+    // Sandboxed game frames have an opaque origin. Use the authenticated parent
+    // relay first instead of triggering a predictable /ticket CORS preflight failure.
     const bridged = await requestParentDurableTicket(roomData);
     ticketOk = bridged.ok;
     ticketStatus = bridged.status;
     ticketData = bridged.data;
     ticketViaParent = true;
     parentEndpoint = bridged.endpoint;
+  } else {
+    try {
+      const ticketResponse = await fetch(base + "/ticket", {
+        method: "POST",
+        headers: { "content-type": "application/json", "authorization": "Bearer " + session.accessToken },
+        body: JSON.stringify({ roomId: roomData.id, gameId: gameId }),
+      });
+      ticketStatus = ticketResponse.status;
+      try { ticketData = await ticketResponse.json(); } catch (_) {}
+      ticketOk = ticketResponse.ok;
+    } catch (directError) {
+      console.warn("KURO Durable ticket direct fetch failed; retrying through parent:", directError);
+      const bridged = await requestParentDurableTicket(roomData);
+      ticketOk = bridged.ok;
+      ticketStatus = bridged.status;
+      ticketData = bridged.data;
+      ticketViaParent = true;
+      parentEndpoint = bridged.endpoint;
+    }
   }
   if (!ticketOk || !ticketData.ticket) {
     const reasons = {
@@ -1014,6 +1025,13 @@ async function tryKuroAiAutomaticMatch(kind, ruleMode) {
     if (!room || typeof room.addAiOpponent !== "function") {
       throw new Error("AI対戦ルームを初期化できませんでした。");
     }
+    if (kind === "unon") {
+      // UNON's game client must first register its P-256 public key and seed the
+      // Durable Object lobby. The AI join is completed by the game after setRoom().
+      resetKuroAiMatchSearch(kind);
+      return { status: "matched", room: room, autoAi: true, autoAiPending: true, opponentType: "ai" };
+    }
+
     try {
       await room.addAiOpponent({ difficulty: KURO_AI_AUTO_MATCH_DIFFICULTY });
     } catch (error) {
