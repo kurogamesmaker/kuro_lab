@@ -2953,7 +2953,7 @@ function renderOpsAiSettings(){
    '<td><label class="ops-check"><input type="checkbox" data-ai-game-enabled="'+esc(game.gameId)+'" '+(game.enabled===true?'checked':'')+'> ON</label></td>'+
    '<td><select data-ai-game-difficulty="'+esc(game.gameId)+'">'+difficultyOptions+'</select></td>'+
    '<td><input type="number" min="1" max="200" step="1" value="'+maxMatches+'" data-ai-game-limit="'+esc(game.gameId)+'" style="width:100px"></td>'+
-   '<td><input type="number" min="0" max="'+maxPerRoom+'" step="1" value="'+currentMax+'" data-ai-game-max-per-room="'+esc(game.gameId)+'" style="width:72px" '+(game.gameId==="faa155cb-2143-4361-9a96-dc759d334e46"?"disabled":"")+'></td></tr>';
+   '<td><input type="number" min="'+(multiAiGames.includes(game.gameId)?0:1)+'" max="'+maxPerRoom+'" step="1" value="'+currentMax+'" data-ai-game-max-per-room="'+esc(game.gameId)+'" style="width:72px" '+(game.gameId==="faa155cb-2143-4361-9a96-dc759d334e46"?"disabled":"")+'></td></tr>';
  }).join("");
 }
 async function loadOpsAiSettings(accessToken){
@@ -3534,6 +3534,7 @@ $("#opsAiSettingsSave").addEventListener("click",()=>saveOpsAiSettings().catch(e
 $("#opsAiReleaseStart").addEventListener("click",()=>createOpsAiRelease().catch(error=>alert("AI放出に失敗しました："+error.message)));
 $("#opsAiReleaseRefresh").addEventListener("click",()=>loadOpsAiReleaseJobs().catch(()=>{}));
 $("#opsAiMatchesRefresh").addEventListener("click",()=>loadOpsAiReleaseMatches().catch(()=>{}));
+setInterval(()=>{if(document.visibilityState==="visible"&&$("#opsAiMatches"))loadOpsAiReleaseMatches().catch(()=>{});},15000);
 $("#opsAiReleaseJobs").addEventListener("click",e=>{const b=e.target.closest("[data-ai-release-action]");if(!b)return;opsAiReleaseAction(b.dataset.aiReleaseAction,b.dataset.aiReleaseJob,b).catch(error=>alert("AI放出ジョブを更新できません："+error.message));});
 $("#opsAnalyticsRefresh").addEventListener("click",loadOpsAnalytics);
 $("#opsOverviewRefresh").addEventListener("click",loadOpsOverview);
