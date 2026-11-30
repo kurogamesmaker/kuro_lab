@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { Script } from "node:vm";
 import { handleKuroAiAdminStatus, handleKuroAiAdminSettings } from "../kuro-ai/admin.mjs";
+import { handleKuroAiAdminRelease } from "../kuro-ai/release.mjs";
 
 function response(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -151,4 +152,85 @@ test("AI settings endpoint only permits GET and PUT after admin validation", asy
   );
   assert.equal(denied.status, 403);
   assert.equal(checked, true);
+});
+
+test("AI release rejects non-admin requests before reading or writing the queue", async () => {
+  let queried = false;
+  const result = await handleKuroAiAdminRelease(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/ai-admin-release", {
+      method: "POST",
+      headers: { Authorization: "Bearer test", "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "create", gameId: "2eb37847-1b7e-43e4-ad98-901d5b830ac4", count: 10 })
+    }),
+    { KURO_GAME_ONLINE_DB: { prepare() { queried = true; throw new Error("must not query"); } } },
+    { checkAdmin: async () => response({ isAdmin: false }, 403) }
+  );
+  assert.equal(result.status, 403);
+  assert.equal(queried, false);
+});
+
+test("AI release validates game IDs and caps total release size", async () => {
+  const database = { prepare: () => ({ first: async () => null, all: async () => ({ results: [] }) }) };
+  const checkAdmin = async () => response({ isAdmin: true, userId: "admin-test" });
+  const unsupported = await handleKuroAiAdminRelease(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/ai-admin-release", {
+      method: "POST", headers: { Authorization: "Bearer test", "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "create", gameId: "faa155cb-2143-4361-9a96-dc759d334e46", count: 10 })
+    }),
+    { KURO_GAME_ONLINE_DB: database, KURO_AI_ENABLED: "true" },
+    { checkAdmin }
+  );
+  assert.equal(unsupported.status, 400);
+  const excessive = await handleKuroAiAdminRelease(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/ai-admin-release", {
+      method: "POST", headers: { Authorization: "Bearer test", "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "create", gameId: "2eb37847-1b7e-43e4-ad98-901d5b830ac4", count: 1001 })
+    }),
+    { KURO_GAME_ONLINE_DB: database, KURO_AI_ENABLED: "true" },
+    { checkAdmin }
+  );
+  assert.equal(excessive.status, 400);
+});
+
+test("AI release inserts bots into the existing D1 matchmaking queue and supports three Daifugo AI seats", async () => {
+  const statements = [];
+  const makeStatement = query => ({
+    query,
+    values: [],
+    bind(...values) { this.values = values; return this; },
+    first: async () => null,
+    all: async () => ({ results: [] }),
+    run: async () => ({ meta: { changes: 1 } })
+  });
+  const database = {
+    prepare(query) { const statement = makeStatement(query); statements.push(statement); return statement; },
+    async batch(batch) { statements.push(...batch); return batch.map(() => ({ meta: { changes: 1 } })); }
+  };
+  const result = await handleKuroAiAdminRelease(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/ai-admin-release", {
+      method: "POST", headers: { Authorization: "Bearer test", "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "create", gameId: "2eb37847-1b7e-43e4-ad98-901d5b830ac4", count: 3, difficulty: "hard", testMode: true })
+    }),
+    { KURO_GAME_ONLINE_DB: database, KURO_AI_ENABLED: "true" },
+    { checkAdmin: async () => response({ isAdmin: true, userId: "admin-test" }) }
+  );
+  const data = await result.json();
+  assert.equal(result.status, 200);
+  assert.equal(data.count, 3);
+  assert.equal(data.maxAiPerRoom, 3);
+  const queueWrites = statements.filter(item => String(item.query).includes("INSERT INTO kuro_d1_matchmaking_queue"));
+  const botWrites = statements.filter(item => String(item.query).includes("INSERT INTO kuro_ai_release_bots"));
+  assert.equal(queueWrites.length, 3);
+  assert.equal(botWrites.length, 3);
+  assert.ok(queueWrites.every(item => item.values.includes("official")));
+  assert.ok(queueWrites.every(item => item.values.length === 4));
+});
+
+test("KURO Admin displays four-player Daifugo AI capacity and AI release controls", async () => {
+  const html = await readFile(new URL("../admin/index.html", import.meta.url), "utf8");
+  assert.ok(html.includes("大富豪（最大3体/試合）"));
+  assert.ok(html.includes('id="opsAiReleasePanel"'));
+  assert.ok(html.includes('id="opsAiReleaseCount"'));
+  assert.ok(html.includes('data-ai-game-max-per-room='));
+  assert.ok(html.includes("/api/kuro-d1/ai-admin-release"));
 });
