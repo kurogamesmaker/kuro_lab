@@ -1911,14 +1911,14 @@ async function handleKuroD1OnlineRoom(request, env) {
     if (action === "world_list") {
       const activeBefore = new Date(Date.now() - 90000).toISOString();
       const rows = await onlineDb.prepare(
-        "SELECT w.id,w.name,w.owner_user_id AS ownerId,w.seed,w.created_at AS createdAt,w.updated_at AS updatedAt," +
+        "SELECT w.id,w.name,(w.owner_user_id=?) AS isOwner,w.seed,w.created_at AS createdAt,w.updated_at AS updatedAt," +
         "CASE WHEN w.password_hash<>'' THEN 1 ELSE 0 END AS hasPassword," +
         "(SELECT COUNT(*) FROM game_online_room_members m WHERE m.room_id=w.id AND m.last_seen_at>=?) AS playerCount " +
         "FROM game_worlds w WHERE w.game_id=? ORDER BY w.updated_at DESC,w.created_at DESC LIMIT 100"
-      ).bind(activeBefore, gameId).all();
+      ).bind(userId, activeBefore, gameId).all();
       return json({
         worlds: (Array.isArray(rows?.results) ? rows.results : []).map(row => ({
-          id: String(row.id), name: String(row.name), ownerId: String(row.ownerId),
+          id: String(row.id), name: String(row.name), isOwner: Number(row.isOwner) === 1,
           seed: Number(row.seed) || 0, createdAt: row.createdAt, updatedAt: row.updatedAt,
           hasPassword: Number(row.hasPassword) === 1, playerCount: Number(row.playerCount) || 0
         })),
@@ -1984,7 +1984,7 @@ async function handleKuroD1OnlineRoom(request, env) {
       ).bind(worldId, gameId).first();
       if (!room) return json({ error: "world_create_failed" }, 503);
       return json({
-        world: { id: worldId, name, ownerId: userId, seed, hasPassword: !!passwordHash, createdAt: now, updatedAt: now, playerCount: 1 },
+        world: { id: worldId, name, isOwner: true, seed, hasPassword: !!passwordHash, createdAt: now, updatedAt: now, playerCount: 1 },
         room: { ...room, game_data: parseKuroD1OnlineJson(room.game_data, {}) },
         members: await getKuroD1OnlineRoomMembers(onlineDb, worldId, true),
         source: "cloudflare-d1"
@@ -2058,7 +2058,7 @@ async function handleKuroD1OnlineRoom(request, env) {
         ).bind(worldId).first();
         return json({
           world: {
-            id: String(world.id), name: String(world.name), ownerId: String(world.owner_user_id),
+            id: String(world.id), name: String(world.name), isOwner: String(world.owner_user_id) === userId,
             seed: Number(world.seed) || 0, hasPassword: !!world.password_hash,
             createdAt: world.created_at, updatedAt: world.updated_at,
             playerCount: Number(playerCount?.count) || 0
