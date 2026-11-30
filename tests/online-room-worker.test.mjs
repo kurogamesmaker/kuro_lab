@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 import { Room, UNON_RULES } from "../online-room-worker.js";
+import { KURO_AI_PLAYER_ID } from "../kuro-ai/d1-runner.mjs";
 
 const ROOM_IDLE_TTL_MS = 15 * 60 * 1000;
 
@@ -1129,4 +1130,97 @@ test("room host role refresh cannot promote a member who is not the database hos
   assert.equal(messages[0].result.ok, true);
   assert.equal(messages[0].result.isHost, false);
   assert.equal(messages[0].result.hostUserId, "real-host");
+});
+
+
+test("only the authenticated room host can add the server-owned UNON AI participant", async () => {
+  const fixture = createRoom();
+  fixture.room.loaded = true;
+  fixture.room.gameId = "faa155cb-2143-4361-9a96-dc759d334e46";
+  fixture.room.roomId = "test-room";
+  const sent = [];
+  const socket = { send(payload) { sent.push(JSON.parse(payload)); } };
+  const host = { id: "host-user", isHost: true };
+  const peer = { id: "peer-user", isHost: false };
+  fixture.room.sockets.set(socket, peer);
+  fixture.room.data.state = {
+    phase: "lobby",
+    players: [{ id: "peer-user", name: "Peer", ready: false, start: false, pub: { kty: "EC", crv: "P-256", x: "x", y: "y" } }],
+  };
+
+  await fixture.room.onMessage(socket, peer, JSON.stringify({
+    type: "unon-ai-join", requestId: "ai-denied", difficulty: "hard",
+  }));
+  assert.equal(sent.at(-1).type, "unon-result");
+  assert.equal(sent.at(-1).result.code, "FORBIDDEN");
+  assert.equal(fixture.room.data.state.players.some(player => player.id === KURO_AI_PLAYER_ID), false);
+
+  fixture.room.sockets.set(socket, host);
+  fixture.room.data.state = {
+    phase: "lobby",
+    players: [{ id: "host-user", name: "Host", ready: false, start: false, pub: { kty: "EC", crv: "P-256", x: "x", y: "y" } }],
+  };
+  await fixture.room.onMessage(socket, host, JSON.stringify({
+    type: "unon-ai-join", requestId: "ai-added", difficulty: "hard",
+  }));
+
+  const ai = fixture.room.data.state.players.find(player => player.id === KURO_AI_PLAYER_ID);
+  assert.ok(ai);
+  assert.equal(ai.name, "KURO AI");
+  assert.equal(ai.ready, true);
+  assert.equal(ai.start, true);
+  assert.equal(ai.pub.kty, "EC");
+  assert.equal(fixture.room.data.state.aiOpponent.difficulty, "hard");
+  assert.equal(sent.at(-1).result.ok, true);
+});
+
+test("UNON AI plays inside the Durable Object using its authoritative private hand", async () => {
+  const fixture = createRoom();
+  fixture.room.loaded = true;
+  fixture.room.gameId = "faa155cb-2143-4361-9a96-dc759d334e46";
+  fixture.room.roomId = "test-room";
+  const humanKeys = await crypto.subtle.generateKey(
+    { name: "ECDH", namedCurve: "P-256" }, true, ["deriveKey"]
+  );
+  const humanPublicKey = await crypto.subtle.exportKey("jwk", humanKeys.publicKey);
+  const messages = [];
+  const socket = { send(payload) { messages.push(JSON.parse(payload)); } };
+  fixture.room.sockets.set(socket, { id: "human-player", isHost: true, gameId: "faa155cb-2143-4361-9a96-dc759d334e46", roomId: "test-room" });
+
+  const aiPublicKey = await fixture.room.ensureUnonCrypto();
+  const game = UNON_RULES.createGame({
+    players: [
+      { userId: KURO_AI_PLAYER_ID, name: "KURO AI" },
+      { userId: "human-player", name: "Human" },
+    ],
+    rng: () => 0.42,
+    ruleMode: "official",
+  });
+  game.matchId = "00000000-0000-4000-8000-000000000099";
+  game.turn = 0;
+  fixture.room.data = {
+    ...fixture.room.data,
+    state: {
+      phase: "playing",
+      matchId: game.matchId,
+      players: [
+        { id: KURO_AI_PLAYER_ID, name: "KURO AI", ready: true, start: true, pub: aiPublicKey },
+        { id: "human-player", name: "Human", ready: true, start: true, pub: humanPublicKey },
+      ],
+      aiOpponent: { aiId: "kuro-ai-main", difficulty: "normal" },
+    },
+    unonGame: game,
+    unonActionIds: [],
+  };
+  const beforeVersion = game.version;
+
+  await fixture.room.runUnonAiTurns();
+
+  assert.ok(fixture.room.data.unonGame.version > beforeVersion);
+  assert.equal(fixture.room.data.unonGame.players[fixture.room.data.unonGame.turn].userId, "human-player");
+  assert.ok(messages.some(message =>
+    message.type === "message" && message.message?.type === "unon-patch"
+  ));
+  const saved = await fixture.values.get("room-state");
+  assert.equal(saved.unonGame.version, fixture.room.data.unonGame.version);
 });
