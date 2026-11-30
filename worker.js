@@ -1787,6 +1787,7 @@ async function handleKuroD1OnlineRoom(request, env) {
         if (profiles.length !== 2) return json({ error: "matchmaking_profile_missing" }, 409);
         const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
         const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+        const hostPlayerId = playerIds.find(id => !isKuroAiReleasePlayerId(id)) || playerIds[0];
         let roomCode = "";
         let created = false;
         for (let attempt = 0; attempt < 8 && !created; attempt++) {
@@ -1798,7 +1799,7 @@ async function handleKuroD1OnlineRoom(request, env) {
               queue.prepare(
                 "INSERT INTO game_online_rooms(id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data) " +
                 "VALUES(?,?,?,?,?,2,'waiting',?,?,?)"
-              ).bind(queueRoomId, gameId, roomCode, playerIds[0], 2, queueNow, expiresAt,
+              ).bind(queueRoomId, gameId, roomCode, hostPlayerId, 2, queueNow, expiresAt,
                 JSON.stringify({ kind: "daifugo-random-match" })),
               ...playerIds.map(playerId => queue.prepare(
                 "INSERT INTO game_online_room_members(room_id,user_id,joined_at,last_seen_at) VALUES(?,?,?,?)"
