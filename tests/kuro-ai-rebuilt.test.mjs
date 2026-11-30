@@ -390,6 +390,7 @@ test("server-only D1 runner acts only when the AI itself owns the turn", async (
     roomId: "room-1",
     playerId: KURO_AI_PLAYER_ID,
     difficulty: "expert",
+    maxActions: 1,
     loadState: async () => snapshot,
     submitAction: async args => {
       submitted = args;
@@ -445,6 +446,7 @@ test("server-only D1 runner chooses a legal Daifugo action and stops after one t
     roomId: "room-2",
     playerId: KURO_AI_PLAYER_ID,
     difficulty: "hard",
+    maxActions: 1,
     loadState: async () => snapshot,
     submitAction: async ({ action }) => {
       submitCount++;
