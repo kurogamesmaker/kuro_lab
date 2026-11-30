@@ -38,7 +38,7 @@ async function requireAdmin(request, env, checkAdmin) {
 
 async function readJobs(database) {
   const rows = await database.prepare(
-    "SELECT j.id,j.game_id,j.requested_count,j.difficulty,j.test_mode,j.status,j.created_at,j.updated_at,j.stopped_at," +
+    "SELECT j.id,j.game_id,j.requested_count,j.difficulty,j.test_mode,j.allow_ai_only,j.status,j.created_at,j.updated_at,j.stopped_at," +
     "SUM(CASE WHEN b.status='waiting' THEN 1 ELSE 0 END) AS waiting_count," +
     "SUM(CASE WHEN b.status='matched' THEN 1 ELSE 0 END) AS matched_count," +
     "SUM(CASE WHEN b.status='playing' THEN 1 ELSE 0 END) AS playing_count," +
@@ -54,6 +54,7 @@ async function readJobs(database) {
     requestedCount: Number(row.requested_count || 0),
     difficulty: String(row.difficulty || "normal"),
     testMode: Number(row.test_mode) === 1,
+    allowAiOnly: Number(row.allow_ai_only) === 1,
     status: String(row.status || "unknown"),
     createdAt: row.created_at || null,
     updatedAt: row.updated_at || null,
@@ -67,6 +68,69 @@ async function readJobs(database) {
       failed: Number(row.failed_count || 0)
     }
   }));
+}
+
+async function readMatches(database) {
+  const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const roomRows = await database.prepare(
+    "SELECT DISTINCT r.id,r.game_id,r.status,r.player_count,r.max_players,r.created_at,r.game_data,r.game_data_updated_at " +
+    "FROM game_online_rooms r JOIN kuro_ai_release_bots b ON b.game_id=r.game_id AND b.room_id=r.id " +
+    "WHERE b.status IN ('matched','playing','completed','failed') AND r.created_at>=? " +
+    "ORDER BY r.created_at DESC LIMIT 60"
+  ).bind(cutoff).all();
+  const rooms = Array.isArray(roomRows?.results) ? roomRows.results : [];
+  const matches = [];
+  for (const room of rooms) {
+    const membersResult = await database.prepare(
+      "SELECT m.user_id,p.username,p.display_name FROM game_online_room_members m " +
+      "LEFT JOIN profiles p ON p.id=m.user_id WHERE m.room_id=? ORDER BY m.joined_at,m.user_id"
+    ).bind(String(room.id)).all();
+    const members = (Array.isArray(membersResult?.results) ? membersResult.results : []).map(member => ({
+      id: String(member.user_id),
+      name: String(member.display_name || member.username || "プレイヤー").slice(0, 48),
+      isAi: String(member.user_id).startsWith("00000000-0000-4000-8000-"),
+    }));
+    const isSevens = String(room.game_id) === SEVENS_GAME_ID;
+    const sessionTable = isSevens ? "game_sevens_private_sessions" : "game_daifugo_private_sessions";
+    const sessionResult = await database.prepare(
+      "SELECT session_state,version,updated_at FROM " + sessionTable + " WHERE room_id=? AND game_id=? LIMIT 1"
+    ).bind(String(room.id), String(room.game_id)).first();
+    let state = null;
+    if (sessionResult?.session_state) {
+      try {
+        const parsed = typeof sessionResult.session_state === "string"
+          ? JSON.parse(sessionResult.session_state) : sessionResult.session_state;
+        // Only the public game state is returned. Private hands and other secrets remain server-side.
+        state = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+          ? (parsed.public && typeof parsed.public === "object" ? parsed.public : null)
+          : null;
+      } catch (_) { state = null; }
+    }
+    const gameData = (() => {
+      try {
+        const parsed = typeof room.game_data === "string" ? JSON.parse(room.game_data) : room.game_data;
+        return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+      } catch (_) { return {}; }
+    })();
+    const start = Date.parse(room.created_at || "");
+    matches.push({
+      roomId: String(room.id),
+      gameId: String(room.game_id),
+      gameName: room.game_id === SEVENS_GAME_ID ? "七ならべ" : room.game_id === DAIFUGO_GAME_ID ? "大富豪" : "その他",
+      roomStatus: String(room.status || "unknown"),
+      phase: String(state?.phase || gameData.phase || room.status || "waiting"),
+      playerCount: Math.max(0, Number(room.player_count || members.length)),
+      maxPlayers: Math.max(0, Number(room.max_players || 4)),
+      aiCount: members.filter(member => member.isAi).length,
+      createdAt: room.created_at || null,
+      updatedAt: sessionResult?.updated_at || room.game_data_updated_at || null,
+      elapsedSeconds: Number.isFinite(start) ? Math.max(0, Math.floor((Date.now() - start) / 1000)) : null,
+      members,
+      version: Number(sessionResult?.version || 0),
+      publicState: state,
+    });
+  }
+  return matches;
 }
 
 export async function handleKuroAiAdminRelease(request, env, deps = {}) {
@@ -90,6 +154,9 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
 
   if (request.method === "GET") {
     try {
+      if (new URL(request.url).searchParams.get("view") === "matches") {
+        return respond({ ok: true, matches: await readMatches(database), checkedAt: new Date().toISOString() });
+      }
       return respond({ ok: true, jobs: await readJobs(database), checkedAt: new Date().toISOString() });
     } catch (error) {
       return respond({ error: "AI放出状況を読み込めません。", detail: String(error?.message || error).slice(0, 160) }, 503);
@@ -151,20 +218,21 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
   }
   const difficulty = DIFFICULTIES.has(body.difficulty) ? body.difficulty : "normal";
   const testMode = body.testMode !== false;
+  const allowAiOnly = body.allowAiOnly === true;
   let settings;
   try { settings = await readKuroAiRuntimeSettings(database, env); }
   catch (error) { return respond({ error: "AI運用設定を読み込めません。", detail: String(error?.message || error).slice(0, 120) }, 503); }
   const gameSettings = getKuroAiGameSettings(settings, gameId);
   if (gameSettings.enabled !== true) return respond({ error: "AI全体または対象ゲームの稼働がOFFです。" }, 409);
-  const seats = [SEVENS_GAME_ID, DAIFUGO_GAME_ID].includes(gameId) ? 3 : 1;
+  const seats = [SEVENS_GAME_ID, DAIFUGO_GAME_ID].includes(gameId) ? 4 : 1;
   if (gameSettings.maxAiPerRoom < 1) return respond({ error: "このゲームの1試合AI上限が0です。" }, 409);
 
   const jobId = crypto.randomUUID();
   const statements = [
     database.prepare(
-      "INSERT INTO kuro_ai_release_jobs(id,game_id,requested_count,difficulty,test_mode,status,created_by,created_at,updated_at) " +
-      "VALUES(?,?,?,?,?,'active',?,?,?)"
-    ).bind(jobId, gameId, requestedCount, difficulty, testMode ? 1 : 0, actor, now, now)
+      "INSERT INTO kuro_ai_release_jobs(id,game_id,requested_count,difficulty,test_mode,allow_ai_only,status,created_by,created_at,updated_at) " +
+      "VALUES(?,?,?,?,?,?, 'active',?,?,?)"
+    ).bind(jobId, gameId, requestedCount, difficulty, testMode ? 1 : 0, allowAiOnly ? 1 : 0, actor, now, now)
   ];
   const bots = [];
   for (let index = 0; index < requestedCount; index++) {
@@ -203,6 +271,7 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
       count: requestedCount,
       difficulty,
       testMode,
+      allowAiOnly,
       maxAiPerRoom: Math.min(seats, gameSettings.maxAiPerRoom),
       jobs: await readJobs(database)
     });
