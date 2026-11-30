@@ -84,6 +84,7 @@ async function callD1Economy(req: Request, payload: Record<string, unknown>) {
         "Authorization": authorization,
         "Content-Type": "application/json",
         "Accept": "application/json",
+        "Origin": req.headers.get("Origin") || "https://admin.kurolab.cc.cd",
         ...(req.headers.get("User-Agent") ? { "User-Agent": req.headers.get("User-Agent")! } : {}),
         ...(req.headers.get("Sec-CH-UA-Platform") ? { "Sec-CH-UA-Platform": req.headers.get("Sec-CH-UA-Platform")! } : {}),
         ...(req.headers.get("Accept-Language") ? { "Accept-Language": req.headers.get("Accept-Language")! } : {}),
@@ -97,7 +98,14 @@ async function callD1Economy(req: Request, payload: Record<string, unknown>) {
     throw new Error("Cloudflareの経済処理に接続できません。少し時間をおいて再度お試しください。");
   }
   const result = await upstream.json().catch(() => ({}));
-  if (!upstream.ok) throw new Error(result?.error || "Cloudflareの経済処理に失敗しました。");
+  if (!upstream.ok) {
+    console.error("admin-console Cloudflare economy upstream rejected", {
+      status: upstream.status,
+      cfRay: upstream.headers.get("cf-ray") || null,
+      error: typeof result?.error === "string" ? result.error.slice(0, 160) : null
+    });
+    throw new Error(result?.error || "Cloudflareの経済処理に失敗しました。");
+  }
   return result;
 }
 
