@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import {
   buildDeck,
   createCombination,
-  beatsCombination
+  beatsCombination,
+  validateDaifugoPlayers,
+  nextDaifugoPlayer
 } from "../kuro-daifugo-game-d1.js";
 
 const suits = ["♠", "♥", "♦", "♣"];
@@ -72,4 +74,23 @@ test("Daifugo only allows a response with the same number of cards", () => {
     () => beatsCombination(oneCard, previous, false, false),
     /DAIFUGO_WRONG_CARD_COUNT/
   );
+});
+
+test("Daifugo accepts two to four distinct players and rejects out-of-range rooms", () => {
+  for (const count of [2, 3, 4]) {
+    const ids = Array.from({ length: count }, (_, index) => "player-" + index);
+    assert.doesNotThrow(() => validateDaifugoPlayers(ids, ids.map(user_id => ({ user_id }))));
+  }
+  const tooFew = ["only"];
+  const tooMany = ["a", "b", "c", "d", "e"];
+  assert.throws(() => validateDaifugoPlayers(tooFew, tooFew.map(user_id => ({ user_id }))), /DAIFUGO_REQUIRES_TWO_TO_FOUR_PLAYERS/);
+  assert.throws(() => validateDaifugoPlayers(tooMany, tooMany.map(user_id => ({ user_id }))), /DAIFUGO_REQUIRES_TWO_TO_FOUR_PLAYERS/);
+  assert.throws(() => validateDaifugoPlayers(["a", "a"], [{ user_id: "a" }]), /DAIFUGO_REQUIRES_TWO_TO_FOUR_PLAYERS/);
+});
+
+test("Daifugo four-player turns skip finished and passed players", () => {
+  const order = ["p1", "p2", "p3", "p4"];
+  const hands = { p1: [1], p2: [2], p3: [], p4: [4] };
+  assert.equal(nextDaifugoPlayer(order, "p1", hands), "p2");
+  assert.equal(nextDaifugoPlayer(order, "p1", hands, new Set(["p2"])), "p4");
 });
