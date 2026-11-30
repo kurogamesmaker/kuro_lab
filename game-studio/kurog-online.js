@@ -65,32 +65,40 @@ const D1_ROOM_ACTIONS = new Set([
   "world_join", "world_blocks_get", "world_blocks_save"
 ]);
 
-async function tryInvokeD1RoomAction(action, params, gameId, accessToken, fetchImpl = fetch) {
+async function tryInvokeD1RoomAction(action, params, gameId, accessToken, fetchImpl = fetch, useCloudflareProxy = false) {
   if (!D1_ROOM_ACTIONS.has(action)) return { handled: false };
 
   const body = JSON.stringify(Object.assign({ action: action, gameId: gameId }, params || {}));
-  let response;
+  let ok = false, responseText = "";
   try {
-    response = await fetchImpl("/api/kuro-d1/online-room", {
-      method: "POST",
-      credentials: "same-origin",
-      cache: "no-store",
-      headers: {
+    if (useCloudflareProxy) {
+      const relayed = await parentCloudflareRequest("/api/kuro-d1/online-room", "POST", {
         "Content-Type": "application/json",
         "Accept": "application/json",
         "Authorization": "Bearer " + accessToken
-      },
-      body
-    });
+      }, body);
+      ok = relayed.ok; responseText = relayed.text;
+    } else {
+      const response = await fetchImpl("/api/kuro-d1/online-room", {
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: {
+          "Content-Type": "application/json",
+          "Accept": "application/json",
+          "Authorization": "Bearer " + accessToken
+        },
+        body
+      });
+      ok = response.ok; responseText = await response.text();
+    }
   } catch (_) {
     throw new Error("Cloudflare D1のルームサービスに接続できません。");
   }
 
   let data;
-  try { data = JSON.parse(await response.text()); }
+  try { data = JSON.parse(responseText); }
   catch (_) { throw new Error("Cloudflare D1から正しい応答を受け取れませんでした。"); }
 
-  if (!response.ok || data?.error) {
+  if (!ok || data?.error) {
     throw new Error(data?.error || "Cloudflare D1のルーム操作に失敗しました。");
   }
 
@@ -107,32 +115,40 @@ const D1_GAME_SAVE_ACTIONS = new Map([
   ["save_list", "list"]
 ]);
 
-async function tryInvokeD1GameSaveAction(action, params, gameId, accessToken, fetchImpl = fetch) {
+async function tryInvokeD1GameSaveAction(action, params, gameId, accessToken, fetchImpl = fetch, useCloudflareProxy = false) {
   const saveAction = D1_GAME_SAVE_ACTIONS.get(action);
   if (!saveAction) return { handled: false };
 
   const body = JSON.stringify(Object.assign({ action: saveAction, gameId: gameId }, params || {}));
-  let response;
+  let ok = false, responseText = "";
   try {
-    response = await fetchImpl("/api/kuro-d1/game-save", {
-      method: "POST",
-      credentials: "same-origin",
-      cache: "no-store",
-      headers: {
+    if (useCloudflareProxy) {
+      const relayed = await parentCloudflareRequest("/api/kuro-d1/game-save", "POST", {
         "Content-Type": "application/json",
         "Accept": "application/json",
         "Authorization": "Bearer " + accessToken
-      },
-      body
-    });
+      }, body);
+      ok = relayed.ok; responseText = relayed.text;
+    } else {
+      const response = await fetchImpl("/api/kuro-d1/game-save", {
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: {
+          "Content-Type": "application/json",
+          "Accept": "application/json",
+          "Authorization": "Bearer " + accessToken
+        },
+        body
+      });
+      ok = response.ok; responseText = await response.text();
+    }
   } catch (_) {
     throw new Error("Cloudflare D1のクラウドセーブに接続できません。");
   }
 
   let data;
-  try { data = JSON.parse(await response.text()); }
+  try { data = JSON.parse(responseText); }
   catch (_) { throw new Error("Cloudflare D1から正しいセーブ応答を受け取れませんでした。"); }
-  if (!response.ok || data?.error) {
+  if (!ok || data?.error) {
     const messages = {
       cloud_save_disabled: "このゲームではクラウドセーブがOFFになっています。",
       game_not_published: "公開中のゲームではないため保存できません。",
@@ -150,9 +166,9 @@ async function invoke(action, params) {
     try { window.parent.postMessage({ type: "kuro-online-login-required", gameId: gameId, action: action }, "*"); } catch (_) {}
     throw new Error("オンライン機能を利用するにはKUROアカウントへのログインが必要です。");
   }
-  const d1Result = await tryInvokeD1RoomAction(action, params, gameId, session.accessToken);
+  const d1Result = await tryInvokeD1RoomAction(action, params, gameId, session.accessToken, fetch, session.useCloudflareProxy === true);
   if (d1Result.handled) return d1Result.data;
-  const saveResult = await tryInvokeD1GameSaveAction(action, params, gameId, session.accessToken);
+  const saveResult = await tryInvokeD1GameSaveAction(action, params, gameId, session.accessToken, fetch, session.useCloudflareProxy === true);
   if (saveResult.handled) return saveResult.data;
   const path = "/functions/v1/" + FUNCTION_NAME;
   const headers = { "Content-Type": "application/json", "apikey": DEFAULT_KEY, "Authorization": "Bearer " + session.accessToken };
