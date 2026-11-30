@@ -972,6 +972,22 @@ async function connectKuroAiFallbackQueueResult(kind, rawResult, ruleMode) {
     : connectMatchedUnonMatchmakingResult(rawResult, ruleMode);
 }
 
+async function resumeKuroHumanMatchmaking(kind, ruleMode) {
+  const state = KURO_AI_MATCH_SEARCH[kind];
+  if (state) state.blocked = true;
+  try {
+    const result = kind === "daifugo"
+      ? await invoke("matchmaking_join")
+      : await invoke("unon_matchmaking_join", { ruleMode: ruleMode });
+    if (result && result.status === "matched") {
+      return await connectKuroAiFallbackQueueResult(kind, result, ruleMode);
+    }
+  } catch (error) {
+    console.warn("KURO AI fallback could not resume human matchmaking:", error && error.message || error);
+  }
+  return { status: "waiting", autoAiUnavailable: true };
+}
+
 async function tryKuroAiAutomaticMatch(kind, ruleMode) {
   const state = KURO_AI_MATCH_SEARCH[kind];
   if (!state || state.pending || state.blocked) return { status: "waiting" };
@@ -1005,22 +1021,15 @@ async function tryKuroAiAutomaticMatch(kind, ruleMode) {
       room = null;
       // Production can keep the AI gate disabled while human matchmaking remains usable.
       if (!isKuroAiDisabledError(error)) throw error;
-      state.blocked = true;
-      const waitingResult = kind === "daifugo"
-        ? await invoke("matchmaking_join")
-        : await invoke("unon_matchmaking_join", { ruleMode: ruleMode });
-      if (waitingResult && waitingResult.status === "matched") {
-        return await connectKuroAiFallbackQueueResult(kind, waitingResult, ruleMode);
-      }
-      return { status: "waiting", autoAiUnavailable: true };
+      return await resumeKuroHumanMatchmaking(kind, ruleMode);
     }
 
     resetKuroAiMatchSearch(kind);
     return { status: "matched", room: room, autoAi: true, opponentType: "ai" };
   } catch (error) {
     await disposeKuroAiFallbackRoom(room);
-    state.blocked = true;
-    throw error;
+    console.warn("KURO AI automatic-match fallback failed:", error && error.message || error);
+    return await resumeKuroHumanMatchmaking(kind, ruleMode);
   } finally {
     state.pending = false;
   }
