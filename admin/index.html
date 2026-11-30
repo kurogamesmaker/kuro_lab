@@ -1095,7 +1095,7 @@
     <label class="ops-check"><input id="opsAiGlobalEnabled" type="checkbox"> KURO AIを全体で稼働</label>
     <label>全ゲーム合計・同時AI参加試合数<input id="opsAiMaxRooms" type="number" min="1" max="500" step="1" value="30"></label>
    </div>
-   <div class="sns-muted" style="margin:8px 0 12px">ゲームごとに稼働ON/OFF・AIの強さ・同時参加試合数・1試合のAI席数を設定できます。七ならべ・大富豪は0〜4体（4席の範囲）、UNONは現在のロビー仕様上1体です。</div>
+   <div class="sns-muted" style="margin:8px 0 12px">ゲームごとに稼働ON/OFF・AIの強さ・同時参加試合数・1試合のAI上限を選択できます。七ならべ・大富豪は0〜4体から選択（4席まで）。UNONは現在のロビー仕様上1体固定です。</div>
    <div class="ops-tablewrap">
     <table class="ops-table" style="min-width:720px">
      <thead><tr><th>ゲーム</th><th>稼働</th><th>AIの強さ</th><th>同時AI試合数</th><th>1試合のAI上限</th></tr></thead>
@@ -2946,14 +2946,19 @@ function renderOpsAiSettings(){
  const multiAiGames=["4ccccb72-d5db-4098-a7d4-1c28a0755e7b","2eb37847-1b7e-43e4-ad98-901d5b830ac4"];
  $("#opsAiSettingsGames").innerHTML=(opsAiSettings.games||[]).map(game=>{
   const maxPerRoom=multiAiGames.includes(game.gameId)?4:1;
-  const currentMax=Math.max(0,Math.min(maxPerRoom,Number(game.maxAiPerRoom)||0));
+  const minAiPerRoom=multiAiGames.includes(game.gameId)?0:1;
+  const currentMax=Math.max(minAiPerRoom,Math.min(maxPerRoom,Number(game.maxAiPerRoom)||0));
   const maxMatches=Math.max(1,Math.min(200,Number(game.maxConcurrentRooms)||15));
   const difficultyOptions=Object.entries(difficultyLabels).map(([value,label])=>'<option value="'+value+'" '+ (game.difficulty===value?'selected':'') +'>'+label+'</option>').join("");
+  const aiSeatOptions=Array.from({length:maxPerRoom-minAiPerRoom+1},(_,index)=>{
+   const value=minAiPerRoom+index;
+   return '<option value="'+value+'" '+(value===currentMax?'selected':'')+'>'+value+'体</option>';
+  }).join("");
   return '<tr><td><strong>'+esc(game.name||game.gameId)+'</strong></td>'+
    '<td><label class="ops-check"><input type="checkbox" data-ai-game-enabled="'+esc(game.gameId)+'" '+(game.enabled===true?'checked':'')+'> ON</label></td>'+
    '<td><select data-ai-game-difficulty="'+esc(game.gameId)+'">'+difficultyOptions+'</select></td>'+
    '<td><input type="number" min="1" max="200" step="1" value="'+maxMatches+'" data-ai-game-limit="'+esc(game.gameId)+'" style="width:100px"></td>'+
-   '<td><input type="number" min="'+(multiAiGames.includes(game.gameId)?0:1)+'" max="'+maxPerRoom+'" step="1" value="'+currentMax+'" data-ai-game-max-per-room="'+esc(game.gameId)+'" style="width:72px" '+(game.gameId==="faa155cb-2143-4361-9a96-dc759d334e46"?"disabled":"")+'></td></tr>';
+   '<td><select data-ai-game-max-per-room="'+esc(game.gameId)+'" style="min-width:76px" '+(game.gameId==="faa155cb-2143-4361-9a96-dc759d334e46"?"disabled":"")+'>'+aiSeatOptions+'</select></td></tr>';
  }).join("");
 }
 async function loadOpsAiSettings(accessToken){
