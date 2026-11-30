@@ -1395,7 +1395,7 @@ async function handleKuroD1OnlineRoom(request, env) {
     "sevens_matchmaking_ack", "sevens_matchmaking_clear", "sevens_matchmaking_leave",
     "sevens_room_vote", "sevens_game_start", "sevens_game_state", "sevens_game_action",
     "daifugo_ready_set", "daifugo_ready_state", "daifugo_start", "daifugo_state", "daifugo_action",
-    "werewolf_action", "ai_join"
+    "werewolf_action", "ai_join", "ai_status"
   ]);
   if (!actions.has(action)) return json({ error: "unsupported_action" }, 400);
 
@@ -1412,7 +1412,7 @@ async function handleKuroD1OnlineRoom(request, env) {
     ["daifugo_ready_set", "daifugo_ready_state", "daifugo_start", "daifugo_state", "daifugo_action"].includes(action);
   const isWerewolfGameAction = gameId === werewolfGameId && action === "werewolf_action";
   const isSevensRoomAction = gameId === sevensGameId &&
-    ["room_list", "room_create", "room_join", "room_disband", "room_leave", "room_heartbeat", "room_send", "room_poll", "ai_join"].includes(action);
+    ["room_list", "room_create", "room_join", "room_disband", "room_leave", "room_heartbeat", "room_send", "room_poll", "ai_join", "ai_status"].includes(action);
   const isNativeMatchmaking = isDaifugoMatchmaking || isUnonMatchmaking || isSevensMatchmaking;
   if ((isDaifugoMatchmaking && gameId !== daifugoGameId) ||
       (isUnonMatchmaking && gameId !== unonGameId) ||
@@ -1475,13 +1475,43 @@ async function handleKuroD1OnlineRoom(request, env) {
       ? parsedFeatures : {};
     if (features.multiplayer !== true) return json({ error: "multiplayer_disabled" }, 403);
 
-    const roomId = String(body.roomId || "");
+    let roomId = String(body.roomId || "");
     const roomCode = String(body.roomCode || "").trim().toUpperCase();
+    if (action === "ai_join" && !validKuroPublicUserId(roomId) && /^[A-Z0-9]{6}$/.test(roomCode)) {
+      const roomByCode = await onlineDb.prepare(
+        "SELECT id FROM game_online_rooms WHERE game_id=? AND room_code=? LIMIT 1"
+      ).bind(gameId, roomCode).first();
+      roomId = String(roomByCode?.id || "");
+    }
     const validRoomId = validKuroPublicUserId(roomId);
     const fallback = () => json({ useLegacy: true, source: "supabase-fallback" });
 
+    if (action === "ai_status") {
+      if (!["2eb37847-1b7e-43e4-ad98-901d5b830ac4", "4ccccb72-d5db-4098-a7d4-1c28a0755e7b"].includes(gameId)) {
+        return json({ error: "ai_game_not_supported" }, 404);
+      }
+      if (!/^[A-Z0-9]{6}$/.test(roomCode)) return json({ error: "invalid_room_code" }, 400);
+      const room = await onlineDb.prepare(
+        "SELECT id,host_user_id,max_players,player_count,status FROM game_online_rooms WHERE game_id=? AND room_code=? LIMIT 1"
+      ).bind(gameId, roomCode).first();
+      if (!room) return json({ error: "room_not_found" }, 404);
+      const member = await onlineDb.prepare(
+        "SELECT user_id FROM game_online_room_members WHERE room_id=? AND user_id=? LIMIT 1"
+      ).bind(room.id, userId).first();
+      const limit = Math.max(2, Math.min(gameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4" ? 2 : 4, Number(room.max_players) || 4));
+      return json({
+        ok: true,
+        enabled: env.KURO_AI_ENABLED === "true",
+        isHost: String(room.host_user_id || "") === userId,
+        isMember: Boolean(member),
+        isWaiting: room.status === "waiting",
+        hasCapacity: Number(room.player_count || 0) < limit,
+      });
+    }
+
     if (action === "ai_join") {
       if (env.KURO_AI_ENABLED !== "true") return json({ error: "ai_disabled" }, 403);
+      if (!validRoomId) return json({ error: "room_not_found" }, 404);
       try {
         const result = await addKuroD1AiOpponent(
           onlineDb, gameId, roomId, userId, body.difficulty
