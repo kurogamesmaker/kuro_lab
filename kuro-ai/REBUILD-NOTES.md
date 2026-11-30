@@ -17,15 +17,16 @@ This is a rule-based heuristic engine, not a trained ML model or an LLM.
 
 ### Seven and Daifugo (Cloudflare D1)
 
-- The signed-in room host calls `room.addAiOpponent({ difficulty })` or `KuroGames.multiplayer.addAiOpponent(room, { difficulty })`.
-- The SDK makes the normal authenticated `/api/kuro-d1/online-room` request. The Worker validates the user's Supabase session and verifies that the caller is the current room host and member.
+- Seven and Daifugo show a host-only AI panel inside the published game player. The panel reads the visible six-character room code and asks the parent player shell to check room status.
+- The player shell authenticates the request and calls `/api/kuro-d1/online-room` with `ai_status` or `ai_join`. The Worker validates the user's Supabase session, current host membership, waiting phase, available seats, and server feature gate.
+- The room-code lookup is scoped to the current game ID. The D1 join helper still rechecks room status and exact membership before adding the AI.
 - The Worker creates/uses the stable AI profile, adds the AI as a D1 room member, and records the AI difficulty in room metadata. Seven Ready/Start and Daifugo Ready entries are written through the existing D1 room tables.
 - On start/state/action requests, the Worker reads the AI's own private state through the existing game action handler, calls the brain, and submits the move through the same authoritative game action handler. No browser code submits an AI `userId` or bypasses the game validator.
 - Sevens public leaderboard output filters the stable AI player ID so the bot is not listed among human players.
 
 ### UNON (Durable Object)
 
-- The signed-in room host calls `room.addAiOpponent({ difficulty })` on the existing Durable Objects room.
+- The SDK shows an AI panel only to the authenticated room host while the one-human lobby is active. The signed-in host can also call `room.addAiOpponent({ difficulty })` directly.
 - The DO creates the AI's P-256 public-key entry using its own server-side key pair. The AI runner reads only the AI participant's hand from the DO's authoritative private game state.
 - Brain decisions are applied within the existing `UNON_RULES` reducer. The DO stores the authoritative update and continues using recipient-specific encrypted hand envelopes for connected human players.
 - The AI does not receive a browser socket or an account access token.
@@ -53,14 +54,14 @@ Aiven's `kuro-ai-main.is_enabled` and `engine_enabled` settings remain false. No
 
 ## Validation
 
-- `node --check` for the brain, D1 runner, main Worker, online-room Worker, game SDK, and relevant game reducers.
-- AI rules/runner plus UNON DO tests: 55 passed, 0 failed.
+- `node --check` for the brain, D1 runner, main Worker, online-room Worker, game SDK, launcher, and relevant game reducers.
+- AI rules/runner plus UNON DO tests: 55 passed, 0 failed on the prior engine-only head; the lobby integration test suite additionally checks UNON host gating, D1 room-code authorization, and the disabled-feature guard.
 - Existing online Worker validation: 5 passed, 0 failed.
 - Existing D1 authentication validation: 13 passed, 0 failed.
 
 Run locally:
 
 ```sh
-node --test tests/kuro-ai-rebuilt.test.mjs tests/online-room-worker.test.mjs
+node --test tests/kuro-ai-rebuilt.test.mjs tests/online-room-worker.test.mjs tests/kuro-ai-ui-integration.test.mjs
 ```
 
