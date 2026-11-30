@@ -6,6 +6,7 @@ import {
   chooseUnoAction, chooseSevensAction, chooseDaifugoAction,
   createDaifugoCombination, daifugoBeats, buildGameSubmission,
 } from "../kuro-ai/index.mjs";
+import { runKuroAiD1TurnLoop, KURO_AI_PLAYER_ID } from "../kuro-ai/d1-runner.mjs";
 import { UNON_RULES } from "../online-room-worker.js";
 import { buildSevensInitialState, applySevensAction } from "../kuro-sevens-game-d1.js";
 import {
@@ -363,4 +364,97 @@ test("Daifugo selected combinations pass the current server combination validato
     serverDaifugoBeats({ ...serverCombo, cards: selected }, previous, false, false),
     true
   );
+});
+
+
+test("server-only D1 runner acts only when the AI itself owns the turn", async () => {
+  const board = emptySevensBoard();
+  board[1][8] = true;
+  const snapshot = {
+    ok: true,
+    version: 5,
+    publicState: {
+      phase: "playing",
+      currentUserId: KURO_AI_PLAYER_ID,
+      board,
+      players: [
+        { userId: KURO_AI_PLAYER_ID, cardCount: 1 },
+        { userId: HUMAN, cardCount: 12 },
+      ],
+    },
+    hand: [{ s: 1, r: 9 }],
+  };
+  let submitted = null;
+  const result = await runKuroAiD1TurnLoop({
+    gameId: GAME_IDS.sevens,
+    roomId: "room-1",
+    playerId: KURO_AI_PLAYER_ID,
+    difficulty: "expert",
+    loadState: async () => snapshot,
+    submitAction: async args => {
+      submitted = args;
+      return { ok: true, version: 6 };
+    },
+  });
+  assert.equal(result.status, "action_limit");
+  assert.deepEqual(submitted.action, { type: "play", suit: 1, rank: 9 });
+
+  const waiting = await runKuroAiD1TurnLoop({
+    gameId: GAME_IDS.sevens,
+    roomId: "room-1",
+    playerId: KURO_AI_PLAYER_ID,
+    loadState: async () => ({ ...snapshot, publicState: { ...snapshot.publicState, currentUserId: HUMAN } }),
+    submitAction: async () => { throw new Error("must not submit when it is not the AI turn"); },
+  });
+  assert.equal(waiting.status, "not_ai_turn");
+  assert.equal(waiting.actions.length, 0);
+});
+
+test("server-only D1 runner chooses a legal Daifugo action and stops after one turn", async () => {
+  const hand = [
+    { id: 4, rank: 8, suit: "♠", joker: false },
+    { id: 17, rank: 8, suit: "♥", joker: false },
+    { id: 30, rank: 3, suit: "♦", joker: false },
+  ];
+  const snapshot = {
+    ok: true,
+    version: 3,
+    publicState: {
+      phase: "playing",
+      currentUserId: KURO_AI_PLAYER_ID,
+      rules: { revolution: false, eight: true, joker: true, spade3: true },
+      lastPlay: {
+        userId: HUMAN,
+        count: 1,
+        comboRank: 4,
+        hasJoker: false,
+        cards: [{ id: 0, rank: 4, suit: "♠", joker: false }],
+      },
+      revolution: false,
+      players: [
+        { userId: KURO_AI_PLAYER_ID, cardCount: 3 },
+        { userId: HUMAN, cardCount: 7 },
+      ],
+      passedUserIds: [],
+    },
+    hand,
+  };
+  let submitCount = 0;
+  const result = await runKuroAiD1TurnLoop({
+    gameId: GAME_IDS.daifugo,
+    roomId: "room-2",
+    playerId: KURO_AI_PLAYER_ID,
+    difficulty: "hard",
+    loadState: async () => snapshot,
+    submitAction: async ({ action }) => {
+      submitCount++;
+      assert.equal(action.type, "play");
+      const cards = hand.filter(card => action.cardIds.includes(card.id));
+      assert.ok(createDaifugoCombination(cards));
+      assert.ok(daifugoBeats(createDaifugoCombination(cards), snapshot.publicState.lastPlay, false, true));
+      return { ok: true, version: 4 };
+    },
+  });
+  assert.equal(result.status, "action_limit");
+  assert.equal(submitCount, 1);
 });
