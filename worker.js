@@ -1502,7 +1502,7 @@ async function runKuroD1AiTurns(database, gameId, roomId) {
   }
 }
 
-async function runKuroAiAutonomousMatches(env) {
+export async function runKuroAiAutonomousMatches(env) {
   const database = env?.KURO_GAME_ONLINE_DB;
   if (!database) return { created: 0, advanced: 0 };
   const gameIds = [
