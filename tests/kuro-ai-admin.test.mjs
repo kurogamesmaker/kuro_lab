@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { Script } from "node:vm";
 import { handleKuroAiAdminStatus } from "../kuro-ai/admin.mjs";
 
 function response(body, status = 200) {
@@ -115,4 +116,11 @@ test("AI admin status permits only the configured Admin origins", async () => {
     }), {}
   );
   assert.equal(rejected.status, 403);
+});
+
+test("KURO Admin inline JavaScript parses successfully", async () => {
+  const html = await readFile(new URL("../admin/index.html", import.meta.url), "utf8");
+  const scripts = [...html.matchAll(/<script\\b(?![^>]*\\bsrc=)[^>]*>([\\s\\S]*?)<\\/script>/gi)];
+  assert.equal(scripts.length, 1);
+  new Script(scripts[0][1], { filename: "admin/index.html:inline-script" });
 });
