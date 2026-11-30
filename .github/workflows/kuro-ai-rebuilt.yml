@@ -1,0 +1,29 @@
+name: KURO AI rebuilt brain tests
+
+on:
+  push:
+    branches:
+      - kuro-ai/rebuilt-engine-20261130
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check rebuilt AI and authoritative server modules
+        run: |
+          node --check kuro-ai/index.mjs
+          node --check kuro-sevens-game-d1.js
+          node --check kuro-daifugo-game-d1.js
+          node --check online-room-worker.js
+      - name: Run KURO AI rules and property tests
+        run: node --test tests/kuro-ai-rebuilt.test.mjs
