@@ -14,6 +14,7 @@ on:
       - games/mypage/index.html
       - supabase/functions/kurogames-online/index.ts
       - worker.js
+      - game-source/published/kuro-game-mwslp23x--4ccccb72-d5db-4098-a7d4-1c28a0755e7b/shared.js
       - kuro-data-sync.js
       - kuro-economy-d1.js
       - kuro-store-studio-d1.js
@@ -46,6 +47,7 @@ on:
       - games/mypage/index.html
       - supabase/functions/kurogames-online/index.ts
       - worker.js
+      - game-source/published/kuro-game-mwslp23x--4ccccb72-d5db-4098-a7d4-1c28a0755e7b/shared.js
       - kuro-data-sync.js
       - kuro-economy-d1.js
       - kuro-store-studio-d1.js
@@ -106,3 +108,6 @@ jobs:
             console.log(file + ': ' + checked + ' inline script(s) passed');
           }
           NODE
+
+      - name: Check Seven shared JavaScript
+        run: node --check game-source/published/kuro-game-mwslp23x--4ccccb72-d5db-4098-a7d4-1c28a0755e7b/shared.js
