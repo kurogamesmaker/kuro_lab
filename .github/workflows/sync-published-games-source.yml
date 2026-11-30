@@ -41,6 +41,11 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
 
+      - name: Validate the published 3D World runtime
+        run: |
+          node --check game-source/published/kuro-game-mwxhis3b--d5cb7d40-5c7e-4b41-a2a6-f0db55a87b7d/shared.js
+          node --check game-source/published/kuro-game-mwxhis3b--d5cb7d40-5c7e-4b41-a2a6-f0db55a87b7d/extra.js
+
       - name: Fetch encrypted Studio projects from Cloudflare D1
         run: node scripts/sync-studio-projects-to-github.mjs
         env:
