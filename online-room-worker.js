@@ -746,7 +746,13 @@ export class Room {
         updatedAt: this.data.updatedAt,
       });
       this.broadcast({ type: "players", players: this.players() }, userId);
-      if (gameId === UNON_GAME_ID) this.state.waitUntil(this.runUnonAiTurns());
+      if (gameId === UNON_GAME_ID) {
+        const resumeAi = this.tail.then(() => this.runUnonAiTurns()).catch(error => {
+          console.error("[kuro-online-room] AI turn resume failed", error?.message || error);
+        });
+        this.tail = resumeAi;
+        this.state.waitUntil(resumeAi);
+      }
       return new Response(null, { status: 101, webSocket: client });
     });
   }
