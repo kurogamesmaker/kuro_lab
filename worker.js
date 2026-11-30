@@ -1502,6 +1502,141 @@ async function runKuroD1AiTurns(database, gameId, roomId) {
   }
 }
 
+async function runKuroAiAutonomousMatches(env) {
+  const database = env?.KURO_GAME_ONLINE_DB;
+  if (!database) return { created: 0, advanced: 0 };
+  const gameIds = [
+    "4ccccb72-d5db-4098-a7d4-1c28a0755e7b",
+    "2eb37847-1b7e-43e4-ad98-901d5b830ac4"
+  ];
+  const now = new Date().toISOString();
+  const humanFreshBefore = new Date(Date.now() - 20000).toISOString();
+  let created = 0, advanced = 0;
+  let runtime;
+  try { runtime = await readKuroAiRuntimeSettings(database, env); }
+  catch (_) { return { created, advanced, unavailable: true }; }
+
+  for (const gameId of gameIds) {
+    const settings = getKuroAiGameSettings(runtime, gameId);
+    const aiLimit = runtime?.enabled === true && settings?.enabled === true
+      ? Math.max(0, Math.min(4, Number(settings.maxAiPerRoom) || 0)) : 0;
+    if (aiLimit < 2) continue;
+
+    // Do not create AI-only matches while a human is actively waiting.
+    const humanWaiting = await database.prepare(
+      "SELECT 1 AS found FROM kuro_d1_matchmaking_queue q WHERE q.game_id=? AND q.status='waiting' AND q.last_seen_at>=? " +
+      "AND NOT EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=q.game_id AND b.user_id=q.user_id) LIMIT 1"
+    ).bind(gameId, humanFreshBefore).first();
+    if (humanWaiting) continue;
+
+    const candidateResult = await database.prepare(
+      "SELECT q.user_id,q.created_at FROM kuro_d1_matchmaking_queue q " +
+      "JOIN kuro_ai_release_bots b ON b.game_id=q.game_id AND b.user_id=q.user_id AND b.status='waiting' " +
+      "JOIN kuro_ai_release_jobs j ON j.id=b.job_id AND j.status='active' AND j.allow_ai_only=1 " +
+      "WHERE q.game_id=? AND q.status='waiting' AND q.match_rule='official' " +
+      "ORDER BY q.created_at ASC,q.user_id ASC LIMIT ?"
+    ).bind(gameId, aiLimit).all();
+    const candidates = Array.isArray(candidateResult?.results) ? candidateResult.results : [];
+    if (candidates.length < 2) continue;
+    const oldest = Date.parse(candidates[0]?.created_at || "");
+    if (candidates.length < 4 && (!Number.isFinite(oldest) || Date.now() - oldest < 15000)) continue;
+
+    const playerIds = candidates.map(row => String(row.user_id));
+    const roomId = crypto.randomUUID();
+    const reserved = await database.prepare(
+      "UPDATE kuro_d1_matchmaking_queue SET status='matched',room_id=?,matched_at=?,last_seen_at=?,acknowledged_at=NULL " +
+      "WHERE game_id=? AND status='waiting' AND user_id IN (" + playerIds.map(() => "?").join(",") + ")"
+    ).bind(roomId, now, now, gameId, ...playerIds).run();
+    if (Number(reserved?.meta?.changes || 0) !== playerIds.length) {
+      await database.prepare(
+        "UPDATE kuro_d1_matchmaking_queue SET status='waiting',room_id=NULL,matched_at=NULL " +
+        "WHERE game_id=? AND room_id=? AND status='matched'"
+      ).bind(gameId, roomId).run();
+      continue;
+    }
+
+    try {
+      if (gameId === "4ccccb72-d5db-4098-a7d4-1c28a0755e7b") {
+        await ensureKuroD1SevensMatchRoom(database, roomId, playerIds, now);
+      } else {
+        const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        const random = new Uint8Array(6);
+        crypto.getRandomValues(random);
+        const roomCode = Array.from(random, byte => alphabet[byte % alphabet.length]).join("");
+        const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+        await database.batch([
+          database.prepare(
+            "INSERT INTO game_online_rooms(id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data) " +
+            "VALUES(?,?,?,?,4,?,'waiting',?,?,?)"
+          ).bind(roomId, gameId, roomCode, playerIds[0], playerIds.length, now, expiresAt,
+            JSON.stringify({ kind: "daifugo-random-match", phase: "started", rules: {} })),
+          ...playerIds.map(playerId => database.prepare(
+            "INSERT INTO game_online_room_members(room_id,user_id,joined_at,last_seen_at) VALUES(?,?,?,?)"
+          ).bind(roomId, playerId, now, now))
+        ]);
+      }
+      await attachKuroAiReleaseParticipants(database, gameId, roomId, playerIds, now);
+      const started = gameId === "4ccccb72-d5db-4098-a7d4-1c28a0755e7b"
+        ? await runKuroD1SevensGameAction(database, playerIds[0], "sevens_game_start", { roomId })
+        : await runKuroD1DaifugoGameAction(database, playerIds[0], "daifugo_start", { roomId });
+      if (!started?.ok) throw new Error("AI_ONLY_START_FAILED");
+      created++;
+      for (let pass = 0; pass < 4; pass++) {
+        const result = await runKuroD1AiTurns(database, gameId, roomId);
+        if (result.status === "finished" || result.status === "runner_error" ||
+            result.status === "disabled" || !result.actions?.length) break;
+      }
+    } catch (error) {
+      console.error("KURO AI-only match creation failed", {
+        gameId, roomId, message: String(error?.message || error).slice(0, 160)
+      });
+      await database.batch([
+        database.prepare(
+          "UPDATE kuro_ai_release_bots SET status='failed',room_id=?,updated_at=? " +
+          "WHERE user_id IN (" + playerIds.map(() => "?").join(",") + ") AND status IN ('waiting','matched')"
+        ).bind(roomId, now, ...playerIds),
+        database.prepare(
+          "UPDATE game_online_rooms SET status='closed' WHERE id=? AND game_id=? AND status='waiting'"
+        ).bind(roomId, gameId),
+        database.prepare("DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=?").bind(gameId, roomId)
+      ]).catch(() => {});
+    }
+  }
+
+  // Only autonomous all-AI rooms are advanced here. Human-containing matches continue
+  // through the normal authenticated gameplay requests.
+  const activeRooms = await database.prepare(
+    "SELECT DISTINCT b.game_id,b.room_id FROM kuro_ai_release_bots b " +
+    "JOIN kuro_ai_release_jobs j ON j.id=b.job_id AND j.allow_ai_only=1 " +
+    "JOIN game_online_rooms r ON r.id=b.room_id AND r.game_id=b.game_id AND r.status='playing' " +
+    "WHERE b.status='playing' AND b.room_id IS NOT NULL " +
+    "AND NOT EXISTS(SELECT 1 FROM game_online_room_members m WHERE m.room_id=r.id " +
+      "AND NOT EXISTS(SELECT 1 FROM kuro_ai_release_bots rb WHERE rb.game_id=r.game_id AND rb.user_id=m.user_id)) " +
+    "ORDER BY b.updated_at ASC LIMIT 12"
+  ).all();
+  for (const room of Array.isArray(activeRooms?.results) ? activeRooms.results : []) {
+    try {
+      for (let pass = 0; pass < 4; pass++) {
+        const result = await runKuroD1AiTurns(database, String(room.game_id), String(room.room_id));
+        advanced++;
+        if (result.status === "finished" || result.status === "runner_error" ||
+            result.status === "disabled" || !result.actions?.length) break;
+      }
+    } catch (error) {
+      console.error("KURO AI-only match advance failed", {
+        roomId: room.room_id, message: String(error?.message || error).slice(0, 160)
+      });
+    }
+  }
+
+  await database.prepare(
+    "UPDATE kuro_ai_release_jobs SET status='completed',updated_at=? WHERE status='active' " +
+    "AND NOT EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.job_id=kuro_ai_release_jobs.id " +
+    "AND b.status IN ('waiting','matched','playing'))"
+  ).bind(now).run();
+  return { created, advanced };
+}
+
 async function handleKuroD1OnlineRoom(request, env) {
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
   const contentLength = Number(request.headers.get("content-length") || 0);
@@ -4722,10 +4857,14 @@ export default {
           cleanupExpiredReadDmMessages(env),
           cleanupExpiredAdminTelemetry(env)
         ]);
+        let aiAutonomous = { created: 0, advanced: 0 };
+        try { aiAutonomous = await runKuroAiAutonomousMatches(env); }
+        catch (aiError) { console.error("KURO AI autonomous scheduler failed", aiError?.message || aiError); }
         console.log("KURO D1 scheduled cleanup completed", {
           scheduledTime: controller?.scheduledTime || null,
           deletedReadDmRows,
-          telemetryRetention
+          telemetryRetention,
+          aiAutonomous
         });
       } catch (error) {
         console.error("KURO D1 scheduled cleanup failed", error?.message || error);
