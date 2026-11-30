@@ -1532,7 +1532,8 @@ async function runKuroAiAutonomousMatches(env) {
     const candidateResult = await database.prepare(
       "SELECT q.user_id,q.created_at FROM kuro_d1_matchmaking_queue q " +
       "JOIN kuro_ai_release_bots b ON b.game_id=q.game_id AND b.user_id=q.user_id AND b.status='waiting' " +
-      "JOIN kuro_ai_release_jobs j ON j.id=b.job_id AND j.status='active' AND j.allow_ai_only=1 " +
+      "JOIN kuro_ai_release_jobs j ON j.id=b.job_id AND j.status='active' " +
+      "JOIN kuro_ai_release_job_options o ON o.job_id=j.id AND o.allow_ai_only=1 " +
       "WHERE q.game_id=? AND q.status='waiting' AND q.match_rule='official' " +
       "ORDER BY q.created_at ASC,q.user_id ASC LIMIT ?"
     ).bind(gameId, aiLimit).all();
@@ -1607,7 +1608,8 @@ async function runKuroAiAutonomousMatches(env) {
   // through the normal authenticated gameplay requests.
   const activeRooms = await database.prepare(
     "SELECT DISTINCT b.game_id,b.room_id FROM kuro_ai_release_bots b " +
-    "JOIN kuro_ai_release_jobs j ON j.id=b.job_id AND j.allow_ai_only=1 " +
+    "JOIN kuro_ai_release_jobs j ON j.id=b.job_id " +
+    "JOIN kuro_ai_release_job_options o ON o.job_id=j.id AND o.allow_ai_only=1 " +
     "JOIN game_online_rooms r ON r.id=b.room_id AND r.game_id=b.game_id AND r.status='playing' " +
     "WHERE b.status='playing' AND b.room_id IS NOT NULL " +
     "AND NOT EXISTS(SELECT 1 FROM game_online_room_members m WHERE m.room_id=r.id " +
