@@ -78,6 +78,6 @@ test("KURO Admin contains a dedicated AI management tab and refresh flow", async
   const html = await readFile(new URL("../admin/index.html", import.meta.url), "utf8");
   assert.match(html, /data-ops-tab="ai"/);
   assert.match(html, /id="opsAiView"/);
-  assert.match(html, /get_kuro_ai_admin_status/);
-  assert.match(html, /opsAiRefresh/);
+  assert.match(html, /api\\/kuro-d1\\/ai-admin-status/);
+  assert.match(html, /opsAiRefresh/);\n  assert.match(html, /Authorization:\\s*"Bearer "/);
 });
