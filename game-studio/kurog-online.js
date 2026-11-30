@@ -835,7 +835,7 @@ function attachUnonAiLobbyControl(room, session) {
       setTimeout(cleanup, 1800);
     } catch (error) {
       const detail = String(error?.code || error?.message || "ai_join_failed");
-      status.textContent = detail.includes("ai_disabled")
+      status.textContent = /ai_disabled|ai-disabled|ai disabled|AI_DISABLED|現在無効/.test(detail)
         ? "AI対戦機能は現在停止中です。サーバー側の有効化後に利用できます。"
         : "AIを追加できませんでした：" + detail;
       button.disabled = false;
