@@ -52,7 +52,7 @@ test("D1 cancel handlers can preserve a matched human reservation at the AI time
   const launcher = await read("../games/play/launcher.js");
   assert.match(worker, /if \(body\.preserveMatched === true\)/);
   assert.match(launcher, /kuro-sevens-matchmaking-cancel-request/);
-  assert.match(launcher, /action:"sevens_matchmaking_cancel",preserveMatched:true/);
+  assert.match(launcher, /action:"sevens_matchmaking_cancel",preserveMatched:msg\.preserveMatched===true/);
   assert.match(launcher, /getKuroGameAuthSession\(\)/);
 });
 
@@ -123,6 +123,7 @@ test("AI release auto-match respects the configured four-seat cap and separates 
 test("D1 matchmaking releases closed-room and timed-out materialization reservations before reuse", async () => {
   const worker = await read("../worker.js");
   assert.equal((worker.match(/Release completed or abandoned reservations/g) || []).length, 2);
+  assert.doesNotMatch(worker, /DELETE FROM kuro_d1_matchmaking_queue q\b/);
   assert.match(worker, /r\.status='closed'/);
   assert.match(worker, /q\.matched_at<\?/);
   assert.match(worker, /Date\.now\(\) - 2 \* 60 \* 1000/);
