@@ -27,8 +27,10 @@ class MockDatabase {
       values: [],
       bind(...values) { this.values = values; return this; },
       first: async () => {
-        if (this.query.includes("SELECT * FROM kuro_ai_lab_experiments WHERE id")) {
-          return this.experiments.get(this.values[0]) || null;
+        if (this.query.includes("FROM kuro_ai_lab_experiments WHERE id")) {
+          const row = this.experiments.get(this.values[0]) || null;
+          if (!row) return null;
+          return this.query.includes("SELECT id,status") ? { id: row.id, status: row.status } : row;
         }
         return null;
       },
