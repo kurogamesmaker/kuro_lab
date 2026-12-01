@@ -72,8 +72,8 @@ jobs:
             "discover-test-follow",
             "相互フォロー",
             "共通フォロー",
-            "data-community-message-id",
-            "data-community-id",
+            "communityMessageId",
+            "communityId",
             "モデレーター"
           ];
           for (const marker of required) {
