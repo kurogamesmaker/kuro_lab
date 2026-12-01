@@ -19,6 +19,77 @@ async function authenticate(request){
  return user;
 }
 function getDb(env,name){const value=env?.[name];if(!value||typeof value.prepare!=="function")throw new SocialError(503,"Cloudflare D1に接続できません。","D1_UNAVAILABLE");return value;}
+const SOCIAL_LINK_HOSTS = {
+ x_url: new Set(["x.com","www.x.com","twitter.com","www.twitter.com"]),
+ instagram_url: new Set(["instagram.com","www.instagram.com"]),
+ discord_url: new Set(["discord.com","www.discord.com","discord.gg","www.discord.gg"]),
+ line_url: new Set(["line.me","www.line.me","lin.ee","www.lin.ee"])
+};
+function normalizeSocialLinks(value) {
+ const source=value&&typeof value==="object"&&!Array.isArray(value)?value:{};
+ const output={};
+ for(const [key,hosts] of Object.entries(SOCIAL_LINK_HOSTS)){
+  const raw=String(source[key]||"").trim();
+  if(!raw){output[key]=null;continue;}
+  if(raw.length>300)throw new SocialError(400,"SNSリンクは300文字以内で入力してください。","SOCIAL_LINK_TOO_LONG");
+  let url;
+  try{url=new URL(raw);}catch(_){throw new SocialError(400,"SNSリンクはhttps://から始まるURLで入力してください。","INVALID_SOCIAL_LINK");}
+  if(url.protocol!=="https:"||url.username||url.password||!hosts.has(url.hostname.toLowerCase())||url.port){
+   throw new SocialError(400,"SNSリンクのURLまたはドメインが正しくありません。","INVALID_SOCIAL_LINK");
+  }
+  output[key]=url.href;
+ }
+ return output;
+}
+async function readSocialLinks(db,userId){
+ const row=await db.prepare("SELECT x_url,instagram_url,discord_url,line_url FROM sns_profile_links WHERE user_id=? LIMIT 1").bind(userId).first();
+ return normalizeSocialLinks(row||{});
+}
+function parseStoryMedia(value,userId){
+ const rows=Array.isArray(value)?value:[];
+ if(rows.length>1)throw new SocialError(400,"ストーリー画像は1枚までです。","TOO_MANY_STORY_IMAGES");
+ return rows.map(item=>{
+  if(!item||typeof item!=="object"||Array.isArray(item)||item.bucket!=="kuro-sns-public-media"||
+   typeof item.path!=="string"||!item.path.startsWith(userId+"/post/")||item.path.length>700||
+   item.path.includes("..")||item.path.includes("\\")||
+   !["image/jpeg","image/webp","image/png"].includes(String(item.content_type||""))){
+   throw new SocialError(400,"ストーリー画像の情報が正しくありません。","INVALID_STORY_MEDIA");
+  }
+  const size=Number(item.size||0);
+  if(!Number.isFinite(size)||size<0||size>3*1024*1024)throw new SocialError(400,"ストーリー画像は3MB以下にしてください。","INVALID_STORY_MEDIA_SIZE");
+  return {bucket:"kuro-sns-public-media",path:item.path,content_type:String(item.content_type),width:Math.max(0,Math.min(10000,Math.trunc(Number(item.width)||0))),height:Math.max(0,Math.min(10000,Math.trunc(Number(item.height)||0))),size};
+ });
+}
+async function loadActiveStories(db){
+ const result=await db.prepare(`
+  SELECT s.id,s.user_id,s.content,s.media,s.created_at,s.expires_at,
+         p.username,p.display_name,p.avatar_url
+  FROM sns_stories s LEFT JOIN profiles p ON p.id=s.user_id
+  WHERE datetime(s.expires_at)>datetime('now')
+  ORDER BY s.created_at DESC LIMIT 100
+ `).all();
+ return (result?.results||[]).map(row=>({...row,id:String(row.id),user_id:String(row.user_id),
+  content:String(row.content||""),media:Array.isArray(row.media)?row.media:(()=>{try{return JSON.parse(row.media||"[]")}catch(_){return[]}})()}));
+}
+async function createStory(db,user,body){
+ const content=typeof body.content==="string"?body.content.trim():"";
+ if([...content].length>160)throw new SocialError(400,"ストーリーは160文字以内で入力してください。","STORY_TOO_LONG");
+ const media=parseStoryMedia(body.media,user.id);
+ if(!content&&!media.length)throw new SocialError(400,"テキストか画像を追加してください。","EMPTY_STORY");
+ const id=crypto.randomUUID(),createdAt=new Date(),expiresAt=new Date(createdAt.getTime()+24*60*60*1000).toISOString();
+ await db.prepare("INSERT INTO sns_stories(id,user_id,content,media,created_at,expires_at) VALUES(?,?,?,?,?,?)")
+  .bind(id,user.id,content,JSON.stringify(media),createdAt.toISOString(),expiresAt).run();
+ const profile=await db.prepare("SELECT username,display_name,avatar_url FROM profiles WHERE id=? LIMIT 1").bind(user.id).first();
+ return {story:{id,user_id:user.id,content,media,created_at:createdAt.toISOString(),expires_at:expiresAt,
+  username:profile?.username||"",display_name:profile?.display_name||"",avatar_url:profile?.avatar_url||""}};
+}
+async function deleteStory(db,user,body){
+ const id=String(body.storyId||"");
+ if(!UUID_RE.test(id))throw new SocialError(400,"ストーリーIDが正しくありません。","INVALID_STORY_ID");
+ const result=await db.prepare("DELETE FROM sns_stories WHERE id=? AND user_id=?").bind(id,user.id).run();
+ if(Number(result?.meta?.changes||0)!==1)throw new SocialError(404,"削除できるストーリーが見つかりません。","STORY_NOT_FOUND");
+ return {deleted:true};
+}
 function profileDbs(env){return ["KURO_SNS_DB","KURO_BACKEND_DB","KURO_ADMIN_DB","KURO_GAME_DATA_DB","KURO_GAME_ONLINE_DB","KURO_STORE_DB"].map(name=>getDb(env,name));}
 async function ensureActive(db,userId){const row=await db.prepare("SELECT id FROM account_suspensions WHERE user_id=? AND revoked_at IS NULL AND datetime(starts_at)<=datetime('now') AND datetime(ends_at)>datetime('now') LIMIT 1").bind(userId).first();if(row)throw new SocialError(403,"このアカウントは一時停止中のため、SNSの操作を利用できません。","ACCOUNT_SUSPENDED");}
 function safeAvatar(value,userId,current){
@@ -29,6 +100,8 @@ async function updateProfile(env,user,body){
  const mirrors=profileDbs(env),primary=mirrors[0];await ensureActive(primary,user.id);
  const current=await primary.prepare("SELECT id,username,display_name,kuro_id,bio,avatar_url FROM profiles WHERE id=? LIMIT 1").bind(user.id).first();
  if(!current)throw new SocialError(404,"プロフィールが見つかりません。ページを再読み込みしてください。","PROFILE_NOT_FOUND");
+ const existingLinks=await readSocialLinks(primary,user.id);
+ const socialLinks=body.social_links===undefined?existingLinks:normalizeSocialLinks(body.social_links);
  const username=String(body.username??current.username).trim().replace(/^@/,""),bio=body.bio===undefined?String(current.bio||""):String(body.bio).trim();
  if(!USERNAME_RE.test(username))throw new SocialError(400,"ユーザーネームは英数字と_のみ、3〜24文字で入力してください。","INVALID_USERNAME");
  if([...bio].length>160)throw new SocialError(400,"自己紹介は160文字以内で入力してください。","BIO_TOO_LONG");
@@ -40,8 +113,10 @@ async function updateProfile(env,user,body){
  catch(error){if(error instanceof SocialError)throw error;if(/UNIQUE constraint failed|idx_profiles_username_lower_unique/i.test(String(error?.message||error)))throw new SocialError(409,"そのユーザーIDは使用済みです。","USERNAME_TAKEN");throw error;}
  const copies=await Promise.allSettled(mirrors.slice(1).map(db=>db.prepare(sql).bind(...params).run())),failed=copies.filter(x=>x.status==="rejected").length;
  if(failed)console.error("KURO SNS profile mirror propagation incomplete",{userId:user.id,failed});
+ await primary.prepare("INSERT INTO sns_profile_links(user_id,x_url,instagram_url,discord_url,line_url,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET x_url=excluded.x_url,instagram_url=excluded.instagram_url,discord_url=excluded.discord_url,line_url=excluded.line_url,updated_at=excluded.updated_at")
+  .bind(user.id,socialLinks.x_url,socialLinks.instagram_url,socialLinks.discord_url,socialLinks.line_url,timestamp).run();
  const profile=await primary.prepare("SELECT id,username,display_name,kuro_id,bio,avatar_url,official_follow_initialized,created_at,updated_at FROM profiles WHERE id=? LIMIT 1").bind(user.id).first();
- return {profile,mirrors_updated:copies.length-failed+1,mirrors_total:mirrors.length};
+ return {profile:{...profile,social_links:socialLinks},mirrors_updated:copies.length-failed+1,mirrors_total:mirrors.length};
 }
 async function initializeOfficialFollow(env,user,name){
  const target=["kuro_creator","kuro_admin"].includes(String(name||"").toLowerCase())?String(name).toLowerCase():"kuro_creator";
@@ -126,7 +201,8 @@ export async function handleKuroD1Social(request,env){
   const user=await authenticate(request),db=getDb(env,"KURO_SNS_DB");
   if(request.method==="GET"){
    const url=new URL(request.url),action=String(url.searchParams.get("action")||"");
-   if(action==="my-profile"){const profile=await db.prepare("SELECT id,username,display_name,kuro_id,bio,avatar_url,official_follow_initialized,created_at,updated_at FROM profiles WHERE id=? LIMIT 1").bind(user.id).first();return json({profile:profile||null,source:"cloudflare-d1"},200,origin);}
+   if(action==="my-profile"){const profile=await db.prepare("SELECT id,username,display_name,kuro_id,bio,avatar_url,official_follow_initialized,created_at,updated_at FROM profiles WHERE id=? LIMIT 1").bind(user.id).first();const social_links=await readSocialLinks(db,user.id);return json({profile:profile?{...profile,social_links}:null,source:"cloudflare-d1"},200,origin);}
+   if(action==="stories")return json({stories:await loadActiveStories(db),source:"cloudflare-d1"},200,origin);
    if(action==="follow-data")return json(await getFollowData(db,user.id),200,origin);
    if(action==="follow-list"){const target=String(url.searchParams.get("userId")||user.id);if(target!==user.id)throw new SocialError(403,"自分のフォロー一覧だけ取得できます。","FORBIDDEN");return json({rows:await getFollowList(db,user.id,String(url.searchParams.get("type")||"")),source:"cloudflare-d1"},200,origin);}
    if(action==="notifications"){const limit=Math.max(1,Math.min(100,Number(url.searchParams.get("limit")||50)||50));return json({notifications:await getNotifications(env,user.id,limit),source:"cloudflare-d1"},200,origin);}
@@ -137,6 +213,8 @@ export async function handleKuroD1Social(request,env){
   if(!body||typeof body!=="object"||Array.isArray(body))throw new SocialError(400,"JSONが正しくありません。","INVALID_JSON");
   const action=String(body.action||"");
   if(action==="update-profile")return json({...await updateProfile(env,user,body),source:"cloudflare-d1"},200,origin);
+  if(action==="create-story")return json({...await createStory(db,user,body),source:"cloudflare-d1"},200,origin);
+  if(action==="delete-story")return json({...await deleteStory(db,user,body),source:"cloudflare-d1"},200,origin);
   if(action==="ensure-official-follow")return json({...await initializeOfficialFollow(env,user,body.targetUsername),source:"cloudflare-d1"},200,origin);
   if(action==="toggle-follow")return json({...await toggleFollow(env,user,String(body.targetId||"")),source:"cloudflare-d1"},200,origin);
   if(action==="mark-notifications-read"){const ids=Array.isArray(body.ids)?Array.from(new Set(body.ids.map(x=>String(x||"")).filter(x=>UUID_RE.test(x)))):[];if(!ids.length||ids.length>200)throw new SocialError(400,"通知IDを1〜200件で指定してください。","INVALID_NOTIFICATION_IDS");return json({...await updateNotificationCopies(env,user.id,ids,"read"),source:"cloudflare-d1"},200,origin);}
