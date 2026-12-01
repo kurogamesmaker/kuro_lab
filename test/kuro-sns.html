@@ -377,6 +377,14 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .kuro-safety-row small{display:block;color:var(--muted)}
 .kuro-prototype-note{padding:10px 12px;border-radius:10px;background:var(--accent-soft);font-size:12px;line-height:1.6;color:var(--muted);margin:8px 0 14px}
 @media(max-width:680px){.kuro-gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.kuro-gallery img{height:150px}.kuro-action{padding:0 5px!important}}
+.pstat-action{font:inherit;color:inherit;background:transparent;border:0;padding:0;cursor:pointer}
+.pstat-action:hover{color:var(--accent);text-decoration:underline}
+.reply-branch{margin-left:clamp(8px,calc((var(--reply-depth,0) + 1)*10px),44px);border-left:2px solid var(--line);padding-left:8px}
+.reply-branch>.post{margin-top:4px}
+.kuro-edited-label{color:var(--muted);font-size:11px}
+.kuro-history-item{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:10px 0}
+.kuro-history-item small{color:var(--muted)}
+.kuro-history-item p{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0;line-height:1.6}
 </style>
 </head>
 <body>
@@ -621,6 +629,21 @@ function ensureDemoData(d){
   d.notifs=Array.isArray(d.notifs)?d.notifs:[];
   d.users=Array.isArray(d.users)?d.users:JSON.parse(JSON.stringify(DEMO_USERS));
   d.following=Array.isArray(d.following)?d.following:[DEMO_USERS[0].id];
+  d.followingByUser=d.followingByUser&&typeof d.followingByUser==='object'?d.followingByUser:{
+    'demo-user-game':['demo-user-pixel','demo-user-daily'],
+    'demo-user-pixel':['demo-user-game','demo-user-friend'],
+    'demo-user-daily':['demo-user-game'],
+    'demo-user-friend':['demo-user-game']
+  };
+  d.followedByUser=d.followedByUser&&typeof d.followedByUser==='object'?d.followedByUser:{
+    'demo-user-game':['demo-user-pixel','demo-user-friend'],
+    'demo-user-pixel':['demo-user-game'],
+    'demo-user-daily':['demo-user-game'],
+    'demo-user-friend':['demo-user-pixel']
+  };
+  if(!Array.isArray(d.followedByUser[d.user.id]))d.followedByUser[d.user.id]=['demo-user-daily','demo-user-friend'];
+  if(!d.followedByUser['demo-user-game'].includes(d.user.id))d.followedByUser['demo-user-game'].push(d.user.id);
+  d.followingByUser[d.user.id]=d.following.slice();
   d.comms=Array.isArray(d.comms)?d.comms:[];
   d.chm=d.chm&&typeof d.chm==='object'?d.chm:{};
   if(!d.demoSeeded){
@@ -658,7 +681,7 @@ const LocalAPI={
   updateMe:async b=>mut(d=>{Object.assign(d.user,b);d.posts.forEach(p=>{if(p.uid===d.user.id)p.name=d.user.name});return d.user}),
   feed:async({q,cursor,author,tab})=>{const d=db(),i=+cursor||0,a=d.posts.slice().reverse().filter(p=>!p.parent&&(!author||p.uid===author)&&(tab!=='saved'||p.saved)&&(tab!=='following'||p.uid===d.user.id||(d.following||[]).includes(p.uid))&&(!q||(p.text||'').toLowerCase().includes(q.toLowerCase())));return{items:a.slice(i,i+20).map(p=>({...p,avatar:p.uid===d.user.id?d.user.avatar:(d.users||[]).find(u=>u.id===p.uid)?.avatar||'',mine:p.uid===d.user.id})),next:a.length>i+20?String(i+20):null}},
   createPost:async b=>mut(d=>{d.posts.push({id:uid(),uid:d.user.id,name:d.user.name,handle:d.user.handle,text:b.text,img:b.img,ts:Date.now(),likes:0,reposts:0,liked:false,reposted:false,parent:b.parent||null,replies:0});if(b.parent){const q=d.posts.find(x=>x.id===b.parent);if(q)q.replies++}}),
-  deletePost:async id=>mut(d=>{d.posts=d.posts.filter(p=>p.id!==id&&p.parent!==id)}),
+  deletePost:async id=>mut(d=>{const removed=new Set([String(id)]);let changed=true;while(changed){changed=false;d.posts.forEach(p=>{if(p.parent&&removed.has(String(p.parent))&&!removed.has(String(p.id))){removed.add(String(p.id));changed=true}})}d.posts=d.posts.filter(p=>!removed.has(String(p.id)))}),
   react:async(id,k,on)=>mut(d=>{const p=d.posts.find(x=>x.id===id);if(k==='save'){p.saved=on;return}const f=k==='like'?['likes','liked']:['reposts','reposted'];p[f[1]]=on;p[f[0]]=Math.max(0,p[f[0]]+(on?1:-1))}),
   communities:async()=>db().comms.map(c=>({id:c.id,name:c.name,desc:c.desc||'',role:'owner',members:1,unread:0})),
   createCommunity:async(n,desc)=>mut(d=>{const c={id:uid(),name:n,desc:desc||'',channels:[{id:uid(),name:'雑談',topic:''}]};d.comms.push(c);return{id:c.id,name:c.name,desc:c.desc,role:'owner',members:1,unread:0}}),
@@ -683,9 +706,10 @@ const LocalAPI={
   sendMessage:async(i,b)=>mut(d=>{(d.msgs[i]=d.msgs[i]||[]).push({id:uid(),mine:true,text:b.text,img:b.img,ts:Date.now()})}),
   markRead:async()=>{},
   post:async id=>{const d=db(),f=p=>{if(!p)return null;const u=p.uid===d.user.id?d.user:(d.users||[]).find(x=>x.id===p.uid)||{};return{...p,avatar:u.avatar||'',mine:p.uid===d.user.id}};return{post:f(d.posts.find(x=>x.id===id)),replies:d.posts.filter(x=>x.parent===id).map(f)}},
-  user:async hd=>{const d=db();if(hd===d.user.handle)return{...d.user,posts:d.posts.filter(p=>p.uid===d.user.id&&!p.parent).length,followers:0,following:(d.following||[]).length,isMe:true};const u=(d.users||[]).find(x=>x.handle===hd);if(!u)throw new Error('ユーザーが見つかりません');return{...u,posts:d.posts.filter(p=>p.uid===u.id&&!p.parent).length,followers:(u.followers||0)+((d.following||[]).includes(u.id)?1:0),isFollowing:(d.following||[]).includes(u.id),isMe:false}},
-  follow:async(hd,on)=>mut(d=>{const u=(d.users||[]).find(x=>x.handle===hd);if(!u)throw new Error('ユーザーが見つかりません');d.following=d.following||[];d.following=d.following.filter(id=>id!==u.id);if(on)d.following.push(u.id)}),
+  user:async hd=>{const d=db();if(hd===d.user.handle)return{...d.user,posts:d.posts.filter(p=>p.uid===d.user.id&&!p.parent).length,followers:(d.followedByUser[d.user.id]||[]).length,following:(d.following||[]).length,isMe:true};const u=(d.users||[]).find(x=>x.handle===hd);if(!u)throw new Error('ユーザーが見つかりません');return{...u,posts:d.posts.filter(p=>p.uid===u.id&&!p.parent).length,followers:(d.followedByUser[u.id]||[]).length,following:(d.followingByUser[u.id]||[]).length,isFollowing:(d.following||[]).includes(u.id),isMe:false}},
+  follow:async(hd,on)=>mut(d=>{const u=(d.users||[]).find(x=>x.handle===hd);if(!u)throw new Error('ユーザーが見つかりません');d.following=d.following||[];d.following=d.following.filter(id=>id!==u.id);if(on)d.following.push(u.id);d.followingByUser[d.user.id]=d.following.slice();d.followedByUser[u.id]=d.followedByUser[u.id]||[];d.followedByUser[u.id]=d.followedByUser[u.id].filter(id=>id!==d.user.id);if(on)d.followedByUser[u.id].push(d.user.id)}),
   users:async q=>{const d=db(),query=(q||'').toLowerCase();return(d.users||[]).filter(u=>u.id!==d.user.id&&(!query||u.handle.toLowerCase().includes(query)||u.name.toLowerCase().includes(query))).map(u=>({...u,isFollowing:(d.following||[]).includes(u.id)}))},
+  relationships:async hd=>{const d=db(),u=hd===d.user.handle?d.user:(d.users||[]).find(x=>x.handle===hd);if(!u)throw new Error('ユーザーが見つかりません');const lookup=new Map([[d.user.id,d.user],...(d.users||[]).map(x=>[x.id,x])]);const toUsers=ids=>ids.map(id=>lookup.get(id)).filter(Boolean).map(x=>({id:x.id,name:x.name,handle:x.handle,avatar:x.avatar||''}));return{followers:toUsers(d.followedByUser[u.id]||[]),following:toUsers(u.id===d.user.id?d.following:(d.followingByUser[u.id]||[]))}},
   trends:async()=>{const c={},s=Date.now()-6048e5;db().posts.forEach(p=>{if(!p.parent&&p.ts>s)new Set([...(p.text||'').matchAll(/#([^\s#@]+)/g)].map(m=>m[1].toLowerCase())).forEach(t=>c[t]=(c[t]||0)+1)});return Object.entries(c).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([t,n])=>({tag:'#'+t,count:n}))},
   notifs:async()=>db().notifs.slice().reverse(),
   readNotifs:async()=>mut(d=>{d.notifs.forEach(n=>n.read=true)}),
@@ -743,7 +767,7 @@ function refreshAll(){
   if(!ME)return;const v=$('.view.active').id.slice(5);
   ({home:()=>{$('#feed').scrollTop>80?toast('新しい投稿があります'):loadFeed();loadStories()},community:loadComms,chat:()=>{loadConvs();conv&&loadMsgs()},notif:loadNotifs,profile:loadProfile,thread:loadThread})[v]();badges();
 }
-window.Kuro={refresh:refreshAll,get api(){return API},get me(){return ME},get remote(){return REMOTE}};
+window.Kuro={refresh:refreshAll,get api(){return API},get me(){return ME},get remote(){return REMOTE},openProfile:handle=>{viewHandle=handle===ME?.handle?null:handle;go('profile')},setReplyParent:id=>{replyParentId=id?String(id):null;const input=$('#rtext');if(input)input.placeholder=replyParentId?'この返信に返信しています':'返信を投稿'}};
 addEventListener('storage',e=>{if(e.key===KEY)refreshAll()});
 
 /* ---------- ホーム ---------- */
@@ -837,7 +861,7 @@ $('#storydelete').onclick=async()=>{
   renderStories();toast('ストーリーを削除しました');
 };
 
-let tid=null,lastView='home',viewHandle=null;
+let tid=null,lastView='home',viewHandle=null,replyParentId=null;
 function postEl(p,full){
   const a=h('article','post text'),b=h('div');a.dataset.postId=p.id||'';a.dataset.postUid=p.uid||'';b.style.cssText='flex:1;min-width:0';
   const top=h('div'),nm=h('span','name',p.name);nm.onclick=()=>openUser(p.handle);
@@ -849,7 +873,7 @@ function postEl(p,full){
   const u=safeImg(p.img);if(u){const i=h('img','pimg');i.src=u;i.loading='lazy';i.alt='添付画像';b.appendChild(i)}
   const ac=h('div','actions');
   const btn=(icon,label,n,cls,fn)=>{const x=h('button','act'+(cls?' '+cls:''));x.setAttribute('aria-label',label);x.append(ic(icon));if(n!=null)x.appendChild(h('span','cnt',n));x.onclick=fn;return x};
-  ac.appendChild(btn('reply','返信',p.replies||0,'',()=>full?$('#rtext').focus():openThread(p.id)));
+  ac.appendChild(btn('reply','返信',p.replies||0,'',()=>{if(full){window.Kuro.setReplyParent(p.id);$('#rtext').focus()}else openThread(p.id)}));
   [['repost','リポスト','reposts','reposted','rt','repost'],['heart','いいね','likes','liked','like','like']].forEach(([icon,label,key,flag,cls,kind])=>{
     let n=p[key]||0,on=!!p[flag];
     const x=btn(icon,label,n,cls,async()=>{
@@ -860,15 +884,31 @@ function postEl(p,full){
   {let on=!!p.saved;const x=btn('bookmark','保存',null,'save',async()=>{const v=!on;on=v;x.classList.toggle('on',on);try{await API.react(p.id,'save',v);toast(v?'保存しました':'保存を解除しました');if(!v&&feed.tab==='saved'&&!full)a.remove()}catch(e){on=!v;x.classList.toggle('on',on);throw e}});x.classList.toggle('on',on);ac.appendChild(x)}
   b.appendChild(ac);const A=av(p.name,48,p.avatar);A.onclick=()=>openUser(p.handle);a.append(A,b);return a;
 }
-function openThread(id){tid=id;go('thread')}
+function openThread(id){tid=id;replyParentId=null;$('#rtext').placeholder='返信を投稿';go('thread')}
 function openUser(hd){viewHandle=hd===ME.handle?null:hd;go('profile')}
+async function renderReplyBranches(replies,container,depth,ancestors,budget){
+  if(depth>4||!Array.isArray(replies))return;
+  for(const p of replies){
+    if(!p||!p.id||ancestors.has(String(p.id))||budget.count>=80)continue;
+    budget.count++;
+    const branch=h('div','reply-branch');branch.dataset.depth=String(depth);
+    branch.appendChild(postEl(p,true));container.appendChild(branch);
+    if(depth<4){
+      try{
+        const nested=await API.post(p.id);
+        await renderReplyBranches(nested&&nested.replies||[],branch,depth+1,new Set([...ancestors,String(p.id)]),budget);
+      }catch(error){console.warn('返信ツリーの読み込みに失敗しました',error)}
+    }
+  }
+}
 async function loadThread(){
   const r=await API.post(tid);$('#troot').replaceChildren(postEl(r.post,true));$('#tav').replaceChildren(av(ME.name,48,ME.avatar));
-  const l=$('#rlist');l.innerHTML='';r.replies.forEach(p=>l.appendChild(postEl(p)));
+  const l=$('#rlist');l.innerHTML='';
+  await renderReplyBranches(r.replies||[],l,0,new Set([String(tid)]),{count:0});
 }
 $('#tback').onclick=()=>go(lastView);
 $('#rtext').addEventListener('input',e=>{$('#rbtn').disabled=!e.target.value.trim()});
-$('#rbtn').onclick=async()=>{const t=$('#rtext'),text=t.value.trim();if(!text)return;t.value='';$('#rbtn').disabled=true;await API.createPost({text,parent:tid});loadThread()};
+$('#rbtn').onclick=async()=>{const t=$('#rtext'),text=t.value.trim();if(!text||!tid)return;t.value='';$('#rbtn').disabled=true;const parent=replyParentId||tid;try{await API.createPost({text,parent});replyParentId=null;t.placeholder='返信を投稿';await loadThread()}finally{$('#rbtn').disabled=!t.value.trim()}};
 $$('#feedtabs button').forEach((b,i)=>b.addEventListener('click',()=>{$$('#feedtabs button').forEach(x=>x.classList.toggle('on',x===b));feed.tab=['','following','latest','popular','saved'][i];loadFeed()}));
 async function loadTrends(){
   const l=await API.trends(),box=$('#trends');box.innerHTML='';
@@ -1134,7 +1174,7 @@ async function loadProfile(){
   fb.onclick=async()=>{await API.follow(u.handle,!u.isFollowing);loadProfile()};
   $('#dmbtn').onclick=async()=>{const c=await API.createConv(u.handle);go('chat');selectConv(c)};
   const r=await API.feed({author:u.id}),st=$('#pstats');st.innerHTML='';
-  [['投稿',u.posts],['フォロワー',u.followers],['フォロー中',u.following]].forEach(([l,n])=>{if(n==null)return;const s=h('span');s.append(h('b',null,n),document.createTextNode(' '+l));st.appendChild(s)});
+  [['投稿',u.posts,'posts'],['フォロワー',u.followers,'followers'],['フォロー中',u.following,'following']].forEach(([l,n,key])=>{if(n==null)return;const clickable=key!=='posts'&&typeof API.relationships==='function',s=h(clickable?'button':'span',clickable?'pstat-action':'');if(clickable){s.type='button';s.onclick=()=>window.KuroFeatures?.showRelationships(u.handle,key)}s.append(h('b',null,n),document.createTextNode(' '+l));st.appendChild(s)});
   const pb2=$('#pbody'),g=$('#grid');pb2.innerHTML='';g.innerHTML='';
   r.items.forEach(p=>{pb2.appendChild(postEl(p));const x=safeImg(p.img);if(x){const t=h('div','tile'),i=h('img');i.src=x;t.appendChild(i);g.appendChild(t)}});
   if(!r.items.length)pb2.appendChild(h('div','hint','まだ投稿がありません'));
