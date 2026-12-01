@@ -409,6 +409,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .kuro-relationship-details{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .kuro-relationship-details strong{font-size:14px}
 .kuro-relationship-details small{font-size:12px;color:var(--muted)}
+.kuro-relationship-details .kuro-relationship-mutual{font-size:10px;color:#247443;font-weight:700}
 .kuro-relationship-row .btn{height:34px;padding:0 12px;font-size:12px}
 .discover-feed .feedhead{padding:18px 20px 14px}
 .discover-intro{margin:7px 20px 8px;color:var(--muted);font-size:13px;line-height:1.6}
@@ -552,7 +553,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
   <aside class="rightcol"><label class="search"><svg class="i" style="width:20px;height:20px"><use href="#search"/></svg><span class="sr">検索</span><input type="text" id="q" placeholder="投稿を検索( / で移動)"></label>
   <div class="panel"><h2>トレンド</h2><div id="trends"></div><div style="height:6px"></div></div>
   <div class="panel"><h2>おすすめユーザー</h2><div id="sugg"></div><button class="trend" data-go="discover">つながりをもっと見る</button><div style="height:6px"></div></div>
-  <div style="font-size:12px;color:var(--muted);line-height:1.9;padding:0 6px">ショートカット<br>/ 検索 ・ N 投稿 ・ 1〜5 画面移動 ・ Esc 閉じる</div></aside>
+  <div style="font-size:12px;color:var(--muted);line-height:1.9;padding:0 6px">ショートカット<br>/ 検索 ・ N 投稿 ・ 1〜6 画面移動 ・ Esc 閉じる</div></aside>
 </section>
 <section class="view" id="view-discover">
   <div class="feedcol discover-feed">
@@ -1570,7 +1571,7 @@ async function loadProfile(){
   if(chips.children.length)pl.appendChild(chips);
   $('#editbtn').style.display=$('#logoutbtn').style.display=$('#settingsbtn').style.display=u.isMe?'':'none';
   const fb=$('#followbtn');fb.style.display=$('#dmbtn').style.display=u.isMe?'none':'';fb.textContent=u.isFollowing?'フォロー中':'フォローする';fb.className='btn'+(u.isFollowing?' ghost':'');
-  fb.textContent=u.isMutual?'相互フォロー':u.isFollowing?'フォロー中':'フォローする';
+  fb.textContent=u.isFollowing?'フォロー中':'フォローする';
   fb.onclick=async()=>{fb.disabled=true;try{await API.follow(u.handle,!u.isFollowing);await loadProfile();await loadDiscover();await loadUsers();await badges()}catch(error){toast(error.message||'フォローを更新できませんでした')}finally{fb.disabled=false}};
   $('#dmbtn').onclick=async()=>{const c=await API.createConv(u.handle);go('chat');selectConv(c)};
   const r=await API.feed({author:u.id}),st=$('#pstats');st.innerHTML='';
@@ -1605,7 +1606,7 @@ $('#themebtn').onclick=()=>setDark(!document.documentElement.classList.contains(
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){if(!$('#storyviewer').hidden){closeStoryViewer();return}if(!$('#ask').hidden){$('#acancel').click();return}if(!$('#dlg').hidden){$('#dlg').hidden=true;return}$('#edit').hidden=true;document.activeElement.blur();return}
   if(!ME||e.ctrlKey||e.metaKey||e.altKey||/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
-  const v=['home','community','chat','notif','profile'][+e.key-1];
+  const v=['home','community','discover','chat','notif','profile'][+e.key-1];
   if(v){go(v);return}
   if(e.key==='/'){e.preventDefault();go('home');$('#q').focus()}
   if(e.key==='n'){e.preventDefault();go('home');ta.focus()}
@@ -1618,6 +1619,6 @@ document.addEventListener('keydown',e=>{
   ME=await API.me();if(ME)enter();else{$('#login').hidden=false;$('#lname').focus()}
 })();
 </script>
-<script src="/test/kuro-sns-enhancements.js?v=20261202-chat2"></script>
+<script src="/test/kuro-sns-enhancements.js?v=20261202-follow-core"></script>
 </body>
 </html>
