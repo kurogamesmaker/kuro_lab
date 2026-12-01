@@ -942,9 +942,27 @@ async function connectRoom(roomData, members, options) {
 const KURO_AI_AUTO_MATCH_WAIT_MS = 30000;
 const KURO_AI_AUTO_MATCH_DIFFICULTY = "normal";
 const KURO_AI_MATCH_SEARCH = {
-  daifugo: { startedAt: 0, pending: false, blocked: false },
-  unon: { startedAt: 0, pending: false, blocked: false }
+  daifugo: { startedAt: 0, pending: false, blocked: false, waitMs: KURO_AI_AUTO_MATCH_WAIT_MS, difficulty: KURO_AI_AUTO_MATCH_DIFFICULTY },
+  unon: { startedAt: 0, pending: false, blocked: false, waitMs: KURO_AI_AUTO_MATCH_WAIT_MS, difficulty: KURO_AI_AUTO_MATCH_DIFFICULTY }
 };
+
+async function loadKuroAiAutoMatchSettings(kind, startedAt) {
+  const state = KURO_AI_MATCH_SEARCH[kind];
+  if (!state || !gameId) return;
+  try {
+    const response = await fetch("/api/kuro-d1/ai-matchmaking-config?gameId=" + encodeURIComponent(gameId), {
+      method: "GET", credentials: "same-origin", cache: "no-store",
+      headers: { Accept: "application/json" }
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data?.ok !== true || state.startedAt !== startedAt) return;
+    state.waitMs = Math.max(0, Math.min(180, Number(data.humanWaitSeconds) || 0)) * 1000;
+    state.difficulty = ["easy", "normal", "hard", "expert"].includes(data.difficulty)
+      ? data.difficulty : KURO_AI_AUTO_MATCH_DIFFICULTY;
+  } catch (error) {
+    console.warn("KURO AI matchmaking config unavailable; using default:", error && error.message || error);
+  }
+}
 
 function beginKuroAiMatchSearch(kind) {
   const state = KURO_AI_MATCH_SEARCH[kind];
@@ -952,6 +970,9 @@ function beginKuroAiMatchSearch(kind) {
   state.startedAt = Date.now();
   state.pending = false;
   state.blocked = false;
+  state.waitMs = KURO_AI_AUTO_MATCH_WAIT_MS;
+  state.difficulty = KURO_AI_AUTO_MATCH_DIFFICULTY;
+  void loadKuroAiAutoMatchSettings(kind, state.startedAt);
 }
 
 function resetKuroAiMatchSearch(kind) {
@@ -1005,7 +1026,7 @@ async function tryKuroAiAutomaticMatch(kind, ruleMode) {
   const state = KURO_AI_MATCH_SEARCH[kind];
   if (!state || state.pending || state.blocked) return { status: "waiting" };
   if (!state.startedAt) state.startedAt = Date.now();
-  if (Date.now() - state.startedAt < KURO_AI_AUTO_MATCH_WAIT_MS) return { status: "waiting" };
+  if (Date.now() - state.startedAt < state.waitMs) return { status: "waiting" };
 
   state.pending = true;
   let room = null;
@@ -1031,11 +1052,11 @@ async function tryKuroAiAutomaticMatch(kind, ruleMode) {
       // UNON's game client must first register its P-256 public key and seed the
       // Durable Object lobby. The AI join is completed by the game after setRoom().
       resetKuroAiMatchSearch(kind);
-      return { status: "matched", room: room, autoAi: true, autoAiPending: true, opponentType: "ai" };
+      return { status: "matched", room: room, autoAi: true, autoAiPending: true, opponentType: "ai", difficulty: state.difficulty };
     }
 
     try {
-      await room.addAiOpponent({ difficulty: KURO_AI_AUTO_MATCH_DIFFICULTY });
+      await room.addAiOpponent({ difficulty: state.difficulty || KURO_AI_AUTO_MATCH_DIFFICULTY });
     } catch (error) {
       await disposeKuroAiFallbackRoom(room);
       room = null;
@@ -1067,7 +1088,7 @@ async function maybeUseKuroAiAutomaticMatch(kind, rawResult, ruleMode) {
   const state = KURO_AI_MATCH_SEARCH[kind];
   if (!state) return { status: "waiting" };
   if (!state.startedAt) state.startedAt = Date.now();
-  if (state.blocked || state.pending || Date.now() - state.startedAt < KURO_AI_AUTO_MATCH_WAIT_MS) {
+  if (state.blocked || state.pending || Date.now() - state.startedAt < state.waitMs) {
     return { status: "waiting" };
   }
   return await tryKuroAiAutomaticMatch(kind, ruleMode);
