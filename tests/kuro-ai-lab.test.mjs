@@ -36,11 +36,11 @@ class MockDatabase {
         return null;
       },
       all: async () => ({ results: [] }),
-      run: async () => {
-        this.queries.push({ query: this.query, values: [...this.values] });
+      run: async function() {
+        this.database.queries.push({ query: this.query, values: [...this.values] });
         if (this.query.includes("INSERT INTO kuro_ai_lab_experiments")) {
           const [id, name, game_id, target_games, concurrency, agents_json, rules_json, created_by, created_at, updated_at, started_at] = this.values;
-          this.experiments.set(id, {
+          this.database.experiments.set(id, {
             id, name, game_id, status: "running", target_games, concurrency,
             agents_json, rules_json, created_by, created_at, updated_at,
             started_at, completed_at: null
