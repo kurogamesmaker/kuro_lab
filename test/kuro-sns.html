@@ -1023,7 +1023,8 @@ function openSettings(){
       b.append(sec('パスワードを変更'),fld('いまのパスワード',o),fld('新しいパスワード(6文字以上)',n),row(bx('変更する','',async()=>{
         await API.changePassword(o.value,n.value);close();toast('パスワードを変更しました')})));
     }
-    if(window.KuroFeatures)window.KuroFeatures.renderSafetySettings(b);\n    b.append(sec('アカウント'),row(bx('ログアウト','ghost',()=>{close();$('#logoutbtn').click()}),bx('アカウントを削除','danger',()=>{
+    if(window.KuroFeatures)window.KuroFeatures.renderSafetySettings(b);
+    b.append(sec('アカウント'),row(bx('ログアウト','ghost',()=>{close();$('#logoutbtn').click()}),bx('アカウントを削除','danger',()=>{
       dlg('アカウントを削除',(b2,close2)=>{
         b2.appendChild(h('div','dtext','投稿・メッセージ・フォロー情報がすべて消え、元に戻せません。'+(REMOTE?'確認のため、パスワードを入力してください。':'')));
         const pw=inp('',128);pw.type='password';pw.autocomplete='current-password';if(REMOTE)b2.appendChild(fld('パスワード',pw));
@@ -1136,5 +1137,6 @@ document.addEventListener('keydown',e=>{
   ME=await API.me();if(ME)enter();else{$('#login').hidden=false;$('#lname').focus()}
 })();
 </script>
-<script src="/test/kuro-sns-enhancements.js?v=20261201-ui1"></script>\n</body>
+<script src="/test/kuro-sns-enhancements.js?v=20261201-ui1"></script>
+</body>
 </html>
