@@ -1260,3 +1260,71 @@ body.kuro-page #postFeed article[data-post-card] {
     color:#a78bfa !important;
   }
 }
+
+
+/* --------------------------------------------------------------------------
+   KURO SNS stories, reposts, bookmarks and external profile links
+   -------------------------------------------------------------------------- */
+.kuro-stories-section{margin:0 0 22px;padding:16px;border:1px solid rgba(148,163,184,.15);border-radius:18px;background:rgba(17,24,39,.55)}
+.kuro-stories-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:13px}
+.kuro-stories-heading h2{font-size:15px;font-weight:700;color:#f4f4f5}
+.kuro-stories-heading p{margin-top:3px;font-size:11px;color:#9297a4}
+.kuro-story-create,.kuro-bookmarks-view{border:1px solid rgba(167,139,250,.35);background:rgba(139,92,246,.12);color:#ddd6fe;border-radius:999px;padding:8px 13px;font-size:12px;font-weight:650;white-space:nowrap}
+.kuro-story-create:hover,.kuro-bookmarks-view:hover{background:rgba(139,92,246,.22)}
+.kuro-stories-rail{display:flex;align-items:flex-start;gap:14px;overflow-x:auto;padding:2px 1px 8px;scrollbar-width:thin}
+.kuro-stories-empty{font-size:12px;color:#858b98;padding:9px 2px}
+.kuro-story-person{position:relative;display:flex;flex:0 0 68px;flex-direction:column;align-items:center;gap:6px;min-width:0}
+.kuro-story-avatar{display:grid;place-items:center;width:58px;height:58px;padding:3px;border-radius:50%;border:2px solid #a78bfa;background:#171323;color:#c4b5fd;font-size:25px}
+.kuro-story-avatar img{width:100%;height:100%;border-radius:50%;object-fit:cover}
+.kuro-story-name{display:block;width:68px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;font-size:10px;color:#d1d5db}
+.kuro-story-count{position:absolute;top:-2px;right:1px;min-width:19px;height:19px;padding:0 4px;border-radius:999px;background:#8b5cf6;color:white;font-size:10px;line-height:19px}
+.kuro-feature-modal{position:fixed;inset:0;z-index:10070;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.82);backdrop-filter:blur(8px)}
+.kuro-feature-modal.hidden{display:none!important}
+.kuro-feature-dialog{width:min(100%,480px);max-height:min(88dvh,760px);overflow:auto;padding:20px;border:1px solid rgba(148,163,184,.25);border-radius:20px;background:#11131b;color:#f4f4f5;box-shadow:0 24px 90px rgba(0,0,0,.45)}
+.kuro-feature-dialog>header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+.kuro-feature-dialog>header h2{font-size:18px;font-weight:700}
+.kuro-feature-dialog>header button{width:36px;height:36px;border-radius:50%;background:#272936;color:#fff;font-size:23px}
+.kuro-feature-dialog>label{display:block;margin:14px 0 7px;font-size:12px;color:#c4b5fd;font-weight:650}
+.kuro-feature-dialog textarea,.kuro-feature-dialog input[type=file]{display:block;width:100%;box-sizing:border-box;border:1px solid #35394a;border-radius:12px;background:#090b11;color:#f4f4f5;padding:11px;font-size:14px}
+.kuro-feature-dialog textarea{resize:vertical;min-height:100px}
+.kuro-feature-help{margin-top:10px;color:#8e94a3;font-size:11px}
+.kuro-story-image-preview{margin-top:12px}
+.kuro-story-image-preview img{display:block;max-width:100%;max-height:260px;margin:auto;border-radius:12px;object-fit:contain}
+.kuro-feature-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:18px}
+.kuro-feature-actions button,.kuro-story-viewer footer button{border:1px solid #424657;border-radius:999px;padding:9px 15px;background:#202431;color:#e5e7eb;font-size:12px;font-weight:650}
+.kuro-feature-actions button:last-child{background:#8b5cf6;border-color:#8b5cf6;color:#fff}
+.kuro-feature-actions button:disabled,.kuro-story-viewer footer button:disabled{opacity:.45;cursor:not-allowed}
+.kuro-story-viewer{width:min(100%,560px)}
+.kuro-story-viewer>header>div{display:flex;flex-direction:column;gap:4px}
+.kuro-story-viewer>header strong{font-size:14px}
+.kuro-story-viewer>header small{font-size:11px;color:#9297a4}
+.kuro-story-viewer-content{min-height:120px}
+.kuro-story-viewer-content>p{padding:12px 2px;color:#f4f4f5;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
+.kuro-story-viewer-content .kuro-sns-media-grid{margin-top:6px}
+.kuro-story-viewer footer{display:flex;justify-content:space-between;gap:8px;padding-top:14px;border-top:1px solid rgba(148,163,184,.15)}
+.kuro-story-viewer footer [data-kuro-story-delete]{color:#fca5a5}
+.kuro-post-feature-button{border:0;background:transparent;color:#9ca3af;font-size:12px;white-space:nowrap}
+.kuro-post-feature-button:hover,.kuro-post-feature-button.is-active{color:#c4b5fd}
+.kuro-post-feature-button:disabled{opacity:.55}
+.kuro-profile-social-edit{padding:14px;border:1px solid rgba(148,163,184,.18);border-radius:14px;background:rgba(15,23,42,.55)}
+.kuro-profile-social-edit h4{font-size:13px;font-weight:700;color:#e9d5ff}
+.kuro-profile-social-edit p{margin:4px 0 12px;font-size:11px;color:#8e94a3}
+.kuro-profile-social-edit label{display:block;margin:10px 0 5px;font-size:11px;color:#b8bdc9}
+.kuro-profile-social-edit input{width:100%;min-width:0;box-sizing:border-box;border:1px solid #393d4d;border-radius:9px;background:#090b11;color:#f4f4f5;padding:10px 11px;font-size:12px;outline:none}
+.kuro-profile-social-edit input:focus{border-color:#a78bfa}
+.kuro-profile-external-links{margin:16px 0;padding:14px;border:1px solid rgba(148,163,184,.15);border-radius:14px;background:rgba(15,23,42,.48)}
+.kuro-profile-external-links h3{margin-bottom:10px;font-size:12px;font-weight:700;color:#9ca3af}
+.kuro-profile-external-links>div{display:flex;flex-wrap:wrap;gap:8px}
+.kuro-profile-external-links a{display:inline-flex;align-items:center;gap:7px;padding:7px 11px;border:1px solid rgba(167,139,250,.24);border-radius:999px;color:#ddd6fe;font-size:12px;text-decoration:none}
+.kuro-profile-external-links a:hover{background:rgba(139,92,246,.15)}
+.kuro-profile-external-links a span{font-weight:800}
+@media(max-width:640px){
+ .kuro-stories-section{padding:13px;margin-bottom:16px}
+ .kuro-stories-rail{gap:10px}
+ .kuro-story-person{flex-basis:62px}
+ .kuro-story-avatar{width:54px;height:54px}
+ .kuro-story-name{width:62px}
+ .kuro-feature-dialog{padding:16px}
+ .kuro-story-viewer footer button{padding:9px 11px}
+ .kuro-post-feature-button{font-size:11px}
+}
