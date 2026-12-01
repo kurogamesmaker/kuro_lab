@@ -13,7 +13,7 @@ const GAME_ACTIONS = Object.freeze({
 const DIFFICULTIES = new Set(["easy", "normal", "hard", "expert"]);
 const ALLOWED_ORIGINS = new Set(["https://kurolab.cc.cd", "https://admin.kurolab.cc.cd"]);
 const MAX_GAMES = 500;
-const MAX_ACTIONS_PER_SLICE = 72;
+const MAX_ACTIONS_PER_SLICE = 24;
 const TABLE_MAP = Object.freeze({
   game_online_rooms: "kuro_ai_lab_rooms",
   game_online_room_members: "kuro_ai_lab_room_members",
