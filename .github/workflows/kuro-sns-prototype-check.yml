@@ -55,7 +55,17 @@ jobs:
             "chatmutebtn",
             "chatreplypreview",
             "read:false",
-            "function readChatPrefs"
+            "function readChatPrefs",
+            "view-discover",
+            "discoverUsers:async",
+            "simulateIncomingFollow:async",
+            "discoverMode",
+            "interestMatches",
+            "commonFollowing",
+            "lastActiveAt",
+            "discover-test-follow",
+            "相互フォロー",
+            "共通フォロー"
           ];
           for (const marker of required) {
             if (!inline.includes(marker) && !html.includes(marker)) {
