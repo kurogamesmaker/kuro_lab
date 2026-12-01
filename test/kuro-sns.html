@@ -444,6 +444,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .profile-relation-info:empty{display:none}
 .profile-relation-info .discover-badge{font-size:11px}
 .profile-common-link{border:0;background:transparent;color:var(--accent);font:inherit;font-size:12px;cursor:pointer;padding:0}
+.notif-kind-label{display:inline-block;margin-top:4px;color:var(--accent);font-size:10px;font-weight:700}
 @media(max-width:680px){.discover-card{padding:14px 12px}.discover-card>.avatar{width:42px;height:42px}.discover-card-head{flex-wrap:wrap}}
 </style>
 </head>
@@ -1016,14 +1017,18 @@ async function loadTrends(){
   if(!l.length)box.appendChild(h('div','hint','#ハッシュタグを付けて投稿すると、ここに表示されます'));
 }
 async function loadUsers(){
-  const l=await API.users(feed.q.replace(/^[#@]/,'')),box=$('#sugg');box.innerHTML='';
-  l.forEach(u=>{
-    const row=h('div','who'),t=h('div','t',u.name);t.appendChild(h('span',null,'@'+u.handle));
-    const f=h('button','btn'+(u.isFollowing?' fol':''),u.isFollowing?'フォロー中':'フォロー');
-    f.onclick=async e=>{e.stopPropagation();await API.follow(u.handle,!u.isFollowing);loadUsers();if(feed.tab)loadFeed()};
-    row.style.cursor='pointer';row.onclick=()=>openUser(u.handle);row.append(av(u.name,40,u.avatar),t,f);box.appendChild(row);
+  const data=await getDiscoverData(),query=feed.q.replace(/^[#@]/,'').toLowerCase(),box=$('#sugg');box.innerHTML='';
+  const users=(data.users||[]).filter(u=>!query||u.name.toLowerCase().includes(query)||u.handle.toLowerCase().includes(query))
+    .sort((a,b)=>(b.score||0)-(a.score||0)).slice(0,4);
+  users.forEach(u=>{
+    const row=h('div','who'),t=h('div','t',u.name);
+    const reason=(u.commonFollowing||[]).length?'共通フォロー '+u.commonFollowing.length+'人':(u.interestMatches||[]).length?'興味が近い':'最近の投稿からおすすめ';
+    t.appendChild(h('span',null,'@'+u.handle+' ・ '+reason));
+    const follow=h('button','btn'+(u.isFollowing?' fol':''),u.isFollowing?'フォロー中':'フォロー');
+    follow.onclick=async e=>{e.stopPropagation();follow.disabled=true;try{await API.follow(u.handle,!u.isFollowing);await loadUsers();await loadDiscover();await badges()}catch(error){toast(error.message||'フォローを更新できませんでした')}finally{follow.disabled=false}};
+    row.style.cursor='pointer';row.onclick=()=>openUser(u.handle);row.append(av(u.name,40,u.avatar),t,follow);box.appendChild(row);
   });
-  if(!l.length)box.appendChild(h('div','hint','表示できるユーザーがいません'));
+  if(!users.length)box.appendChild(h('div','hint',query?'該当するユーザーがいません':'おすすめできるユーザーがまだいません'));
 }
 
 let discoverMode='recommended',discoverSnapshot=null;
@@ -1524,7 +1529,16 @@ $('#chimg').onclick=async()=>{
 
 async function loadNotifs(){
   const box=$('#nlist');box.innerHTML='';const list=await API.notifs();
-  list.forEach(n=>{const b=h('div','notif'+(n.read?'':' unread')),a=h('div','avatar c5');a.style.cssText='width:44px;height:44px';a.appendChild(ic('bell'));const t=h('div');t.style.flex='1';t.append(h('span',null,n.text),h('small',null,ago(n.ts)));b.append(a,t);b.style.cursor='pointer';b.onclick=()=>{if(n.postId)openThread(n.postId);else if(n.handle)openUser(n.handle)};box.appendChild(b)});
+  list.forEach(n=>{
+    const b=h('div','notif'+(n.read?'':' unread')+(n.kind==='follow'?' notif-follow':''));
+    const a=h('div','avatar c5');a.style.cssText='width:44px;height:44px';a.appendChild(ic(n.kind==='follow'?'user':'bell'));
+    const t=h('div');t.style.flex='1';
+    t.append(h('span',null,n.text),h('small',null,ago(n.ts)));
+    if(n.kind==='follow')t.appendChild(h('small','notif-kind-label','フォロー通知'));
+    b.append(a,t);b.style.cursor='pointer';
+    b.onclick=()=>{if(n.postId)openThread(n.postId);else if(n.handle)openUser(n.handle)};
+    box.appendChild(b);
+  });
   if(!list.length)box.appendChild(h('div','hint','通知はありません'));
 }
 $('#readall').onclick=async()=>{await API.readNotifs();loadNotifs();badges()};
@@ -1540,6 +1554,15 @@ async function loadProfile(){
   const u=await API.user(viewHandle||ME.handle);
   const pv=av(u.name,120,u.avatar);pv.style.cssText+=';font-weight:900;border:3px solid var(--accent)';$('#pavatar').replaceChildren(pv);
   $('#pname').textContent=u.name;$('#pid').textContent='@'+u.handle;$('#pbio').textContent=u.bio||'';
+  const relation=$('#prelation');relation.innerHTML='';
+  if(u.isMutual)relation.appendChild(h('span','discover-badge mutual','相互フォロー'));
+  if(u.commonFollowing&&u.commonFollowing.length){
+    relation.appendChild(h('span','', '共通フォロー:'));
+    u.commonFollowing.slice(0,4).forEach(person=>{
+      const link=h('button','profile-common-link',person.name);link.type='button';link.onclick=()=>openUser(person.handle);relation.appendChild(link);
+    });
+    if(u.commonFollowing.length>4)relation.appendChild(h('span','', 'ほか'+(u.commonFollowing.length-4)+'人'));
+  }
   const pl=$('#plink');pl.innerHTML='';
   if(u.link){const a=h('a','lnk',u.link);a.href=u.link;a.target='_blank';a.rel='noopener noreferrer';pl.appendChild(a)}
   const socials=u.socials||{}, socialNames=[['x','X'],['instagram','Instagram'],['discord','Discord'],['line','LINE']],chips=h('div','social-links');
@@ -1547,7 +1570,8 @@ async function loadProfile(){
   if(chips.children.length)pl.appendChild(chips);
   $('#editbtn').style.display=$('#logoutbtn').style.display=$('#settingsbtn').style.display=u.isMe?'':'none';
   const fb=$('#followbtn');fb.style.display=$('#dmbtn').style.display=u.isMe?'none':'';fb.textContent=u.isFollowing?'フォロー中':'フォローする';fb.className='btn'+(u.isFollowing?' ghost':'');
-  fb.onclick=async()=>{await API.follow(u.handle,!u.isFollowing);loadProfile()};
+  fb.textContent=u.isMutual?'相互フォロー':u.isFollowing?'フォロー中':'フォローする';
+  fb.onclick=async()=>{fb.disabled=true;try{await API.follow(u.handle,!u.isFollowing);await loadProfile();await loadDiscover();await loadUsers();await badges()}catch(error){toast(error.message||'フォローを更新できませんでした')}finally{fb.disabled=false}};
   $('#dmbtn').onclick=async()=>{const c=await API.createConv(u.handle);go('chat');selectConv(c)};
   const r=await API.feed({author:u.id}),st=$('#pstats');st.innerHTML='';
   [['投稿',u.posts,'posts'],['フォロワー',u.followers,'followers'],['フォロー中',u.following,'following']].forEach(([l,n,key])=>{if(n==null)return;const clickable=key!=='posts'&&typeof API.relationships==='function',s=h(clickable?'button':'span',clickable?'pstat-action':'');if(clickable){s.type='button';s.onclick=()=>window.KuroFeatures?.showRelationships(u.handle,key)}s.append(h('b',null,n),document.createTextNode(' '+l));st.appendChild(s)});
