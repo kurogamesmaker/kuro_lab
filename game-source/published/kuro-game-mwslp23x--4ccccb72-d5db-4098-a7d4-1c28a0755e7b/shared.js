@@ -432,7 +432,7 @@ function sevensCleanupRoomOnPageHide(event){
         type:'kuro-sevens-matchmaking-cancel-request',
         requestId:'sevens-pagehide-cancel-'+Date.now().toString(36)+'-'+(++SEVENS_REQUEST_SEQ),
         gameId:SEVENS_GAME_ID,
-        preserveMatched:false
+        preserveMatched:true
       },'*');
     }catch(e){}
     return;
