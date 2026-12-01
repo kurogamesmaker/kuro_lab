@@ -48,7 +48,7 @@ export async function handleKuroAiMatchmakingConfig(request, env) {
       // Queue statistics are optional; a database without the matchmaking table uses the fixed setting.
     }
     let waitSeconds = game.humanWaitSeconds;
-    if (game.adaptiveMatchmaking) {
+    if (game.adaptiveMatchmaking && game.hasCustomHumanWait !== true) {
       const minimum = game.adaptiveMinWaitSeconds;
       const maximum = game.adaptiveMaxWaitSeconds;
       if (waitingPlayers <= 1) waitSeconds = minimum;
