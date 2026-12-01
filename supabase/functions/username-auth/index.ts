@@ -110,17 +110,28 @@ async function migrateLegacyCredential(
   accessToken: string,
   origin: string | null,
 ) {
-  const migrated = await callD1("credentials", {
-    operation: "migrate",
-    authAction: action,
-    identity,
-    username,
-    userId: user.id,
-    password,
-    gateToken,
-  }, origin, accessToken);
-  if (!migrated.response.ok || migrated.result?.success !== true) {
-    throw new Error(migrated.result?.error || "Cloudflareへの認証情報移行に失敗しました。再度お試しください。");
+  try {
+    const migrated = await callD1("credentials", {
+      operation: "migrate",
+      authAction: action,
+      identity,
+      username,
+      userId: user.id,
+      password,
+      gateToken,
+    }, origin, accessToken);
+    const success = migrated.response.ok && migrated.result?.success === true;
+    const result = {
+      success,
+      status: migrated.response.status,
+      code: String(migrated.result?.code || (success ? "ok" : "unknown")).slice(0, 80),
+    };
+    if (!success) console.warn("KURO D1 credential migration deferred", result);
+    return result;
+  } catch (error) {
+    const errorName = error instanceof Error ? error.name : "UnknownError";
+    console.warn("KURO D1 credential migration request failed", { action, errorName });
+    return { success: false, status: 0, code: "transport_error" };
   }
 }
 Deno.serve(async (req: Request) => {
@@ -215,7 +226,8 @@ Deno.serve(async (req: Request) => {
         }
         const legacy = await anonClient.auth.signInWithPassword({ email: authEmail, password });
         if (legacy.error || !legacy.data?.session) throw legacy.error || new Error("セッションを作成できませんでした。");
-        await migrateLegacyCredential(user, username, identity, password, action, gateToken, legacy.data.session.access_token, origin);
+        const migration = await migrateLegacyCredential(user, username, identity, password, action, gateToken, legacy.data.session.access_token, origin);
+        if (!migration.success) throw new Error("Cloudflareへの認証情報移行に失敗しました。再度お試しください。");
         return reply({ session: legacy.data.session, user: legacy.data.user }, 200, origin);
       } catch (error) {
         try { await admin.auth.admin.deleteUser(user.id); } catch (_) {}
@@ -246,11 +258,25 @@ Deno.serve(async (req: Request) => {
     if (!legacyUser?.user?.email || !legacyUser.username) return reply({ error: GENERIC_LOGIN_ERROR }, 401, origin);
     const legacy = await anonClient.auth.signInWithPassword({ email: legacyUser.user.email, password });
     if (legacy.error || !legacy.data?.session) return reply({ error: GENERIC_LOGIN_ERROR }, 401, origin);
-    await migrateLegacyCredential(
+    const migration = await migrateLegacyCredential(
       legacyUser.user, legacyUser.username, identity, password, action, gateToken,
       legacy.data.session.access_token, origin
     );
-    return reply({ session: legacy.data.session, user: legacy.data.user, source: "migrated-to-cloudflare-d1" }, 200, origin);
+    if (!migration.success) {
+      // Supabase has already verified the supplied password and issued a real
+      // session. Do not lock a valid account out only because the optional
+      // one-time D1 credential migration is unavailable.
+      console.warn("KURO login accepted with Supabase session; D1 migration remains pending", {
+        status: migration.status,
+        code: migration.code,
+      });
+    }
+    return reply({
+      session: legacy.data.session,
+      user: legacy.data.user,
+      source: migration.success ? "migrated-to-cloudflare-d1" : "supabase-legacy-fallback",
+      migrationPending: !migration.success,
+    }, 200, origin);
   } catch (error) {
     console.error("username-auth error", error);
     return reply({ error: "認証処理でエラーが発生しました。時間をおいて再度お試しください。" }, 500, origin);
