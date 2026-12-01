@@ -268,12 +268,13 @@
       },'kuro-exp-inline');
       if (String(card.dataset.postUid || '') === String((me() || {}).id || '')) {
         const pinned = state.pinnedPosts.includes(postId);
-        btn(actions,pinned?'固定解除':'プロフィールに固定',() => {
+        const pinButton = btn(actions,pinned?'固定解除':'プロフィールに固定',() => {
           mutate(s => {
             s.pinnedPosts = s.pinnedPosts.filter(x => x !== postId);
             if (!pinned) s.pinnedPosts.unshift(postId);
             s.pinnedPosts = s.pinnedPosts.slice(0,3);
           });
+          pinButton.textContent = pinned ? 'プロフィールに固定' : '固定解除';
           toast(pinned?'固定を解除しました':'プロフィールに固定しました');
         },'kuro-exp-inline');
       }
@@ -552,13 +553,18 @@
       row.dataset.kuroExpChatReady='1';
       const tools=el('div','kuro-exp-message-tools');
       const pinned=pins.some(x=>String(x.id)===messageId);
+      const refreshRow = () => {
+        row.dataset.kuroExpChatReady = '';
+        $('.kuro-exp-message-tools,.kuro-exp-reaction-summary',row).forEach(node=>node.remove());
+        decorateChat();
+      };
       btn(tools,pinned?'固定解除':'固定',()=>{
         mutate(s=>{
           const list=s.chatPins[conversationId]||[];
           s.chatPins[conversationId]=list.filter(x=>String(x.id)!==messageId);
           if(!pinned)s.chatPins[conversationId].push({id:messageId,text:($('.bubble',row)||{}).textContent||''});
         });
-        decorateChat();toast(pinned?'固定を解除しました':'メッセージを固定しました');
+        refreshRow();toast(pinned?'固定を解除しました':'メッセージを固定しました');
       },'kuro-exp-chat-tool');
       ['👍','❤️','⭐'].forEach(emoji=>{
         const key=conversationId+':'+messageId,active=(state.chatReactions[key]||[]).includes(emoji);
@@ -567,7 +573,7 @@
             const old=s.chatReactions[key]||[];
             s.chatReactions[key]=old.includes(emoji)?old.filter(x=>x!==emoji):[...old,emoji];
           });
-          decorateChat();
+          refreshRow();
         },'kuro-exp-chat-tool');
       });
       bubble.appendChild(tools);
