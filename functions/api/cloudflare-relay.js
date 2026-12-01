@@ -82,9 +82,14 @@ async function proxy(payload, clientRequest) {
   const headers=safeHeaders(payload.headers);
   const clientId=String(payload.clientId||"");
   const protectedTool=PROTECTED_CLIENT_TOOLS.get(clientId);
+  // Username login and registration must work before a session exists.
+  // The Edge Function validates the password and one-time gate token itself.
+  const publicAuthFunction=target.pathname==="/functions/v1/username-auth";
   const guardedPath=target.pathname.startsWith("/rest/v1/")||
     target.pathname.startsWith("/storage/v1/")||
-    (target.pathname.startsWith("/functions/v1/")&&target.pathname!=="/functions/v1/kuro-security-gate");
+    (target.pathname.startsWith("/functions/v1/")&&
+      target.pathname!=="/functions/v1/kuro-security-gate"&&
+      !publicAuthFunction);
   if(protectedTool&&guardedPath) {
     const authorization=headers.get("authorization")||"";
     if(!authorization.startsWith("Bearer ")) {
