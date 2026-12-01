@@ -146,11 +146,13 @@ function normalizePost(row) {
   };
 }
 
-async function loadPostRows(db, { postId = "", userId = "", limit = 100, viewerId = "" } = {}) {
+async function loadPostRows(db, { postId = "", userId = "", postIds = [], limit = 100, viewerId = "" } = {}) {
   const conditions = [];
   const params = [];
   if (postId) { conditions.push("p.id = ?"); params.push(postId); }
   if (userId) { conditions.push("p.user_id = ?"); params.push(userId); }
+  const validPostIds = Array.isArray(postIds) ? postIds.map(String).filter(id => UUID_RE.test(id)).slice(0, 100) : [];
+  if (validPostIds.length) { conditions.push("p.id IN (" + validPostIds.map(() => "?").join(",") + ")"); params.push(...validPostIds); }
   const where = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
   const rowsResult = await db.prepare(`
     SELECT p.id,p.user_id,p.content,p.hashtags,p.created_at,p.media,
@@ -165,7 +167,7 @@ async function loadPostRows(db, { postId = "", userId = "", limit = 100, viewerI
   if (!rows.length) return [];
   const ids = rows.map(row => String(row.id));
   const marks = ids.map(() => "?").join(",");
-  const [likesResult, repliesResult] = await Promise.all([
+  const [likesResult, repliesResult, repostsResult, bookmarksResult] = await Promise.all([
     db.prepare(`
       SELECT post_id,COUNT(*) AS like_count,
              MAX(CASE WHEN user_id = ? THEN 1 ELSE 0 END) AS liked_by_me
@@ -178,9 +180,20 @@ async function loadPostRows(db, { postId = "", userId = "", limit = 100, viewerI
       LEFT JOIN profiles pr ON pr.id = r.user_id
       WHERE r.post_id IN (${marks})
       ORDER BY r.created_at ASC LIMIT 2000
-    `).bind(...ids).all()
+    `).bind(...ids).all(),
+    db.prepare(`
+      SELECT post_id,COUNT(*) AS repost_count,
+             MAX(CASE WHEN user_id = ? THEN 1 ELSE 0 END) AS reposted_by_me
+      FROM sns_reposts WHERE post_id IN (${marks}) GROUP BY post_id
+    `).bind(viewerId || "", ...ids).all(),
+    db.prepare(`
+      SELECT post_id FROM sns_bookmarks
+      WHERE user_id = ? AND post_id IN (${marks})
+    `).bind(viewerId || "", ...ids).all()
   ]);
   const likes = new Map((likesResult?.results || []).map(row => [String(row.post_id), row]));
+  const reposts = new Map((repostsResult?.results || []).map(row => [String(row.post_id), row]));
+  const bookmarkedPostIds = new Set((bookmarksResult?.results || []).map(row => String(row.post_id)));
   const repliesByPost = new Map();
   for (const reply of repliesResult?.results || []) {
     const key = String(reply.post_id);
@@ -198,6 +211,10 @@ async function loadPostRows(db, { postId = "", userId = "", limit = 100, viewerI
     const stats = likes.get(post.id);
     post.like_count = Number(stats?.like_count || 0);
     post.liked_by_me = Number(stats?.liked_by_me || 0) === 1;
+    const repostStats = reposts.get(post.id);
+    post.repost_count = Number(repostStats?.repost_count || 0);
+    post.reposted_by_me = Number(repostStats?.reposted_by_me || 0) === 1;
+    post.bookmarked_by_me = bookmarkedPostIds.has(post.id);
     post.replies = repliesByPost.get(post.id) || [];
     return post;
   });
@@ -209,6 +226,16 @@ async function getFeed(request, db, viewer) {
   const viewerId = viewer?.id || "";
   if (action === "feed") {
     const posts = await loadPostRows(db, { limit: 100, viewerId });
+    return { posts, source: "cloudflare-d1" };
+  }
+  if (action === "bookmarks") {
+    if (!viewer) throw new KuroSnsError(401, "保存した投稿を見るにはログインしてください。");
+    const saved = await db.prepare("SELECT post_id FROM sns_bookmarks WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(viewer.id).all();
+    const ids = (saved?.results || []).map(row => String(row.post_id)).filter(id => UUID_RE.test(id));
+    if (!ids.length) return { posts: [], source: "cloudflare-d1" };
+    const posts = await loadPostRows(db, { postIds: ids, limit: ids.length, viewerId });
+    const order = new Map(ids.map((id, index) => [id, index]));
+    posts.sort((a, b) => (order.get(a.id) ?? 999) - (order.get(b.id) ?? 999));
     return { posts, source: "cloudflare-d1" };
   }
   if (action === "user-posts") {
@@ -370,6 +397,46 @@ async function toggleLike(db, user, body, env) {
     db.prepare("SELECT 1 AS liked FROM post_likes WHERE post_id=? AND user_id=? LIMIT 1").bind(postId, user.id).first()
   ]);
   return { liked: Boolean(existing), like_count: Number(count?.total || 0) };
+}
+
+async function toggleBookmark(db, user, body) {
+  const postId = String(body.postId || "");
+  if (!UUID_RE.test(postId) || typeof body.bookmarked !== "boolean") {
+    throw new KuroSnsError(400, "保存する投稿の指定が正しくありません。");
+  }
+  if (!await db.prepare("SELECT id FROM posts WHERE id=? LIMIT 1").bind(postId).first()) {
+    throw new KuroSnsError(404, "投稿が見つかりません。");
+  }
+  if (body.bookmarked) {
+    await db.prepare("INSERT OR IGNORE INTO sns_bookmarks(user_id,post_id,created_at) VALUES(?,?,?)")
+      .bind(user.id, postId, new Date().toISOString()).run();
+  } else {
+    await db.prepare("DELETE FROM sns_bookmarks WHERE user_id=? AND post_id=?").bind(user.id, postId).run();
+  }
+  const saved = await db.prepare("SELECT 1 AS saved FROM sns_bookmarks WHERE user_id=? AND post_id=? LIMIT 1")
+    .bind(user.id, postId).first();
+  return { bookmarked: Boolean(saved) };
+}
+
+async function toggleRepost(db, user, body) {
+  const postId = String(body.postId || "");
+  if (!UUID_RE.test(postId) || typeof body.reposted !== "boolean") {
+    throw new KuroSnsError(400, "リポストの指定が正しくありません。");
+  }
+  if (!await db.prepare("SELECT id FROM posts WHERE id=? LIMIT 1").bind(postId).first()) {
+    throw new KuroSnsError(404, "投稿が見つかりません。");
+  }
+  if (body.reposted) {
+    await db.prepare("INSERT OR IGNORE INTO sns_reposts(user_id,post_id,created_at) VALUES(?,?,?)")
+      .bind(user.id, postId, new Date().toISOString()).run();
+  } else {
+    await db.prepare("DELETE FROM sns_reposts WHERE user_id=? AND post_id=?").bind(user.id, postId).run();
+  }
+  const [existing, count] = await Promise.all([
+    db.prepare("SELECT 1 AS reposted FROM sns_reposts WHERE user_id=? AND post_id=? LIMIT 1").bind(user.id, postId).first(),
+    db.prepare("SELECT COUNT(*) AS total FROM sns_reposts WHERE post_id=?").bind(postId).first()
+  ]);
+  return { reposted: Boolean(existing), repost_count: Number(count?.total || 0) };
 }
 
 async function createReply(db, user, body, env) {
@@ -543,6 +610,8 @@ export async function handleKuroD1SnsPosts(request, env) {
     if (action === "create-post") data = await createPost(db, user, body);
     else if (action === "delete-post") data = await deletePost(db, user, body);
     else if (action === "like") data = await toggleLike(db, user, body, env);
+    else if (action === "toggle-bookmark") data = await toggleBookmark(db, user, body);
+    else if (action === "toggle-repost") data = await toggleRepost(db, user, body);
     else if (action === "create-reply") data = await createReply(db, user, body, env);
     else if (action === "delete-reply") data = await deleteReply(db, user, body);
     else if (action === "admin-delete-post") data = await adminDeletePost(db, user, body);
