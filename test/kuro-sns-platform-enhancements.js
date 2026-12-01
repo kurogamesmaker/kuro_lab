@@ -39,7 +39,6 @@
   let profileObserver = null;
   let localApiWrapped = false;
   let navigationBound = false;
-  let globalHandlersBound = false;
   let safetyHandlerBound = false;
 
   function readState() {
@@ -191,6 +190,13 @@
       const item = node('button','navitem',''); item.id='kuro-nav-saved'; item.dataset.go='saved';
       item.appendChild(node('span','kuro-nav-icon','▣')); item.appendChild(node('span','l','保存'));
       const discover=$('.navitem[data-go="discover"]'); if(discover)discover.after(item); else nav.appendChild(item);
+      const home=$('.navitem[data-go="home"]'),chat=$('.navitem[data-go="chat"]'),community=$('.navitem[data-go="community"]'),saved=$('#kuro-nav-saved');
+      if(home&&discover&&chat&&community&&saved){home.after(discover);discover.after(chat);chat.after(community);community.after(saved);}
+    }
+    if (nav) {
+      const discover=$('.navitem[data-go="discover"]');
+      const label=$('.l',discover);if(label)label.textContent='探索';
+      const title=$('#view-discover h1');if(title)title.textContent='探索';
     }
     if (nav && !$('#kuro-nav-safety')) {
       const item=node('button','navitem','');item.id='kuro-nav-safety';item.dataset.platformSafety='1';
@@ -507,7 +513,7 @@
     enhancePostCards();
   }
   async function publishDuePosts() {
-    if(!isLocal())return;
+    if(!isLocal()||!currentUser())return;
     const state=localState();if(!state||!state.scheduledPosts.length)return;
     const due=state.scheduledPosts.filter(p=>p.scheduledAt<=Date.now());if(!due.length)return;
     mutateState(data=>{data.scheduledPosts=data.scheduledPosts.filter(p=>p.scheduledAt>Date.now());});
@@ -707,10 +713,6 @@
   document.addEventListener('kuro-sns-api-ready',install);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)publishDuePosts();});
   window.addEventListener('focus',publishDuePosts);
-  document.addEventListener('click',event=>{
-    if(globalHandlersBound)return;
-    globalHandlersBound=true;
-  },{once:true});
   document.addEventListener('click',event=>{
     const activity=event.target.closest('#kuro-platform-profile-tools button');
     if(activity&&activity.textContent.includes('実績')){event.preventDefault();event.stopImmediatePropagation();navigateCustom('activity');}
