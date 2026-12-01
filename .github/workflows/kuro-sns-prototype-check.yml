@@ -8,6 +8,7 @@ on:
       - "test/kuro-sns.html"
       - "test/kuro-sns-enhancements.js"
       - "test/kuro-sns-chat-enhancements.js"
+      - "test/kuro-sns-community-enhancements.js"
       - ".github/workflows/kuro-sns-prototype-check.yml"
   workflow_dispatch:
 
@@ -28,6 +29,8 @@ jobs:
         run: node --check test/kuro-sns-enhancements.js
       - name: Check chat enhancement syntax
         run: node --check test/kuro-sns-chat-enhancements.js
+      - name: Check community enhancement syntax
+        run: node --check test/kuro-sns-community-enhancements.js
       - name: Check existing inline application script syntax
         run: |
           node <<'NODE'
@@ -68,7 +71,10 @@ jobs:
             "lastActiveAt",
             "discover-test-follow",
             "相互フォロー",
-            "共通フォロー"
+            "共通フォロー",
+            "data-community-message-id",
+            "data-community-id",
+            "モデレーター"
           ];
           for (const marker of required) {
             if (!inline.includes(marker) && !html.includes(marker)) {
@@ -77,6 +83,11 @@ jobs:
           }
           for (const marker of ["editHistoryByPost", "showRelationships", "編集履歴を見る"]) {
             if (!enhancement.includes(marker)) throw new Error("Missing SNS enhancement marker: " + marker);
+          }
+          const community = fs.readFileSync("test/kuro-sns-community-enhancements.js", "utf8");
+          new Function(community);
+          for (const marker of ["openCreate()", "openHub()", "recruiting", "recruitmentText", "pinnedMessageId", "モデレーター", "joinCommunity", "leaveCommunity", "createChannel"]) {
+            if (!community.includes(marker)) throw new Error("Missing community prototype marker: " + marker);
           }
           console.log("Inline KURO SNS syntax and feature checks OK");
           NODE
