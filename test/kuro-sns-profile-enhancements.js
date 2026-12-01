@@ -129,6 +129,8 @@
     status.style.display = status.hidden ? 'none' : '';
     const avatar = $('.pav .avatar', profile);
     if (avatar) avatar.style.borderColor = accent;
+    const likesTab = [...($('#ptabs')?.querySelectorAll('button') || [])].find(tab => tab.textContent.trim() === 'いいね');
+    if (likesTab) likesTab.hidden = !user.isMe;
   }
 
   function field(labelText, control, parent) {
@@ -365,12 +367,13 @@
     const selectedUser = viewedUser || window.Kuro.me || data.user;
     const userId = selectedUser.id || data.user.id;
     const userMap = new Map([data.user, ...(data.users || [])].map(user => [String(user.id), user]));
-    const items = (data.posts || []).filter(post => String(post.uid) === String(userId) &&
-      (kind === 'replies' ? !!post.parent : !!post.liked && !post.parent));
+    const items = (data.posts || []).filter(post => kind === 'replies'
+      ? String(post.uid) === String(userId) && !!post.parent
+      : !!selectedUser.isMe && !!post.liked && !post.parent);
     items.sort((a, b) => (b.ts || 0) - (a.ts || 0));
     items.forEach(post => content.appendChild(miniPost(post, userMap)));
     if (!items.length) content.appendChild(node('div', 'kuro-profile-empty',
-      kind === 'replies' ? '返信はまだありません' : 'いいねした投稿はまだありません'));
+      kind === 'replies' ? '返信はまだありません' : (selectedUser.isMe ? 'いいねした投稿はまだありません' : 'このプロフィールのいいねは表示できません')));
   }
 
   function setupTabs() {
