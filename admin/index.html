@@ -1186,7 +1186,7 @@
    <div class="sns-muted" id="opsAiAuditStatus">変更履歴を読み込みます。</div>
   </section>
   <section class="panel ops-analytics-panel" id="opsAiReleasePanel" data-ai-section="agents" hidden>
-   <div class="toolbar"><div><strong>AIマッチング放出</strong><div class="sns-muted">テスト用AIと常備用AIは別々の設定として保存され、放出後の記録も区別されます。人間プレイヤーとマッチすると通常のゲーム処理で対戦します。</div></div><div style="display:flex;gap:8px;align-items:center"><span class="sns-muted" id="opsAiReleaseJobsStatus">放出ジョブを読み込みます。</span><button class="btn" id="opsAiReleaseRefresh" type="button">一覧更新</button></div></div>
+   <div class="toolbar"><div><strong>AI管理・テスト投入</strong><div class="sns-muted">テストAIは本番マッチングの確認用です。AI同士の性能実験は独立したAI LABで行い、常備AIはゲーム別プールで自動維持します。</div></div><div style="display:flex;gap:8px;align-items:center"><span class="sns-muted" id="opsAiReleaseJobsStatus">AIジョブ履歴を読み込みます。</span><button class="btn" id="opsAiReleaseRefresh" type="button">履歴を更新</button></div></div>
    <div class="ops-analytics-grid" style="align-items:stretch">
     <section class="panel" id="opsAiTestProfile" style="margin:0">
      <div class="toolbar"><div><strong>テストAI・本番マッチング投入</strong><div class="sns-muted">本番マッチングに投入するテスト用AIです。AI同士の性能実験はAI LABで行います。</div></div><span class="ops-status">TEST</span></div>
@@ -3318,7 +3318,7 @@ async function loadOpsAiReleaseJobs(accessToken){
      :'—');
    const profileLabel=profileType==="test"?'<span class="ops-status">テスト用</span>':'<span class="ops-status banned">常備用</span>';
    return '<tr><td>'+profileLabel+'</td><td>'+esc(names[job.gameId]||job.gameId)+aiOnly+'</td><td>'+esc(labels[job.status]||job.status)+'</td><td>'+Number(job.requestedCount||0).toLocaleString("ja-JP")+'</td><td>'+Number(c.waiting||0).toLocaleString("ja-JP")+'</td><td>'+Number(c.matched||0).toLocaleString("ja-JP")+'</td><td>'+Number(c.playing||0).toLocaleString("ja-JP")+'</td><td>'+Number(c.completed||0).toLocaleString("ja-JP")+'</td><td>'+buttons+'</td></tr>';
-  }).join(""):'<tr><td colspan="9">AI放出ジョブはありません。</td></tr>';
+  }).join(""):'<tr><td colspan="9">AIジョブ履歴はありません。</td></tr>';
   status.textContent="AIジョブ "+(data.jobs||[]).length+" 件を取得しました。";
  }catch(error){
   body.innerHTML='<tr><td colspan="9" class="error">'+esc(error.message)+'</td></tr>';
