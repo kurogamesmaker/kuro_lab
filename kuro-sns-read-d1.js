@@ -55,16 +55,20 @@ export async function handleKuroD1PublicProfiles(request, env) {
   if (viewerId && !UUID_RE.test(viewerId)) return json({ error: "閲覧者IDが正しくありません。" }, 400);
 
   try {
-    const [profile, followers, following, relation] = await Promise.all([
+    const [profile, followers, following, relation, links] = await Promise.all([
       db.prepare(`SELECT ${PROFILE_FIELDS} FROM profiles WHERE id = ? LIMIT 1`).bind(id).first(),
       db.prepare("SELECT COUNT(*) AS total FROM follows WHERE following_id = ?").bind(id).first(),
       db.prepare("SELECT COUNT(*) AS total FROM follows WHERE follower_id = ?").bind(id).first(),
       viewerId && viewerId !== id
         ? db.prepare("SELECT 1 AS is_following FROM follows WHERE follower_id = ? AND following_id = ? LIMIT 1").bind(viewerId, id).first()
-        : Promise.resolve(null)
+        : Promise.resolve(null),
+      db.prepare("SELECT x_url,instagram_url,discord_url,line_url FROM sns_profile_links WHERE user_id=? LIMIT 1").bind(id).first()
     ]);
     return json({
-      profile: profile || null,
+      profile: profile ? {...profile,social_links:{
+        x_url:links?.x_url||null,instagram_url:links?.instagram_url||null,
+        discord_url:links?.discord_url||null,line_url:links?.line_url||null
+      }} : null,
       counts: {
         followers: Number(followers?.total || 0),
         following: Number(following?.total || 0)
