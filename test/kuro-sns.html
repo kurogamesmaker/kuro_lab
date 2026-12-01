@@ -1155,35 +1155,163 @@ function openSettings(){
 $('#setbtn').onclick=openSettings;$('#settingsbtn').onclick=openSettings;
 
 /* ---------- トーク ---------- */
-let conv=null;
-function selectConv(c){conv=c;$('#chname').textContent=c.name;$('#chav').replaceChildren(av(c.name,44,c.avatar));$('#view-chat').classList.add('convopen');loadMsgs();API.markRead(c.id).then(()=>{badges();loadConvs()})}
+let conv=null,chatReplyTarget=null;
+const ephemeralChatReplies=new Map();
+function clearChatReply(){
+  chatReplyTarget=null;
+  $('#chatreplypreview').hidden=true;
+  $('#chatreplytext').textContent='';
+}
+function setChatReply(message){
+  if(!message)return;
+  chatReplyTarget={id:String(message.id),name:message.name||conv?.name||'相手',text:message.text|| (message.img?'画像':'メッセージ')};
+  $('#chatreplytext').textContent=chatReplyTarget.name+'：'+chatReplyTarget.text;
+  $('#chatreplypreview').hidden=false;
+  $('#msg').focus();
+}
+$('#chatreplycancel').onclick=clearChatReply;
+function syncChatHeader(){
+  if(!conv)return;
+  const muted=!!conv.muted;
+  $('#chatmutebtn').textContent=muted?'ミュート中':'ミュート';
+  $('#chatmutebtn').setAttribute('aria-pressed',String(muted));
+  $('#chstatus').textContent=muted?'このトークの通知表示をミュートしています':'';
+}
+async function selectConv(c){
+  conv=c;
+  clearChatReply();
+  $('#msgsearch').value='';
+  $('#chatsearchbar').hidden=true;
+  $('#chatsearchtoggle').setAttribute('aria-expanded','false');
+  $('#chname').textContent=c.name;
+  $('#chav').replaceChildren(av(c.name,44,c.avatar));
+  $('#view-chat').classList.add('convopen');
+  syncChatHeader();
+  try{await API.markRead(c.id)}catch(error){console.warn('トークの既読更新に失敗しました',error)}
+  await Promise.all([loadMsgs(),loadConvs(),badges()]);
+}
 $('#chback').onclick=()=>$('#view-chat').classList.remove('convopen');
 async function loadConvs(){
-  const list=await API.convs(),q=$('#convq').value.trim(),box=$('#convs');box.innerHTML='';
-  list.filter(c=>!q||c.name.includes(q)).forEach(c=>{
-    const b=h('button','conv'+(conv&&conv.id===c.id?' sel':'')),t=h('div','t'),r=h('div','r',c.ts?tm(c.ts):'');
-    t.append(h('b',null,c.name),h('span',null,c.last||'メッセージはまだありません'));if(c.unread)r.appendChild(h('span','badge',c.unread));
-    b.append(av(c.name,48,c.avatar),t,r);b.onclick=()=>selectConv(c);box.appendChild(b);
+  const list=await API.convs(),q=$('#convq').value.trim().toLowerCase(),box=$('#convs');box.innerHTML='';
+  list.filter(c=>!q||c.name.toLowerCase().includes(q)||(c.handle||'').toLowerCase().includes(q)||(c.last||'').toLowerCase().includes(q)).forEach(c=>{
+    const b=h('button','conv'+(conv&&conv.id===c.id?' sel':''));
+    const t=h('div','t'),r=h('div','r',c.ts?tm(c.ts):'');
+    const title=h('b');title.textContent=c.name;
+    if(c.muted)title.appendChild(h('small','conv-muted',' · ミュート中'));
+    const preview=h('span');preview.append(document.createTextNode((c.unread?'● ':'')+(c.last||'メッセージはまだありません')));
+    t.append(title,preview);
+    if(c.unread)r.appendChild(h('span','badge',c.unread>99?'99+':c.unread));
+    b.append(av(c.name,48,c.avatar),t,r);
+    b.onclick=()=>selectConv(c);
+    box.appendChild(b);
   });
-  if(!list.length)box.appendChild(h('div','hint','トークはまだありません。<br>右上の＋から始めましょう'.replace('<br>','\n')));
+  if(!box.children.length)box.appendChild(h('div','hint',list.length?'検索結果がありません':'トークはまだありません。右上の＋から始めましょう'));
+}
+function appendChatText(target,text,query){
+  const value=String(text||'');
+  if(!query){target.appendChild(document.createTextNode(value));return}
+  const lower=value.toLocaleLowerCase(),needle=query.toLocaleLowerCase();
+  let from=0,index;
+  while((index=lower.indexOf(needle,from))!==-1){
+    if(index>from)target.appendChild(document.createTextNode(value.slice(from,index)));
+    target.appendChild(h('mark','msg-hit',value.slice(index,index+query.length)));
+    from=index+query.length;
+  }
+  if(from<value.length)target.appendChild(document.createTextNode(value.slice(from)));
 }
 async function loadMsgs(){
-  const body=$('#chatbody');body.innerHTML='';if(!conv)return;
-  (await API.messages(conv.id)).forEach(m=>{
-    const r=h('div','msg'+(m.mine?' me':'')),st=h('div','stamp',null);st.appendChild(h('span',null,tm(m.ts)));
-    const c=h('div','bubble');if(m.text)c.appendChild(document.createTextNode(m.text));const u=safeImg(m.img);if(u){const i=h('img','pimg');i.src=u;c.appendChild(i)}
-    if(m.mine)r.append(st,c);else r.append(av(m.name||conv.name,36),c,st);body.appendChild(r);
-  });bottom(body);
+  const body=$('#chatbody');body.innerHTML='';
+  if(!conv)return;
+  const response=await API.messages(conv.id);
+  const messages=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
+  messages.forEach(message=>{
+    const extra=ephemeralChatReplies.get(String(message.id));
+    if(extra&&!message.replyTo)message.replyTo=extra;
+  });
+  const query=$('#msgsearch').value.trim();
+  const filtered=query?messages.filter(m=>(m.text||'').toLocaleLowerCase().includes(query.toLocaleLowerCase())||(m.name||'').toLocaleLowerCase().includes(query.toLocaleLowerCase())):messages;
+  $('#msgsearchcount').textContent=query?filtered.length+'件 / '+messages.length+'件':'';
+  if(query&&!filtered.length)body.appendChild(h('div','hint','一致するメッセージがありません'));
+  filtered.forEach(m=>{
+    const row=h('div','msg'+(m.mine?' me':''));row.dataset.messageId=m.id||'';
+    const stamp=h('div','stamp',null);stamp.appendChild(h('span',null,tm(m.ts)));
+    if(m.mine){
+      const read=m.readAt||m.read_at||m.status==='read';
+      stamp.appendChild(h('small','msg-stamp-status',read?'既読':'送信済み'));
+    }
+    const bubble=h('div','bubble');
+    if(m.replyTo){
+      const quote=h('div','msg-reply-quote');
+      quote.textContent=(m.replyTo.name||'返信先')+'：'+(m.replyTo.text||'メッセージ');
+      bubble.appendChild(quote);
+    }
+    if(m.text){
+      const text=h('div');
+      appendChatText(text,m.text,query);
+      bubble.appendChild(text);
+    }
+    const url=safeImg(m.img);
+    if(url){const image=h('img','pimg');image.src=url;image.alt='送信画像';image.loading='lazy';bubble.appendChild(image)}
+    const reply=h('button','msg-reply-button','返信');
+    reply.type='button';reply.onclick=()=>setChatReply(m);
+    stamp.appendChild(reply);
+    if(m.mine)row.append(stamp,bubble);
+    else row.append(av(m.name||conv.name,36),bubble,stamp);
+    body.appendChild(row);
+  });
+  if(!query)bottom(body);else body.scrollTop=0;
 }
 $('#convq').addEventListener('input',loadConvs);
+$('#chatsearchtoggle').onclick=()=>{
+  const bar=$('#chatsearchbar'),open=bar.hidden;
+  bar.hidden=!open;
+  $('#chatsearchtoggle').setAttribute('aria-expanded',String(open));
+  if(open)$('#msgsearch').focus();
+  else{$('#msgsearch').value='';loadMsgs()}
+};
+$('#msgsearch').addEventListener('input',loadMsgs);
+$('#msgsearchclear').onclick=()=>{$('#msgsearch').value='';loadMsgs();$('#msgsearch').focus()};
+$('#chatmutebtn').onclick=async()=>{
+  if(!conv)return;
+  const next=!conv.muted;
+  try{
+    if(typeof API.setConvMuted!=='function')throw new Error('ミュート設定はこの接続では利用できません');
+    await API.setConvMuted(conv.id,next);
+    conv.muted=next;syncChatHeader();await loadConvs();await badges();
+    toast(next?'このトークをミュートしました':'このトークのミュートを解除しました');
+  }catch(error){toast(error.message||'ミュート設定を変更できませんでした')}
+};
+async function sendChat(payload){
+  if(!conv)return;
+  const target=chatReplyTarget?{...chatReplyTarget}:null;
+  if(target&&!REMOTE)payload.replyTo=target;
+  const result=await API.sendMessage(conv.id,payload);
+  if(target&&REMOTE){
+    const messageId=result&&(result.id||(result.message&&result.message.id));
+    if(messageId)ephemeralChatReplies.set(String(messageId),target);
+  }
+  clearChatReply();
+  await Promise.all([loadMsgs(),loadConvs()]);
+  await badges();
+}
 $('#newconv').onclick=async()=>{
   const hd=await ask('相手のID(@は不要)');if(!hd)return;
-  const c=await API.createConv(hd);if(!REMOTE)toast('ローカルモードのため、相手には届きません');selectConv(c);
+  try{const c=await API.createConv(hd);if(!REMOTE)toast('ローカルモードのため、相手には届きません');selectConv(c)}
+  catch(error){toast(error.message||'トークを開始できませんでした')}
 };
-sub('#chatform',async()=>{const i=$('#msg'),t=i.value.trim();if(!t||!conv)return;i.value='';await API.sendMessage(conv.id,{text:t});loadMsgs();loadConvs()});
-$('#chimg').onclick=async()=>{if(!conv)return;const u=await pickUpload();if(u){await API.sendMessage(conv.id,{img:u});loadMsgs();loadConvs()}};
+sub('#chatform',async()=>{
+  const input=$('#msg'),text=input.value.trim();if(!text||!conv)return;
+  input.value='';
+  try{await sendChat({text})}catch(error){input.value=text;toast(error.message||'送信できませんでした')}
+});
+$('#chimg').onclick=async()=>{
+  if(!conv)return;
+  const url=await pickUpload();
+  if(url){try{await sendChat({img:url})}catch(error){toast(error.message||'画像を送信できませんでした')}}
+};
 
 /* ---------- 通知 ---------- */
+
 async function loadNotifs(){
   const box=$('#nlist');box.innerHTML='';const list=await API.notifs();
   list.forEach(n=>{const b=h('div','notif'+(n.read?'':' unread')),a=h('div','avatar c5');a.style.cssText='width:44px;height:44px';a.appendChild(ic('bell'));const t=h('div');t.style.flex='1';t.append(h('span',null,n.text),h('small',null,ago(n.ts)));b.append(a,t);b.style.cursor='pointer';b.onclick=()=>{if(n.postId)openThread(n.postId);else if(n.handle)openUser(n.handle)};box.appendChild(b)});
