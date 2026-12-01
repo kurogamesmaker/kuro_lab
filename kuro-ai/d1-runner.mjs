@@ -1,4 +1,4 @@
-import { GAME_IDS, adaptSevensSnapshot, adaptDaifugoSnapshot, chooseSevensAction, chooseDaifugoAction, createSeededRandom } from "./index.mjs";
+import { GAME_IDS, adaptSevensSnapshot, adaptDaifugoSnapshot, chooseSevensAction, chooseDaifugoAction, createSeededRandom, normalizeStrategyVersion } from "./index.mjs";
 
 const SUPPORTED = new Set([GAME_IDS.sevens, GAME_IDS.daifugo]);
 
@@ -20,6 +20,7 @@ export async function runKuroAiD1TurnLoop(options = {}) {
   const playerId = text(options.playerId, "playerId", 64);
   const difficulty = ["easy", "normal", "hard", "expert"].includes(options.difficulty)
     ? options.difficulty : "normal";
+  const version = normalizeStrategyVersion(options.version);
   if (typeof options.loadState !== "function" || typeof options.submitAction !== "function") {
     throw new TypeError("Server state and action callbacks are required");
   }
@@ -44,8 +45,8 @@ export async function runKuroAiD1TurnLoop(options = {}) {
     lastVersion = Number.isSafeInteger(state.version) ? state.version : lastVersion;
     const random = createSeededRandom(roomId + ":" + state.version + ":" + step);
     const decision = gameId === GAME_IDS.sevens
-      ? chooseSevensAction(state, { difficulty, random })
-      : chooseDaifugoAction(state, { difficulty, random });
+      ? chooseSevensAction(state, { difficulty, version, random })
+      : chooseDaifugoAction(state, { difficulty, version, random });
     if (!decision?.action || ["wait", "none"].includes(decision.action.type)) {
       return { status: "no_action", actions, version: state.version, lastActionResult, reason: decision?.reason || "no_action" };
     }

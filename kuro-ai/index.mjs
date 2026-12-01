@@ -6,6 +6,17 @@ export const GAME_IDS = Object.freeze({
 });
 
 export const DIFFICULTIES = Object.freeze(["easy", "normal", "hard", "expert"]);
+export const AI_STRATEGY_VERSIONS = Object.freeze([
+  "baseline-v1",
+  "tempo-v2",
+  "control-v2",
+]);
+
+export function normalizeStrategyVersion(value) {
+  const version = String(value || "baseline-v1").trim();
+  if (version === "default" || version === "v1") return "baseline-v1";
+  return AI_STRATEGY_VERSIONS.includes(version) ? version : "baseline-v1";
+}
 
 const GAME_SET = new Set([GAME_IDS.uno, GAME_IDS.sevens, GAME_IDS.daifugo]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -187,7 +198,7 @@ function unoCardCost(card) {
   return Number.isFinite(value) ? value + 1 : 5;
 }
 
-function unoCandidates(state) {
+function unoCandidates(state, options = {}) {
   const playable = state.hand.filter(card => unoCanPlay(state, card));
   const candidates = [];
   const opponents = state.players.filter(player => String(player.userId) !== state.playerId);
@@ -201,9 +212,18 @@ function unoCandidates(state) {
       if (!drawn || cards.some(card => card.value !== drawn.value)) return;
     }
     const hasWild = cards.some(card => card.color === "wild");
-    const score = cards.reduce((sum, card) => sum + unoCardCost(card), 0) +
+    const version = normalizeStrategyVersion(options.version);
+    let score = cards.reduce((sum, card) => sum + unoCardCost(card), 0) +
       cards.length * 3 + (urgent && cards.some(card => ["SKIP", "REV", "D2", "W4"].includes(card.value)) ? 12 : 0) -
       (!urgent ? cards.filter(card => card.value === "W" || card.value === "W4").length * 13 : 0);
+    if (version === "tempo-v2") {
+      // Tempo prioritizes shedding groups and reducing hand size quickly.
+      score += Math.max(0, cards.length - 1) * 12 + (state.hand.length <= 3 ? cards.length * 4 : 0);
+    } else if (version === "control-v2") {
+      // Control saves wild cards until needed, while denying an opponent who is close to UNO.
+      score += urgent && cards.some(card => ["SKIP", "REV", "D2", "W4"].includes(card.value)) ? 12 : 0;
+      if (!urgent) score -= cards.filter(card => card.value === "W" || card.value === "W4").length * 9;
+    }
     candidates.push({
       action: {
         type: "play",
@@ -249,9 +269,10 @@ export function chooseUnoAction(state, options = {}) {
   if (state.phase !== "playing") return { action: { type: "none" }, reason: "game_not_playing", score: null, meta: {} };
   if (state.unoPending === state.playerId) return { action: { type: "uno" }, reason: "declare_uno", score: null, meta: {} };
   if (state.turnUserId !== state.playerId) return { action: { type: "wait" }, reason: "not_your_turn", score: null, meta: {} };
-  const candidates = unoCandidates(state);
+  const version = normalizeStrategyVersion(options.version);
+  const candidates = unoCandidates(state, options);
   const selected = chooseRanked(candidates, options);
-  if (selected) return { action: selected.action, reason: selected.reason, score: selected.score, meta: { legalActionCount: candidates.length } };
+  if (selected) return { action: selected.action, reason: selected.reason, score: selected.score, meta: { legalActionCount: candidates.length, strategyVersion: version } };
   if (state.drawnCardId != null) {
     if (state.ruleMode === "official") return { action: { type: "pass" }, reason: "drawn_card_not_playable", score: null, meta: {} };
     return { action: { type: "wait" }, reason: "local_draw_already_resolved", score: null, meta: {} };
@@ -260,7 +281,7 @@ export function chooseUnoAction(state, options = {}) {
     action: { type: "draw" },
     reason: state.pendingDraw > 0 && state.ruleMode === "local" ? "accept_unstacked_draw_penalty" : "no_legal_card",
     score: null,
-    meta: { legalActionCount: 0 },
+    meta: { legalActionCount: 0, strategyVersion: version },
   };
 }
 
@@ -297,12 +318,16 @@ export function chooseSevensAction(state, options = {}) {
   const candidates = legal.map(card => {
     const chain = sevensChainLength(state.hand.filter(item => item !== card), card);
     const suitCount = state.hand.filter(item => Number(item.s) === Number(card.s)).length;
-    const score = (chain * 10) + (suitCount * 2) + (state.hand.length === 1 ? 1000 : 0) +
+    const version = normalizeStrategyVersion(options.version);
+    let score = (chain * 10) + (suitCount * 2) + (state.hand.length === 1 ? 1000 : 0) +
       (Number(card.r) === 1 || Number(card.r) === 13 ? 0.5 : 0);
+    if (version === "tempo-v2") score = (chain * 14) + suitCount + (state.hand.length <= 2 ? 160 : 0);
+    else if (version === "control-v2") score = (chain * 8) + (suitCount * 5) +
+      (Number(card.r) === 1 || Number(card.r) === 13 ? 2 : 0) + (state.hand.length === 1 ? 1000 : 0);
     return { action: { type: "play", suit: Number(card.s), rank: Number(card.r) }, score, card };
   });
   const selected = chooseRanked(candidates, options);
-  return { action: selected.action, reason: "extend_own_suit_run", score: selected.score, meta: { legalActionCount: legal.length } };
+  return { action: selected.action, reason: "extend_own_suit_run", score: selected.score, meta: { legalActionCount: legal.length, strategyVersion: normalizeStrategyVersion(options.version) } };
 }
 
 function isJoker(card) {
@@ -413,9 +438,12 @@ export function chooseDaifugoAction(state, options = {}) {
     const rankStrength = play.cards.reduce((sum, card) => sum + daifugoCardStrength(card, state.revolution), 0) / play.cards.length;
     const jokerCost = play.cards.filter(isJoker).length;
     const finishes = remaining === 0;
+    const version = normalizeStrategyVersion(options.version);
     let score = (play.cards.length * 14) - (rankStrength * 1.4) - (jokerCost * 11);
+    if (version === "tempo-v2") score = (play.cards.length * 20) - (rankStrength * 0.9) - (jokerCost * 8);
+    else if (version === "control-v2") score = (play.cards.length * 12) - (rankStrength * 1.1) - (jokerCost * 19);
     if (finishes) score += 10000;
-    if (state.lastPlay && urgent) score += rankStrength * 2.2 + 10;
+    if (state.lastPlay && urgent) score += (version === "control-v2" ? rankStrength * 3.4 + 18 : rankStrength * 2.2 + 10);
     if (!state.lastPlay && play.cards.length > 1) score += 5;
     if (options.difficulty === "expert" && remaining > 0) {
       const leftByRank = new Map();
@@ -437,7 +465,7 @@ export function chooseDaifugoAction(state, options = {}) {
     action: selected.action,
     reason: selected.cards.length === state.hand.length ? "finish_hand" : state.lastPlay ? "beat_current_play" : "shed_card_group",
     score: selected.score,
-    meta: { legalActionCount: legal.length },
+    meta: { legalActionCount: legal.length, strategyVersion: normalizeStrategyVersion(options.version) },
   };
 }
 
