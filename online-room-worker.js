@@ -472,6 +472,13 @@ export class Room {
   }
 
   async runUnonAiTurns() {
+    try {
+      const runtimeSettings = await readKuroAiRuntimeSettings(this.env?.KURO_GAME_ONLINE_DB, this.env);
+      if (runtimeSettings.emergencyStop === true) return;
+    } catch (error) {
+      console.warn("[kuro-online-room] AI turn skipped because runtime settings are unavailable", error?.message || error);
+      return;
+    }
     for (let step = 0; step < 6; step++) {
       const game = this.data.unonGame;
       if (game?.phase === "finished") {
@@ -1170,7 +1177,7 @@ export default {
       let aiEnabled = false;
       try {
         const settings = await readKuroAiRuntimeSettings(env?.KURO_GAME_ONLINE_DB, env);
-        aiEnabled = settings.enabled === true && settings.games.some(game => game.gameId === UNON_GAME_ID && game.enabled === true);
+        aiEnabled = settings.enabled === true && settings.emergencyStop !== true && settings.games.some(game => game.gameId === UNON_GAME_ID && game.enabled === true);
       } catch (error) {
         console.warn("[kuro-online-room] AI health settings unavailable", error?.message || error);
       }
