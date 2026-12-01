@@ -4502,7 +4502,7 @@ export default {
           : {};
         const result = await handleKuroAiLab(request, env);
         if (result.ok && request.method === "POST" && ["create", "resume"].includes(String(actionBody?.action || "")) && ctx?.waitUntil) {
-          ctx.waitUntil(runKuroAiLabTick(env, { maxMatches: 2 }).catch(error => {
+          ctx.waitUntil(runKuroAiLabTick(env, { maxMatches: 4 }).catch(error => {
             console.error("KURO AI LAB immediate runner failed", error?.message || error);
           }));
         }
