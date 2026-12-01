@@ -826,7 +826,7 @@ function sevensRequestAiOpponent(roomCode){
     window.addEventListener('message',onMessage);
     window.parent.postMessage({
       type:'kuro-ai-opponent-request',requestId:requestId,
-      gameId:SEVENS_GAME_ID,roomCode:String(roomCode||'').toUpperCase(),difficulty:'normal'
+      gameId:SEVENS_GAME_ID,roomCode:String(roomCode||'').toUpperCase(),difficulty:SEVENS_AI_MATCH_DIFFICULTY
     },'*');
   });
 }
@@ -961,7 +961,16 @@ function slotsHtml(members,votes){
   return cards.join('');
 }
 var hubTab='match',rankRequest=0,M={state:'idle',names:[],timers:[],iv:null,sec:0,isHost:false,room:null},rcode=null;
-var SEVENS_AI_MATCH_WAIT_MS=30000,SEVENS_AI_MATCH_STARTED_AT=0,SEVENS_AI_MATCH_FALLBACK_PENDING=false,SEVENS_AI_MATCH_FALLBACK_BLOCKED=false;
+var SEVENS_AI_MATCH_WAIT_MS=30000,SEVENS_AI_MATCH_DIFFICULTY='normal',SEVENS_AI_MATCH_STARTED_AT=0,SEVENS_AI_MATCH_FALLBACK_PENDING=false,SEVENS_AI_MATCH_FALLBACK_BLOCKED=false;
+function sevensLoadAiMatchConfig(){
+  fetch('/api/kuro-d1/ai-matchmaking-config?gameId='+encodeURIComponent(SEVENS_GAME_ID),{method:'GET',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}})
+    .then(function(response){if(!response.ok)throw new Error('AI設定を取得できません');return response.json();})
+    .then(function(data){
+      if(!data||data.ok!==true||M.state!=='search')return;
+      SEVENS_AI_MATCH_WAIT_MS=Math.max(0,Math.min(180,Number(data.humanWaitSeconds)||0))*1000;
+      SEVENS_AI_MATCH_DIFFICULTY=['easy','normal','hard','expert'].indexOf(data.difficulty)>=0?data.difficulty:'normal';
+    }).catch(function(error){console.warn('七ならべAI設定:',error);});
+}
 
 function renderRank(){
   var list=$('rkl');
@@ -1051,6 +1060,7 @@ async function startMatch(){
   clearMatch();
   M.state='search';M.sec=0;M.names=['あなた',null,null,null];M.isHost=false;M.room=null;
   SEVENS_AI_MATCH_STARTED_AT=Date.now();SEVENS_AI_MATCH_FALLBACK_PENDING=false;SEVENS_AI_MATCH_FALLBACK_BLOCKED=false;
+  sevensLoadAiMatchConfig();
   renderMatch();sfx('whoosh');
   M.iv=setInterval(function(){M.sec++;if(M.state==='search')renderMatch();},1000);
   try{
