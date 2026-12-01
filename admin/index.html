@@ -3274,17 +3274,16 @@ async function loadOpsAiReleaseJobs(accessToken){
   body.innerHTML=(data.jobs||[]).length?data.jobs.map(job=>{
    const c=job.counts||{};
    const aiOnly=job.allowAiOnly?'<div class="sns-muted">AI同士も許可</div>':'<div class="sns-muted">人間プレイヤー優先</div>';
-   const buttons=job.status==="active"
+   const profileType=job.profileType||(job.testMode?"test":"permanent");
+   const buttons=profileType!=="test"?'<span class="sns-muted">プールが自動管理</span>':(job.status==="active"
     ?'<button class="btn" type="button" data-ai-release-action="pause" data-ai-release-job="'+esc(job.id)+'">一時停止</button> <button class="btn danger" type="button" data-ai-release-action="stop" data-ai-release-job="'+esc(job.id)+'">停止</button>'
     :job.status==="paused"
      ?'<button class="btn" type="button" data-ai-release-action="resume" data-ai-release-job="'+esc(job.id)+'">再開</button> <button class="btn danger" type="button" data-ai-release-action="stop" data-ai-release-job="'+esc(job.id)+'">停止</button>'
-     :'—';
-   const profileType=job.profileType||(job.testMode?"test":"permanent");
+     :'—');
    const profileLabel=profileType==="test"?'<span class="ops-status">テスト用</span>':'<span class="ops-status banned">常備用</span>';
    return '<tr><td>'+profileLabel+'</td><td>'+esc(names[job.gameId]||job.gameId)+aiOnly+'</td><td>'+esc(labels[job.status]||job.status)+'</td><td>'+Number(job.requestedCount||0).toLocaleString("ja-JP")+'</td><td>'+Number(c.waiting||0).toLocaleString("ja-JP")+'</td><td>'+Number(c.matched||0).toLocaleString("ja-JP")+'</td><td>'+Number(c.playing||0).toLocaleString("ja-JP")+'</td><td>'+Number(c.completed||0).toLocaleString("ja-JP")+'</td><td>'+buttons+'</td></tr>';
   }).join(""):'<tr><td colspan="9">AI放出ジョブはありません。</td></tr>';
   status.textContent="放出ジョブ "+(data.jobs||[]).length+" 件を取得しました。";
-  await loadOpsAiReleaseMatches(accessToken);
  }catch(error){
   body.innerHTML='<tr><td colspan="9" class="error">'+esc(error.message)+'</td></tr>';
   status.textContent="AI放出状況を取得できませんでした。";
@@ -3398,12 +3397,13 @@ async function clearOpsAiCompletedMatches(){
  }finally{button.disabled=false;}
 }
 async function createOpsAiRelease(profileType){
- const prefix=profileType==="test"?"Test":"Permanent";
+ if(profileType!=="test")throw new Error("常備AIはプール管理から自動補充されます。手動放出はできません。");
+ const prefix="Test";
  const button=$("#opsAi"+prefix+"Start"),elements=opsAiReleaseProfileElements(profileType);
  const profile=readOpsAiReleaseProfile(profileType);
  if(!Number.isSafeInteger(profile.count)||profile.count<1||profile.count>1000)throw new Error("放出数は1〜1000体で入力してください。");
- const label=profileType==="test"?"テスト用AI":"常備AI";
- if(!confirm(label+"を"+profile.count+"体、マッチング待機キューへ放出しますか？"))return;
+ const label="テスト用AI";
+ if(!confirm(label+"を"+profile.count+"体、マッチング待機キューへ投入しますか？"))return;
  const session=await db.auth.getSession();if(session.error)throw session.error;
  const accessToken=session.data?.session?.access_token;if(!accessToken)throw new Error("管理者セッションを確認できません。再ログインしてください。");
  button.disabled=true;elements.status.textContent="設定を保存してAIを待機キューへ登録しています…";
@@ -3417,7 +3417,7 @@ async function createOpsAiRelease(profileType){
   });
   const data=await response.json().catch(()=>({}));
   if(!response.ok||data?.error)throw new Error(data?.error||"AI放出に失敗しました。");
-  elements.status.textContent=profile.count+"体を"+(profileType==="test"?"テスト用":"常備用")+"待機キューへ投入しました。";
+  elements.status.textContent=profile.count+"体をテスト用待機キューへ投入しました。";
   await loadOpsAiReleaseJobs(accessToken);
   await loadOpsAiReleaseMatches(accessToken);
  }finally{button.disabled=false;}
@@ -3435,6 +3435,135 @@ async function opsAiReleaseAction(action,jobId,button){
 }
 let opsAiMonitorLoading = false;
 let opsAiMonitorRange = "1h";
+let opsAiTab = "dashboard";
+let opsAiLabLoading = false;
+let opsAiLabLastData = null;
+
+function setOpsAiTab(tab, refresh = true) {
+ const allowed=["dashboard","lab","agents","settings","monitor"];
+ opsAiTab=allowed.includes(tab)?tab:"dashboard";
+ document.querySelectorAll("#opsAiNav [data-ai-tab]").forEach(button=>{
+  button.classList.toggle("active",button.dataset.aiTab===opsAiTab);
+  button.setAttribute("aria-current",button.dataset.aiTab===opsAiTab?"page":"false");
+ });
+ document.querySelectorAll("#opsAiView [data-ai-section]").forEach(section=>{
+  section.hidden=section.dataset.aiSection!==opsAiTab;
+ });
+ if(!refresh)return;
+ if(opsAiTab==="lab")loadOpsAiLab().catch(()=>{});
+ else if(opsAiTab==="agents")loadOpsAiReleaseJobs().catch(()=>{});
+ else if(opsAiTab==="monitor"){
+  loadOpsAi().catch(()=>{});
+  loadOpsAiReleaseMatches().catch(()=>{});
+  loadOpsAiMonitor().catch(()=>{});
+ }else loadOpsAi().catch(()=>{});
+}
+
+async function opsAiLabRequest(method="GET", body=null) {
+ const session=await db.auth.getSession();
+ if(session.error)throw session.error;
+ const accessToken=session.data?.session?.access_token;
+ if(!accessToken)throw new Error("管理者セッションを確認できません。");
+ const response=await fetch("/api/kuro-d1/ai-lab",{
+  method,credentials:"same-origin",cache:"no-store",
+  headers:{Authorization:"Bearer "+accessToken,Accept:"application/json",...(body?{"Content-Type":"application/json"}:{})},
+  body:body?JSON.stringify(body):undefined
+ });
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok||data?.error)throw new Error(data?.error||"AI LAB APIに接続できません。");
+ return data;
+}
+function renderOpsAiLab(data) {
+ const experiments=Array.isArray(data.experiments)?data.experiments:[];
+ const labels={running:"実行中",paused:"一時停止",stopped:"停止",completed:"完了",failed:"エラー",queued:"待機中"};
+ const matchLabels={queued:"待機中",running:"実行中",paused:"一時停止",completed:"完了",failed:"エラー",stopped:"停止"};
+ const body=$("#opsAiLabExperiments");
+ body.innerHTML=experiments.length?experiments.map(experiment=>{
+  const counts=experiment.counts||{},progress=Number(counts.completed||0)+Number(counts.failed||0)+Number(counts.stopped||0);
+  const controls=experiment.status==="running"
+   ?'<button class="btn" type="button" data-ai-lab-action="pause" data-ai-lab-id="'+esc(experiment.id)+'">一時停止</button> <button class="btn danger" type="button" data-ai-lab-action="stop" data-ai-lab-id="'+esc(experiment.id)+'">停止</button>'
+   :experiment.status==="paused"
+    ?'<button class="btn" type="button" data-ai-lab-action="resume" data-ai-lab-id="'+esc(experiment.id)+'">再開</button> <button class="btn danger" type="button" data-ai-lab-action="stop" data-ai-lab-id="'+esc(experiment.id)+'">停止</button>'
+    :'—';
+  return '<tr><td><strong>'+esc(experiment.name)+'</strong><small>'+esc(experiment.createdAt?new Date(experiment.createdAt).toLocaleString("ja-JP"):"")+'</small></td>'+
+   '<td>'+esc(experiment.gameName)+'</td><td>'+esc(labels[experiment.status]||experiment.status)+'</td>'+
+   '<td>'+progress.toLocaleString("ja-JP")+' / '+Number(experiment.targetGames||0).toLocaleString("ja-JP")+
+   '<small>完了 '+Number(counts.completed||0)+' · 実行 '+Number(counts.running||0)+' · 待機 '+Number(counts.queued||0)+' · 失敗 '+Number(counts.failed||0)+'</small></td>'+
+   '<td>'+Number(experiment.concurrency||1)+' 試合</td><td>'+controls+'</td></tr>';
+ }).join(""):'<tr><td colspan="6">実験はまだありません。上のフォームから作成できます。</td></tr>';
+ const latest=experiments[0]||null;
+ const stats=latest&&Array.isArray(latest.leaderboard)?latest.leaderboard:[];
+ $("#opsAiLabLeaderboard").innerHTML=stats.length?stats.map(item=>
+  '<tr><td><strong>'+esc(item.name)+'</strong></td><td>'+esc(item.difficulty)+'</td><td>'+Number(item.games||0)+'</td><td>'+Number(item.winRate||0).toFixed(1)+'%</td><td>'+Number(item.averagePlacement||0).toFixed(2)+'</td></tr>'
+ ).join(""):'<tr><td colspan="5">完了した試合が増えると比較結果が表示されます。</td></tr>';
+ $("#opsAiLabSelected").textContent=latest?"対象： "+latest.name+" · "+latest.gameName+" · "+labels[latest.status]: "最新の実験結果を表示します。";
+ const matches=latest&&Array.isArray(latest.matches)?latest.matches:[];
+ $("#opsAiLabMatches").innerHTML=matches.length?matches.slice(-30).reverse().map(match=>{
+  const ranking=match.result?.ranking||[];
+  const resultText=ranking.length?ranking.map(item=>item.placement+"位 "+item.name).join(" / "):(match.errorCode||"—");
+  return '<tr><td>#'+Number(match.index||0)+'</td><td>'+esc(matchLabels[match.status]||match.status)+'</td><td>'+Number(match.turnCount||0)+'</td><td>'+esc(resultText)+'</td></tr>';
+ }).join(""):'<tr><td colspan="4">試合結果はまだありません。</td></tr>';
+ const events=latest&&Array.isArray(latest.events)?latest.events:[];
+ $("#opsAiLabEvents").innerHTML=events.length?events.slice(0,15).map(event=>{
+  const payload=event.payload||{};
+  const eventNames={experiment_created:"実験を作成",experiment_pause:"一時停止",experiment_resume:"再開",experiment_stop:"停止",match_started:"試合開始",match_completed:"試合完了",match_failed:"試合エラー"};
+  return '<article class="ops-ann-item"><div class="ops-ann-copy"><div class="meta"><strong>'+esc(eventNames[event.type]||event.type)+'</strong><span>'+esc(event.createdAt?new Date(event.createdAt).toLocaleString("ja-JP"):"")+'</span></div><div class="sns-muted">'+esc(payload.matchIndex?"試合 #"+payload.matchIndex:payload.name||payload.errorCode||"")+'</div></div></article>';
+ }).join(""):'<div class="empty">イベントはまだありません。</div>';
+ $("#opsAiLabStatus").textContent=experiments.length?"実験 "+experiments.length+" 件 · "+new Date(data.checkedAt||Date.now()).toLocaleTimeString("ja-JP")+" 更新":"実験はまだありません。";
+}
+async function loadOpsAiLab() {
+ if(opsAiLabLoading)return;
+ opsAiLabLoading=true;
+ try{
+  const data=await opsAiLabRequest("GET");
+  opsAiLabLastData=data;
+  renderOpsAiLab(data);
+ }catch(error){
+  $("#opsAiLabStatus").textContent="取得失敗："+error.message;
+  throw error;
+ }finally{opsAiLabLoading=false;}
+}
+async function createOpsAiLab() {
+ const button=$("#opsAiLabCreate"),status=$("#opsAiLabCreateStatus");
+ const count=Number($("#opsAiLabPlayerCount").value)||4;
+ const agents=[];
+ for(let i=1;i<=count;i++){
+  agents.push({name:$("#opsAiLabAgentName"+i).value.trim()||("AI "+String.fromCharCode(64+i)),difficulty:$("#opsAiLabAgentDifficulty"+i).value});
+ }
+ const gameId=$("#opsAiLabGame").value;
+ const rules=gameId==="2eb37847-1b7e-43e4-ad98-901d5b830ac4"?{
+  revolution:$("#opsAiLabRevolution").checked,
+  eight:$("#opsAiLabEight").checked,
+  joker:$("#opsAiLabJoker").checked,
+  spade3:$("#opsAiLabSpade3").checked
+ }:{};
+ const payload={
+  action:"create",name:$("#opsAiLabName").value.trim(),gameId,
+  agents,targetGames:Number($("#opsAiLabGames").value),
+  concurrency:Number($("#opsAiLabConcurrency").value),rules
+ };
+ if(!Number.isSafeInteger(payload.targetGames)||payload.targetGames<1||payload.targetGames>500)throw new Error("試合数は1〜500で指定してください。");
+ button.disabled=true;status.textContent="実験を作成しています…";
+ try{
+  const result=await opsAiLabRequest("POST",payload);
+  status.textContent="実験を作成しました。試合の進行を開始しています。";
+  await loadOpsAiLab();
+ }catch(error){status.textContent="作成に失敗しました。";throw error;}
+ finally{button.disabled=false;}
+}
+async function updateOpsAiLabExperiment(action,experimentId,button) {
+ if(action==="stop"&&!confirm("この実験を停止しますか？保存済みの結果とログは残ります。"))return;
+ button.disabled=true;
+ try{
+  await opsAiLabRequest("POST",{action,experimentId});
+  await loadOpsAiLab();
+ }finally{button.disabled=false;}
+}
+function updateOpsAiLabAgentSlots(){
+ const count=Number($("#opsAiLabPlayerCount").value)||4;
+ for(let i=1;i<=4;i++)$("#opsAiLabAgentInputs").children[i-1].hidden=i>count;
+ $("#opsAiLabDaifugoRules").hidden=$("#opsAiLabGame").value!=="2eb37847-1b7e-43e4-ad98-901d5b830ac4";
+}
 
 function renderOpsAiMonitorChart(elementId, rows, definitions, fixedMax) {
  const svg=$("#"+elementId);
@@ -3545,8 +3674,9 @@ async function loadOpsAi(){
   $("#opsAiActiveRooms").setAttribute("aria-label",roomStatsAvailable?"AI参加中ルーム数":"ルーム統計はこの環境では集計できません");
   $("#opsAiAivenStatus").textContent=aiven.persistenceConnected===true?"接続済み":"未接続";
   $("#opsAiAivenNote").textContent=aiven.persistenceConnected===true?"試合結果保存が有効":"AIセッション・戦績の保存は未接続";
-  await loadOpsAiSettings(accessToken);
-  await loadOpsAiReleaseJobs(accessToken);
+  if(opsAiTab==="settings") await loadOpsAiSettings(accessToken);
+  if(opsAiTab==="agents") await loadOpsAiReleaseJobs(accessToken);
+  if(opsAiTab==="monitor") await loadOpsAiReleaseMatches(accessToken);
   const gateLabel=enabled=>enabled===true?'<span class="ops-status">有効</span>':'<span class="ops-status banned">停止中</span>';
   $("#opsAiGamesBody").innerHTML=games.length?games.map(g=>'<tr><td><strong>'+esc(g.name||g.gameId)+'</strong></td><td>'+esc(g.runtime||"—")+'</td><td>'+gateLabel(g.enabled)+'</td><td>'+(g.roomStatsAvailable===true?Number(g.activeRooms?.waiting||0).toLocaleString("ja-JP"):"—")+'</td><td>'+(g.roomStatsAvailable===true?Number(g.activeRooms?.playing||0).toLocaleString("ja-JP"):"—")+'</td></tr>').join(""):'<tr><td colspan="5">対応ゲーム情報がありません。</td></tr>';
   const roomRows=Array.isArray(data.activeRooms)?data.activeRooms:[];
