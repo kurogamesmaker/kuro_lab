@@ -18,13 +18,13 @@ test("runtime metrics accept only supported game IDs and avoid recording skipped
 });
 
 test("runtime metrics store sanitized aggregate counters without room or user payloads", async () => {
-  let query = "";
-  let values = [];
+  const statements = [];
   const database = {
     prepare(sql) {
-      query = String(sql);
+      const item = { query: String(sql), values: [] };
+      statements.push(item);
       return {
-        bind(...params) { values = params; return this; },
+        bind(...params) { item.values = params; return this; },
         run: async () => ({ meta: { changes: 1 } }),
       };
     },
@@ -38,8 +38,11 @@ test("runtime metrics store sanitized aggregate counters without room or user pa
     now,
   });
   assert.equal(ok, true);
-  assert.match(query, /ON CONFLICT\(game_id\) DO UPDATE/);
-  assert.match(query, /consecutive_errors\+1>=3/);
+  assert.match(statements[0].query, /ON CONFLICT\(game_id\) DO UPDATE/);
+  assert.match(statements[0].query, /consecutive_errors\+1>=3/);
+  assert.match(statements[1].query, /kuro_ai_runtime_minute_rollups/);
+  assert.match(statements[2].query, /kuro_ai_runtime_events/);
+  const values = statements[0].values;
   assert.equal(values[0], SEVENS);
   assert.equal(values[1], 0);
   assert.equal(values[2], 1);
@@ -49,6 +52,8 @@ test("runtime metrics store sanitized aggregate counters without room or user pa
   assert.equal(values[6], "AI_ACTION_REJECTED__user-id_");
   assert.equal(values[9], 245);
   assert.equal(Date.parse(values[11]), now + KURO_AI_CIRCUIT_COOLDOWN_MS);
+  assert.equal(statements[2].values[1], SEVENS);
+  assert.equal(statements[2].values[2], "ai_run_error");
   assert.equal(KURO_AI_CIRCUIT_ERROR_LIMIT, 3);
 });
 
