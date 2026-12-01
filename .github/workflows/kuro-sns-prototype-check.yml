@@ -44,15 +44,34 @@ jobs:
             "followingByUser",
             "followedByUser"
           ];
-          for (const marker of required) {
-            if (!inline.includes(marker) && !html.includes(marker)) {
-              throw new Error("Missing SNS phase-one feature marker: " + marker);
-            }
-          }
           const enhancement = fs.readFileSync("test/kuro-sns-enhancements.js", "utf8");
           new Function(enhancement);
+          const required = [
+            "async function renderReplyBranches",
+            "replyParentId||tid",
+            "relationships:async hd",
+            "kuro-relationship-row",
+            "followingByUser",
+            "followedByUser",
+            "chat-searchbar",
+            "msgsearch",
+            "setConvMuted",
+            "mutedConversations",
+            "function selectConv",
+            "function appendChatText",
+            "async function sendChat",
+            "chatmutebtn",
+            "chatreplypreview",
+            "read:false",
+            "function readChatPrefs"
+          ];
+          for (const marker of required) {
+            if (!inline.includes(marker) && !html.includes(marker)) {
+              throw new Error("Missing SNS feature marker: " + marker);
+            }
+          }
           for (const marker of ["editHistoryByPost", "showRelationships", "編集履歴を見る"]) {
             if (!enhancement.includes(marker)) throw new Error("Missing SNS enhancement marker: " + marker);
           }
-          console.log("Inline KURO SNS syntax and phase-one feature checks OK");
+          console.log("Inline KURO SNS syntax and feature checks OK");
           NODE
