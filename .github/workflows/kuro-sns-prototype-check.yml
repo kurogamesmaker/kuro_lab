@@ -7,6 +7,7 @@ on:
     paths:
       - "test/kuro-sns.html"
       - "test/kuro-sns-enhancements.js"
+      - "test/kuro-sns-chat-enhancements.js"
       - ".github/workflows/kuro-sns-prototype-check.yml"
   workflow_dispatch:
 
@@ -25,6 +26,8 @@ jobs:
           node-version: 22
       - name: Check enhancement module syntax
         run: node --check test/kuro-sns-enhancements.js
+      - name: Check chat enhancement syntax
+        run: node --check test/kuro-sns-chat-enhancements.js
       - name: Check existing inline application script syntax
         run: |
           node <<'NODE'
