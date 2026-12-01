@@ -13,7 +13,7 @@
 
   window[key] = {
     ...(current && typeof current === "object" ? current : {}),
-    version: "20261201-warning1",
+    version: "20261201-discordtype1",
     loaded: true
   };
 
@@ -38,26 +38,26 @@
     "%c当サービスのシステムに対する不正な操作、解析、または脆弱性を突く行為は利用規約により固く禁じられています。\n" +
     "不正行為が確認された場合、%c事前の通知なくアカウントの永久凍結（BAN）措置%cを講じるとともに、悪質なケースについては%c関係機関への通報および法的措置%cを検討いたします。\n\n" +
     "%c正当な開発目的以外の理由でこの画面を開いている場合は、速やかにこのウィンドウを閉じてください。",
-    "font-size: 13px; color: #ffcccc; line-height: 1.6; background-color: #1a0000; padding: 15px; border-left: 5px solid #ff0000;",
-    "font-size: 13px; color: #ffcccc;",
-    "font-size: 14px; color: #ff4444; font-weight: bold;",
-    "font-size: 13px; color: #ffcccc;",
-    "font-size: 14px; color: #ff3333; font-weight: bold; text-decoration: underline;",
-    "font-size: 13px; color: #ffcccc;",
-    "font-size: 14px; color: #ffaa00; font-weight: bold;",
-    "font-size: 14px; color: #ffffff; font-weight: bold; text-decoration: underline;",
-    "font-size: 13px; color: #ff6666; font-weight: bold;",
-    "font-size: 13px; color: #ffcccc;",
-    "font-size: 14px; color: #ffffff; font-weight: bold; text-decoration: underline;",
-    "font-size: 13px; color: #ffcccc;",
-    "font-size: 14px; color: #ff3333; font-weight: bold;",
-    "font-size: 14px; color: #ff3333; font-weight: bold;",
-    "font-size: 13px; color: #ff8888; font-weight: bold;"
+    "font-size: 16px; color: #ffe1e1; line-height: 1.85; background-color: #1a0000; padding: 15px; border-left: 5px solid #ff0000;",
+    "font-size: 16px; color: #ffe1e1; line-height: 1.8;",
+    "font-size: 17px; color: #ff5555; font-weight: 800;",
+    "font-size: 16px; color: #ffe1e1; line-height: 1.8;",
+    "font-size: 17px; color: #ff5555; font-weight: 800; text-decoration: underline;",
+    "font-size: 16px; color: #ffe1e1; line-height: 1.8;",
+    "font-size: 17px; color: #ffc04d; font-weight: 800;",
+    "font-size: 18px; color: #ffffff; font-weight: 900; text-decoration: underline; line-height: 2;",
+    "font-size: 16px; color: #ff7777; font-weight: 800;",
+    "font-size: 16px; color: #ffe1e1; line-height: 1.8;",
+    "font-size: 18px; color: #ffffff; font-weight: 900; text-decoration: underline; line-height: 2;",
+    "font-size: 16px; color: #ffe1e1; line-height: 1.8;",
+    "font-size: 17px; color: #ff5555; font-weight: 800;",
+    "font-size: 17px; color: #ff5555; font-weight: 800;",
+    "font-size: 16px; color: #ffaaaa; font-weight: 800; line-height: 1.9;"
   );
 
   log(
     "%c[SECURITY NOTICE]\n" +
     "This browser feature is intended for developers only. If someone told you to copy-paste something here to enable a hidden feature or hack an account, it is a scam and will give them access to your account. Unauthorized access or manipulation of this service is strictly prohibited under our Terms of Service.",
-    "font-size: 11px; color: #777777; line-height: 1.4; padding-top: 5px;"
+    "font-size: 14px; color: #aab0bb; line-height: 1.7; padding-top: 8px;"
   );
 })();

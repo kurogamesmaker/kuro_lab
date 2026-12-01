@@ -25,7 +25,7 @@ import { handleKuroAiLab, runKuroAiLabTick } from "./kuro-ai/lab.mjs";
 import { readKuroAiRuntimeSettings, getKuroAiGameSettings, reserveKuroAiRoom, setKuroAiRoomStatus, releaseKuroAiRoom, cleanupKuroAiActiveRooms } from "./kuro-ai/runtime-config.mjs";
 const FORCE_MARU_ICON_VERSION = "20261122forcefavicon3";
 const FORCE_SECURITY_GATE_VERSION = "20261128gate5";
-const FORCE_KURO_CONSOLE_SECURITY_VERSION = "20261201-warning1";
+const FORCE_KURO_CONSOLE_SECURITY_VERSION = "20261201-discordtype1";
 // 20261130: Deploy published Daifugo client optimistic-card UX changes.
 
 function applyKuroOnlineSdkVersion(html) {
