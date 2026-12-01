@@ -406,6 +406,45 @@
     }
   }
 
+  async function showRelationships(handle, kind) {
+    if (!api() || typeof api().relationships !== 'function') {
+      toast('この接続方式ではフォロー一覧をまだ取得できません');
+      return;
+    }
+    try {
+      const result = await api().relationships(handle);
+      const isFollowers = kind === 'followers';
+      const people = isFollowers ? result.followers : result.following;
+      showModal(isFollowers ? 'フォロワー' : 'フォロー中', (panel, close) => {
+        panel.appendChild(make('p', 'kuro-poll-meta', '@' + handle + ' の' + (isFollowers ? 'フォロワー' : 'フォロー中のユーザー')));
+        if (!people.length) {
+          panel.appendChild(make('p', 'kuro-poll-meta', 'まだユーザーはいません'));
+        }
+        people.forEach(person => {
+          const row = make('div', 'kuro-relationship-row');
+          const avatar = make('span', 'kuro-relationship-avatar', Array.from(person.name || '?')[0] || '?');
+          const details = make('span', 'kuro-relationship-details');
+          details.append(make('strong', '', person.name), make('small', '', '@' + person.handle));
+          const open = make('button', 'btn ghost', 'プロフィール');
+          open.type = 'button';
+          open.onclick = () => {
+            close();
+            app().openProfile(person.handle);
+          };
+          row.append(avatar, details, open);
+          panel.appendChild(row);
+        });
+        const done = make('button', 'btn', '閉じる');
+        done.type = 'button';
+        done.style.marginTop = '12px';
+        done.onclick = close;
+        panel.appendChild(done);
+      });
+    } catch (error) {
+      toast(error.message || 'フォロー一覧を読み込めませんでした');
+    }
+  }
+
   function safetySettingsButton(container) {
     const button = make('button', 'btn ghost', 'ブロック・ミュート管理');
     button.type = 'button';
@@ -640,6 +679,7 @@
 
   window.KuroFeatures = {
     renderSafetySettings: safetySettingsButton,
+    showRelationships,
     state
   };
 
