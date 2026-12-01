@@ -9,6 +9,7 @@ on:
       - "test/kuro-sns-enhancements.js"
       - "test/kuro-sns-chat-enhancements.js"
       - "test/kuro-sns-community-enhancements.js"
+      - "test/kuro-sns-profile-enhancements.js"
       - ".github/workflows/kuro-sns-prototype-check.yml"
   workflow_dispatch:
 
@@ -31,6 +32,8 @@ jobs:
         run: node --check test/kuro-sns-chat-enhancements.js
       - name: Check community enhancement syntax
         run: node --check test/kuro-sns-community-enhancements.js
+      - name: Check profile enhancement syntax
+        run: node --check test/kuro-sns-profile-enhancements.js
       - name: Check existing inline application script syntax
         run: |
           node <<'NODE'
@@ -89,5 +92,12 @@ jobs:
           for (const marker of ["openCreate()", "openHub()", "recruiting", "recruitmentText", "pinnedMessageId", "モデレーター", "joinCommunity", "leaveCommunity", "createChannel"]) {
             if (!community.includes(marker)) throw new Error("Missing community prototype marker: " + marker);
           }
+          const profile = fs.readFileSync("test/kuro-sns-profile-enhancements.js", "utf8");
+          new Function(profile);
+          for (const marker of ["openEditor()", "bannerImage", "statusText", "fieldVisibility", "accentColor", "coverColor", "いいね", "返信"]) {
+            if (!profile.includes(marker)) throw new Error("Missing profile prototype marker: " + marker);
+          }
+          if (!html.includes("const REMOTE_API_ENABLED = false;")) throw new Error("SNS test prototype must remain local-only");
+          if (!html.includes("kuro-sns-profile-enhancements.js")) throw new Error("Profile enhancement script not loaded");
           console.log("Inline KURO SNS syntax and feature checks OK");
           NODE
