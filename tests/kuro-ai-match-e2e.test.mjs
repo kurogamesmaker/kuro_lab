@@ -713,7 +713,8 @@ async function runAutonomousE2E(gameId) {
   assert.equal(humanWaiting, null, "the fixture must not contain a waiting human");
   let totalCreated = 0;
   let latest = null;
-  for (let tick = 0; tick < 30; tick++) {
+  // Daifugo can require many AI turns before its authoritative final state is reached.
+  for (let tick = 0; tick < 120; tick++) {
     latest = await runKuroAiAutonomousMatches({ KURO_GAME_ONLINE_DB: database });
     totalCreated += Number(latest.created || 0);
     const bots = [BOT_A, BOT_B].map(userId => database.bots.get(database.botKey(gameId, userId)));
