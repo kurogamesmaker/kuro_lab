@@ -31,6 +31,16 @@ This is a rule-based heuristic engine, not a trained ML model or an LLM.
 - Brain decisions are applied within the existing `UNON_RULES` reducer. The DO stores the authoritative update and continues using recipient-specific encrypted hand envelopes for connected human players.
 - The AI does not receive a browser socket or an account access token.
 
+### AI LAB simulation and strategy-version experiments
+
+- AI LAB supports UNON using the same exported `UNON_RULES` create/apply/split functions as the production Durable Object, but runs headless and entirely server-side in a dedicated LAB state table.
+- UNON LAB stores the deck and all agent hands only in `kuro_ai_lab_match_states`; it does not create a production Durable Object room, room member, matchmaking queue entry, ranking record, KC award, or XP award.
+- Official and local UNON rules can be selected independently for experiments.
+- The versioned strategy profiles are `baseline-v1`, `tempo-v2`, and `control-v2`. They alter candidate scoring while preserving each game's authoritative action validator.
+- Every LAB agent records its strategy version, difficulty, and name in the match result. The leaderboard aggregates by agent name and strategy version to make head-to-head comparisons visible.
+- Seat order rotates between consecutive matches. The UNON deck/deal seed is keyed by game, match index, and rule mode so experiments using the same match index can compare versions against a repeatable starting deal.
+- Production AI continues to use the baseline strategy unless a trusted server-side caller explicitly supplies another version; the Lab UI does not mutate production AI settings.
+
 ### Automatic human-first matchmaking
 
 - UNON, Daifugo, and Seven wait up to 30 seconds for human opponents before creating an AI room.
