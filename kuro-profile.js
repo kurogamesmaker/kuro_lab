@@ -573,6 +573,16 @@
       var bioHtml = bio
         ? escapeHtml(bio).replace(/\r\n|\r|\n/g, "<br>")
         : '<span class="kuro-profile-muted">自己紹介はまだ設定されていません。</span>';
+      var socialLinks = profile.social_links && typeof profile.social_links === "object" ? profile.social_links : {};
+      var socialLinkItems = [
+        ["x_url","X","𝕏"],["instagram_url","Instagram","◎"],
+        ["discord_url","Discord","◉"],["line_url","LINE","▣"]
+      ].filter(function(item){return typeof socialLinks[item[0]]==="string"&&/^https:\/\//i.test(socialLinks[item[0]]);});
+      var socialLinksHtml = socialLinkItems.length
+        ? '<section class="kuro-profile-external-links"><h3>外部SNS</h3><div>' + socialLinkItems.map(function(item){
+            return '<a href="' + escapeHtml(socialLinks[item[0]]) + '" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">' + item[2] + '</span>' + item[1] + '</a>';
+          }).join("") + '</div></section>'
+        : "";
       var coinBalance = coinBalanceResult && !coinBalanceResult.error ? Number(coinBalanceResult.data && coinBalanceResult.data.balance) : NaN;
       var coinBalanceLabel = Number.isFinite(coinBalance)
         ? Math.max(0, Math.floor(coinBalance)).toLocaleString("ja-JP") + "P"
@@ -594,6 +604,7 @@
           renderSocial(profile, results[2], isSelf, !!viewerUser) +
         '</section>' +
         '<section class="kuro-profile-bio"><h3>自己紹介</h3><p>' + bioHtml + '</p></section>' +
+        socialLinksHtml +
         '<section class="kuro-profile-coin-balance" aria-label="公開KURO COIN残高">' +
           '<div class="kuro-profile-coin-copy"><span class="kuro-profile-coin-icon" aria-hidden="true">🪙</span><div><strong>KURO COIN</strong><small>公開残高</small></div></div>' +
           '<strong class="kuro-profile-coin-value">' + escapeHtml(coinBalanceLabel) + '</strong>' +
