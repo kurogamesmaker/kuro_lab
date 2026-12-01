@@ -51,6 +51,7 @@ test("test AI profile and permanent pool are read from separate configuration st
   assert.equal(data.profiles[1].difficulty, "expert");
   assert.equal(data.profiles[1].allowAiOnly, true);
   assert.equal(data.profiles[1].poolEnabled, true);
+  assert.deepEqual(data.pools, []);
 });
 
 test("saving permanent AI writes only the per-game pool settings table", async () => {
@@ -135,4 +136,36 @@ test("release profile migration seeds test defaults and the pool migration has p
   assert.match(poolSql, /CREATE TABLE IF NOT EXISTS kuro_ai_permanent_pool_settings/);
   assert.match(poolSql, /pool_enabled/);
   assert.match(poolSql, /target_count/);
+});
+
+test("AI release status returns per-game pool target and actual waiting, matched and playing totals", async () => {
+  const database = {
+    prepare(sql) {
+      return {
+        first: async () => null,
+        all: async () => String(sql).includes("FROM kuro_ai_permanent_pool_settings s")
+          ? { results: [{
+              game_id: TEST_GAME, pool_enabled: 1, target_count: 20,
+              difficulty: "hard", allow_ai_only: 0,
+              waiting_count: 8, matched_count: 3, playing_count: 5,
+              updated_at: "2026-12-01T00:00:00.000Z", updated_by: "admin"
+            }] }
+          : { results: [] }
+      };
+    }
+  };
+  const result = await handleKuroAiAdminRelease(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/ai-admin-release", { headers: { Authorization: "Bearer test" } }),
+    { KURO_GAME_ONLINE_DB: database },
+    { checkAdmin }
+  );
+  const data = await result.json();
+  assert.equal(result.status, 200);
+  assert.equal(data.pools.length, 1);
+  assert.equal(data.pools[0].gameId, TEST_GAME);
+  assert.equal(data.pools[0].targetCount, 20);
+  assert.equal(data.pools[0].counts.total, 16);
+  assert.equal(data.pools[0].counts.waiting, 8);
+  assert.equal(data.pools[0].counts.matched, 3);
+  assert.equal(data.pools[0].counts.playing, 5);
 });
