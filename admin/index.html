@@ -1121,20 +1121,39 @@
   </section>
   <section class="panel ops-analytics-panel" id="opsAiReleasePanel">
    <div class="toolbar"><div><strong>AIマッチング放出</strong><div class="sns-muted">指定数のAIを待機キューへ投入します。人間プレイヤーとマッチすると、通常のゲーム処理で対戦します。</div></div><button class="btn" id="opsAiReleaseRefresh" type="button">一覧更新</button></div>
-   <div class="ops-form-grid">
-    <label>対象ゲーム<select id="opsAiReleaseGame"><option value="4ccccb72-d5db-4098-a7d4-1c28a0755e7b">七ならべ（最大4体/試合）</option><option value="2eb37847-1b7e-43e4-ad98-901d5b830ac4">大富豪（最大4体/試合）</option><option value="faa155cb-2143-4361-9a96-dc759d334e46" disabled>UNON（待機キュー放出は未対応）</option></select></label>
-    <label>放出するAI総数<input id="opsAiReleaseCount" type="number" min="1" max="1000" step="1" value="10"></label>
-    <label>AIの強さ<select id="opsAiReleaseDifficulty"><option value="easy">かんたん</option><option value="normal" selected>ふつう</option><option value="hard">強い</option><option value="expert">最強</option></select></label>
-    <label class="ops-check"><input id="opsAiReleaseTestMode" type="checkbox" checked> 試運転モード（テストAIとして記録）</label>
-    <label class="ops-check"><input id="opsAiReleaseAllowAiOnly" type="checkbox"> AI同士だけの試合も許可</label>
-   </div>
-   <div class="ops-form-actions" style="margin-top:12px">
-    <button class="btn primary" id="opsAiReleaseStart" type="button">AIをマッチング待機へ放出</button>
-    <span class="sns-muted" id="opsAiReleaseStatus">通常は人間を優先し、チェック時のみAI同士の試合も自動開始します。</span>
+   <div class="ops-analytics-grid" style="align-items:stretch">
+    <section class="panel" id="opsAiTestProfile" style="margin:0">
+     <div class="toolbar"><div><strong>テスト用AI 放出設定</strong><div class="sns-muted">試運転用として登録され、テストAIとして区別されます。</div></div><span class="ops-status">TEST</span></div>
+     <div class="ops-form-grid">
+      <label>対象ゲーム<select id="opsAiTestGame"><option value="4ccccb72-d5db-4098-a7d4-1c28a0755e7b">七ならべ（最大4体/試合）</option><option value="2eb37847-1b7e-43e4-ad98-901d5b830ac4">大富豪（最大4体/試合）</option></select></label>
+      <label>放出するAI総数<input id="opsAiTestCount" type="number" min="1" max="1000" step="1" value="10"></label>
+      <label>AIの強さ<select id="opsAiTestDifficulty"><option value="easy">かんたん</option><option value="normal" selected>ふつう</option><option value="hard">強い</option><option value="expert">最強</option></select></label>
+      <label class="ops-check"><input id="opsAiTestAllowAiOnly" type="checkbox"> AI同士だけの試合も許可</label>
+     </div>
+     <div class="ops-form-actions" style="margin-top:12px">
+      <button class="btn" id="opsAiTestSave" type="button">テスト設定を保存</button>
+      <button class="btn primary" id="opsAiTestStart" type="button">テストAIを放出</button>
+      <span class="sns-muted" id="opsAiTestStatus">テスト用の設定は常備AIとは別に保存されます。</span>
+     </div>
+    </section>
+    <section class="panel" id="opsAiPermanentProfile" style="margin:0">
+     <div class="toolbar"><div><strong>常備AI 放出設定</strong><div class="sns-muted">通常運用のAIとして登録され、テスト用フラグは付きません。</div></div><span class="ops-status">PERMANENT</span></div>
+     <div class="ops-form-grid">
+      <label>対象ゲーム<select id="opsAiPermanentGame"><option value="4ccccb72-d5db-4098-a7d4-1c28a0755e7b">七ならべ（最大4体/試合）</option><option value="2eb37847-1b7e-43e4-ad98-901d5b830ac4">大富豪（最大4体/試合）</option></select></label>
+      <label>放出するAI総数<input id="opsAiPermanentCount" type="number" min="1" max="1000" step="1" value="10"></label>
+      <label>AIの強さ<select id="opsAiPermanentDifficulty"><option value="easy">かんたん</option><option value="normal" selected>ふつう</option><option value="hard">強い</option><option value="expert">最強</option></select></label>
+      <label class="ops-check"><input id="opsAiPermanentAllowAiOnly" type="checkbox"> AI同士だけの試合も許可</label>
+     </div>
+     <div class="ops-form-actions" style="margin-top:12px">
+      <button class="btn" id="opsAiPermanentSave" type="button">常備AI設定を保存</button>
+      <button class="btn primary" id="opsAiPermanentStart" type="button">常備AIを放出</button>
+      <span class="sns-muted" id="opsAiPermanentStatus">常備用の設定はテスト用とは独立しています。</span>
+     </div>
+    </section>
    </div>
    <div class="ops-tablewrap" style="margin-top:14px"><table class="ops-table" style="min-width:760px">
-    <thead><tr><th>対象ゲーム</th><th>状態</th><th>放出数</th><th>待機</th><th>マッチ済</th><th>対戦中</th><th>完了</th><th>操作</th></tr></thead>
-    <tbody id="opsAiReleaseJobs"><tr><td colspan="8">放出ジョブを取得しています…</td></tr></tbody>
+    <thead><tr><th>用途</th><th>対象ゲーム</th><th>状態</th><th>放出数</th><th>待機</th><th>マッチ済</th><th>対戦中</th><th>完了</th><th>操作</th></tr></thead>
+    <tbody id="opsAiReleaseJobs"><tr><td colspan="9">放出ジョブを取得しています…</td></tr></tbody>
    </table></div>
    <div class="sns-muted" style="margin-top:8px">放出数は投入するAI総数です。同時試合数と1試合のAI上限は別設定です。AI同士を許可すると、空き席数を満たしたAIグループをサーバーが自動で開始・進行します。</div>
    <div class="toolbar" style="margin-top:22px"><div><strong>AI試合ライブモニター</strong><div class="sns-muted">D1に保存された実際の試合状態を表示します。手札などの非公開情報は表示しません。終了済みルームだけ削除でき、ランキング・正式な戦績は保持します。</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="opsAiMatchesRefresh" type="button">試合を更新</button><button class="btn" id="opsAiMatchesClearCompleted" type="button">終了済み試合を削除</button></div></div>
@@ -3115,14 +3134,69 @@ async function saveOpsAiSettings(){
   throw error;
  }finally{button.disabled=false;}
 }
+const opsAiReleaseProfileDirty = { test: false, permanent: false };
+function opsAiReleaseProfileElements(profileType) {
+ const prefix=profileType==="test"?"Test":"Permanent";
+ return {
+  game:$("#opsAi"+prefix+"Game"),
+  count:$("#opsAi"+prefix+"Count"),
+  difficulty:$("#opsAi"+prefix+"Difficulty"),
+  allowAiOnly:$("#opsAi"+prefix+"AllowAiOnly"),
+  status:$("#opsAi"+prefix+"Status")
+ };
+}
+function readOpsAiReleaseProfile(profileType) {
+ const elements=opsAiReleaseProfileElements(profileType);
+ return {
+  profileType,
+  gameId:elements.game.value,
+  count:Math.floor(Number(elements.count.value)),
+  difficulty:elements.difficulty.value,
+  allowAiOnly:elements.allowAiOnly.checked
+ };
+}
+function applyOpsAiReleaseProfiles(profiles) {
+ (Array.isArray(profiles)?profiles:[]).forEach(profile=>{
+  const type=profile.profileType;
+  if(type!=="test"&&type!=="permanent")return;
+  if(opsAiReleaseProfileDirty[type])return;
+  const elements=opsAiReleaseProfileElements(type);
+  if(profile.gameId)elements.game.value=profile.gameId;
+  if(Number.isFinite(Number(profile.count)))elements.count.value=String(profile.count);
+  if(profile.difficulty)elements.difficulty.value=profile.difficulty;
+  elements.allowAiOnly.checked=profile.allowAiOnly===true;
+ });
+}
+async function saveOpsAiReleaseProfile(profileType, options={}) {
+ const elements=opsAiReleaseProfileElements(profileType);
+ const profile=readOpsAiReleaseProfile(profileType);
+ if(!["test","permanent"].includes(profileType))throw new Error("AI放出種別が正しくありません。");
+ if(!Number.isSafeInteger(profile.count)||profile.count<1||profile.count>1000)throw new Error("放出数は1〜1000体で入力してください。");
+ if(!options.accessToken){
+  const session=await db.auth.getSession();if(session.error)throw session.error;
+  options.accessToken=session.data?.session?.access_token;
+ }
+ if(!options.accessToken)throw new Error("管理者セッションを確認できません。");
+ const response=await fetch("/api/kuro-d1/ai-admin-release",{
+  method:"POST",credentials:"same-origin",cache:"no-store",
+  headers:{Authorization:"Bearer "+options.accessToken,"Content-Type":"application/json",Accept:"application/json"},
+  body:JSON.stringify({action:"save_profile",...profile})
+ });
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok||data?.error)throw new Error(data?.error||"AI放出設定を保存できませんでした。");
+ opsAiReleaseProfileDirty[profileType]=false;
+ if(!options.silent)elements.status.textContent="設定を保存しました。";
+ return data.profile||profile;
+}
 async function loadOpsAiReleaseJobs(accessToken){
- const status=$("#opsAiReleaseStatus"),body=$("#opsAiReleaseJobs");
+ const status=$("#opsAiReleaseJobsStatus"),body=$("#opsAiReleaseJobs");
  try{
   if(!accessToken){const session=await db.auth.getSession();if(session.error)throw session.error;accessToken=session.data?.session?.access_token;}
   if(!accessToken)throw new Error("管理者セッションを確認できません。");
   const response=await fetch("/api/kuro-d1/ai-admin-release",{method:"GET",headers:{Authorization:"Bearer "+accessToken,Accept:"application/json"},cache:"no-store"});
   const data=await response.json().catch(()=>({}));
   if(!response.ok||data?.error)throw new Error(data?.error||"AI放出ジョブを取得できません。");
+  applyOpsAiReleaseProfiles(data.profiles);
   const names={"4ccccb72-d5db-4098-a7d4-1c28a0755e7b":"七ならべ","2eb37847-1b7e-43e4-ad98-901d5b830ac4":"大富豪"};
   const labels={active:"稼働中",paused:"一時停止",stopped:"停止",completed:"完了",failed:"エラー"};
   body.innerHTML=(data.jobs||[]).length?data.jobs.map(job=>{
@@ -3133,11 +3207,17 @@ async function loadOpsAiReleaseJobs(accessToken){
     :job.status==="paused"
      ?'<button class="btn" type="button" data-ai-release-action="resume" data-ai-release-job="'+esc(job.id)+'">再開</button> <button class="btn danger" type="button" data-ai-release-action="stop" data-ai-release-job="'+esc(job.id)+'">停止</button>'
      :'—';
-   return '<tr><td>'+esc(names[job.gameId]||job.gameId)+aiOnly+'</td><td>'+esc(labels[job.status]||job.status)+'</td><td>'+Number(job.requestedCount||0).toLocaleString("ja-JP")+'</td><td>'+Number(c.waiting||0).toLocaleString("ja-JP")+'</td><td>'+Number(c.matched||0).toLocaleString("ja-JP")+'</td><td>'+Number(c.playing||0).toLocaleString("ja-JP")+'</td><td>'+Number(c.completed||0).toLocaleString("ja-JP")+'</td><td>'+buttons+'</td></tr>';
-  }).join(""):'<tr><td colspan="8">AI放出ジョブはありません。</td></tr>';
+   const profileType=job.profileType||(job.testMode?"test":"permanent");
+   const profileLabel=profileType==="test"?'<span class="ops-status">テスト用</span>':'<span class="ops-status banned">常備用</span>';
+   return '<tr><td>'+profileLabel+'</td><td>'+esc(names[job.gameId]||job.gameId)+aiOnly+'</td><td>'+esc(labels[job.status]||job.status)+'</td><td>'+Number(job.requestedCount||0).toLocaleString("ja-JP")+'</td><td>'+Number(c.waiting||0).toLocaleString("ja-JP")+'</td><td>'+Number(c.matched||0).toLocaleString("ja-JP")+'</td><td>'+Number(c.playing||0).toLocaleString("ja-JP")+'</td><td>'+Number(c.completed||0).toLocaleString("ja-JP")+'</td><td>'+buttons+'</td></tr>';
+  }).join(""):'<tr><td colspan="9">AI放出ジョブはありません。</td></tr>';
   status.textContent="放出ジョブ "+(data.jobs||[]).length+" 件を取得しました。";
   await loadOpsAiReleaseMatches(accessToken);
- }catch(error){body.innerHTML='<tr><td colspan="8" class="error">'+esc(error.message)+'</td></tr>';status.textContent="AI放出状況を取得できませんでした。";throw error;}
+ }catch(error){
+  body.innerHTML='<tr><td colspan="9" class="error">'+esc(error.message)+'</td></tr>';
+  status.textContent="AI放出状況を取得できませんでした。";
+  throw error;
+ }
 }
 function renderOpsAiMatchSpectator(match){
  const state=match.publicState&&typeof match.publicState==="object"?match.publicState:{};
@@ -3245,18 +3325,27 @@ async function clearOpsAiCompletedMatches(){
   await loadOpsAiReleaseJobs(accessToken);
  }finally{button.disabled=false;}
 }
-async function createOpsAiRelease(){
- const button=$("#opsAiReleaseStart"),status=$("#opsAiReleaseStatus");
+async function createOpsAiRelease(profileType){
+ const prefix=profileType==="test"?"Test":"Permanent";
+ const button=$("#opsAi"+prefix+"Start"),elements=opsAiReleaseProfileElements(profileType);
+ const profile=readOpsAiReleaseProfile(profileType);
+ if(!Number.isSafeInteger(profile.count)||profile.count<1||profile.count>1000)throw new Error("放出数は1〜1000体で入力してください。");
+ const label=profileType==="test"?"テスト用AI":"常備AI";
+ if(!confirm(label+"を"+profile.count+"体、マッチング待機キューへ放出しますか？"))return;
  const session=await db.auth.getSession();if(session.error)throw session.error;
  const accessToken=session.data?.session?.access_token;if(!accessToken)throw new Error("管理者セッションを確認できません。再ログインしてください。");
- const count=Math.floor(Number($("#opsAiReleaseCount").value));
- if(!Number.isSafeInteger(count)||count<1||count>1000)throw new Error("放出数は1〜1000体で入力してください。");
- if(!confirm("AIを"+count+"体、マッチング待機キューへ放出しますか？"))return;
- button.disabled=true;status.textContent="AIを待機キューへ登録しています…";
+ button.disabled=true;elements.status.textContent="設定を保存してAIを待機キューへ登録しています…";
  try{
-  const response=await fetch("/api/kuro-d1/ai-admin-release",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{Authorization:"Bearer "+accessToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({action:"create",gameId:$("#opsAiReleaseGame").value,count,difficulty:$("#opsAiReleaseDifficulty").value,testMode:$("#opsAiReleaseTestMode").checked,allowAiOnly:$("#opsAiReleaseAllowAiOnly").checked})});
-  const data=await response.json().catch(()=>({}));if(!response.ok||data?.error)throw new Error(data?.error||"AI放出に失敗しました。");
-  status.textContent=count+"体を待機キューへ投入しました。";
+  await saveOpsAiReleaseProfile(profileType,{accessToken,silent:true});
+  const current=readOpsAiReleaseProfile(profileType);
+  const response=await fetch("/api/kuro-d1/ai-admin-release",{
+   method:"POST",credentials:"same-origin",cache:"no-store",
+   headers:{Authorization:"Bearer "+accessToken,"Content-Type":"application/json",Accept:"application/json"},
+   body:JSON.stringify({action:"create",...current})
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||data?.error)throw new Error(data?.error||"AI放出に失敗しました。");
+  elements.status.textContent=profile.count+"体を"+(profileType==="test"?"テスト用":"常備用")+"待機キューへ投入しました。";
   await loadOpsAiReleaseJobs(accessToken);
   await loadOpsAiReleaseMatches(accessToken);
  }finally{button.disabled=false;}
@@ -3826,7 +3915,13 @@ $("#opsAiRefresh").addEventListener("click",loadOpsAi);
 $("#opsAiSettingsSave").addEventListener("click",()=>saveOpsAiSettings().catch(error=>alert("AI設定を保存できませんでした："+error.message)));
 $("#opsAiAuditRefresh").addEventListener("click",()=>loadOpsAiSettingsAudit().catch(()=>{}));
 $("#opsAiMatchesClearCompleted").addEventListener("click",()=>clearOpsAiCompletedMatches().catch(error=>alert("終了済み試合を削除できませんでした："+error.message)));
-$("#opsAiReleaseStart").addEventListener("click",()=>createOpsAiRelease().catch(error=>alert("AI放出に失敗しました："+error.message)));
+$("#opsAiTestSave").addEventListener("click",()=>saveOpsAiReleaseProfile("test").catch(error=>alert("テスト用AI設定を保存できませんでした："+error.message)));
+$("#opsAiPermanentSave").addEventListener("click",()=>saveOpsAiReleaseProfile("permanent").catch(error=>alert("常備AI設定を保存できませんでした："+error.message)));
+$("#opsAiTestStart").addEventListener("click",()=>createOpsAiRelease("test").catch(error=>alert("テストAI放出に失敗しました："+error.message)));
+$("#opsAiPermanentStart").addEventListener("click",()=>createOpsAiRelease("permanent").catch(error=>alert("常備AI放出に失敗しました："+error.message)));
+["opsAiTestGame","opsAiTestCount","opsAiTestDifficulty","opsAiTestAllowAiOnly"].forEach(id=>$("#"+id).addEventListener("change",()=>{opsAiReleaseProfileDirty.test=true;}));
+["opsAiPermanentGame","opsAiPermanentCount","opsAiPermanentDifficulty","opsAiPermanentAllowAiOnly"].forEach(id=>$("#"+id).addEventListener("change",()=>{opsAiReleaseProfileDirty.permanent=true;}));
+["opsAiTestCount","opsAiPermanentCount"].forEach(id=>$("#"+id).addEventListener("input",event=>{opsAiReleaseProfileDirty[id==="opsAiTestCount"?"test":"permanent"]=true;}));
 $("#opsAiReleaseRefresh").addEventListener("click",()=>loadOpsAiReleaseJobs().catch(()=>{}));
 $("#opsAiMatchesRefresh").addEventListener("click",()=>loadOpsAiReleaseMatches().catch(()=>{}));
 $("#opsAiMonitorRefresh").addEventListener("click",()=>loadOpsAiMonitor().catch(()=>{}));
