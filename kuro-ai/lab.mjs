@@ -264,26 +264,25 @@ async function runLabMatchSlice(database, experiment, match, leaseOwner) {
       return { status: "completed", turns: progressedThisSlice, result };
     }
     let progressed = false;
-    for (let agentIndex = 0; agentIndex < agentIds.length; agentIndex++) {
-      const agentId = agentIds[agentIndex];
-      const run = await runKuroAiD1TurnLoop({
-        gameId: experiment.game_id,
-        roomId,
-        playerId: agentId,
-        difficulty: agents[agentIndex].difficulty,
-        maxActions: 1,
-        loadState: async () => loadLabSnapshot(labDb, experiment.game_id, roomId, agentId),
-        submitAction: async ({ action }) => gameAction(
-          labDb, experiment.game_id, agentId, GAME_ACTIONS[experiment.game_id].submit,
-          actionBody(experiment.game_id, roomId, action)
-        )
-      });
-      if (Array.isArray(run.actions) && run.actions.length) {
-        progressed = true;
-        turns += run.actions.length;
-        progressedThisSlice += run.actions.length;
-      }
-      if (run.status === "finished") break;
+    const actingPlayerId = String(publicState.currentUserId || "");
+    const agentIndex = agentIds.indexOf(actingPlayerId);
+    if (agentIndex < 0) throw new Error("AI_LAB_UNKNOWN_TURN_OWNER");
+    const run = await runKuroAiD1TurnLoop({
+      gameId: experiment.game_id,
+      roomId,
+      playerId: actingPlayerId,
+      difficulty: agents[agentIndex].difficulty,
+      maxActions: 1,
+      loadState: async () => loadLabSnapshot(labDb, experiment.game_id, roomId, actingPlayerId),
+      submitAction: async ({ action }) => gameAction(
+        labDb, experiment.game_id, actingPlayerId, GAME_ACTIONS[experiment.game_id].submit,
+        actionBody(experiment.game_id, roomId, action)
+      )
+    });
+    if (Array.isArray(run.actions) && run.actions.length) {
+      progressed = true;
+      turns += run.actions.length;
+      progressedThisSlice += run.actions.length;
     }
     if (!progressed) {
       const lastSnapshot = await loadLabSnapshot(labDb, experiment.game_id, roomId, agentIds[0]);
