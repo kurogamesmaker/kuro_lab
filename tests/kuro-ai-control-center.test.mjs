@@ -189,6 +189,8 @@ test("AI settings UI includes controls, monitor cleanup, and valid inline JavaSc
     "opsAiAutoThrottle",
     "opsAiMaxAdvances",
     "opsAiAuditRows",
+    "opsAiMetricsBody",
+    "opsAiMetricsStatus",
     "opsAiMatchesClearCompleted",
   ]) assert.ok(html.includes('id="' + id + '"'), "missing " + id);
 
