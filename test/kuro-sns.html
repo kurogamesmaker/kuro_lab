@@ -1,0 +1,1107 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kuro SNS</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --accent:#4F46E5;
+  --accent-soft:#EEEEFB;
+  --ink:#14142B;
+  --muted:#6B6B80;
+  --line:#E6E6EF;
+  --bg:#F4F4FA;
+  --card:#fff;
+  --danger:#E5484D;
+  --online:#1F9D55;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:'Noto Sans JP',system-ui,sans-serif;color:var(--ink);background:var(--bg);overflow:hidden}
+a{color:inherit;text-decoration:none}
+button{font-family:inherit;cursor:pointer;border:0;background:transparent;color:inherit;padding:0;text-align:left}
+input,textarea{font-family:inherit}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.avatar{border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--ink);flex:none}
+.c1{background:#FFD9A8}.c2{background:#C9D2FF}.c3{background:#BFEBD7}.c4{background:#FFC9D9}.c5{background:#E4D4FF}
+.badge{min-width:20px;height:20px;border-radius:10px;background:var(--danger);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 6px}
+.dot{width:8px;height:8px;border-radius:4px;background:var(--online);display:inline-block}
+.btn{height:44px;padding:0 22px;border-radius:22px;background:var(--accent);color:#fff;font-size:14px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
+.btn:hover{filter:brightness(1.08)}
+
+/* ===== layout ===== */
+.shell{display:flex;height:100vh;min-width:900px}
+.nav{width:260px;flex:none;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:20px 14px}
+.logo{display:flex;align-items:center;gap:10px;font-size:24px;font-weight:900;padding:0 10px 20px}
+.logo b{width:36px;height:36px;border-radius:12px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:19px}
+.navitem{height:52px;border-radius:14px;padding:0 14px;display:flex;align-items:center;gap:14px;font-size:16px;font-weight:500;color:var(--ink);width:100%;position:relative}
+.navitem:hover{background:#F4F4FA}
+.navitem.active{background:var(--accent-soft);color:var(--accent);font-weight:700}
+.navitem .badge{margin-left:auto}
+.nav .post-btn{margin:16px 6px 0;height:52px;border-radius:26px;font-size:15px}
+.me{margin-top:auto;display:flex;align-items:center;gap:10px;padding:10px;border-radius:14px}
+.me:hover{background:#F4F4FA}
+.me .t{flex:1;min-width:0;font-size:14px;line-height:1.3}
+.me .t span{display:block;font-size:12px;color:var(--muted)}
+
+.main{flex:1;min-width:0;display:flex}
+.view{display:none;flex:1;min-width:0}
+.view.active{display:flex}
+
+/* ===== HOME ===== */
+.feedcol{flex:1;min-width:0;max-width:680px;margin:0 auto;border-left:1px solid var(--line);border-right:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;height:100vh}
+.feedhead{flex:none;background:#fff;border-bottom:1px solid var(--line)}
+.feedhead h1{margin:0;font-size:18px;font-weight:900;padding:16px 20px 0}
+.tabs{display:flex}
+.tabs button{flex:1;height:48px;font-size:14px;font-weight:500;color:var(--muted);border-bottom:3px solid transparent;text-align:center}
+.tabs button:hover{background:#F8F8FC}
+.tabs button.on{color:var(--ink);font-weight:700;border-color:var(--accent)}
+.feedscroll{flex:1;min-height:0;overflow-y:auto}
+.composer{background:#fff;border-bottom:1px solid var(--line);padding:16px 20px;display:flex;gap:14px}
+.composer .box{flex:1;min-width:0}
+.composer textarea{width:100%;border:0;outline:none;resize:none;font-size:16px;line-height:1.6;height:56px;color:var(--ink);background:transparent}
+.composer .bar{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:10px}
+.composer .tools{display:flex;color:var(--accent)}
+.iconbtn{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:50%}
+.iconbtn:hover{background:#F0F0F8}
+.composer .btn{height:40px;padding:0 20px}
+.stories{display:flex;gap:18px;padding:16px 20px;background:#fff;border-bottom:1px solid var(--line);overflow-x:auto}
+.story{width:68px;flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px}
+.ring{width:64px;height:64px;border-radius:50%;border:3px solid var(--accent);padding:3px}
+.ring .avatar{width:100%;height:100%;font-size:19px}
+.ring.add{border:2px dashed #B8B8CC;display:flex;align-items:center;justify-content:center;color:var(--accent);padding:0}
+.stories{min-height:100px;align-items:flex-start}
+.story{border:0;background:transparent;color:var(--ink);cursor:pointer}
+.story .ring{overflow:hidden}
+.story .story-label{max-width:68px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.story-modal{z-index:75}
+.story-modal>div.story-stage{width:min(440px,94vw);padding:16px;background:#17172b;color:#fff;border:1px solid #383852;gap:12px}
+.story-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.story-head small{display:block;color:#c9c9e0;font-size:12px;margin-top:2px}
+.story-progress{display:flex;gap:4px}
+.story-progress i{height:3px;flex:1;border-radius:3px;background:#55556d}
+.story-progress i.done,.story-progress i.current{background:#fff}
+.story-content{min-height:180px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+.story-image{display:block;max-width:100%;max-height:58vh;object-fit:contain;border-radius:12px}
+.story-caption{width:100%;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.7}
+.story-controls{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.story-controls .btn{height:38px;padding:0 14px;font-size:13px}
+.story-delete{background:#56303a;color:#fff;border:1px solid #79404e}
+.social-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.social-chip{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:16px;padding:5px 11px;color:var(--accent);font-weight:700;background:var(--card)}
+.social-chip:hover{background:var(--accent-soft)}
+.post{margin-top:10px;background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.post.text{display:flex;gap:14px;padding:16px 20px}
+.post .name{font-size:15px;font-weight:700}
+.post .meta{font-size:13px;color:var(--muted);margin-left:6px}
+.post .body{font-size:15px;line-height:1.75;margin-top:4px;word-break:break-word}
+.actions{display:flex;gap:36px;margin-top:6px}
+.act{height:44px;min-width:44px;display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);border-radius:22px;padding:0 6px;margin-left:-6px}
+.act:hover{background:#F4F4FA}
+.act svg{width:19px;height:19px}
+.like.on{color:var(--danger)}
+.like.on svg{fill:var(--danger)}
+.photohead{display:flex;align-items:center;gap:12px;padding:14px 20px}
+.photohead small{display:block;font-size:12px;color:var(--muted)}
+.photo{display:block;width:100%;height:auto}
+.photobar{display:flex;padding:6px 12px 0}
+.photobar .like{color:var(--ink)}
+.photobar .like.on{color:var(--danger)}
+.photobar .iconbtn svg{width:24px;height:24px}
+.caption{padding:0 20px 16px;font-size:14px;line-height:1.7}
+
+.rightcol{width:340px;flex:none;padding:20px 20px 20px 24px;overflow-y:auto;height:100vh;display:flex;flex-direction:column;gap:16px}
+.search{height:48px;border-radius:24px;background:#fff;border:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 16px;color:var(--muted)}
+.search input{flex:1;border:0;outline:none;font-size:14px;background:transparent;color:var(--ink)}
+.panel{background:#fff;border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.panel h2{margin:0;padding:14px 16px 6px;font-size:16px;font-weight:900}
+.voiceroom{display:flex;align-items:center;gap:12px;padding:12px 16px}
+.voiceroom .ico{width:44px;height:44px;border-radius:14px;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;flex:none}
+.voiceroom .t{flex:1;min-width:0;font-size:14px;font-weight:700;line-height:1.4}
+.voiceroom .t span{display:block;font-size:12px;font-weight:400;color:var(--muted)}
+.voiceroom .btn{height:36px;padding:0 14px;font-size:13px}
+.trend{padding:10px 16px;font-size:14px;font-weight:700;width:100%;display:block}
+.trend:hover{background:#F8F8FC}
+.trend span{display:block;font-size:12px;font-weight:400;color:var(--muted)}
+.who{display:flex;align-items:center;gap:12px;padding:10px 16px}
+.who .avatar{width:40px;height:40px;font-size:15px}
+.who .t{flex:1;min-width:0;font-size:14px;font-weight:700;line-height:1.35}
+.who .t span{display:block;font-size:12px;font-weight:400;color:var(--muted)}
+.who .btn{height:34px;padding:0 14px;font-size:13px;background:var(--ink)}
+
+/* ===== COMMUNITY ===== */
+.rail{width:72px;flex:none;background:var(--ink);display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px 0;overflow-y:auto}
+.srv{width:48px;height:48px;border-radius:24px;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:18px;color:var(--ink);position:relative;transition:border-radius .15s;text-align:center}
+.srv:hover,.srv.on{border-radius:16px}
+.srv.on::before{content:"";position:absolute;left:-12px;top:8px;width:4px;height:32px;border-radius:0 4px 4px 0;background:#fff}
+.srv .badge{position:absolute;right:-5px;bottom:-4px;border:2px solid var(--ink)}
+.rail hr{width:30px;border:0;height:2px;background:#3A3A60;margin:0}
+.srv.new{border:2px dashed #5A5A85;color:#C9C9E0}
+.chpanel{width:250px;flex:none;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;height:100vh}
+.chhead{padding:16px;border-bottom:1px solid var(--line);flex:none}
+.chhead .row{display:flex;align-items:center;justify-content:space-between;font-size:17px;font-weight:900}
+.chhead .on{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;margin-top:4px}
+.chlist{flex:1;min-height:0;overflow-y:auto;padding:12px 10px}
+.sect{font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.08em;padding:6px 10px}
+.sect.gap{padding-top:18px}
+.ch{width:100%;height:40px;border-radius:10px;padding:0 10px;display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500}
+.ch:hover{background:#F4F4FA}
+.ch .h{width:16px;text-align:center;font-size:18px;color:var(--muted)}
+.ch .n{flex:1}
+.ch.unread{font-weight:700}
+.ch.sel{background:var(--accent-soft);font-weight:700}
+.ch svg{width:18px;height:18px;color:var(--muted)}
+.voicemem{padding-left:22px}
+.mem{height:40px;display:flex;align-items:center;gap:10px;padding:0 10px;font-size:13px}
+.mem .avatar{width:26px;height:26px;font-size:11px;border:2px solid transparent}
+.mem .avatar.speak{border-color:var(--online)}
+.mem .n{flex:1}
+.mem svg{width:15px;height:15px;color:var(--muted)}
+.voicebar{flex:none;margin:10px;padding:10px 12px;background:var(--ink);color:#fff;border-radius:14px;display:flex;align-items:center;gap:8px}
+.voicebar .t{flex:1;min-width:0;font-size:12px;color:#C9C9E0;line-height:1.4}
+.voicebar .t b{display:flex;align-items:center;gap:6px;color:#7FE0A8}
+.voicebar .t b i{width:8px;height:8px;border-radius:4px;background:#7FE0A8}
+.voicebar button{width:40px;height:40px;border-radius:12px;background:#2E2E52;display:flex;align-items:center;justify-content:center;color:#fff}
+.voicebar button.leave{background:var(--danger)}
+.voicebar button.muted{background:#fff;color:var(--ink)}
+
+.msgpane{flex:1;min-width:0;display:flex;flex-direction:column;height:100vh;background:#fff}
+.msghead{height:60px;flex:none;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 20px;font-size:16px;font-weight:900}
+.msghead small{font-size:13px;font-weight:400;color:var(--muted);padding-left:12px;border-left:1px solid var(--line)}
+.msgs{flex:1;min-height:0;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:18px}
+.cm{display:flex;gap:14px}
+.cm .avatar{width:40px;height:40px;font-size:15px}
+.cm .nm{font-size:14px;font-weight:700}
+.cm .nm span{font-size:12px;font-weight:400;color:var(--muted);margin-left:8px}
+.cm .tx{font-size:15px;line-height:1.65;margin-top:2px;word-break:break-word}
+.composer2{flex:none;padding:0 20px 20px}
+.composer2 .field{height:48px;border-radius:14px;background:#F0F0F8;display:flex;align-items:center;padding:0 6px 0 16px}
+.composer2 input{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:15px;color:var(--ink)}
+.members{width:240px;flex:none;background:#fff;border-left:1px solid var(--line);overflow-y:auto;height:100vh;padding:16px 10px}
+.members .mem{height:44px}
+.members .mem .avatar{width:32px;height:32px;font-size:13px}
+@media (max-width:1380px){.members{display:none}}
+
+/* ===== CHAT ===== */
+.convlist{width:340px;flex:none;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;height:100vh}
+.convlist h1{margin:0;font-size:20px;font-weight:900;padding:20px 20px 12px}
+.convlist .search{margin:0 16px 8px;height:44px;background:#F0F0F8;border:0}
+.conv{width:100%;display:flex;align-items:center;gap:12px;padding:12px 20px}
+.conv:hover{background:#F8F8FC}
+.conv.sel{background:var(--accent-soft)}
+.conv .avatar{width:48px;height:48px;font-size:18px}
+.conv .t{flex:1;min-width:0;font-size:14px;font-weight:700;line-height:1.4}
+.conv .t span{display:block;font-size:13px;font-weight:400;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conv .r{display:flex;flex-direction:column;align-items:flex-end;gap:6px;font-size:11px;color:var(--muted)}
+.chatpane{flex:1;min-width:0;display:flex;flex-direction:column;height:100vh;background:#EDEDF7}
+.chathead{height:64px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px 0 20px;background:#fff;border-bottom:1px solid var(--line)}
+.chathead .who2{flex:1;min-width:0}
+.chathead .who2 b{display:block;font-size:16px}
+.chathead .who2 span{font-size:12px;color:#1F7A47;display:flex;align-items:center;gap:5px}
+.chatbody{flex:1;min-height:0;overflow-y:auto;padding:20px 28px;display:flex;flex-direction:column;gap:14px}
+.datechip{align-self:center;background:#D9D9EA;color:#44445C;font-size:12px;padding:4px 14px;border-radius:12px}
+.msg{display:flex;gap:10px;align-items:flex-end}
+.msg.me{justify-content:flex-end;gap:8px}
+.msg .avatar{width:36px;height:36px;font-size:14px}
+.bubble{max-width:420px;background:#fff;border-radius:20px 20px 20px 4px;padding:11px 16px;font-size:15px;line-height:1.6;word-break:break-word}
+.msg.me .bubble{background:var(--accent);color:#fff;border-radius:20px 20px 4px 20px}
+.stamp{font-size:11px;color:var(--muted);flex:none;display:flex;flex-direction:column}
+.msg.me .stamp{align-items:flex-end}
+.sharecard{width:280px;background:#fff;border-radius:20px 20px 20px 4px;overflow:hidden}
+.sharecard svg{display:block}
+.sharecard div{padding:10px 16px 14px;font-size:14px;line-height:1.5}
+.sharecard small{display:block;font-size:12px;color:var(--muted)}
+.typing{background:#fff;border-radius:20px 20px 20px 4px;padding:15px 18px;display:flex;gap:5px}
+.typing i{width:7px;height:7px;border-radius:4px;background:#B8B8CC;animation:blink 1.2s infinite}
+.typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,60%,100%{opacity:.35}30%{opacity:1}}
+.inputbar{flex:none;display:flex;align-items:center;gap:4px;padding:12px 16px;background:#fff;border-top:1px solid var(--line)}
+.inputbar .field{flex:1;min-width:0;height:48px;border-radius:24px;background:#F0F0F8;display:flex;align-items:center;padding:0 6px 0 18px}
+.inputbar input{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:15px;color:var(--ink)}
+.send{width:48px;height:48px;border-radius:24px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;margin-left:6px}
+
+/* ===== PROFILE ===== */
+.profwrap{flex:1;min-width:0;overflow-y:auto;height:100vh}
+.prof{max-width:900px;margin:0 auto;background:#fff;min-height:100%;border-left:1px solid var(--line);border-right:1px solid var(--line)}
+.banner{height:200px;background:#C9D2FF;position:relative;overflow:hidden}
+.banner i{position:absolute;display:block}
+.pmain{padding:0 32px;position:relative}
+.pav{width:128px;height:128px;border-radius:50%;border:4px solid #fff;margin-top:-64px;background:#fff;position:relative}
+.pav .avatar{width:100%;height:100%;font-size:44px;font-weight:900;border:3px solid var(--accent)}
+.pactions{position:absolute;right:32px;top:14px;display:flex;gap:8px}
+.pname{font-size:22px;font-weight:900;margin-top:10px}
+.pid{font-size:14px;color:var(--muted)}
+.pmain p{font-size:15px;line-height:1.75;margin:12px 0 0}
+.pstats{display:flex;gap:28px;margin-top:14px;font-size:14px;color:var(--muted)}
+.pstats b{color:var(--ink);font-size:16px}
+.hl{display:flex;gap:20px;padding:20px 32px 16px;overflow-x:auto}
+.hl div{width:72px;flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px}
+.hl .avatar{width:68px;height:68px;font-size:20px;border:1px solid var(--line)}
+.ptabs{display:flex;border-top:1px solid var(--line);border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;z-index:1}
+.ptabs button{flex:1;height:52px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:500;color:var(--muted);border-bottom:3px solid transparent;text-align:center}
+.ptabs button:hover{background:#F8F8FC}
+.ptabs button.on{color:var(--accent);font-weight:700;border-color:var(--accent)}
+.ptabs svg{width:18px;height:18px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:3px}
+.tile{aspect-ratio:1/1;position:relative;overflow:hidden}
+.tile i{position:absolute;display:block}
+
+@media (max-width:1200px){
+  .rightcol{display:none}
+}
+@media (max-width:1100px){
+  .nav{width:84px;padding:16px 10px;align-items:center}
+  .logo{padding:0 0 18px}.logo span,.navitem span.l,.me .t,.nav .post-btn span{display:none}
+  .navitem{justify-content:center;padding:0;width:56px}
+  .navitem .badge{position:absolute;top:4px;right:2px;margin:0}
+  .nav .post-btn{width:52px;padding:0;margin:14px 0 0}
+  .me{padding:6px}
+}
+
+.btn:disabled{opacity:.45;cursor:not-allowed;filter:none}
+.rt.on{color:var(--online)}
+.save.on{color:var(--accent)}.save.on svg{fill:var(--accent)}
+.trend b{font-weight:700}
+.del{font-size:12px;color:var(--muted);margin-left:8px}.del:hover{color:var(--danger)}
+.pimg{display:block;max-width:100%;max-height:480px;border-radius:14px;margin-top:8px;border:1px solid var(--line)}
+.bubble .pimg{margin:0;max-width:300px}
+.prev{display:flex;align-items:center;gap:10px}.prev img{height:72px;border-radius:10px}
+.notif{width:100%;display:flex;gap:14px;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line);font-size:14px;line-height:1.5}
+.notif.unread{background:var(--accent-soft)}.notif small{color:var(--muted);font-size:12px;display:block}
+.tile img{width:100%;height:100%;object-fit:cover;display:block}
+.hint{white-space:pre-line;padding:40px 20px;text-align:center;color:var(--muted);font-size:14px;line-height:1.8}
+.modal{position:fixed;inset:0;background:rgba(20,20,43,.55);display:flex;align-items:center;justify-content:center;z-index:60}
+.modal[hidden]{display:none}
+.modal>div{background:#fff;border-radius:20px;padding:28px;width:380px;display:flex;flex-direction:column;gap:14px}
+.modal h2{margin:0;font-size:20px;font-weight:900}
+.modal label{font-size:13px;font-weight:700;display:flex;flex-direction:column;gap:6px}
+.modal input,.modal textarea{height:44px;border:1px solid var(--line);border-radius:12px;padding:0 14px;font-size:15px;outline:none}
+.modal textarea{height:84px;padding:10px 14px;resize:none}.modal input:focus,.modal textarea:focus{border-color:var(--accent)}
+.modal small{color:var(--muted);font-size:12px;line-height:1.6}
+#toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);background:var(--ink);color:#fff;padding:12px 18px;border-radius:14px;font-size:14px;opacity:0;pointer-events:none;transition:.2s;z-index:80}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+
+.lnk{color:var(--accent);font:inherit;cursor:pointer;word-break:break-all;text-align:left}.lnk:hover{text-decoration:underline}
+.post .name,.post>.avatar{cursor:pointer}.post .name:hover{text-decoration:underline}.post .body{cursor:pointer}
+.who .btn.fol{background:#fff;color:var(--ink);border:1px solid var(--line)}
+.backbtn{display:none}
+.btn.danger{background:var(--danger)}
+.dsec{font-size:12px;font-weight:700;color:var(--muted);margin-top:8px;letter-spacing:.04em}
+.dtext{font-size:13px;color:var(--muted);line-height:1.7}
+.banrow{display:flex;align-items:center;gap:10px;font-size:14px}.banrow .btn{height:34px;padding:0 14px;font-size:13px}
+.modal>div{max-height:88vh;overflow-y:auto}
+#view-community{position:relative}
+.chhead button.row{width:100%;border-radius:10px;padding:6px;margin:-6px;width:calc(100% + 12px);text-align:left}
+.chhead button.row:hover{background:#F4F4FA}
+.chhead button.row:disabled{cursor:default;background:none}
+.chhead #cname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chrow{position:relative}
+.chrow .gear{position:absolute;right:4px;top:4px;width:32px;height:32px;display:none;background:#fff}
+.chrow:hover .gear,.chrow .gear:focus-visible{display:flex}
+@media(hover:none){.chrow .gear{display:flex}}
+.ch .badge{margin-left:auto}
+.msghead small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40%}
+.search.sm{height:38px;width:210px;padding:0 12px;background:#F0F0F8;border:0;flex:none}
+.macts{display:none;margin-left:8px;vertical-align:middle}
+.cm:hover .macts{display:inline-flex}
+@media(hover:none){.macts{display:inline-flex}}
+.macts .iconbtn{width:30px;height:30px}.macts .iconbtn svg{width:16px;height:16px}
+.sres{width:100%;text-align:left;padding:12px;border-radius:12px;border:1px solid var(--line);background:#fff}
+.sres:hover{background:#F8F8FC}
+.members .search{margin:0 4px 8px;height:40px;background:#F0F0F8;border:0}
+.members .mem{width:100%;border-radius:10px;height:44px}
+.members .mem:hover{background:#F4F4FA}
+.members .mem.off{opacity:.55}
+.members .mem .avatar.speak{border-color:var(--online)}
+.rtag{font-size:10px;font-weight:700;padding:2px 7px;border-radius:8px;background:var(--accent-soft);color:var(--accent)}
+.rtag.owner{background:#FFE9B8;color:#8A5A00}
+.members.show{display:block;position:absolute;right:0;top:0;bottom:0;height:auto;z-index:20;box-shadow:-10px 0 28px rgba(20,20,43,.14)}
+@media(min-width:1381px){#mtoggle{display:none}}
+.mprof{display:flex;gap:14px;align-items:center}.mprof small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+.dcol{display:flex;flex-direction:column;gap:8px}
+.avatar img{width:100%;height:100%;border-radius:50%;object-fit:cover}
+html.dark{filter:invert(.92) hue-rotate(180deg);background:#fff}
+html.dark img{filter:invert(1) hue-rotate(180deg)}
+.modal>div{width:min(380px,92vw)}
+@media(max-width:760px){
+ .shell{flex-direction:column-reverse;min-width:0;height:100dvh}
+ .nav{width:100%;height:60px;flex:none;flex-direction:row;padding:0 4px;border-right:0;border-top:1px solid var(--line);justify-content:space-around}
+ .logo,.post-btn,.me,#themebtn,#setbtn{display:none}
+ .navitem{width:auto;flex:1;justify-content:center;padding:0;height:56px}
+ .navitem .badge{position:absolute;top:6px;right:calc(50% - 24px);margin:0}
+ .main{min-height:0}.view{min-height:0}
+ .feedcol,.rightcol,.chpanel,.msgpane,.convlist,.chatpane,.profwrap{height:auto;min-height:0}
+ .feedcol{border:0}.rightcol{display:none}
+ .rail{width:52px}.srv{width:40px;height:40px}.chpanel{width:120px}
+ #view-chat .convlist{width:100%}
+ #view-chat.convopen .convlist,#view-chat:not(.convopen) .chatpane{display:none}
+ .backbtn{display:flex}
+ .chatbody{padding:14px 12px}.bubble{max-width:75%}
+ .pmain{padding:0 16px}.pactions{position:static;margin-top:10px;flex-wrap:wrap}.pav{margin-top:-48px;width:96px;height:96px}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+<symbol id="bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0112 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 004 0"/></symbol>
+<symbol id="reply" viewBox="0 0 24 24"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/></symbol>
+<symbol id="repost" viewBox="0 0 24 24"><path d="M17 2l4 4-4 4M3 11V9a3 3 0 013-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 01-3 3H3"/></symbol>
+<symbol id="heart" viewBox="0 0 24 24"><path d="M12 21s-7-4.4-9.3-9A5.3 5.3 0 0112 6.5 5.3 5.3 0 0121.3 12C19 16.6 12 21 12 21z"/></symbol>
+<symbol id="share" viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 002 2h10a2 2 0 002-2v-5"/></symbol>
+<symbol id="home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/></symbol>
+<symbol id="hash" viewBox="0 0 24 24"><path d="M4 9h16M4 15h16M10 3L8 21M16 3l-2 18"/></symbol>
+<symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="headphones" viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0116 0v2M4 14h3v6H5a1 1 0 01-1-1zM20 14h-3v6h2a1 1 0 001-1z"/></symbol>
+<symbol id="send" viewBox="0 0 24 24"><path d="M22 3L11 14M22 3l-7 19-4-8-8-4z"/></symbol>
+<symbol id="phone" viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z"/></symbol>
+<symbol id="video" viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M16 10l6-3v10l-6-3"/></symbol>
+<symbol id="image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 9"/></symbol>
+<symbol id="smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 14a5 5 0 008 0M9 9.5h.01M15 9.5h.01"/></symbol>
+<symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></symbol>
+<symbol id="micoff" viewBox="0 0 24 24"><path d="M3 3l18 18M9 9v3a3 3 0 005 2M15 9.3V6a3 3 0 00-5.9-.8M5 11a7 7 0 0011 5M12 18v3"/></symbol>
+<symbol id="speaker" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4zM15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14"/></symbol>
+<symbol id="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+<symbol id="leave" viewBox="0 0 24 24"><path d="M10 17l-5-5 5-5M5 12h11M16 4h3a1 1 0 011 1v14a1 1 0 01-1 1h-3"/></symbol>
+<symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+<symbol id="list" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+<symbol id="link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></symbol>
+<symbol id="settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></symbol>
+<symbol id="users" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM23 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8"/></symbol>
+<symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></symbol>
+<symbol id="bookmark" viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 011 1v17l-7-4-7 4V4a1 1 0 011-1z"/></symbol>
+<symbol id="edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 00-4-4L4 16z"/></symbol>
+</defs>
+</svg>
+<div id="toast" role="status" aria-live="polite"></div>
+<div class="modal" id="login" hidden><div id="lform">
+  <h2>Kuro SNS へようこそ</h2>
+  <label>名前<input id="lname" required maxlength="20" autocomplete="name"></label>
+  <label>ID(@なし・スペース不可)<input id="lhandle" required maxlength="20" autocomplete="username"></label>
+  <label id="lpl" hidden>パスワード<input id="lpass" type="password" autocomplete="current-password"></label>
+  <button type="button" class="btn" data-submit>はじめる</button><small id="lmode"></small>
+</div></div>
+<div class="modal" id="edit" hidden><div id="eform">
+  <h2>プロフィールを編集</h2>
+  <label>名前<input id="ename" required maxlength="20"></label>
+  <label>自己紹介<textarea id="ebio" maxlength="160"></textarea></label>
+  <label>ウェブサイト<input id="elink" maxlength="200" placeholder="https://"></label>
+  <div class="dsec">外部SNSプロフィールURL（任意）</div>
+  <label>X<input id="esx" maxlength="200" placeholder="https://x.com/username"></label>
+  <label>Instagram<input id="esinstagram" maxlength="200" placeholder="https://instagram.com/username"></label>
+  <label>Discordプロフィール・招待URL<input id="esdiscord" maxlength="200" placeholder="https://discord.com/users/... または discord.gg/..."></label>
+  <label>LINEプロフィール・友だち追加URL<input id="esline" maxlength="200" placeholder="https://line.me/..."></label>
+  <small>登録したURLはプロフィールにリンクとして表示されます。外部サービスへのログイン連携ではありません。</small>
+  <button type="button" class="btn ghost" id="eavatar">アイコン画像を変更</button>
+  <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn ghost" id="ecancel">キャンセル</button><button type="button" class="btn" data-submit>保存</button></div>
+</div></div>
+<div class="modal" id="dlg" hidden><div id="dbox"></div></div>
+<div class="modal" id="ask" hidden><div><h2 id="atitle"></h2><input id="ainput" maxlength="40"><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn ghost" id="acancel">キャンセル</button><button type="button" class="btn" id="aok">OK</button></div></div></div>
+<input type="file" id="file" accept="image/*" hidden>
+<div class="modal" id="lb" hidden style="cursor:zoom-out"><img id="lbi" alt="" style="max-width:92vw;max-height:92vh;border-radius:12px"></div>
+<div class="modal story-modal" id="storyviewer" hidden>
+  <div class="story-stage">
+    <div class="story-head"><div><b id="storyowner"></b><small id="storytime"></small></div><button type="button" class="iconbtn" id="storyclose" aria-label="閉じる" style="color:#fff">×</button></div>
+    <div class="story-progress" id="storyprogress"></div>
+    <div class="story-content" id="storycontent"></div>
+    <div class="story-controls"><button type="button" class="btn ghost" id="storyprev">前へ</button><button type="button" class="btn story-delete" id="storydelete">削除</button><button type="button" class="btn" id="storynext">次へ</button></div>
+  </div>
+</div>
+<div class="shell">
+<nav class="nav" aria-label="メインメニュー">
+  <div class="logo"><b>K</b><span>Kuro</span></div>
+  <button class="navitem active" data-go="home"><svg class="i"><use href="#home"/></svg><span class="l">ホーム</span></button>
+  <button class="navitem" data-go="community"><svg class="i"><use href="#hash"/></svg><span class="l">コミュニティ</span></button>
+  <button class="navitem" data-go="chat"><svg class="i"><use href="#reply"/></svg><span class="l">トーク</span><span class="badge" id="navchat" style="display:none"></span></button>
+  <button class="navitem" data-go="notif"><svg class="i"><use href="#bell"/></svg><span class="l">通知</span><span class="badge" id="navnotif" style="display:none"></span></button>
+  <button class="navitem" data-go="profile"><svg class="i"><use href="#user"/></svg><span class="l">プロフィール</span></button>
+  <button class="navitem" id="themebtn" aria-label="ダークモード切替"><svg class="i"><use href="#smile"/></svg><span class="l">ダークモード</span></button>
+  <button class="navitem" id="setbtn"><svg class="i"><use href="#settings"/></svg><span class="l">設定</span></button>
+  <button class="btn post-btn" data-go="home" data-focus="1"><span>投稿する</span></button>
+  <button class="me" data-go="profile"><span id="navav"></span><div class="t"><b id="navname"></b><span id="navid"></span></div></button>
+</nav>
+<main class="main">
+<section class="view active" id="view-home">
+  <div class="feedcol">
+    <div class="feedhead"><h1>ホーム</h1><div class="tabs" id="feedtabs"><button class="on">すべて</button><button>フォロー中</button><button>保存</button></div></div>
+    <div class="feedscroll" id="feed">
+      <div class="composer"><span id="myav"></span><div class="box">
+        <label class="sr" for="composer">投稿内容</label>
+        <textarea id="composer" maxlength="200" placeholder="いまどうしてる?(Ctrl+Enterで投稿)"></textarea>
+        <div class="prev" id="prev"></div>
+        <div class="bar"><div class="tools"><button type="button" class="iconbtn" id="imgbtn" aria-label="写真を添付"><svg class="i"><use href="#image"/></svg></button></div>
+        <div style="display:flex;align-items:center;gap:12px"><span id="cnt2" style="font-size:12px;color:var(--muted)">0/200</span><button class="btn" id="postbtn" disabled>投稿</button></div></div>
+      </div></div>
+      <div class="stories" id="stories" aria-label="ストーリー"></div>
+      <div id="posts"></div>
+      <div id="empty" class="hint" style="display:none">投稿がありません。最初の一言を投稿してみましょう。</div>
+      <button class="btn ghost" id="more" style="display:none;margin:16px auto">もっと見る</button>
+      <div style="height:24px"></div>
+    </div>
+  </div>
+  <aside class="rightcol"><label class="search"><svg class="i" style="width:20px;height:20px"><use href="#search"/></svg><span class="sr">検索</span><input type="text" id="q" placeholder="投稿を検索( / で移動)"></label>
+  <div class="panel"><h2>トレンド</h2><div id="trends"></div><div style="height:6px"></div></div>
+  <div class="panel"><h2>ユーザー</h2><div id="sugg"></div><div style="height:6px"></div></div>
+  <div style="font-size:12px;color:var(--muted);line-height:1.9;padding:0 6px">ショートカット<br>/ 検索 ・ N 投稿 ・ 1〜5 画面移動 ・ Esc 閉じる</div></aside>
+</section>
+<section class="view" id="view-community">
+  <aside class="rail" id="rail" aria-label="コミュニティ一覧"></aside>
+  <div class="chpanel"><div class="chhead"><button class="row" id="cheadbtn" aria-label="コミュニティの設定"><span id="cname"></span><svg class="i" style="width:18px;height:18px;color:var(--muted)"><use href="#settings"/></svg></button></div><div class="chlist" id="chlist"></div></div>
+  <div class="msgpane">
+    <div class="msghead"><span style="color:var(--muted);font-size:22px;font-weight:500">#</span><span id="chtitle"></span><small id="chtopic" style="display:none"></small><span style="flex:1"></span>
+      <label class="search sm"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">このコミュニティ内を検索</span><input type="text" id="cq" placeholder="メッセージを検索"></label>
+      <button class="iconbtn" id="mtoggle" aria-label="メンバー一覧"><svg class="i"><use href="#users"/></svg></button></div>
+    <div class="msgs" id="cmsgs"></div>
+    <div class="composer2" id="cform"><div class="field"><label class="sr" for="cinput">メッセージ</label><input id="cinput" type="text" autocomplete="off" maxlength="1000"><button type="button" class="iconbtn" id="cimg" aria-label="写真を送る"><svg class="i"><use href="#image"/></svg></button></div></div>
+  </div>
+  <aside class="members" id="members"><label class="search"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">メンバーを検索</span><input type="text" id="mq" placeholder="メンバーを検索"></label><div id="mlist"></div></aside>
+</section>
+<section class="view" id="view-chat">
+  <div class="convlist">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding-right:12px"><h1>トーク</h1><button class="iconbtn" id="newconv" aria-label="新しいトーク"><svg class="i"><use href="#plus"/></svg></button></div>
+    <label class="search"><svg class="i" style="width:20px;height:20px"><use href="#search"/></svg><span class="sr">トークを検索</span><input type="text" id="convq" placeholder="トークを検索"></label>
+    <div style="flex:1;min-height:0;overflow-y:auto" id="convs"></div>
+  </div>
+  <div class="chatpane">
+    <header class="chathead"><button class="iconbtn backbtn" id="chback" aria-label="戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg></button><span id="chav"></span><div class="who2"><b id="chname">トークを選んでください</b></div></header>
+    <div class="chatbody" id="chatbody"></div>
+    <div class="inputbar" id="chatform"><button type="button" class="iconbtn" id="chimg" aria-label="写真を送る"><svg class="i"><use href="#image"/></svg></button>
+      <div class="field"><label class="sr" for="msg">メッセージ</label><input id="msg" type="text" placeholder="メッセージを入力" autocomplete="off"></div>
+      <button type="button" class="send" data-submit aria-label="送信"><svg class="i" style="width:20px;height:20px"><use href="#send"/></svg></button></div>
+  </div>
+</section>
+<section class="view" id="view-thread">
+  <div class="feedcol" style="background:#fff">
+    <div class="feedhead" style="display:flex;align-items:center;gap:8px;padding:8px 12px"><button class="iconbtn" id="tback" aria-label="戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg></button><b style="font-size:18px">投稿</b></div>
+    <div class="feedscroll"><div id="troot"></div>
+      <div class="composer"><span id="tav"></span><div class="box"><textarea id="rtext" maxlength="200" placeholder="返信を投稿"></textarea><div class="bar"><span></span><button class="btn" id="rbtn" disabled>返信</button></div></div></div>
+      <div id="rlist"></div></div>
+  </div>
+</section>
+<section class="view" id="view-notif">
+  <div class="feedcol" style="background:#fff">
+    <div class="feedhead" style="display:flex;align-items:center;justify-content:space-between;padding-right:16px"><h1 style="padding-bottom:14px">通知</h1><button class="btn ghost" id="readall" style="height:36px;padding:0 16px;font-size:13px">すべて既読にする</button></div>
+    <div id="nlist" style="flex:1;overflow-y:auto"></div>
+  </div>
+</section>
+<section class="view" id="view-profile">
+  <div class="profwrap"><div class="prof">
+    <div class="banner"><i style="left:6%;top:30%;width:120px;height:120px;border-radius:50%;background:#FFD9A8"></i><i style="left:30%;top:-30px;width:200px;height:200px;border-radius:50%;background:#4B5BFF;opacity:.9"></i><i style="right:12%;top:36px;width:140px;height:140px;border-radius:24px;background:#FFC9D9"></i></div>
+    <div class="pmain">
+      <div class="pav" id="pavatar"></div>
+      <div class="pactions"><button class="btn" id="editbtn">プロフィールを編集</button><button class="btn ghost" id="settingsbtn">設定</button><button class="btn ghost" id="logoutbtn">ログアウト</button><button class="btn" id="followbtn" style="display:none"></button><button class="btn ghost" id="dmbtn" style="display:none">メッセージ</button></div>
+      <div class="pname" id="pname"></div><div class="pid" id="pid"></div>
+      <p id="pbio" style="white-space:pre-wrap"></p><div id="plink" style="margin-top:10px;font-size:13px;color:#44445C"></div>
+      <div class="pstats" id="pstats"></div>
+    </div>
+    <div class="ptabs" id="ptabs" style="margin-top:16px"><button class="on"><svg class="i"><use href="#list"/></svg>投稿</button><button><svg class="i"><use href="#grid"/></svg>写真</button></div>
+    <div id="pbody"></div><div class="grid" id="grid" style="display:none"></div>
+  </div></div>
+</section>
+</main></div>
+
+<script>
+/* =====================================================================
+ *  Kuro SNS — 接続設定
+ *  同じオリジンの /api/health が応答すれば RemoteAPI(REST)、しなければ LocalAPI(ブラウザ内保存)で動きます。
+ *  付属の server.js:  node server.js  → http://localhost:3000
+ *  RemoteAPI が呼ぶエンドポイント(JSON, 認証は Authorization: Bearer <token>):
+ *   POST /login {name,handle,password} -> {token,user}      GET /me -> user
+ *   PATCH /me {name,bio,link,socials:{x,instagram,discord,line}}
+ *   GET /posts?q=&cursor=&author=  -> {items:[post],next:cursor|null}
+ *   GET /stories -> [{id,uid,name,handle,avatar,text,img,ts,expiresAt}]  POST /stories {text,img}  DELETE /stories/:id
+ *   POST /posts {text,img,parent}   DELETE /posts/:id   PUT|DELETE /posts/:id/(like|repost)
+ *   GET|POST /communities    GET|POST /communities/:id/channels
+ *   GET|POST /channels/:id/messages
+ *   GET|POST /conversations ({handle})   GET|POST /conversations/:id/messages   POST /conversations/:id/read
+ *   GET /notifications   POST /notifications/read   POST /uploads (画像の生バイト, Content-Type=image/*) -> {url}
+ *   GET /users?q=   GET /users/:handle   PUT|DELETE /users/:handle/follow   GET /posts/:id -> {post,replies}   GET /events (SSE)
+ *   コミュニティ: GET|POST /communities  POST /communities/join {code}  PATCH|DELETE /communities/:id  POST .../leave|invite
+ *     GET .../members  PUT|DELETE .../members/:uid(?ban=1)  GET .../bans  DELETE .../bans/:uid  GET .../search?q=
+ *     PATCH|DELETE /channels/:id  PATCH|DELETE /channels/:id/messages/:mid   POST /me/password  DELETE /me
+ *   PUT|DELETE /posts/:id/save (ブックマーク)   GET /trends -> [{tag,count}]
+ *   GET /posts は ?tab=following|saved も受け付けます。post に replies(件数)・avatar、notif に postId|handle を含めると画面遷移します
+ *  データ形:
+ *   user  {id,name,handle,bio,link,posts?,followers?,following?}
+ *   post  {id,uid,name,handle,text,img,ts,likes,reposts,liked,reposted,mine}
+ *   conv  {id,name,handle,last,ts,unread}        msg {id,mine,name,text,img,ts}   (channel msgも同形)
+ *   notif {id,text,ts,read}                       ts は UNIX ミリ秒
+ *  リアルタイム: WebSocket 等で受信したら  Kuro.refresh()  を呼ぶと表示中の画面が更新されます。
+ *   例) const ws=new WebSocket('wss://...'); ws.onmessage=()=>Kuro.refresh();
+ * ===================================================================== */
+const API_BASE = '/api'; // 別サーバーなら 'https://example.com/api'
+
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const ic=n=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('class','i');s.innerHTML='<use href="#'+n+'"/>';return s};
+const av=(name,px,url)=>{const e=h('div','avatar c'+(([...name].reduce((a,c)=>a+c.charCodeAt(0),0)%5)+1),[...name][0]||'?');e.style.cssText='width:'+px+'px;height:'+px+'px;font-size:'+px*.38+'px';const u=safeImg(url);if(u){e.textContent='';const i=h('img');i.src=u;i.alt='';e.appendChild(i)}return e};
+const tm=ts=>new Date(ts).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});
+const ago=ts=>{const m=Math.floor((Date.now()-ts)/6e4);return m<1?'たった今':m<60?m+'分':m<1440?Math.floor(m/60)+'時間':new Date(ts).toLocaleDateString('ja-JP',{month:'numeric',day:'numeric'})};
+const safeImg=u=>/^(https?:\/\/|data:image\/|\/)/.test(u||'')?u:'';
+const bottom=e=>{e.scrollTop=e.scrollHeight};
+function rich(el,t){
+  const re=/(https?:\/\/[^\s<]+)|(#[^\s#@]+)|(@[A-Za-z0-9_.\u3040-\u30ff\u4e00-\u9fff]+)/g;let i=0,m;
+  while((m=re.exec(t))){
+    if(m.index>i)el.append(t.slice(i,m.index));const [x,url,tag,men]=m;let a;
+    if(url){a=h('a','lnk',x);a.href=url;a.target='_blank';a.rel='noopener noreferrer'}
+    else{a=h('button','lnk',x);a.type='button';a.onclick=tag?()=>{$('#q').value=x;feed.q=x;go('home')}:()=>openUser(x.slice(1))}
+    el.appendChild(a);i=m.index+x.length;
+  }
+  if(i<t.length)el.append(t.slice(i));
+}
+document.addEventListener('click',e=>{const i=e.target.closest('.pimg');if(i){$('#lbi').src=i.src;$('#lb').hidden=false}else if(e.target.closest('#lb'))$('#lb').hidden=true});
+const setBadge=(s,n)=>{const e=$(s);e.textContent=n;e.style.display=n?'':'none'};
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),2400)}
+function sub(sel,fn){const f=$(sel);f.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();fn()}});$$('[data-submit]',f).forEach(b=>b.onclick=()=>fn())}
+function ask(title,withInput=true,init='',max=40){return new Promise(res=>{const m=$('#ask'),i=$('#ainput');$('#atitle').textContent=title;i.style.display=withInput?'':'none';i.maxLength=max;i.value=init;m.hidden=false;(withInput?i:$('#aok')).focus();
+  const done=v=>{m.hidden=true;res(v)};$('#aok').onclick=()=>done(withInput?i.value.trim():true);$('#acancel').onclick=()=>done(null);
+  i.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)$('#aok').click()}})}
+addEventListener('error',e=>toast('エラー: '+e.message));
+addEventListener('unhandledrejection',e=>{e.preventDefault();console.error(e.reason);toast(e.reason&&e.reason.friendly?e.reason.message:'通信に失敗しました')});
+
+/* ---------- LocalAPI (ブラウザ内保存) ---------- */
+const KEY='kuro-sns-v1';
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+let mem=null,ls=true;try{localStorage.setItem('_t','1');localStorage.removeItem('_t')}catch(e){ls=false}
+const db=()=>{if(!ls)return mem;try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
+const put=d=>{if(!ls){mem=JSON.parse(JSON.stringify(d));return}localStorage.setItem(KEY,JSON.stringify(d))};
+const mut=f=>{const d=db();const r=f(d);put(d);return r};
+const friendly=m=>Object.assign(new Error(m),{friendly:true});
+const needServer=async()=>{throw friendly('この機能はサーバーに接続しているときだけ使えます')};
+const LocalAPI={
+  me:async()=>{const d=db();return d&&!d.out?{...d.user,posts:d.posts.filter(p=>p.uid===d.user.id).length}:null},
+  stories:async()=>{const d=db();if(!Array.isArray(d.stories))d.stories=[];const active=d.stories.filter(s=>s.expiresAt>Date.now());if(active.length!==d.stories.length){d.stories=active;put(d)}return active.map(s=>({...s,mine:s.uid===d.user.id}))},
+  createStory:async b=>mut(d=>{d.stories=d.stories||[];const ts=Date.now(),s={id:uid(),uid:d.user.id,name:d.user.name,handle:d.user.handle,avatar:d.user.avatar||'',text:b.text||'',img:b.img||'',ts,expiresAt:ts+86400000,mine:true};d.stories.push(s);return s}),
+  deleteStory:async id=>mut(d=>{d.stories=(d.stories||[]).filter(s=>s.id!==id)}),
+  login:async({name,handle})=>{let d=db();if(!d)d={user:{id:uid(),name,handle,bio:'',link:''},posts:[],stories:[],comms:[{id:uid(),name:'はじめてのコミュニティ',channels:[{id:uid(),name:'雑談'}]}],chm:{},convs:[],msgs:{},notifs:[{id:uid(),text:'Kuro SNS へようこそ!',ts:Date.now(),read:false}]};d.user.name=name;d.user.handle=handle;d.out=false;put(d);return d.user},
+  logout:async()=>{const d=db();if(d){d.out=true;put(d)}},
+  updateMe:async b=>mut(d=>{Object.assign(d.user,b);d.posts.forEach(p=>{if(p.uid===d.user.id)p.name=d.user.name});return d.user}),
+  feed:async({q,cursor,author,tab})=>{const d=db(),i=+cursor||0,a=d.posts.slice().reverse().filter(p=>!p.parent&&(!author||p.uid===author)&&(tab!=='saved'||p.saved)&&(!q||(p.text||'').toLowerCase().includes(q.toLowerCase())));return{items:a.slice(i,i+20).map(p=>({...p,avatar:p.uid===d.user.id?d.user.avatar:'',mine:p.uid===d.user.id})),next:a.length>i+20?String(i+20):null}},
+  createPost:async b=>mut(d=>{d.posts.push({id:uid(),uid:d.user.id,name:d.user.name,handle:d.user.handle,text:b.text,img:b.img,ts:Date.now(),likes:0,reposts:0,liked:false,reposted:false,parent:b.parent||null,replies:0});if(b.parent){const q=d.posts.find(x=>x.id===b.parent);if(q)q.replies++}}),
+  deletePost:async id=>mut(d=>{d.posts=d.posts.filter(p=>p.id!==id&&p.parent!==id)}),
+  react:async(id,k,on)=>mut(d=>{const p=d.posts.find(x=>x.id===id);if(k==='save'){p.saved=on;return}const f=k==='like'?['likes','liked']:['reposts','reposted'];p[f[1]]=on;p[f[0]]=Math.max(0,p[f[0]]+(on?1:-1))}),
+  communities:async()=>db().comms.map(c=>({id:c.id,name:c.name,desc:c.desc||'',role:'owner',members:1,unread:0})),
+  createCommunity:async(n,desc)=>mut(d=>{const c={id:uid(),name:n,desc:desc||'',channels:[{id:uid(),name:'雑談',topic:''}]};d.comms.push(c);return{id:c.id,name:c.name,desc:c.desc,role:'owner',members:1,unread:0}}),
+  updateCommunity:async(id,b)=>mut(d=>{Object.assign(d.comms.find(x=>x.id===id),b)}),
+  deleteCommunity:async id=>mut(d=>{const c=d.comms.find(x=>x.id===id);c.channels.forEach(h=>delete d.chm[h.id]);d.comms=d.comms.filter(x=>x!==c)}),
+  joinCommunity:needServer,leaveCommunity:needServer,resetInvite:needServer,setRole:needServer,kick:needServer,unban:needServer,changePassword:needServer,
+  bans:async()=>[],
+  members:async()=>{const d=db();return[{id:d.user.id,name:d.user.name,handle:d.user.handle,avatar:d.user.avatar||'',role:'owner',online:true}]},
+  channels:async c=>db().comms.find(x=>x.id===c).channels.map(x=>({...x,topic:x.topic||'',unread:0})),
+  createChannel:async(c,n)=>mut(d=>{d.comms.find(x=>x.id===c).channels.push({id:uid(),name:n,topic:''})}),
+  updateChannel:async(id,b)=>mut(d=>{for(const c of d.comms){const x=c.channels.find(y=>y.id===id);if(x)Object.assign(x,b)}}),
+  deleteChannel:async id=>mut(d=>{for(const c of d.comms){const i=c.channels.findIndex(y=>y.id===id);if(i>=0){if(c.channels.length<2)throw friendly('最後のチャンネルは削除できません');c.channels.splice(i,1);delete d.chm[id]}}}),
+  chMessages:async i=>(db().chm[i]||[]).map(m=>({...m,mine:true,canDelete:true})),
+  sendChMessage:async(i,b)=>mut(d=>{(d.chm[i]=d.chm[i]||[]).push({id:uid(),name:d.user.name,handle:d.user.handle,text:b.text,img:b.img,ts:Date.now()})}),
+  editChMessage:async(ch,id,t)=>mut(d=>{const m=d.chm[ch].find(x=>x.id===id);m.text=t;m.edited=true}),
+  deleteChMessage:async(ch,id)=>mut(d=>{d.chm[ch]=d.chm[ch].filter(x=>x.id!==id)}),
+  searchComm:async(cid,q)=>{const d=db(),c=d.comms.find(x=>x.id===cid),L=q.toLowerCase(),out=[];c.channels.forEach(ch=>(d.chm[ch.id]||[]).forEach(m=>{if((m.text||'').toLowerCase().includes(L))out.push({id:m.id,chid:ch.id,channel:ch.name,name:m.name,handle:m.handle,avatar:'',text:m.text,ts:m.ts})}));return out.sort((a,b)=>b.ts-a.ts).slice(0,50)},
+  deleteAccount:async()=>{if(ls)localStorage.removeItem(KEY);else mem=null},
+  convs:async()=>{const d=db();return d.convs.map(c=>{const m=(d.msgs[c.id]||[]).slice(-1)[0];return{...c,last:m?(m.text||'[画像]'):'',ts:m&&m.ts,unread:0}})},
+  createConv:async hd=>mut(d=>{hd=hd.replace(/^@/,'');let c=d.convs.find(x=>x.handle===hd);if(!c){c={id:uid(),name:hd,handle:hd};d.convs.push(c)}return c}),
+  messages:async i=>db().msgs[i]||[],
+  sendMessage:async(i,b)=>mut(d=>{(d.msgs[i]=d.msgs[i]||[]).push({id:uid(),mine:true,text:b.text,img:b.img,ts:Date.now()})}),
+  markRead:async()=>{},
+  post:async id=>{const d=db(),f=p=>({...p,avatar:d.user.avatar,mine:true});return{post:f(d.posts.find(x=>x.id===id)),replies:d.posts.filter(x=>x.parent===id).map(f)}},
+  user:async hd=>{const d=db();if(hd!==d.user.handle)throw new Error('ユーザーが見つかりません');return{...d.user,posts:d.posts.filter(p=>p.uid===d.user.id&&!p.parent).length,followers:0,following:0,isMe:true}},
+  follow:async()=>{},users:async()=>[],
+  trends:async()=>{const c={},s=Date.now()-6048e5;db().posts.forEach(p=>{if(!p.parent&&p.ts>s)new Set([...(p.text||'').matchAll(/#([^\s#@]+)/g)].map(m=>m[1].toLowerCase())).forEach(t=>c[t]=(c[t]||0)+1)});return Object.entries(c).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([t,n])=>({tag:'#'+t,count:n}))},
+  notifs:async()=>db().notifs.slice().reverse(),
+  readNotifs:async()=>mut(d=>{d.notifs.forEach(n=>n.read=true)}),
+  upload:f=>new Promise((res,rej)=>{const i=new Image(),u=URL.createObjectURL(f);i.onload=()=>{const k=Math.min(1,900/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.8))};i.onerror=()=>rej(new Error('image'));i.src=u})
+};
+
+/* ---------- RemoteAPI (REST) ---------- */
+let token=''; try{token=localStorage.getItem('kuro-sns-token')||''}catch(e){}
+const R=(m,p,b)=>fetch(API_BASE+p,{method:m,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:b?JSON.stringify(b):undefined}).then(async r=>{if(!r.ok){if(r.status===401&&token&&p!=='/login'){token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}ME=null;$('#login').hidden=false}let m='';try{m=(await r.json()).error}catch(e){}throw Object.assign(new Error(m||r.status),{friendly:!!m})}return r.status===204?null:r.json()});
+const RemoteAPI={
+  me:()=>token?R('GET','/me').catch(()=>null):Promise.resolve(null),
+  login:b=>R('POST','/login',b).then(r=>{token=r.token;try{localStorage.setItem('kuro-sns-token',token)}catch(e){}return r.user}),
+  logout:async()=>{token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}},
+  updateMe:b=>R('PATCH','/me',b),
+  feed:o=>R('GET','/posts?'+new URLSearchParams(Object.fromEntries(Object.entries(o).filter(([,v])=>v)))),
+  createPost:b=>R('POST','/posts',b),deletePost:id=>R('DELETE','/posts/'+id),
+  react:(id,k,on)=>R(on?'PUT':'DELETE','/posts/'+id+'/'+k),
+  stories:()=>R('GET','/stories'),createStory:b=>R('POST','/stories',b),deleteStory:id=>R('DELETE','/stories/'+id),
+  communities:()=>R('GET','/communities'),createCommunity:(n,desc)=>R('POST','/communities',{name:n,desc}),
+  joinCommunity:code=>R('POST','/communities/join',{code}),updateCommunity:(id,b)=>R('PATCH','/communities/'+id,b),deleteCommunity:id=>R('DELETE','/communities/'+id),
+  leaveCommunity:id=>R('POST','/communities/'+id+'/leave'),resetInvite:id=>R('POST','/communities/'+id+'/invite'),
+  members:id=>R('GET','/communities/'+id+'/members'),setRole:(c,u,role)=>R('PUT','/communities/'+c+'/members/'+u,{role}),
+  kick:(c,u,ban)=>R('DELETE','/communities/'+c+'/members/'+u+(ban?'?ban=1':'')),
+  bans:c=>R('GET','/communities/'+c+'/bans'),unban:(c,u)=>R('DELETE','/communities/'+c+'/bans/'+u),
+  searchComm:(c,q)=>R('GET','/communities/'+c+'/search?q='+encodeURIComponent(q)),
+  channels:c=>R('GET','/communities/'+c+'/channels'),createChannel:(c,n)=>R('POST','/communities/'+c+'/channels',{name:n}),
+  updateChannel:(id,b)=>R('PATCH','/channels/'+id,b),deleteChannel:id=>R('DELETE','/channels/'+id),
+  editChMessage:(c,m,t)=>R('PATCH','/channels/'+c+'/messages/'+m,{text:t}),deleteChMessage:(c,m)=>R('DELETE','/channels/'+c+'/messages/'+m),
+  changePassword:(o,n)=>R('POST','/me/password',{old:o,new:n}),deleteAccount:pw=>R('DELETE','/me',{password:pw}),
+  chMessages:i=>R('GET','/channels/'+i+'/messages'),sendChMessage:(i,b)=>R('POST','/channels/'+i+'/messages',b),
+  convs:()=>R('GET','/conversations'),createConv:hd=>R('POST','/conversations',{handle:hd.replace(/^@/,'')}),
+  messages:i=>R('GET','/conversations/'+i+'/messages'),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
+  notifs:()=>R('GET','/notifications'),readNotifs:()=>R('POST','/notifications/read'),
+  trends:()=>R('GET','/trends'),post:id=>R('GET','/posts/'+id),user:h=>R('GET','/users/'+encodeURIComponent(h)),follow:(h,on)=>R(on?'PUT':'DELETE','/users/'+encodeURIComponent(h)+'/follow'),users:q=>R('GET','/users?q='+encodeURIComponent(q||'')),
+  upload:async f=>{const r=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});if(!r.ok)throw new Error(r.status);return (await r.json()).url}
+};
+let API=LocalAPI,REMOTE=false;
+
+/* ---------- 共通 ---------- */
+let ME=null;
+const pick=()=>new Promise(res=>{const f=$('#file');f.value='';f.onchange=()=>res(f.files[0]||null);f.click()});
+const pickUpload=async()=>{const f=await pick();return f?API.upload(f):''};
+function go(n){
+  const cur=$('.view.active');if(cur&&cur.id!=='view-'+n&&cur.id!=='view-thread')lastView=cur.id.slice(5);
+  $$('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+n));
+  $$('.navitem[data-go]').forEach(x=>x.classList.toggle('active',x.dataset.go===n));
+  ({home:()=>{loadFeed();loadUsers();loadTrends();loadStories()},community:loadComms,chat:loadConvs,notif:loadNotifs,profile:loadProfile,thread:loadThread})[n]();badges();
+}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-go]');if(!t)return;if(t.dataset.go==='profile')viewHandle=null;go(t.dataset.go);if(t.dataset.focus)setTimeout(()=>$('#composer').focus(),0)});
+async function badges(){
+  const [cv,nt]=await Promise.all([API.convs(),API.notifs()]);
+  setBadge('#navchat',cv.reduce((a,c)=>a+(c.unread||0),0));setBadge('#navnotif',nt.filter(n=>!n.read).length);
+}
+function refreshAll(){
+  if(!ME)return;const v=$('.view.active').id.slice(5);
+  ({home:()=>{$('#feed').scrollTop>80?toast('新しい投稿があります'):loadFeed();loadStories()},community:loadComms,chat:()=>{loadConvs();conv&&loadMsgs()},notif:loadNotifs,profile:loadProfile,thread:loadThread})[v]();badges();
+}
+window.Kuro={refresh:refreshAll};
+addEventListener('storage',e=>{if(e.key===KEY)refreshAll()});
+
+/* ---------- ホーム ---------- */
+const ta=$('#composer'),pb=$('#postbtn');let pimg='',feed={q:'',cursor:null,tab:''};
+function upd(){const n=ta.value.length;$('#cnt2').textContent=n+'/200';$('#cnt2').style.color=n>180?'var(--danger)':'';pb.disabled=!(ta.value.trim()||pimg);ta.style.height='56px';ta.style.height=Math.min(ta.scrollHeight,200)+'px'}
+function setImg(u){pimg=u;const p=$('#prev');p.innerHTML='';if(u){const i=h('img');i.src=u;const x=h('button','del','画像を外す');x.type='button';x.onclick=()=>setImg('');p.append(i,x)}upd()}
+ta.addEventListener('input',upd);
+ta.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();pb.click()}});
+$('#imgbtn').onclick=async()=>setImg(await pickUpload());
+pb.onclick=async()=>{
+  const text=ta.value.trim();if(!text&&!pimg)return;pb.disabled=true;
+  try{await API.createPost({text,img:pimg});ta.value='';setImg('');toast('投稿しました');loadTrends();await loadFeed();$('#feed').scrollTop=0}finally{upd()}
+};
+let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{feed.q=e.target.value.trim();loadFeed();loadUsers()},250)});
+$('#more').onclick=()=>loadFeed(false);
+async function loadFeed(reset=true){
+  if(reset)feed.cursor=null;const box=$('#posts');
+  const r=await API.feed({q:feed.q,cursor:feed.cursor,tab:feed.tab});
+  if(reset)box.innerHTML='';
+  r.items.forEach(p=>box.appendChild(postEl(p)));feed.cursor=r.next;
+  $('#more').style.display=r.next?'':'none';$('#empty').style.display=box.children.length?'none':'block';
+}
+
+/* ---------- ストーリー ---------- */
+let storyList=[], storyGroup=[], storyIndex=0;
+async function loadStories(){
+  if(!ME)return;
+  storyList=await API.stories();
+  storyList=storyList.filter(s=>s.expiresAt>Date.now());
+  renderStories();
+}
+function renderStories(){
+  const box=$('#stories');if(!box)return;box.innerHTML='';
+  const own=storyList.filter(s=>s.uid===ME.id);
+  const mine=h('button','story');mine.type='button';mine.setAttribute('aria-label',own.length?'自分のストーリーを見る':'ストーリーを追加');
+  const ring=h('div','ring'+(own.length?'':' add'));
+  if(own.length)ring.appendChild(av(ME.name,58,ME.avatar));
+  else ring.appendChild(h('span',null,'＋'));
+  mine.append(ring,h('span','story-label',own.length?'マイストーリー':'ストーリーを追加'));
+  mine.onclick=()=>own.length?openStoryGroup(ME.id):openStoryComposer();
+  box.appendChild(mine);
+  const grouped=new Map();
+  storyList.filter(s=>s.uid!==ME.id).forEach(s=>{if(!grouped.has(s.uid))grouped.set(s.uid,[]);grouped.get(s.uid).push(s)});
+  [...grouped.entries()].sort((a,b)=>Math.max(...b[1].map(s=>s.ts))-Math.max(...a[1].map(s=>s.ts))).forEach(([uid,items])=>{
+    const latest=items.reduce((a,b)=>a.ts>b.ts?a:b),btn=h('button','story');btn.type='button';
+    const r=h('div','ring');r.appendChild(av(latest.name,58,latest.avatar));
+    btn.append(r,h('span','story-label',latest.name));btn.onclick=()=>openStoryGroup(uid);box.appendChild(btn);
+  });
+}
+function openStoryComposer(){
+  dlg('ストーリーを作成',(b,close)=>{
+    const t=h('textarea');t.maxLength=160;t.placeholder='いま伝えたいこと（160文字まで）';
+    const preview=h('div','prev');let img='';
+    const show=()=>{preview.innerHTML='';if(img){const i=h('img');i.src=img;i.alt='ストーリー画像';const rm=h('button','del','画像を外す');rm.type='button';rm.onclick=()=>{img='';show()};preview.append(i,rm)}};
+    b.append(sec('テキスト'),fld('文章（任意）',t),sec('写真'),row(
+      bx('写真を追加','ghost',async()=>{const u=await pickUpload();if(u){img=u;show()}}),
+      bx('作成','',async()=>{const text=t.value.trim();if(!text&&!img)return toast('文章か写真を追加してください');await API.createStory({text,img});close();await loadStories();openStoryGroup(ME.id);toast('ストーリーを投稿しました')})
+    ),preview);
+    b.appendChild(h('small',null,'ストーリーは投稿から24時間で自動的に消えます。'));
+  },true);
+}
+function openStoryGroup(uid){
+  storyGroup=storyList.filter(s=>s.uid===uid).sort((a,b)=>a.ts-b.ts);
+  storyIndex=0;if(!storyGroup.length)return;
+  $('#storyviewer').hidden=false;renderStoryViewer();
+}
+function renderStoryViewer(){
+  const s=storyGroup[storyIndex];if(!s){$('#storyviewer').hidden=true;return}
+  $('#storyowner').textContent=s.name+'  @'+s.handle;
+  const age=ago(s.ts);$('#storytime').textContent=age==='たった今'?age:age+'前';
+  const progress=$('#storyprogress');progress.innerHTML='';
+  storyGroup.forEach((x,i)=>{const bar=h('i');if(i<storyIndex)bar.classList.add('done');if(i===storyIndex)bar.classList.add('current');progress.appendChild(bar)});
+  const content=$('#storycontent');content.innerHTML='';
+  if(s.img){const im=h('img','story-image');im.src=s.img;im.alt='ストーリー画像';content.appendChild(im)}
+  if(s.text)content.appendChild(h('div','story-caption',s.text));
+  $('#storyprev').disabled=storyIndex===0;
+  $('#storynext').textContent=storyIndex===storyGroup.length-1?'閉じる':'次へ';
+  $('#storydelete').hidden=s.uid!==ME.id;
+}
+function closeStoryViewer(){$('#storyviewer').hidden=true}
+$('#storyclose').onclick=closeStoryViewer;
+$('#storyviewer').addEventListener('click',e=>{if(e.target===$('#storyviewer'))closeStoryViewer()});
+$('#storyprev').onclick=()=>{if(storyIndex>0){storyIndex--;renderStoryViewer()}};
+$('#storynext').onclick=()=>{if(storyIndex<storyGroup.length-1){storyIndex++;renderStoryViewer()}else closeStoryViewer()};
+$('#storydelete').onclick=async()=>{
+  const s=storyGroup[storyIndex];if(!s||s.uid!==ME.id)return;
+  if(!await ask('このストーリーを削除しますか？',false))return;
+  await API.deleteStory(s.id);storyList=storyList.filter(x=>x.id!==s.id);
+  storyGroup=storyGroup.filter(x=>x.id!==s.id);
+  if(!storyGroup.length){closeStoryViewer()}else{storyIndex=Math.min(storyIndex,storyGroup.length-1);renderStoryViewer()}
+  renderStories();toast('ストーリーを削除しました');
+};
+
+let tid=null,lastView='home',viewHandle=null;
+function postEl(p,full){
+  const a=h('article','post text'),b=h('div');b.style.cssText='flex:1;min-width:0';
+  const top=h('div'),nm=h('span','name',p.name);nm.onclick=()=>openUser(p.handle);
+  top.append(nm,h('span','meta','@'+p.handle+' · '+ago(p.ts)));
+  if(p.mine){const d=h('button','del','削除');d.onclick=async e=>{e.stopPropagation();if(!await ask('この投稿を削除しますか?',false))return;await API.deletePost(p.id);toast('削除しました');if(full)go(lastView);else{a.remove();loadFeed()}};top.appendChild(d)}
+  const body=h('div','body');rich(body,p.text||'');
+  if(!full)body.onclick=e=>{if(!e.target.closest('.lnk,a'))openThread(p.id)};
+  b.append(top,body);
+  const u=safeImg(p.img);if(u){const i=h('img','pimg');i.src=u;i.loading='lazy';i.alt='添付画像';b.appendChild(i)}
+  const ac=h('div','actions');
+  const btn=(icon,label,n,cls,fn)=>{const x=h('button','act'+(cls?' '+cls:''));x.setAttribute('aria-label',label);x.append(ic(icon));if(n!=null)x.appendChild(h('span','cnt',n));x.onclick=fn;return x};
+  ac.appendChild(btn('reply','返信',p.replies||0,'',()=>full?$('#rtext').focus():openThread(p.id)));
+  [['repost','リポスト','reposts','reposted','rt','repost'],['heart','いいね','likes','liked','like','like']].forEach(([icon,label,key,flag,cls,kind])=>{
+    let n=p[key]||0,on=!!p[flag];
+    const x=btn(icon,label,n,cls,async()=>{
+      const set=v=>{on=v;n+=v?1:-1;x.classList.toggle('on',on);$('.cnt',x).textContent=n};
+      set(!on);try{await API.react(p.id,kind,on)}catch(e){set(!on);throw e}
+    });x.classList.toggle('on',on);ac.appendChild(x);
+  });
+  {let on=!!p.saved;const x=btn('bookmark','保存',null,'save',async()=>{const v=!on;on=v;x.classList.toggle('on',on);try{await API.react(p.id,'save',v);toast(v?'保存しました':'保存を解除しました');if(!v&&feed.tab==='saved'&&!full)a.remove()}catch(e){on=!v;x.classList.toggle('on',on);throw e}});x.classList.toggle('on',on);ac.appendChild(x)}
+  b.appendChild(ac);const A=av(p.name,48,p.avatar);A.onclick=()=>openUser(p.handle);a.append(A,b);return a;
+}
+function openThread(id){tid=id;go('thread')}
+function openUser(hd){viewHandle=hd===ME.handle?null:hd;go('profile')}
+async function loadThread(){
+  const r=await API.post(tid);$('#troot').replaceChildren(postEl(r.post,true));$('#tav').replaceChildren(av(ME.name,48,ME.avatar));
+  const l=$('#rlist');l.innerHTML='';r.replies.forEach(p=>l.appendChild(postEl(p)));
+}
+$('#tback').onclick=()=>go(lastView);
+$('#rtext').addEventListener('input',e=>{$('#rbtn').disabled=!e.target.value.trim()});
+$('#rbtn').onclick=async()=>{const t=$('#rtext'),text=t.value.trim();if(!text)return;t.value='';$('#rbtn').disabled=true;await API.createPost({text,parent:tid});loadThread()};
+$$('#feedtabs button').forEach((b,i)=>b.addEventListener('click',()=>{$$('#feedtabs button').forEach(x=>x.classList.toggle('on',x===b));feed.tab=['','following','saved'][i];loadFeed()}));
+async function loadTrends(){
+  const l=await API.trends(),box=$('#trends');box.innerHTML='';
+  l.forEach(t=>{const b=h('button','trend',t.tag);b.append(h('span',null,t.count+'件の投稿'));b.onclick=()=>{$('#q').value=t.tag;feed.q=t.tag;loadFeed();loadUsers()};box.appendChild(b)});
+  if(!l.length)box.appendChild(h('div','hint','#ハッシュタグを付けて投稿すると、ここに表示されます'));
+}
+async function loadUsers(){
+  const l=await API.users(feed.q.replace(/^[#@]/,'')),box=$('#sugg');box.innerHTML='';
+  l.forEach(u=>{
+    const row=h('div','who'),t=h('div','t',u.name);t.appendChild(h('span',null,'@'+u.handle));
+    const f=h('button','btn'+(u.isFollowing?' fol':''),u.isFollowing?'フォロー中':'フォロー');
+    f.onclick=async e=>{e.stopPropagation();await API.follow(u.handle,!u.isFollowing);loadUsers();if(feed.tab)loadFeed()};
+    row.style.cursor='pointer';row.onclick=()=>openUser(u.handle);row.append(av(u.name,40,u.avatar),t,f);box.appendChild(row);
+  });
+  if(!l.length)box.appendChild(h('div','hint','表示できるユーザーがいません'));
+}
+
+/* ---------- ダイアログ部品 ---------- */
+const fld=(t,el)=>{const l=h('label');l.append(t,el);return l};
+const inp=(v,max,ph)=>{const i=h('input');i.value=v||'';i.maxLength=max;if(ph)i.placeholder=ph;return i};
+const bx=(t,cls,fn)=>{const b=h('button','btn'+(cls?' '+cls:''),t);b.type='button';b.onclick=fn;return b};
+const row=(...k)=>{const d=h('div');d.style.cssText='display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end';d.append(...k);return d};
+const sec=t=>h('div','dsec',t);
+function dlg(title,build,wide){const m=$('#dlg'),b=$('#dbox');b.innerHTML='';b.style.width=wide?'min(520px,94vw)':'';b.appendChild(h('h2',null,title));build(b,()=>{m.hidden=true});m.hidden=false}
+$('#dlg').addEventListener('mousedown',e=>{if(e.target.id==='dlg')e.target.hidden=true});
+
+/* ---------- コミュニティ ---------- */
+let C={list:[],cid:null,chs:[],chid:null,mem:[],mq:''};
+const cur=()=>C.list.find(x=>x.id===C.cid);
+const isAdmin=c=>!!c&&(c.role==='owner'||c.role==='admin');
+const RL={owner:'オーナー',admin:'管理者',member:'メンバー'},RK={owner:3,admin:2,member:1};
+async function loadComms(){
+  C.list=await API.communities();if(!cur())C.cid=C.list[0]?C.list[0].id:null;
+  renderRail();await loadChs();
+}
+function renderRail(){
+  const r=$('#rail');r.innerHTML='';
+  C.list.forEach((c,i)=>{const b=h('button','srv c'+(i%5+1)+(c.id===C.cid?' on':''),[...c.name][0]);b.title=c.name;
+    if(c.unread&&c.id!==C.cid)b.appendChild(h('span','badge',c.unread>99?'99+':c.unread));
+    b.onclick=()=>{C.cid=c.id;C.chid=null;$('#cq').value='';renderRail();loadChs()};r.appendChild(b)});
+  r.appendChild(h('hr'));
+  const n=h('button','srv new');n.appendChild(ic('plus'));n.setAttribute('aria-label','コミュニティを作る・参加する');n.title='作る・参加する';n.onclick=openJoinDlg;r.appendChild(n);
+}
+async function loadChs(){
+  const c=cur();$('#cname').textContent=c?c.name:'コミュニティがありません';$('#cheadbtn').disabled=!c;
+  C.chs=c?await API.channels(c.id):[];if(!C.chs.find(x=>x.id===C.chid))C.chid=C.chs[0]?C.chs[0].id:null;
+  const l=$('#chlist');l.innerHTML='';
+  if(!c){l.appendChild(h('div','hint','左の＋から、コミュニティを作るか\n招待コードで参加しましょう'));$('#mlist').innerHTML='';loadChMsgs();return}
+  l.appendChild(h('div','sect','チャンネル'));
+  C.chs.forEach(x=>{
+    const un=x.unread&&x.id!==C.chid,w=h('div','chrow'),b=h('button','ch'+(x.id===C.chid?' sel':'')+(un?' unread':''));
+    b.append(h('span','h','#'),h('span','n',x.name));if(un)b.appendChild(h('span','badge',x.unread>99?'99+':x.unread));
+    b.onclick=()=>{C.chid=x.id;$('#cq').value='';loadChs()};w.appendChild(b);
+    if(isAdmin(c)){const g=h('button','gear iconbtn');g.type='button';g.setAttribute('aria-label',x.name+'の設定');g.appendChild(ic('settings'));g.onclick=e=>{e.stopPropagation();openChSettings(x)};w.appendChild(g)}
+    l.appendChild(w);
+  });
+  if(isAdmin(c)){const a=h('button','ch','＋ チャンネルを追加');a.style.color='var(--muted)';a.onclick=async()=>{const t=await ask('チャンネル名',true,'',30);if(t){await API.createChannel(c.id,t);loadChs()}};l.appendChild(a)}
+  loadMembers();loadChMsgs();
+}
+async function loadMembers(){const c=cur();if(!c){C.mem=[];return}C.mem=await API.members(c.id);renderMembers()}
+function renderMembers(){
+  const box=$('#mlist');box.innerHTML='';if(!cur())return;
+  const q=C.mq.toLowerCase(),list=C.mem.filter(m=>!q||m.name.toLowerCase().includes(q)||m.handle.toLowerCase().includes(q));
+  [['オンライン',list.filter(m=>m.online)],['オフライン',list.filter(m=>!m.online)]].forEach(([t,a])=>{
+    if(!a.length)return;box.appendChild(h('div','sect gap',t+' — '+a.length));
+    a.forEach(m=>{const b=h('button','mem'+(m.online?'':' off')),A=av(m.name,32,m.avatar);if(m.online)A.classList.add('speak');
+      b.append(A,h('span','n',m.name));if(m.role!=='member')b.appendChild(h('span','rtag '+m.role,RL[m.role]));
+      b.onclick=()=>openMember(m);box.appendChild(b)});
+  });
+  if(!list.length)box.appendChild(h('div','hint','該当するメンバーがいません'));
+}
+$('#mq').addEventListener('input',e=>{C.mq=e.target.value.trim();renderMembers()});
+$('#mtoggle').onclick=()=>$('#members').classList.toggle('show');
+
+function msgEl(m,ch){
+  const d=h('div','cm'),w=h('div');w.style.cssText='flex:1;min-width:0';
+  const nm=h('div','nm'),n=h('b',null,m.name);n.style.cursor='pointer';n.onclick=()=>{if(m.handle)openUser(m.handle)};
+  nm.append(n,h('span',null,tm(m.ts)+(m.edited?'(編集済み)':'')));
+  const acts=h('span','macts'),ib=(icon,label,fn)=>{const b=h('button','iconbtn');b.type='button';b.title=label;b.setAttribute('aria-label',label);b.appendChild(ic(icon));b.onclick=fn;return b};
+  if(m.mine&&m.text)acts.appendChild(ib('edit','編集',async()=>{const t=await ask('メッセージを編集',true,m.text,1000);if(t){await API.editChMessage(ch.id,m.id,t);loadChMsgs()}}));
+  if(m.canDelete)acts.appendChild(ib('trash','削除',async()=>{if(!await ask('このメッセージを削除しますか?',false))return;await API.deleteChMessage(ch.id,m.id);loadChMsgs()}));
+  if(acts.children.length)nm.appendChild(acts);
+  const tx=h('div','tx');rich(tx,m.text||'');w.append(nm,tx);
+  const u=safeImg(m.img);if(u){const i=h('img','pimg');i.src=u;w.appendChild(i)}
+  d.append(av(m.name,40,m.avatar),w);return d;
+}
+async function loadChMsgs(){
+  const ch=C.chs.find(x=>x.id===C.chid);
+  $('#chtitle').textContent=ch?ch.name:'';const tp=$('#chtopic');tp.textContent=ch&&ch.topic?ch.topic:'';tp.style.display=ch&&ch.topic?'':'none';
+  $('#cinput').placeholder=ch?'#'+ch.name+' へメッセージを送る':'';
+  if($('#cq').value.trim())return runSearch();
+  const box=$('#cmsgs');box.innerHTML='';if(!ch)return;
+  const list=await API.chMessages(ch.id);if(ch.id!==C.chid)return;
+  if(!list.length)box.appendChild(h('div','hint','#'+ch.name+' のはじまりです。\n最初のメッセージを送ってみましょう'));
+  list.forEach(m=>box.appendChild(msgEl(m,ch)));bottom(box);
+}
+let cqt;$('#cq').addEventListener('input',()=>{clearTimeout(cqt);cqt=setTimeout(runSearch,300)});
+async function runSearch(){
+  const q=$('#cq').value.trim(),c=cur(),box=$('#cmsgs');if(!c)return;if(!q)return loadChMsgs();
+  const list=await API.searchComm(c.id,q);if($('#cq').value.trim()!==q)return;
+  box.innerHTML='';box.appendChild(h('div','sect','「'+q+'」の検索結果 — '+list.length+'件'));
+  list.forEach(m=>{const b=h('button','cm sres'),w=h('div'),nm=h('div','nm');w.style.cssText='flex:1;min-width:0';
+    nm.append(h('b',null,m.name),h('span',null,'#'+m.channel+' ・ '+ago(m.ts)));w.append(nm,h('div','tx',m.text||'[画像]'));b.append(av(m.name,40,m.avatar),w);
+    b.onclick=()=>{$('#cq').value='';C.chid=m.chid;loadChs()};box.appendChild(b)});
+  if(!list.length)box.appendChild(h('div','hint','見つかりませんでした'));
+}
+const cSend=async b=>{if(!C.chid)return;$('#cq').value='';await API.sendChMessage(C.chid,b);loadChMsgs()};
+sub('#cform',async()=>{const i=$('#cinput'),t=i.value.trim();if(!t)return;i.value='';try{await cSend({text:t})}catch(e){i.value=t;throw e}});
+$('#cimg').onclick=async()=>{if(!C.chid)return;const u=await pickUpload();if(u)await cSend({img:u})};
+
+/* ---------- コミュニティの管理ダイアログ ---------- */
+function openJoinDlg(){
+  dlg('コミュニティ',(b,close)=>{
+    const n=inp('',30,'例: ゲーム部'),d=inp('',200,'説明(任意)');
+    b.append(sec('新しく作る'),fld('名前',n),fld('説明',d),row(bx('作成','',async()=>{
+      if(!n.value.trim())return toast('名前を入力してください');
+      const c=await API.createCommunity(n.value.trim(),d.value.trim());close();C.cid=c&&c.id;C.chid=null;loadComms();toast('作成しました')})));
+    const k=inp('',40,'招待コードを貼り付け');
+    b.append(sec('招待コードで参加'),fld('招待コード',k),row(bx('参加','ghost',async()=>{
+      if(!k.value.trim())return toast('招待コードを入力してください');
+      const c=await API.joinCommunity(k.value.trim());close();C.cid=c.id;C.chid=null;loadComms();toast('参加しました')})));
+  });
+}
+function openCommSettings(){
+  const c=cur();if(!c)return;
+  dlg(c.name,(b,close)=>{
+    const adm=isAdmin(c);
+    b.appendChild(h('div','dtext',(c.members?c.members+'人が参加中 ・ ':'')+'あなたは'+RL[c.role]));
+    if(adm){
+      const n=inp(c.name,30),d=h('textarea');d.maxLength=200;d.value=c.desc||'';
+      b.append(fld('コミュニティ名',n),fld('説明',d),row(bx('保存','',async()=>{
+        if(!n.value.trim())return toast('名前を入力してください');
+        await API.updateCommunity(c.id,{name:n.value.trim(),desc:d.value.trim()});close();toast('保存しました');loadComms()})));
+    }else if(c.desc)b.appendChild(h('div','dtext',c.desc));
+    if(c.invite){
+      const code=inp(c.invite,40);code.readOnly=true;
+      const kids=[bx('コピー','ghost',async()=>{try{await navigator.clipboard.writeText(c.invite);toast('コピーしました')}catch(e){code.select();toast('選択しました。コピーしてください')}})];
+      if(adm)kids.push(bx('再発行','ghost',async()=>{if(!await ask('招待コードを再発行しますか? 古いコードは使えなくなります。',false))return;const r=await API.resetInvite(c.id);c.invite=r.invite;code.value=r.invite;toast('再発行しました')}));
+      b.append(sec('招待コード'),fld('このコードを友だちに送ると参加できます',code),row(...kids));
+    }
+    if(adm&&REMOTE){
+      const bl=h('div','dcol');b.append(sec('BANしているユーザー'),bl);
+      API.bans(c.id).then(l=>{
+        if(!l.length){bl.appendChild(h('div','dtext','いません'));return}
+        l.forEach(u=>{const r=h('div','banrow'),t=h('span',null,u.name+' @'+u.handle);t.style.flex='1';
+          r.append(t,bx('解除','ghost',async()=>{await API.unban(c.id,u.id);r.remove();toast('解除しました')}));bl.appendChild(r)});
+      });
+    }
+    const dang=[];
+    if(c.role!=='owner'&&!c.open)dang.push(bx('このコミュニティを抜ける','danger',async()=>{if(!await ask('「'+c.name+'」から抜けますか?',false))return;await API.leaveCommunity(c.id);close();C.cid=null;loadComms();toast('抜けました')}));
+    if(c.role==='owner')dang.push(bx('コミュニティを削除','danger',async()=>{if(!await ask('「'+c.name+'」を削除しますか? チャンネルとメッセージはすべて消え、元に戻せません。',false))return;await API.deleteCommunity(c.id);close();C.cid=null;loadComms();toast('削除しました')}));
+    if(dang.length)b.append(sec('危険な操作'),row(...dang));
+  },true);
+}
+$('#cheadbtn').onclick=openCommSettings;
+function openChSettings(x){
+  dlg('#'+x.name+' の設定',(b,close)=>{
+    const n=inp(x.name,30),t=inp(x.topic,100,'このチャンネルの話題(任意)');
+    b.append(fld('チャンネル名',n),fld('トピック',t),row(bx('保存','',async()=>{
+      if(!n.value.trim())return toast('名前を入力してください');
+      await API.updateChannel(x.id,{name:n.value.trim(),topic:t.value.trim()});close();toast('保存しました');loadChs()})));
+    b.append(sec('危険な操作'),row(bx('チャンネルを削除','danger',async()=>{
+      if(!await ask('#'+x.name+' を削除しますか? メッセージもすべて消えます。',false))return;
+      await API.deleteChannel(x.id);close();C.chid=null;toast('削除しました');loadChs()})));
+  });
+}
+function openMember(m){
+  const c=cur(),mine=RK[c.role],t=RK[m.role],self=m.id===ME.id;
+  dlg(m.name,(b,close)=>{
+    const top=h('div','mprof'),tx=h('div');tx.append(h('b',null,m.name),h('small',null,'@'+m.handle+' ・ '+RL[m.role]+(m.online?' ・ オンライン':'')));top.append(av(m.name,64,m.avatar),tx);b.appendChild(top);
+    const acts=h('div','dcol');
+    acts.appendChild(bx('プロフィールを見る','ghost',()=>{close();openUser(m.handle)}));
+    if(!self)acts.appendChild(bx('メッセージを送る','ghost',async()=>{close();const cv=await API.createConv(m.handle);go('chat');selectConv(cv)}));
+    if(c.role==='owner'&&!self){
+      acts.appendChild(bx(m.role==='admin'?'管理者をやめてもらう':'管理者にする','ghost',async()=>{await API.setRole(c.id,m.id,m.role==='admin'?'member':'admin');close();toast('更新しました');loadMembers()}));
+      acts.appendChild(bx('オーナーを譲る','ghost',async()=>{if(!await ask(m.name+'さんにオーナーを譲りますか? あなたは管理者になります。',false))return;await API.setRole(c.id,m.id,'owner');close();toast('オーナーを譲りました');loadComms()}));
+    }
+    if(!self&&mine>=2&&mine>t){
+      acts.appendChild(bx('キック(退出させる)','danger',async()=>{if(!await ask(m.name+'さんをキックしますか?(招待コードでまた参加できます)',false))return;await API.kick(c.id,m.id,false);close();toast('キックしました');loadMembers()}));
+      acts.appendChild(bx('BAN(参加できなくする)','danger',async()=>{if(!await ask(m.name+'さんをBANしますか?(解除するまで参加できません)',false))return;await API.kick(c.id,m.id,true);close();toast('BANしました');loadMembers()}));
+    }
+    b.appendChild(acts);
+  });
+}
+
+/* ---------- 設定 ---------- */
+function openSettings(){
+  dlg('設定',(b,close)=>{
+    const dark=document.documentElement.classList.contains('dark');
+    b.append(sec('表示'),bx(dark?'ライトモードにする':'ダークモードにする','ghost',()=>{$('#themebtn').click();close()}));
+    if(REMOTE){
+      const o=inp('',128),n=inp('',128);o.type=n.type='password';o.autocomplete='current-password';n.autocomplete='new-password';
+      b.append(sec('パスワードを変更'),fld('いまのパスワード',o),fld('新しいパスワード(6文字以上)',n),row(bx('変更する','',async()=>{
+        await API.changePassword(o.value,n.value);close();toast('パスワードを変更しました')})));
+    }
+    b.append(sec('アカウント'),row(bx('ログアウト','ghost',()=>{close();$('#logoutbtn').click()}),bx('アカウントを削除','danger',()=>{
+      dlg('アカウントを削除',(b2,close2)=>{
+        b2.appendChild(h('div','dtext','投稿・メッセージ・フォロー情報がすべて消え、元に戻せません。'+(REMOTE?'確認のため、パスワードを入力してください。':'')));
+        const pw=inp('',128);pw.type='password';pw.autocomplete='current-password';if(REMOTE)b2.appendChild(fld('パスワード',pw));
+        b2.appendChild(row(bx('やめる','ghost',close2),bx('削除する','danger',async()=>{await API.deleteAccount(pw.value);close2();toast('アカウントを削除しました');$('#logoutbtn').click()})));
+      });
+    })));
+  });
+}
+$('#setbtn').onclick=openSettings;$('#settingsbtn').onclick=openSettings;
+
+/* ---------- トーク ---------- */
+let conv=null;
+function selectConv(c){conv=c;$('#chname').textContent=c.name;$('#chav').replaceChildren(av(c.name,44,c.avatar));$('#view-chat').classList.add('convopen');loadMsgs();API.markRead(c.id).then(()=>{badges();loadConvs()})}
+$('#chback').onclick=()=>$('#view-chat').classList.remove('convopen');
+async function loadConvs(){
+  const list=await API.convs(),q=$('#convq').value.trim(),box=$('#convs');box.innerHTML='';
+  list.filter(c=>!q||c.name.includes(q)).forEach(c=>{
+    const b=h('button','conv'+(conv&&conv.id===c.id?' sel':'')),t=h('div','t'),r=h('div','r',c.ts?tm(c.ts):'');
+    t.append(h('b',null,c.name),h('span',null,c.last||'メッセージはまだありません'));if(c.unread)r.appendChild(h('span','badge',c.unread));
+    b.append(av(c.name,48,c.avatar),t,r);b.onclick=()=>selectConv(c);box.appendChild(b);
+  });
+  if(!list.length)box.appendChild(h('div','hint','トークはまだありません。<br>右上の＋から始めましょう'.replace('<br>','\n')));
+}
+async function loadMsgs(){
+  const body=$('#chatbody');body.innerHTML='';if(!conv)return;
+  (await API.messages(conv.id)).forEach(m=>{
+    const r=h('div','msg'+(m.mine?' me':'')),st=h('div','stamp',null);st.appendChild(h('span',null,tm(m.ts)));
+    const c=h('div','bubble');if(m.text)c.appendChild(document.createTextNode(m.text));const u=safeImg(m.img);if(u){const i=h('img','pimg');i.src=u;c.appendChild(i)}
+    if(m.mine)r.append(st,c);else r.append(av(m.name||conv.name,36),c,st);body.appendChild(r);
+  });bottom(body);
+}
+$('#convq').addEventListener('input',loadConvs);
+$('#newconv').onclick=async()=>{
+  const hd=await ask('相手のID(@は不要)');if(!hd)return;
+  const c=await API.createConv(hd);if(!REMOTE)toast('ローカルモードのため、相手には届きません');selectConv(c);
+};
+sub('#chatform',async()=>{const i=$('#msg'),t=i.value.trim();if(!t||!conv)return;i.value='';await API.sendMessage(conv.id,{text:t});loadMsgs();loadConvs()});
+$('#chimg').onclick=async()=>{if(!conv)return;const u=await pickUpload();if(u){await API.sendMessage(conv.id,{img:u});loadMsgs();loadConvs()}};
+
+/* ---------- 通知 ---------- */
+async function loadNotifs(){
+  const box=$('#nlist');box.innerHTML='';const list=await API.notifs();
+  list.forEach(n=>{const b=h('div','notif'+(n.read?'':' unread')),a=h('div','avatar c5');a.style.cssText='width:44px;height:44px';a.appendChild(ic('bell'));const t=h('div');t.style.flex='1';t.append(h('span',null,n.text),h('small',null,ago(n.ts)));b.append(a,t);b.style.cursor='pointer';b.onclick=()=>{if(n.postId)openThread(n.postId);else if(n.handle)openUser(n.handle)};box.appendChild(b)});
+  if(!list.length)box.appendChild(h('div','hint','通知はありません'));
+}
+$('#readall').onclick=async()=>{await API.readNotifs();loadNotifs();badges()};
+
+/* ---------- プロフィール ---------- */
+let ptab=0;
+function paintMe(){
+  $('#navav').replaceChildren(av(ME.name,44,ME.avatar));$('#myav').replaceChildren(av(ME.name,48,ME.avatar));
+  $('#navname').textContent=ME.name;$('#navid').textContent='@'+ME.handle;
+}
+async function loadProfile(){
+  ME=await API.me();if(!ME)return;paintMe();
+  const u=await API.user(viewHandle||ME.handle);
+  const pv=av(u.name,120,u.avatar);pv.style.cssText+=';font-weight:900;border:3px solid var(--accent)';$('#pavatar').replaceChildren(pv);
+  $('#pname').textContent=u.name;$('#pid').textContent='@'+u.handle;$('#pbio').textContent=u.bio||'';
+  const pl=$('#plink');pl.innerHTML='';
+  if(u.link){const a=h('a','lnk',u.link);a.href=u.link;a.target='_blank';a.rel='noopener noreferrer';pl.appendChild(a)}
+  const socials=u.socials||{}, socialNames=[['x','X'],['instagram','Instagram'],['discord','Discord'],['line','LINE']],chips=h('div','social-links');
+  socialNames.forEach(([key,label])=>{const url=socials[key];if(!url)return;const a=h('a','social-chip',label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';chips.appendChild(a)});
+  if(chips.children.length)pl.appendChild(chips);
+  $('#editbtn').style.display=$('#logoutbtn').style.display=$('#settingsbtn').style.display=u.isMe?'':'none';
+  const fb=$('#followbtn');fb.style.display=$('#dmbtn').style.display=u.isMe?'none':'';fb.textContent=u.isFollowing?'フォロー中':'フォローする';fb.className='btn'+(u.isFollowing?' ghost':'');
+  fb.onclick=async()=>{await API.follow(u.handle,!u.isFollowing);loadProfile()};
+  $('#dmbtn').onclick=async()=>{const c=await API.createConv(u.handle);go('chat');selectConv(c)};
+  const r=await API.feed({author:u.id}),st=$('#pstats');st.innerHTML='';
+  [['投稿',u.posts],['フォロワー',u.followers],['フォロー中',u.following]].forEach(([l,n])=>{if(n==null)return;const s=h('span');s.append(h('b',null,n),document.createTextNode(' '+l));st.appendChild(s)});
+  const pb2=$('#pbody'),g=$('#grid');pb2.innerHTML='';g.innerHTML='';
+  r.items.forEach(p=>{pb2.appendChild(postEl(p));const x=safeImg(p.img);if(x){const t=h('div','tile'),i=h('img');i.src=x;t.appendChild(i);g.appendChild(t)}});
+  if(!r.items.length)pb2.appendChild(h('div','hint','まだ投稿がありません'));
+  pb2.style.display=ptab?'none':'';g.style.display=ptab?'':'none';
+}
+$$('#ptabs button').forEach((b,i)=>b.addEventListener('click',()=>{$$('#ptabs button').forEach(x=>x.classList.toggle('on',x===b));ptab=i;$('#pbody').style.display=i?'none':'';$('#grid').style.display=i?'':'none'}));
+let eav='';
+$('#eavatar').onclick=async()=>{const u=await pickUpload();if(u){eav=u;toast('アイコンを選びました(保存で反映)')}};
+$('#editbtn').onclick=()=>{const links=ME.socials||{};eav=ME.avatar||'';$('#ename').value=ME.name;$('#ebio').value=ME.bio||'';$('#elink').value=ME.link||'';$('#esx').value=links.x||'';$('#esinstagram').value=links.instagram||'';$('#esdiscord').value=links.discord||'';$('#esline').value=links.line||'';$('#edit').hidden=false;$('#ename').focus()};
+$('#ecancel').onclick=()=>{$('#edit').hidden=true};
+sub('#eform',async()=>{ME=await API.updateMe({name:$('#ename').value.trim(),bio:$('#ebio').value.trim(),link:$('#elink').value.trim(),socials:{x:$('#esx').value.trim(),instagram:$('#esinstagram').value.trim(),discord:$('#esdiscord').value.trim(),line:$('#esline').value.trim()},avatar:eav});$('#edit').hidden=true;toast('保存しました');loadProfile()});
+$('#logoutbtn').onclick=async()=>{if(es){es.close();es=null}await API.logout();ME=null;$('#login').hidden=false};
+
+/* ---------- ログイン / キー操作 / 起動 ---------- */
+sub('#lform',async()=>{
+  const handle=$('#lhandle').value.trim().replace(/^@/,''),name=$('#lname').value.trim();
+  if(!name||!handle||/\s/.test(handle))return toast('名前とID(スペースなし)を入力してください');
+  if(REMOTE&&$('#lpass').value.length<6)return toast('パスワードは6文字以上です');
+  try{ME=await API.login({name,handle,password:$('#lpass').value});enter()}catch(err){console.error(err);toast('ログインに失敗しました: '+err.message)}
+});
+let es=null,evt;
+function startEvents(){if(!REMOTE||es||!token)return;es=new EventSource(API_BASE+'/events?token='+encodeURIComponent(token));es.onmessage=()=>{clearTimeout(evt);evt=setTimeout(refreshAll,300)}}
+function enter(){$('#login').hidden=true;paintMe();upd();startEvents();go('home')}
+const setDark=d=>{document.documentElement.classList.toggle('dark',d);try{localStorage.setItem('kuro-theme',d?'d':'l')}catch(e){}};
+let sv=null;try{sv=localStorage.getItem('kuro-theme')}catch(e){}
+setDark(sv?sv==='d':matchMedia('(prefers-color-scheme:dark)').matches);
+$('#themebtn').onclick=()=>setDark(!document.documentElement.classList.contains('dark'));
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){if(!$('#storyviewer').hidden){closeStoryViewer();return}if(!$('#ask').hidden){$('#acancel').click();return}if(!$('#dlg').hidden){$('#dlg').hidden=true;return}$('#edit').hidden=true;document.activeElement.blur();return}
+  if(!ME||e.ctrlKey||e.metaKey||e.altKey||/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
+  const v=['home','community','chat','notif','profile'][+e.key-1];
+  if(v){go(v);return}
+  if(e.key==='/'){e.preventDefault();go('home');$('#q').focus()}
+  if(e.key==='n'){e.preventDefault();go('home');ta.focus()}
+});
+(async()=>{
+  try{const r=await fetch(API_BASE+'/health',{cache:'no-store'});REMOTE=r.ok&&(await r.json()).app==='kuro-sns'}catch(e){}
+  if(REMOTE)API=RemoteAPI;
+  $('#lmode').textContent=REMOTE?'サーバーに接続中。初めてのIDは新規登録されます。':ls?'ローカルモード:データはこのブラウザ内にのみ保存されます。':'この環境ではブラウザ保存が使えないため、ページを閉じるとデータは消えます。';
+  $('#lpl').hidden=!REMOTE;
+  ME=await API.me();if(ME)enter();else{$('#login').hidden=false;$('#lname').focus()}
+})();
+</script>
+</body>
+</html>
