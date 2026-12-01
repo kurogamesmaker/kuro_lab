@@ -134,6 +134,56 @@ async function readMatches(database) {
   return matches;
 }
 
+
+async function clearCompletedMatches(database) {
+  const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const candidates = await database.prepare(
+    "SELECT DISTINCT r.id,r.game_id,r.status,r.expires_at,b.status AS bot_status " +
+    "FROM game_online_rooms r JOIN kuro_ai_release_bots b ON b.game_id=r.game_id AND b.room_id=r.id " +
+    "WHERE r.game_id IN (?,?) AND r.created_at>=? AND b.status IN ('matched','playing','completed','failed') " +
+    "ORDER BY r.created_at ASC LIMIT 500"
+  ).bind(SEVENS_GAME_ID, DAIFUGO_GAME_ID, cutoff).all();
+  const rows = Array.isArray(candidates?.results) ? candidates.results : [];
+  const terminal = new Set(["closed", "finished", "cancelled", "expired"]);
+  const remove = [];
+  for (const row of rows) {
+    let isFinished = terminal.has(String(row.status || "").toLowerCase()) ||
+      row.bot_status === "completed" ||
+      (row.expires_at && Date.parse(row.expires_at) <= Date.now());
+    if (!isFinished) {
+      const sessionTable = String(row.game_id) === SEVENS_GAME_ID
+        ? "game_sevens_private_sessions" : "game_daifugo_private_sessions";
+      const session = await database.prepare(
+        "SELECT session_state FROM " + sessionTable + " WHERE room_id=? AND game_id=? LIMIT 1"
+      ).bind(String(row.id), String(row.game_id)).first();
+      try {
+        const parsed = JSON.parse(session?.session_state || "{}");
+        const phase = String(parsed?.public?.phase || parsed?.phase || "").toLowerCase();
+        isFinished = ["finished", "complete", "completed", "ended", "results", "game_over"].includes(phase);
+      } catch (_) {}
+    }
+    if (isFinished) remove.push({ id: String(row.id), gameId: String(row.game_id) });
+  }
+  for (let offset = 0; offset < remove.length; offset += 25) {
+    const chunk = remove.slice(offset, offset + 25);
+    const statements = [];
+    for (const room of chunk) {
+      statements.push(
+        database.prepare("DELETE FROM game_sevens_private_sessions WHERE room_id=? AND game_id=?").bind(room.id, room.gameId),
+        database.prepare("DELETE FROM game_daifugo_private_sessions WHERE room_id=? AND game_id=?").bind(room.id, room.gameId),
+        database.prepare("DELETE FROM game_sevens_room_votes WHERE room_id=?").bind(room.id),
+        database.prepare("DELETE FROM game_daifugo_room_ready WHERE room_id=?").bind(room.id),
+        database.prepare("DELETE FROM kuro_ai_active_rooms WHERE game_id=? AND room_id=?").bind(room.gameId, room.id),
+        database.prepare("DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=?").bind(room.gameId, room.id),
+        database.prepare("DELETE FROM game_online_room_members WHERE room_id=?").bind(room.id),
+        database.prepare("DELETE FROM game_online_rooms WHERE id=? AND game_id=?").bind(room.id, room.gameId)
+      );
+    }
+    await database.batch(statements);
+  }
+  return remove.length;
+}
+
 export async function handleKuroAiAdminRelease(request, env, deps = {}) {
   const origin = request.headers.get("Origin");
   const respond = (data, status = 200) => reply(data, status, origin);
@@ -177,6 +227,15 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
   const action = String(body.action || "create");
   const actor = String(authResult.auth.userId || authResult.auth.user?.id || "admin").slice(0, 128);
   const now = new Date().toISOString();
+
+  if (action === "clear_completed_matches") {
+    try {
+      const deleted = await clearCompletedMatches(database);
+      return respond({ ok: true, deleted, jobs: await readJobs(database) });
+    } catch (error) {
+      return respond({ error: "終了済みAI試合を削除できませんでした。", detail: String(error?.message || error).slice(0, 160) }, 503);
+    }
+  }
 
   if (action === "stop" || action === "pause" || action === "resume") {
     const jobId = String(body.jobId || "");
