@@ -8,6 +8,9 @@ export const KURO_AI_DIFFICULTIES = Object.freeze(["easy", "normal", "hard", "ex
 const GAME_IDS = new Set(KURO_AI_GAMES.map(game => game.gameId));
 const DEFAULT_GLOBAL_LIMIT = 30;
 const DEFAULT_GAME_LIMIT = 15;
+const DEFAULT_HUMAN_WAIT_SECONDS = 30;
+const DEFAULT_ADAPTIVE_MIN_WAIT_SECONDS = 5;
+const DEFAULT_ADAPTIVE_MAX_WAIT_SECONDS = 90;
 const RESERVATION_TTL_MS = 24 * 60 * 60 * 1000;
 
 export async function cleanupKuroAiActiveRooms(database, now = Date.now()) {
@@ -30,12 +33,20 @@ export async function cleanupKuroAiActiveRooms(database, now = Date.now()) {
 export function defaultKuroAiSettings(enabled = false) {
   return {
     enabled: enabled === true,
+    emergencyStop: false,
+    humanWaitSeconds: DEFAULT_HUMAN_WAIT_SECONDS,
+    adaptiveMatchmaking: false,
+    adaptiveMinWaitSeconds: DEFAULT_ADAPTIVE_MIN_WAIT_SECONDS,
+    adaptiveMaxWaitSeconds: DEFAULT_ADAPTIVE_MAX_WAIT_SECONDS,
+    autoThrottleEnabled: true,
+    maxAutonomousAdvancesPerTick: 12,
     maxConcurrentRooms: DEFAULT_GLOBAL_LIMIT,
     games: KURO_AI_GAMES.map(game => ({
       gameId: game.gameId,
       name: game.name,
       enabled: true,
       difficulty: "normal",
+      humanWaitSeconds: null,
       maxConcurrentRooms: DEFAULT_GAME_LIMIT,
       maxAiPerRoom: ["4ccccb72-d5db-4098-a7d4-1c28a0755e7b", "2eb37847-1b7e-43e4-ad98-901d5b830ac4"].includes(game.gameId) ? 4 : 1,
     })),
@@ -67,10 +78,29 @@ export function normalizeKuroAiSettings(input, fallback = defaultKuroAiSettings(
           ["4ccccb72-d5db-4098-a7d4-1c28a0755e7b", "2eb37847-1b7e-43e4-ad98-901d5b830ac4"].includes(game.gameId) ? 4 : 1
         )) || 0)
       )),
+      humanWaitSeconds: supplied.humanWaitSeconds === undefined
+        ? (baseItem.humanWaitSeconds == null ? null : Math.max(0, Math.min(180, Math.floor(Number(baseItem.humanWaitSeconds) || 0))))
+        : (supplied.humanWaitSeconds === null ? null : Math.max(0, Math.min(180, Math.floor(Number.isFinite(Number(supplied.humanWaitSeconds)) ? Number(supplied.humanWaitSeconds) : DEFAULT_HUMAN_WAIT_SECONDS)))),
     };
   });
+  const humanWaitSeconds = Math.max(0, Math.min(180, Math.floor(Number(
+    source.humanWaitSeconds ?? base.humanWaitSeconds ?? DEFAULT_HUMAN_WAIT_SECONDS
+  ))));
+  const adaptiveMinWaitSeconds = Math.max(0, Math.min(180, Math.floor(Number(
+    source.adaptiveMinWaitSeconds ?? base.adaptiveMinWaitSeconds ?? DEFAULT_ADAPTIVE_MIN_WAIT_SECONDS
+  ))));
+  const adaptiveMaxWaitSeconds = Math.max(adaptiveMinWaitSeconds, Math.min(180, Math.floor(Number(
+    source.adaptiveMaxWaitSeconds ?? base.adaptiveMaxWaitSeconds ?? DEFAULT_ADAPTIVE_MAX_WAIT_SECONDS
+  ))));
   return {
     enabled: source.enabled === undefined ? base.enabled === true : source.enabled === true,
+    emergencyStop: source.emergencyStop === undefined ? base.emergencyStop === true : source.emergencyStop === true,
+    humanWaitSeconds,
+    adaptiveMatchmaking: source.adaptiveMatchmaking === undefined ? base.adaptiveMatchmaking === true : source.adaptiveMatchmaking === true,
+    adaptiveMinWaitSeconds,
+    adaptiveMaxWaitSeconds,
+    autoThrottleEnabled: source.autoThrottleEnabled === undefined ? base.autoThrottleEnabled !== false : source.autoThrottleEnabled === true,
+    maxAutonomousAdvancesPerTick: Math.max(1, Math.min(12, Math.floor(Number(source.maxAutonomousAdvancesPerTick ?? base.maxAutonomousAdvancesPerTick ?? 12) || 12))),
     maxConcurrentRooms: Math.max(1, Math.min(500, Math.floor(Number(
       source.maxConcurrentRooms ?? base.maxConcurrentRooms ?? DEFAULT_GLOBAL_LIMIT
     ) || DEFAULT_GLOBAL_LIMIT))),
@@ -97,8 +127,15 @@ export function getKuroAiGameSettings(settings, gameId) {
   const game = normalized.games.find(item => item.gameId === String(gameId));
   if (!game) return { enabled: false, difficulty: "normal", maxConcurrentRooms: 1, maxAiPerRoom: 0 };
   return {
-    enabled: normalized.enabled && game.enabled,
+    enabled: normalized.enabled && !normalized.emergencyStop && game.enabled,
     difficulty: game.difficulty,
+    humanWaitSeconds: game.humanWaitSeconds == null ? normalized.humanWaitSeconds : game.humanWaitSeconds,
+    adaptiveMatchmaking: normalized.adaptiveMatchmaking,
+    adaptiveMinWaitSeconds: normalized.adaptiveMinWaitSeconds,
+    adaptiveMaxWaitSeconds: normalized.adaptiveMaxWaitSeconds,
+    emergencyStop: normalized.emergencyStop,
+    autoThrottleEnabled: normalized.autoThrottleEnabled,
+    maxAutonomousAdvancesPerTick: normalized.maxAutonomousAdvancesPerTick,
     maxConcurrentRooms: game.maxConcurrentRooms,
     maxAiPerRoom: game.maxAiPerRoom,
     globalEnabled: normalized.enabled,
