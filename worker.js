@@ -1542,11 +1542,12 @@ async function maintainKuroAiPermanentPools(database, runtime) {
   for (const gameId of gameIds) {
     try {
       const profile = await database.prepare(
-        "SELECT game_id,release_count,difficulty,allow_ai_only,pool_enabled FROM kuro_ai_release_profiles WHERE profile_type='permanent' LIMIT 1"
-      ).first();
-      if (!profile || String(profile.game_id) !== gameId) continue;
+        "SELECT game_id,target_count,difficulty,allow_ai_only,pool_enabled FROM kuro_ai_permanent_pool_settings WHERE game_id=? LIMIT 1"
+      ).bind(gameId).first();
+      if (!profile) continue;
       const poolEnabled = Number(profile.pool_enabled) === 1 && runtime?.enabled === true && runtime?.emergencyStop !== true &&
-        getKuroAiGameSettings(runtime, gameId)?.enabled === true;
+        getKuroAiGameSettings(runtime, gameId)?.enabled === true &&
+        Number(getKuroAiGameSettings(runtime, gameId)?.maxAiPerRoom || 0) >= 1;
       if (!poolEnabled) {
         const result = await database.prepare(
           "UPDATE kuro_ai_release_jobs SET status='paused',updated_at=? WHERE status='active' AND test_mode=0 AND game_id=? " +
@@ -1556,7 +1557,7 @@ async function maintainKuroAiPermanentPools(database, runtime) {
         continue;
       }
       summary.enabledGames++;
-      const target = Math.max(0, Math.min(1000, Math.floor(Number(profile.release_count) || 0)));
+      const target = Math.max(0, Math.min(1000, Math.floor(Number(profile.target_count) || 0)));
       if (!target) continue;
       // Resume paused pool jobs first so their waiting bots can rejoin the queue.
       await database.prepare(
