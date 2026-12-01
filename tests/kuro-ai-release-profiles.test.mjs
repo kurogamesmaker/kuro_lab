@@ -72,14 +72,19 @@ test("saving one release profile writes only that profile type", async () => {
   );
   const data = await result.json();
   assert.equal(result.status, 200);
-  assert.equal(writes.length, 1);
+  assert.equal(writes.length, 2);
   assert.match(writes[0].sql, /ON CONFLICT\(profile_type\) DO UPDATE/);
+  assert.match(writes[1].sql, /kuro_ai_permanent_pool_settings/);
+  assert.match(writes[1].sql, /ON CONFLICT\(game_id\) DO UPDATE/);
   assert.equal(writes[0].values[0], "permanent");
   assert.equal(writes[0].values[1], DAIFUGO);
   assert.equal(writes[0].values[2], 32);
   assert.equal(writes[0].values[3], "hard");
   assert.equal(writes[0].values[4], 1);
-  assert.equal(writes[0].values[5], 1);
+  assert.equal(writes[0].values[5], "2026-12-01T00:00:00.000Z");
+  assert.equal(writes[1].values[0], DAIFUGO);
+  assert.equal(writes[1].values[1], 1);
+  assert.equal(writes[1].values[2], 32);
   assert.equal(data.profile.profileType, "permanent");
   assert.equal(data.profile.allowAiOnly, true);
   assert.equal(data.profile.poolEnabled, true);
@@ -131,7 +136,11 @@ test("legacy release calls retain their previous test-mode behavior", async () =
 
 test("release profile migration seeds separate test and permanent defaults", async () => {
   const sql = await readFile(new URL("../migrations/20261201_kuro_ai_release_profiles.sql", import.meta.url), "utf8");
+  const poolSql = await readFile(new URL("../migrations/20261201_kuro_ai_permanent_pool.sql", import.meta.url), "utf8");
   assert.match(sql, /profile_type TEXT PRIMARY KEY/);
   assert.match(sql, /'test'.*'permanent'/s);
   assert.match(sql, /INSERT OR IGNORE/);
+  assert.match(poolSql, /CREATE TABLE IF NOT EXISTS kuro_ai_permanent_pool_settings/);
+  assert.match(poolSql, /pool_enabled/);
+  assert.match(poolSql, /target_count/);
 });
