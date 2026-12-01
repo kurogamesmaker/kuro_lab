@@ -207,7 +207,7 @@ test("UNON AI Lab keeps deck, hands and simulation state server-side rather than
     agents: [{name:"A",version:"baseline-v1"},{name:"B",version:"tempo-v2"}],
     ruleMode: "official", matchIndex: 1, seed: "private-state-test"
   });
-  const split = (awaitable => awaitable)(match.game);
+  const split = match.game;
   assert.ok(Array.isArray(split.deck));
   assert.ok(split.players.every(player => Array.isArray(player.hand)));
   assert.equal(match.result.ranking.some(item => item.agentId === "00000000-0000-4000-8000-000100000001"), true);
@@ -227,5 +227,8 @@ test("AI Lab deployment is wired into the Worker and its isolated migration", as
   const unonMigration = await readFile(new URL("../migrations/20261201_kuro_ai_lab_unon_versions.sql", import.meta.url), "utf8");
   assert.match(unonMigration, /faa155cb-2143-4361-9a96-dc759d334e46/);
   assert.match(unonMigration, /CREATE TABLE IF NOT EXISTS kuro_ai_lab_match_states/);
-  assert.match(worker, /simulateKuroAiLabUnonMatch/);
+  const lab = await readFile(new URL("../kuro-ai/lab.mjs", import.meta.url), "utf8");
+  assert.match(lab, /simulateKuroAiLabUnonMatch/);
+  assert.match(lab, /runLabUnonMatchSlice/);
+  assert.match(lab, /kuro_ai_lab_match_states/);
 });
