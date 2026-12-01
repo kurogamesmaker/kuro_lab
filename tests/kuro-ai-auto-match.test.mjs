@@ -136,7 +136,7 @@ test("Seven removes only the departing member and closes lobbies with fewer than
   assert.match(launcher, /typeof msg\.preserveMatched!=="boolean"/);
   assert.match(launcher, /preserveMatched:msg\.preserveMatched===true/);
   const worker = await read("../worker.js");
-  assert.match(worker, /DELETE FROM kuro_d1_matchmaking_queue WHERE room_id=\? AND user_id=\?/);
+  assert.match(worker, /DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=\(SELECT game_id FROM game_online_rooms WHERE id=\? LIMIT 1\)/);
   assert.match(worker, /player_count=\(SELECT COUNT\(\*\) FROM game_online_room_members WHERE room_id=\?\)/);
   assert.match(worker, /Number\(sevensRoom\.member_count \|\| 0\) < 2/);
   assert.match(worker, /roomPreserved: updatedRoom\?\.status === "waiting"/);
