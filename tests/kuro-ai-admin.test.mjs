@@ -22,9 +22,11 @@ test("AI admin status requires an administrator before reading online D1", async
 
 test("AI admin status reports real server gates and aggregates AI room counts without exposing players", async () => {
   let sql = "";
+  const queries = [];
   const onlineDb = {
     prepare(query) {
       sql = query;
+      queries.push(String(query));
       return {
         bind(...values) {
           if (query.includes("kuro_ai_runtime_settings")) return this;
@@ -54,8 +56,8 @@ test("AI admin status reports real server gates and aggregates AI room counts wi
   const data = await result.json();
   assert.equal(result.status, 200);
   assert.match(sql, /^SELECT /i);
-  assert.match(sql, /kuro_ai_active_rooms/);
-  assert.doesNotMatch(sql, /INSERT|UPDATE|DELETE|DROP|CREATE/i);
+  assert.ok(queries.some(query => /kuro_ai_active_rooms/.test(query)));
+  assert.ok(queries.every(query => !/INSERT|UPDATE|DELETE|DROP|CREATE/i.test(query)));
   assert.equal(data.gates.d1.enabled, false);
   assert.equal(data.gates.unon.enabled, true);
   assert.equal(data.games.find(game => game.name === "七ならべ").activeRooms.waiting, 2);

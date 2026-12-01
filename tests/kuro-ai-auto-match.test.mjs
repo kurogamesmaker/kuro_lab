@@ -92,7 +92,7 @@ test("UNON automatic AI join waits until the game client has initialized its lob
   assert.ok(genericJoin > deferredJoin);
   assert.match(sdk, /autoAiPending: true/);
   assert.match(unon, /await setRoom\(conn,uiMembers\(conn\.getPlayers\(\)\),"match"\);\s*if\(res\.autoAiPending===true\)/);
-  assert.match(unon, /await conn\.addAiOpponent\(\{difficulty:"normal"\}\)/);
+  assert.match(unon, /await conn\.addAiOpponent\(\{difficulty:res\.difficulty\|\|"normal"\}\)/);
 });
 
 test("opaque sandbox origins use the authenticated parent ticket relay first", async () => {

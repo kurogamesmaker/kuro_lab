@@ -18,6 +18,7 @@ import { DaifugoD1Error, runKuroD1DaifugoGameAction } from "./kuro-daifugo-game-
 import { WerewolfD1Error, runKuroD1WerewolfAction, initializeKuroD1WerewolfRoom, joinKuroD1WerewolfRoom, syncKuroD1WerewolfRoomMembers, readKuroD1WerewolfState } from "./kuro-werewolf-game-d1.js";
 import { runKuroAiD1TurnLoop, KURO_AI_PLAYER_ID } from "./kuro-ai/d1-runner.mjs";
 import { preserveKuroAiRoomMetadata } from "./kuro-ai/room-metadata.mjs";
+import { recordKuroAiRuntimeMetric, isKuroAiCircuitOpen } from "./kuro-ai/metrics.mjs";
 import { handleKuroAiAdminStatus, handleKuroAiAdminSettings, handleKuroAiMatchmakingConfig } from "./kuro-ai/admin.mjs";
 import { handleKuroAiAdminRelease } from "./kuro-ai/release.mjs";
 import { readKuroAiRuntimeSettings, getKuroAiGameSettings, reserveKuroAiRoom, setKuroAiRoomStatus, releaseKuroAiRoom, cleanupKuroAiActiveRooms } from "./kuro-ai/runtime-config.mjs";
@@ -1403,9 +1404,15 @@ async function attachKuroAiReleaseParticipants(database, gameId, roomId, playerI
 }
 
 async function runKuroD1AiTurns(database, gameId, roomId) {
+  const startedAt = Date.now();
   let aiRuntime;
   try { aiRuntime = await readKuroAiRuntimeSettings(database); }
-  catch (_) { return { status: "disabled", actions: [], error: "AI_SETTINGS_UNAVAILABLE" }; }
+  catch (_) {
+    await recordKuroAiRuntimeMetric(database, gameId, {
+      status: "error", errorCode: "AI_SETTINGS_UNAVAILABLE", durationMs: Date.now() - startedAt
+    });
+    return { status: "disabled", actions: [], error: "AI_SETTINGS_UNAVAILABLE" };
+  }
   if (aiRuntime.emergencyStop === true) return { status: "disabled", actions: [], emergencyStop: true };
   const room = await database.prepare(
     "SELECT game_data,status FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
@@ -1448,6 +1455,9 @@ async function runKuroD1AiTurns(database, gameId, roomId) {
     }
   }
   if (!configs.length) return { status: "disabled", actions: [] };
+  if (await isKuroAiCircuitOpen(database, gameId)) {
+    return { status: "circuit_open", actions: [], retryAfterMs: 60000 };
+  }
 
   const now = new Date().toISOString();
   await database.batch(configs.map(config => database.prepare(
@@ -1502,10 +1512,21 @@ async function runKuroD1AiTurns(database, gameId, roomId) {
       ).bind(new Date().toISOString(), gameId, roomId).run();
       await releaseKuroAiRoom(database, gameId, roomId);
     }
+    const metricFailed = ["runner_error", "action_rejected", "state_unavailable"].includes(finalStatus);
+    await recordKuroAiRuntimeMetric(database, gameId, {
+      status: metricFailed ? "error" : "ok",
+      errorCode: metricFailed ? finalStatus : null,
+      actionCount: allActions.length,
+      durationMs: Date.now() - startedAt
+    });
     return { status: finalStatus, actions: allActions, lastActionResult };
   } catch (error) {
     console.error("KURO AI D1 turn runner failed", {
       gameId, roomId, code: error?.code || null, message: String(error?.message || error).slice(0, 180),
+    });
+    await recordKuroAiRuntimeMetric(database, gameId, {
+      status: "error", errorCode: error?.code || "AI_RUNNER_ERROR",
+      durationMs: Date.now() - startedAt
     });
     return { status: "runner_error", actions: [], error: error?.code || "AI_RUNNER_ERROR" };
   }
