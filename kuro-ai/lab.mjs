@@ -2,10 +2,13 @@ import { handleKuroD1AdminCheck } from "../kuro-security-d1.js";
 import { runKuroD1SevensGameAction } from "../kuro-sevens-game-d1.js";
 import { runKuroD1DaifugoGameAction } from "../kuro-daifugo-game-d1.js";
 import { runKuroAiD1TurnLoop } from "./d1-runner.mjs";
+import { adaptUnoSnapshot, chooseUnoAction, createSeededRandom, normalizeStrategyVersion } from "./index.mjs";
+import { UNON_RULES } from "../online-room-worker.js";
 
+const UNON_GAME_ID = "faa155cb-2143-4361-9a96-dc759d334e46";
 const SEVENS_GAME_ID = "4ccccb72-d5db-4098-a7d4-1c28a0755e7b";
 const DAIFUGO_GAME_ID = "2eb37847-1b7e-43e4-ad98-901d5b830ac4";
-const GAME_NAMES = Object.freeze({ [SEVENS_GAME_ID]: "七ならべ", [DAIFUGO_GAME_ID]: "大富豪" });
+const GAME_NAMES = Object.freeze({ [UNON_GAME_ID]: "UNON", [SEVENS_GAME_ID]: "七ならべ", [DAIFUGO_GAME_ID]: "大富豪" });
 const GAME_ACTIONS = Object.freeze({
   [SEVENS_GAME_ID]: { start: "sevens_game_start", state: "sevens_game_state", submit: "sevens_game_action" },
   [DAIFUGO_GAME_ID]: { start: "daifugo_start", state: "daifugo_state", submit: "daifugo_action" }
@@ -89,12 +92,13 @@ function normalizeAgents(input) {
     return {
       name: text(value.name, "AI " + (index + 1), 32),
       difficulty,
-      version: text(value.version, "default", 32)
+      version: normalizeStrategyVersion(value.version)
     };
   });
 }
 function normalizeRules(gameId, input) {
   const source = input && typeof input === "object" && !Array.isArray(input) ? input : {};
+  if (gameId === UNON_GAME_ID) return { ruleMode: source.ruleMode === "local" ? "local" : "official" };
   if (gameId === DAIFUGO_GAME_ID) {
     return {
       revolution: source.revolution === true,
@@ -199,6 +203,201 @@ function resultRanking(gameId, publicState, agents, agentIds, turns) {
     finishedAt: new Date().toISOString()
   };
 }
+function rotateLabAgents(agents, matchIndex) {
+  const rotation = agents.length ? (Math.max(0, Number(matchIndex || 1) - 1) % agents.length) : 0;
+  return agents.slice(rotation).concat(agents.slice(0, rotation));
+}
+
+function rankUnonLabGame(game, agents, agentIds, turns, matchIndex) {
+  const winnerId = String(game?.result?.winnerId || "");
+  const players = Array.isArray(game?.players) ? game.players : [];
+  const handPoints = player => (Array.isArray(player?.hand) ? player.hand : [])
+    .reduce((sum, card) => sum + Number(UNON_RULES.points(card) || 0), 0);
+  const ordered = players.slice().sort((a, b) => {
+    if (a.userId === winnerId) return -1;
+    if (b.userId === winnerId) return 1;
+    return handPoints(a) - handPoints(b) || a.hand.length - b.hand.length ||
+      agentIds.indexOf(a.userId) - agentIds.indexOf(b.userId);
+  });
+  const ranking = ordered.map((player, index) => {
+    const agentIndex = agentIds.indexOf(player.userId);
+    const agent = agents[agentIndex] || {};
+    return {
+      agentId: player.userId,
+      name: agent.name || player.name || "AI",
+      difficulty: agent.difficulty || "normal",
+      version: normalizeStrategyVersion(agent.version),
+      placement: index + 1,
+      remainingCards: Array.isArray(player.hand) ? player.hand.length : 0,
+      remainingPoints: handPoints(player),
+      score: Number(game?.result?.scores?.[player.userId] || 0)
+    };
+  });
+  return {
+    gameId: UNON_GAME_ID,
+    gameName: GAME_NAMES[UNON_GAME_ID],
+    ruleMode: game.ruleMode === "local" ? "local" : "official",
+    matchIndex,
+    turns,
+    winner: ranking.find(item => item.agentId === winnerId) || null,
+    ranking,
+    finishedAt: new Date().toISOString()
+  };
+}
+
+export function simulateKuroAiLabUnonMatch(options = {}) {
+  const baseAgents = normalizeAgents(options.agents);
+  if (baseAgents.length < 2 || baseAgents.length > 4) throw new TypeError("UNONは2〜4体で実験してください。");
+  const matchIndex = Math.max(1, Math.floor(Number(options.matchIndex) || 1));
+  const agents = rotateLabAgents(baseAgents, matchIndex);
+  const agentIds = agents.map((_, index) => "00000000-0000-4000-8000-" + String(matchIndex).padStart(4, "0") + String(index + 1).padStart(8, "0"));
+  const ruleMode = options.ruleMode === "local" ? "local" : "official";
+  const seed = String(options.seed || UNON_GAME_ID) + ":" + matchIndex + ":" + ruleMode;
+  const rng = createSeededRandom(seed + ":deck");
+  const game = UNON_RULES.createGame({
+    players: agents.map((agent, index) => ({ userId: agentIds[index], name: agent.name })),
+    rng,
+    ruleMode
+  });
+  game.matchId = "kuro-ai-lab-unon-" + matchIndex;
+  let turns = 0;
+  const maxActions = Math.max(20, Math.min(10000, Math.floor(Number(options.maxActions) || 3000)));
+  while (game.phase === "playing" && turns < maxActions) {
+    const actorId = String(game.unoPending || game.players[game.turn]?.userId || "");
+    const agentIndex = agentIds.indexOf(actorId);
+    if (agentIndex < 0) throw new Error("AI_LAB_UNON_UNKNOWN_TURN_OWNER");
+    const split = UNON_RULES.split(game);
+    const snapshot = {
+      public: split.public,
+      private: { [actorId]: split.private?.[actorId] },
+      version: Number(game.version) || 0
+    };
+    const state = adaptUnoSnapshot(snapshot, actorId);
+    const decisionRandom = createSeededRandom(seed + ":decision:" + game.version + ":" + agentIndex);
+    const decision = chooseUnoAction(state, {
+      difficulty: agents[agentIndex].difficulty,
+      version: agents[agentIndex].version,
+      random: decisionRandom
+    });
+    if (!decision?.action || ["wait", "none"].includes(decision.action.type)) {
+      throw new Error("AI_LAB_UNON_NO_ACTION");
+    }
+    const applied = UNON_RULES.applyAction(game, actorId, decision.action, {
+      rng: createSeededRandom(seed + ":engine:" + game.version)
+    });
+    if (!applied?.ok) throw new Error("AI_LAB_UNON_ACTION_REJECTED:" + String(applied?.code || "unknown"));
+    Object.assign(game, applied.state);
+    turns++;
+  }
+  if (game.phase !== "finished") throw new Error("AI_LAB_UNON_TURN_LIMIT");
+  return {
+    game,
+    turns,
+    agents,
+    agentIds,
+    result: rankUnonLabGame(game, agents, agentIds, turns, matchIndex)
+  };
+}
+
+async function runLabUnonMatchSlice(database, experiment, match, leaseOwner) {
+  const baseAgents = normalizeAgents(safeJson(experiment.agents_json, []));
+  const matchIndex = Math.max(1, Number(match.match_index) || 1);
+  const agents = rotateLabAgents(baseAgents, matchIndex);
+  let agentIds = safeJson(match.agent_ids_json, []);
+  let game = safeJson(match.state_json, null);
+  const rules = normalizeRules(UNON_GAME_ID, safeJson(experiment.rules_json, {}));
+  const seed = UNON_GAME_ID + ":" + matchIndex + ":" + rules.ruleMode;
+
+  if (!game || !Array.isArray(agentIds) || agentIds.length !== agents.length) {
+    agentIds = agents.map(() => crypto.randomUUID());
+    game = UNON_RULES.createGame({
+      players: agents.map((agent, index) => ({ userId: agentIds[index], name: agent.name })),
+      rng: createSeededRandom(seed + ":deck"),
+      ruleMode: rules.ruleMode
+    });
+    game.matchId = "kuro-ai-lab-" + match.id;
+    await database.prepare(
+      "UPDATE kuro_ai_lab_matches SET agent_ids_json=?,state_json=?,status='running',lease_owner=?,lease_until=?,updated_at=? WHERE id=?"
+    ).bind(
+      JSON.stringify(agentIds), JSON.stringify(game), leaseOwner,
+      new Date(Date.now() + 120000).toISOString(), new Date().toISOString(), match.id
+    ).run();
+    await logEvent(database, experiment.id, "match_started", {
+      matchIndex, game: GAME_NAMES[UNON_GAME_ID], ruleMode: rules.ruleMode
+    }, match.id);
+  }
+
+  let turns = Number(match.turn_count || 0);
+  let progressedThisSlice = 0;
+  for (let step = 0; step < MAX_ACTIONS_PER_SLICE; step++) {
+    if (step % 4 === 0) {
+      const current = await database.prepare(
+        "SELECT status FROM kuro_ai_lab_experiments WHERE id=? LIMIT 1"
+      ).bind(experiment.id).first();
+      if (current?.status !== "running") {
+        const matchStatus = current?.status === "stopped" ? "stopped" : "paused";
+        const now = new Date().toISOString();
+        await database.prepare(
+          "UPDATE kuro_ai_lab_matches SET status=?,state_json=?,turn_count=?,lease_owner=NULL,lease_until=NULL,updated_at=? WHERE id=?"
+        ).bind(matchStatus, JSON.stringify(game), turns, now, match.id).run();
+        return { status: matchStatus, turns: progressedThisSlice };
+      }
+    }
+    if (game.phase === "finished") break;
+    const actorId = String(game.unoPending || game.players[game.turn]?.userId || "");
+    const agentIndex = agentIds.indexOf(actorId);
+    if (agentIndex < 0) throw new Error("AI_LAB_UNON_UNKNOWN_TURN_OWNER");
+    const split = UNON_RULES.split(game);
+    const snapshot = {
+      public: split.public,
+      private: { [actorId]: split.private?.[actorId] },
+      version: Number(game.version) || 0
+    };
+    const state = adaptUnoSnapshot(snapshot, actorId);
+    const decisionRandom = createSeededRandom(seed + ":decision:" + game.version + ":" + agentIndex);
+    const decision = chooseUnoAction(state, {
+      difficulty: agents[agentIndex].difficulty,
+      version: agents[agentIndex].version,
+      random: decisionRandom
+    });
+    if (!decision?.action || ["wait", "none"].includes(decision.action.type)) {
+      throw new Error("AI_LAB_UNON_NO_ACTION");
+    }
+    const applied = UNON_RULES.applyAction(game, actorId, decision.action, {
+      rng: createSeededRandom(seed + ":engine:" + game.version)
+    });
+    if (!applied?.ok) throw new Error("AI_LAB_UNON_ACTION_REJECTED:" + String(applied?.code || "unknown"));
+    game = applied.state;
+    turns++;
+    progressedThisSlice++;
+  }
+
+  const now = new Date().toISOString();
+  if (game.phase === "finished") {
+    const result = rankUnonLabGame(game, agents, agentIds, turns, matchIndex);
+    await database.batch([
+      database.prepare(
+        "UPDATE kuro_ai_lab_matches SET status='completed',turn_count=?,state_json=?,result_json=?,lease_owner=NULL,lease_until=NULL,updated_at=?,finished_at=? WHERE id=?"
+      ).bind(turns, JSON.stringify(game), JSON.stringify(result), now, now, now, match.id),
+      database.prepare(
+        "INSERT INTO kuro_ai_lab_events(id,experiment_id,match_id,event_type,payload_json,created_at) VALUES(?,?,?,?,?,?)"
+      ).bind(crypto.randomUUID(), experiment.id, match.id, "match_completed", JSON.stringify({
+        matchIndex, turns, winner: result.winner?.name || null,
+        winnerVersion: result.winner?.version || null
+      }), now)
+    ]);
+    await finishExperimentIfDone(database, experiment.id);
+    return { status: "completed", turns: progressedThisSlice, result };
+  }
+
+  await database.prepare(
+    "UPDATE kuro_ai_lab_matches SET status='running',turn_count=?,state_json=?,lease_owner=NULL,lease_until=?,updated_at=? WHERE id=?"
+  ).bind(
+    turns, JSON.stringify(game), new Date(Date.now() + 1000).toISOString(), now, match.id
+  ).run();
+  return { status: "running", turns: progressedThisSlice };
+}
+
 async function finishExperimentIfDone(database, experimentId) {
   const counts = await database.prepare(
     "SELECT COUNT(*) AS total,SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completed," +
@@ -214,6 +413,7 @@ async function finishExperimentIfDone(database, experimentId) {
   ).bind(status, now, now, experimentId).run();
 }
 async function runLabMatchSlice(database, experiment, match, leaseOwner) {
+  if (experiment.game_id === UNON_GAME_ID) return runLabUnonMatchSlice(database, experiment, match, leaseOwner);
   const labDb = createKuroAiLabDatabase(database);
   let roomId = match.room_id || null;
   let agentIds = safeJson(match.agent_ids_json, []);
@@ -272,6 +472,7 @@ async function runLabMatchSlice(database, experiment, match, leaseOwner) {
       roomId,
       playerId: actingPlayerId,
       difficulty: agents[agentIndex].difficulty,
+      version: agents[agentIndex].version,
       maxActions: 1,
       loadState: async () => loadLabSnapshot(labDb, experiment.game_id, roomId, actingPlayerId),
       submitAction: async ({ action }) => gameAction(
@@ -489,7 +690,7 @@ export async function handleKuroAiLab(request, env, deps = {}) {
 
   if (action === "create") {
     const gameId = String(body.gameId || "");
-    if (!Object.hasOwn(GAME_NAMES, gameId)) return respond({ error: "七ならべまたは大富豪を選択してください。" }, 400);
+    if (!Object.hasOwn(GAME_NAMES, gameId)) return respond({ error: "UNON・七ならべ・大富豪から選択してください。" }, 400);
     let agents;
     try { agents = normalizeAgents(body.agents); }
     catch (error) { return respond({ error: String(error.message || error) }, 400); }
@@ -519,7 +720,7 @@ export async function handleKuroAiLab(request, env, deps = {}) {
         await database.batch(statements);
       }
       await logEvent(database, experimentId, "experiment_created", {
-        name, gameId, targetGames, concurrency, agents: agents.map(agent => ({ name: agent.name, difficulty: agent.difficulty }))
+        name, gameId, targetGames, concurrency, agents: agents.map(agent => ({ name: agent.name, difficulty: agent.difficulty, version: agent.version }))
       });
       const experiment = await database.prepare(
         "SELECT * FROM kuro_ai_lab_experiments WHERE id=? LIMIT 1"
