@@ -10,6 +10,23 @@ const DEFAULT_GLOBAL_LIMIT = 30;
 const DEFAULT_GAME_LIMIT = 15;
 const RESERVATION_TTL_MS = 24 * 60 * 60 * 1000;
 
+export async function cleanupKuroAiActiveRooms(database, now = Date.now()) {
+  if (!database) return 0;
+  const nowMs = now instanceof Date ? now.getTime() : Number(now);
+  if (!Number.isFinite(nowMs)) throw new Error("Invalid KURO AI reservation cleanup time");
+
+  const timestamp = new Date(nowMs).toISOString();
+  const cutoff = new Date(nowMs - RESERVATION_TTL_MS).toISOString();
+  const result = await database.prepare(
+    "DELETE FROM kuro_ai_active_rooms WHERE reserved_at < ? OR NOT EXISTS (" +
+    "SELECT 1 FROM game_online_rooms r " +
+    "WHERE r.id=kuro_ai_active_rooms.room_id AND r.game_id=kuro_ai_active_rooms.game_id " +
+    "AND COALESCE(r.status,'') NOT IN ('closed','finished','cancelled','expired') " +
+    "AND (r.expires_at IS NULL OR r.expires_at > ?))"
+  ).bind(cutoff, timestamp).run();
+  return Math.max(0, Number(result?.meta?.changes || 0));
+}
+
 export function defaultKuroAiSettings(enabled = false) {
   return {
     enabled: enabled === true,
@@ -101,9 +118,7 @@ export async function reserveKuroAiRoom(database, gameId, roomId, settings) {
   const now = Date.now();
   const timestamp = new Date(now).toISOString();
   const cutoff = new Date(now - RESERVATION_TTL_MS).toISOString();
-  await database.prepare(
-    "DELETE FROM kuro_ai_active_rooms WHERE reserved_at < ?"
-  ).bind(cutoff).run();
+  await cleanupKuroAiActiveRooms(database, now);
   const result = await database.prepare(
     "INSERT OR IGNORE INTO kuro_ai_active_rooms(game_id,room_id,status,reserved_at) " +
     "SELECT ?,?, 'waiting', ? WHERE " +
