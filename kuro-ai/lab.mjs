@@ -117,7 +117,10 @@ function gameAction(database, gameId, userId, action, body) {
 }
 async function createSandboxRoom(database, labDb, experiment, match, leaseOwner) {
   const agentConfigs = safeJson(experiment.agents_json, []);
-  const agents = normalizeAgents(agentConfigs);
+  const baseAgents = normalizeAgents(agentConfigs);
+  // Rotate seats between repeated runs to reduce first-seat bias in head-to-head comparisons.
+  const rotation = baseAgents.length ? (Math.max(0, Number(match.match_index || 1) - 1) % baseAgents.length) : 0;
+  const agents = baseAgents.slice(rotation).concat(baseAgents.slice(0, rotation));
   const agentIds = agents.map(() => crypto.randomUUID());
   const roomId = crypto.randomUUID();
   const now = new Date().toISOString();
@@ -360,13 +363,19 @@ export async function runKuroAiLabTick(env, options = {}) {
   return summary;
 }
 async function readExperiment(database, row) {
-  const [matchesResult, eventsResult] = await Promise.all([
+  const [matchesResult, eventsResult, countsResult, resultsResult] = await Promise.all([
     database.prepare(
       "SELECT id,match_index,game_id,room_id,status,turn_count,result_json,error_code,created_at,updated_at,finished_at " +
-      "FROM kuro_ai_lab_matches WHERE experiment_id=? ORDER BY match_index DESC LIMIT 100"
+      "FROM kuro_ai_lab_matches WHERE experiment_id=? ORDER BY match_index DESC LIMIT 30"
     ).bind(row.id).all(),
     database.prepare(
       "SELECT id,match_id,event_type,payload_json,created_at FROM kuro_ai_lab_events WHERE experiment_id=? ORDER BY created_at DESC LIMIT 30"
+    ).bind(row.id).all(),
+    database.prepare(
+      "SELECT status,COUNT(*) AS count FROM kuro_ai_lab_matches WHERE experiment_id=? GROUP BY status"
+    ).bind(row.id).all(),
+    database.prepare(
+      "SELECT result_json FROM kuro_ai_lab_matches WHERE experiment_id=? AND status='completed' ORDER BY match_index DESC LIMIT 500"
     ).bind(row.id).all()
   ]);
   const matches = (Array.isArray(matchesResult?.results) ? matchesResult.results : []).map(match => ({
@@ -388,14 +397,23 @@ async function readExperiment(database, row) {
     createdAt: event.created_at || null
   }));
   const leaderboard = new Map();
-  for (const match of matches) {
-    if (match.status !== "completed" || !Array.isArray(match.result?.ranking)) continue;
-    for (const item of match.result.ranking) {
-      const current = leaderboard.get(item.name) || { name: item.name, difficulty: item.difficulty, games: 0, wins: 0, placementTotal: 0 };
+  for (const rowResult of Array.isArray(resultsResult?.results) ? resultsResult.results : []) {
+    const result = safeJson(rowResult.result_json, null);
+    if (!Array.isArray(result?.ranking)) continue;
+    for (const item of result.ranking) {
+      const key = String(item.name || "AI") + "|" + String(item.version || "default");
+      const current = leaderboard.get(key) || {
+        name: String(item.name || "AI"),
+        version: String(item.version || "default"),
+        difficulty: String(item.difficulty || "normal"),
+        games: 0,
+        wins: 0,
+        placementTotal: 0
+      };
       current.games++;
       if (Number(item.placement) === 1) current.wins++;
       current.placementTotal += Number(item.placement) || 0;
-      leaderboard.set(item.name, current);
+      leaderboard.set(key, current);
     }
   }
   const stats = [...leaderboard.values()].map(item => ({
@@ -404,7 +422,9 @@ async function readExperiment(database, row) {
     averagePlacement: item.games ? Math.round(item.placementTotal / item.games * 100) / 100 : null
   })).sort((a, b) => b.winRate - a.winRate || (a.averagePlacement || 99) - (b.averagePlacement || 99));
   const counts = { total: Number(row.target_games) || 0, queued: 0, running: 0, paused: 0, completed: 0, failed: 0, stopped: 0 };
-  for (const match of matches) if (Object.hasOwn(counts, match.status)) counts[match.status]++;
+  for (const item of Array.isArray(countsResult?.results) ? countsResult.results : []) {
+    if (Object.hasOwn(counts, String(item.status))) counts[String(item.status)] = Number(item.count || 0);
+  }
   return {
     id: String(row.id),
     name: String(row.name),
