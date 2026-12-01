@@ -65,7 +65,7 @@ test("saving one release profile writes only that profile type", async () => {
   const result = await handleKuroAiAdminRelease(
     adminRequest({
       action: "save_profile", profileType: "permanent", gameId: DAIFUGO,
-      count: 32, difficulty: "hard", allowAiOnly: true
+      count: 32, difficulty: "hard", allowAiOnly: true, poolEnabled: true
     }),
     { KURO_GAME_ONLINE_DB: database },
     { checkAdmin }
@@ -79,8 +79,10 @@ test("saving one release profile writes only that profile type", async () => {
   assert.equal(writes[0].values[2], 32);
   assert.equal(writes[0].values[3], "hard");
   assert.equal(writes[0].values[4], 1);
+  assert.equal(writes[0].values[5], 1);
   assert.equal(data.profile.profileType, "permanent");
   assert.equal(data.profile.allowAiOnly, true);
+  assert.equal(data.profile.poolEnabled, true);
 });
 
 test("release mode is explicitly derived from profile type, not a shared checkbox", async () => {
