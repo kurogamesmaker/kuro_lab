@@ -119,3 +119,19 @@ test("AI release auto-match respects the configured four-seat cap and separates 
   assert.equal((worker.match(/AND EXISTS\(SELECT 1 FROM selected WHERE is_ai=0\)/g) || []).length, 2);
   assert.match(worker, /JOIN kuro_ai_release_job_options o ON o\.job_id=j\.id AND o\.allow_ai_only=1/);
 });
+
+test("D1 matchmaking releases closed-room and timed-out materialization reservations before reuse", async () => {
+  const worker = await read("../worker.js");
+  assert.equal((worker.match(/Release completed or abandoned reservations/g) || []).length, 2);
+  assert.match(worker, /r\.status='closed'/);
+  assert.match(worker, /q\.matched_at<\?/);
+  assert.match(worker, /Date\.now\(\) - 2 \* 60 \* 1000/);
+});
+
+test("Seven cancels a waiting queue ticket on page exit without preserving an unseen match", async () => {
+  const sevens = await read("../game-source/published/kuro-game-mwslp23x--4ccccb72-d5db-4098-a7d4-1c28a0755e7b/shared.js");
+  const launcher = await read("../games/play/launcher.js");
+  assert.match(sevens, /M\.state==='search'[\s\S]*?kuro-sevens-matchmaking-cancel-request[\s\S]*?preserveMatched:false/);
+  assert.match(launcher, /typeof msg\.preserveMatched!=="boolean"/);
+  assert.match(launcher, /preserveMatched:msg\.preserveMatched===true/);
+});
