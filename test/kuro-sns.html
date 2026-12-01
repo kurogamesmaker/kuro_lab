@@ -901,7 +901,7 @@ async function renderReplyBranches(replies,container,depth,ancestors,budget){
   for(const p of replies){
     if(!p||!p.id||ancestors.has(String(p.id))||budget.count>=80)continue;
     budget.count++;
-    const branch=h('div','reply-branch');branch.dataset.depth=String(depth);branch.style.setProperty('--reply-depth',String(depth));
+    const branch=h('div','reply-branch');branch.dataset.depth=String(depth);branch.style.marginLeft=Math.min(depth+1,4)*14+'px';
     branch.appendChild(postEl(p,true));container.appendChild(branch);
     if(depth<4){
       try{
