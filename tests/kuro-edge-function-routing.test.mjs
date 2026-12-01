@@ -143,3 +143,21 @@ test("KURO Admin user list returns profile avatars and renders a safe fallback",
   assert.ok(page.includes("ops-user-avatar-fallback"));
   assert.ok(page.includes('addEventListener("error"'));
 });
+
+test("username-auth remains reachable before login without weakening other protected relay endpoints", () => {
+  const worker = read("worker.js");
+  const pagesRelay = read("functions/api/cloudflare-relay.js");
+
+  assert.ok(worker.includes('["game-studio", "game-studio"]'), "Game Studio must remain a protected tool");
+  assert.match(worker, /const publicAuthFunction = target\\.pathname === ["']\\/functions\\/v1\\/username-auth["']/);
+  assert.match(worker, /!publicAuthFunction\\);/);
+
+  assert.match(pagesRelay, /const publicAuthFunction=target\\.pathname===["']\\/functions\\/v1\\/username-auth["']/);
+  assert.match(pagesRelay, /!publicAuthFunction\\);/);
+
+  for (const source of [worker, pagesRelay]) {
+    assert.match(source, /target\\.pathname\\.startsWith\\(["']\\/rest\\/v1\\/["']\\)/);
+    assert.match(source, /target\\.pathname\\.startsWith\\(["']\\/storage\\/v1\\/["']\\)/);
+  }
+});
+
