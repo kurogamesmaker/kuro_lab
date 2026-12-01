@@ -653,6 +653,8 @@ function ensureDemoData(d){
   d.stories=Array.isArray(d.stories)?d.stories:[];
   d.convs=Array.isArray(d.convs)?d.convs:[];
   d.msgs=d.msgs&&typeof d.msgs==='object'?d.msgs:{};
+  d.mutedConversations=d.mutedConversations&&typeof d.mutedConversations==='object'?d.mutedConversations:{};
+  Object.values(d.msgs).forEach(list=>{if(Array.isArray(list))list.forEach(message=>{if(message&&!message.mine&&typeof message.read!=='boolean')message.read=false})});
   d.notifs=Array.isArray(d.notifs)?d.notifs:[];
   d.users=Array.isArray(d.users)?d.users:JSON.parse(JSON.stringify(DEMO_USERS));
   d.following=Array.isArray(d.following)?d.following:[DEMO_USERS[0].id];
@@ -695,7 +697,7 @@ function ensureDemoData(d){
     if(!d.convs.some(c=>c.handle==='pixel_room_demo')){
       const id='demo-conv-pixel';
       d.convs.push({id,name:'ピクセル工房',handle:'pixel_room_demo',avatar:''});
-      d.msgs[id]=[{id:'demo-msg-pixel-1',mine:false,name:'ピクセル工房',text:'こんにちは！トーク機能のテスト用メッセージです。',ts:now-300000}];
+      d.msgs[id]=[{id:'demo-msg-pixel-1',mine:false,name:'ピクセル工房',text:'こんにちは！トーク機能のテスト用メッセージです。',ts:now-300000,read:false}];
     }
     d.demoSeeded=true;
   }
@@ -731,11 +733,12 @@ const LocalAPI={
   deleteChMessage:async(ch,id)=>mut(d=>{d.chm[ch]=d.chm[ch].filter(x=>x.id!==id)}),
   searchComm:async(cid,q)=>{const d=db(),c=d.comms.find(x=>x.id===cid),L=q.toLowerCase(),out=[];c.channels.forEach(ch=>(d.chm[ch.id]||[]).forEach(m=>{if((m.text||'').toLowerCase().includes(L))out.push({id:m.id,chid:ch.id,channel:ch.name,name:m.name,handle:m.handle,avatar:'',text:m.text,ts:m.ts})}));return out.sort((a,b)=>b.ts-a.ts).slice(0,50)},
   deleteAccount:async()=>{if(ls)localStorage.removeItem(KEY);else mem=null},
-  convs:async()=>{const d=db();return d.convs.map(c=>{const m=(d.msgs[c.id]||[]).slice(-1)[0];return{...c,last:m?(m.text||'[画像]'):'',ts:m&&m.ts,unread:0}})},
-  createConv:async hd=>mut(d=>{hd=hd.replace(/^@/,'');let c=d.convs.find(x=>x.handle===hd);if(!c){const u=(d.users||[]).find(x=>x.handle===hd)||{};c={id:uid(),name:u.name||hd,handle:hd,avatar:u.avatar||''};d.convs.push(c)}return c}),
-  messages:async i=>db().msgs[i]||[],
-  sendMessage:async(i,b)=>mut(d=>{(d.msgs[i]=d.msgs[i]||[]).push({id:uid(),mine:true,text:b.text,img:b.img,ts:Date.now()})}),
-  markRead:async()=>{},
+  convs:async()=>{const d=db();return d.convs.map(c=>{const messages=d.msgs[c.id]||[],m=messages[messages.length-1],unread=messages.filter(x=>!x.mine&&!x.read).length;return{...c,last:m?(m.text||'[画像]'):'',ts:m&&m.ts,unread,muted:!!d.mutedConversations[c.id]}}).sort((a,b)=>(b.ts||0)-(a.ts||0))},
+  createConv:async hd=>mut(d=>{hd=hd.replace(/^@/,'');let c=d.convs.find(x=>x.handle===hd);if(!c){const u=(d.users||[]).find(x=>x.handle===hd)||{};c={id:uid(),name:u.name||hd,handle:hd,avatar:u.avatar||''};d.convs.push(c);d.msgs[c.id]=d.msgs[c.id]||[]}return c}),
+  messages:async i=>(db().msgs[i]||[]).map(m=>({...m})),
+  sendMessage:async(i,b)=>mut(d=>{const message={id:uid(),mine:true,text:b.text||'',img:b.img||'',ts:Date.now(),delivery:'sent'};if(b.replyTo)message.replyTo={...b.replyTo};(d.msgs[i]=d.msgs[i]||[]).push(message);return message}),
+  markRead:async i=>mut(d=>{(d.msgs[i]||[]).forEach(m=>{if(!m.mine&&!m.read){m.read=true;m.readAt=Date.now()}})}),
+  setConvMuted:async(i,muted)=>mut(d=>{d.mutedConversations[i]=!!muted}),
   post:async id=>{const d=db(),f=p=>{if(!p)return null;const u=p.uid===d.user.id?d.user:(d.users||[]).find(x=>x.id===p.uid)||{};return{...p,avatar:u.avatar||'',mine:p.uid===d.user.id}};return{post:f(d.posts.find(x=>x.id===id)),replies:d.posts.filter(x=>x.parent===id).map(f)}},
   user:async hd=>{const d=db();if(hd===d.user.handle)return{...d.user,posts:d.posts.filter(p=>p.uid===d.user.id&&!p.parent).length,followers:(d.followedByUser[d.user.id]||[]).length,following:(d.following||[]).length,isMe:true};const u=(d.users||[]).find(x=>x.handle===hd);if(!u)throw new Error('ユーザーが見つかりません');return{...u,posts:d.posts.filter(p=>p.uid===u.id&&!p.parent).length,followers:(d.followedByUser[u.id]||[]).length,following:(d.followingByUser[u.id]||[]).length,isFollowing:(d.following||[]).includes(u.id),isMe:false}},
   follow:async(hd,on)=>mut(d=>{const u=(d.users||[]).find(x=>x.handle===hd);if(!u)throw new Error('ユーザーが見つかりません');d.following=d.following||[];d.following=d.following.filter(id=>id!==u.id);if(on)d.following.push(u.id);d.followingByUser[d.user.id]=d.following.slice();d.followedByUser[u.id]=d.followedByUser[u.id]||[];d.followedByUser[u.id]=d.followedByUser[u.id].filter(id=>id!==d.user.id);if(on)d.followedByUser[u.id].push(d.user.id)}),
@@ -771,12 +774,16 @@ const RemoteAPI={
   editChMessage:(c,m,t)=>R('PATCH','/channels/'+c+'/messages/'+m,{text:t}),deleteChMessage:(c,m)=>R('DELETE','/channels/'+c+'/messages/'+m),
   changePassword:(o,n)=>R('POST','/me/password',{old:o,new:n}),deleteAccount:pw=>R('DELETE','/me',{password:pw}),
   chMessages:i=>R('GET','/channels/'+i+'/messages'),sendChMessage:(i,b)=>R('POST','/channels/'+i+'/messages',b),
-  convs:()=>R('GET','/conversations'),createConv:hd=>R('POST','/conversations',{handle:hd.replace(/^@/,'')}),
+  convs:()=>R('GET','/conversations').then(list=>list.map(c=>({...c,muted:readChatPrefs()[c.id]?.muted===true}))),createConv:hd=>R('POST','/conversations',{handle:hd.replace(/^@/,'')}),
   messages:i=>R('GET','/conversations/'+i+'/messages'),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
+  setConvMuted:(id,muted)=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return Promise.resolve(true)},
   notifs:()=>R('GET','/notifications'),readNotifs:()=>R('POST','/notifications/read'),
   trends:()=>R('GET','/trends'),post:id=>R('GET','/posts/'+id),user:h=>R('GET','/users/'+encodeURIComponent(h)),follow:(h,on)=>R(on?'PUT':'DELETE','/users/'+encodeURIComponent(h)+'/follow'),users:q=>R('GET','/users?q='+encodeURIComponent(q||'')),
   upload:async f=>{const r=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});if(!r.ok)throw new Error(r.status);return (await r.json()).url}
 };
+const CHAT_PREFS_KEY='kuro-sns-chat-prefs-v1';
+function readChatPrefs(){try{return JSON.parse(localStorage.getItem(CHAT_PREFS_KEY)||'{}')}catch(_){return{}}}
+function writeChatPrefs(prefs){try{localStorage.setItem(CHAT_PREFS_KEY,JSON.stringify(prefs))}catch(_){}}
 let API=LocalAPI,REMOTE=false;
 
 /* ---------- 共通 ---------- */
@@ -792,7 +799,7 @@ function go(n){
 document.addEventListener('click',e=>{const t=e.target.closest('[data-go]');if(!t)return;if(t.dataset.go==='profile')viewHandle=null;go(t.dataset.go);if(t.dataset.focus)setTimeout(()=>$('#composer').focus(),0)});
 async function badges(){
   const [cv,nt]=await Promise.all([API.convs(),API.notifs()]);
-  setBadge('#navchat',cv.reduce((a,c)=>a+(c.unread||0),0));setBadge('#navnotif',nt.filter(n=>!n.read).length);
+  setBadge('#navchat',cv.reduce((a,c)=>a+(!c.muted?(c.unread||0):0),0));setBadge('#navnotif',nt.filter(n=>!n.read).length);
 }
 function refreshAll(){
   if(!ME)return;const v=$('.view.active').id.slice(5);
