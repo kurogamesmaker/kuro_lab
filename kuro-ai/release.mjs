@@ -23,6 +23,35 @@ function normalizeReleaseProfile(profileType, input = {}) {
   return { profileType: type, gameId, count, difficulty, allowAiOnly: input.allowAiOnly === true, poolEnabled: type === "permanent" && input.poolEnabled === true };
 }
 
+async function readPermanentPools(database) {
+  const result = await database.prepare(
+    "SELECT s.game_id,s.pool_enabled,s.target_count,s.difficulty,s.allow_ai_only,s.updated_at,s.updated_by," +
+    "COALESCE(SUM(CASE WHEN b.status='waiting' THEN 1 ELSE 0 END),0) AS waiting_count," +
+    "COALESCE(SUM(CASE WHEN b.status='matched' THEN 1 ELSE 0 END),0) AS matched_count," +
+    "COALESCE(SUM(CASE WHEN b.status='playing' THEN 1 ELSE 0 END),0) AS playing_count " +
+    "FROM kuro_ai_permanent_pool_settings s " +
+    "LEFT JOIN kuro_ai_release_jobs j ON j.game_id=s.game_id AND j.test_mode=0 " +
+    "AND j.created_by='permanent-pool' AND j.status IN ('active','paused') " +
+    "LEFT JOIN kuro_ai_release_bots b ON b.job_id=j.id AND b.game_id=s.game_id " +
+    "GROUP BY s.game_id ORDER BY s.game_id"
+  ).all();
+  return (Array.isArray(result?.results) ? result.results : []).map(row => {
+    const waiting = Number(row.waiting_count || 0);
+    const matched = Number(row.matched_count || 0);
+    const playing = Number(row.playing_count || 0);
+    return {
+      gameId: String(row.game_id),
+      poolEnabled: Number(row.pool_enabled) === 1,
+      targetCount: Number(row.target_count || 0),
+      difficulty: String(row.difficulty || "normal"),
+      allowAiOnly: Number(row.allow_ai_only) === 1,
+      counts: { waiting, matched, playing, total: waiting + matched + playing },
+      updatedAt: row.updated_at || null,
+      updatedBy: row.updated_by || null
+    };
+  });
+}
+
 async function readReleaseProfiles(database) {
   const defaults = Object.values(RELEASE_PROFILE_DEFAULTS).map(profile => ({ ...profile }));
   const [testResult, poolResult] = await Promise.all([
@@ -259,8 +288,10 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
       if (new URL(request.url).searchParams.get("view") === "matches") {
         return respond({ ok: true, matches: await readMatches(database), checkedAt: new Date().toISOString() });
       }
-      const [jobs, profiles] = await Promise.all([readJobs(database), readReleaseProfiles(database)]);
-      return respond({ ok: true, jobs, profiles, checkedAt: new Date().toISOString() });
+      const [jobs, profiles, pools] = await Promise.all([
+        readJobs(database), readReleaseProfiles(database), readPermanentPools(database)
+      ]);
+      return respond({ ok: true, jobs, profiles, pools, checkedAt: new Date().toISOString() });
     } catch (error) {
       return respond({ error: "AI放出状況を読み込めません。", detail: String(error?.message || error).slice(0, 160) }, 503);
     }
