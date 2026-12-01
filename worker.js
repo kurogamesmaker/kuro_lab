@@ -20,7 +20,7 @@ import { runKuroAiD1TurnLoop, KURO_AI_PLAYER_ID } from "./kuro-ai/d1-runner.mjs"
 import { preserveKuroAiRoomMetadata } from "./kuro-ai/room-metadata.mjs";
 import { handleKuroAiAdminStatus, handleKuroAiAdminSettings } from "./kuro-ai/admin.mjs";
 import { handleKuroAiAdminRelease } from "./kuro-ai/release.mjs";
-import { readKuroAiRuntimeSettings, getKuroAiGameSettings, reserveKuroAiRoom, setKuroAiRoomStatus, releaseKuroAiRoom } from "./kuro-ai/runtime-config.mjs";
+import { readKuroAiRuntimeSettings, getKuroAiGameSettings, reserveKuroAiRoom, setKuroAiRoomStatus, releaseKuroAiRoom, cleanupKuroAiActiveRooms } from "./kuro-ai/runtime-config.mjs";
 const FORCE_MARU_ICON_VERSION = "20261122forcefavicon3";
 const FORCE_SECURITY_GATE_VERSION = "20261128gate5";
 // 20261130: Deploy published Daifugo client optimistic-card UX changes.
@@ -1504,7 +1504,13 @@ async function runKuroD1AiTurns(database, gameId, roomId) {
 
 export async function runKuroAiAutonomousMatches(env) {
   const database = env?.KURO_GAME_ONLINE_DB;
-  if (!database) return { created: 0, advanced: 0 };
+  if (!database) return { created: 0, advanced: 0, staleReservationsReleased: 0 };
+  let staleReservationsReleased = 0;
+  try {
+    staleReservationsReleased = await cleanupKuroAiActiveRooms(database);
+  } catch (cleanupError) {
+    console.error("KURO AI reservation cleanup failed", cleanupError?.message || cleanupError);
+  }
   const gameIds = [
     "4ccccb72-d5db-4098-a7d4-1c28a0755e7b",
     "2eb37847-1b7e-43e4-ad98-901d5b830ac4"
@@ -1514,7 +1520,7 @@ export async function runKuroAiAutonomousMatches(env) {
   let created = 0, advanced = 0;
   let runtime;
   try { runtime = await readKuroAiRuntimeSettings(database, env); }
-  catch (_) { return { created, advanced, unavailable: true }; }
+  catch (_) { return { created, advanced, staleReservationsReleased, unavailable: true }; }
 
   for (const gameId of gameIds) {
     const settings = getKuroAiGameSettings(runtime, gameId);
@@ -1654,7 +1660,7 @@ export async function runKuroAiAutonomousMatches(env) {
     "AND NOT EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.job_id=kuro_ai_release_jobs.id " +
     "AND b.status IN ('waiting','matched','playing'))"
   ).bind(now).run();
-  return { created, advanced };
+  return { created, advanced, staleReservationsReleased };
 }
 
 async function handleKuroD1OnlineRoom(request, env) {
