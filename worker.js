@@ -2533,14 +2533,38 @@ async function handleKuroD1OnlineRoom(request, env) {
             "SELECT status FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
           ).bind(queueRoomId, gameId).first();
           if (room?.status === "waiting") {
+            // Remove only the departing player. Keep a 3- or 2-player room alive;
+            // close it only when fewer than two active members remain.
             await queue.batch([
-              queue.prepare("UPDATE game_online_rooms SET status='closed',player_count=0 WHERE id=? AND game_id=? AND status='waiting'")
-                .bind(queueRoomId, gameId),
-              queue.prepare("DELETE FROM game_sevens_room_votes WHERE room_id=?").bind(queueRoomId),
-              queue.prepare("DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=? AND status='matched'")
-                .bind(gameId, queueRoomId)
+              queue.prepare("DELETE FROM game_online_room_members WHERE room_id=? AND user_id=?")
+                .bind(queueRoomId, userId),
+              queue.prepare("DELETE FROM game_sevens_room_votes WHERE room_id=? AND user_id=?")
+                .bind(queueRoomId, userId),
+              queue.prepare("DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND user_id=? AND room_id=? AND status='matched'")
+                .bind(gameId, userId, queueRoomId),
+              queue.prepare(
+                "UPDATE game_online_rooms SET " +
+                "player_count=(SELECT COUNT(*) FROM game_online_room_members WHERE room_id=?), " +
+                "host_user_id=CASE WHEN host_user_id=? THEN (SELECT user_id FROM game_online_room_members WHERE room_id=? ORDER BY joined_at,user_id LIMIT 1) ELSE host_user_id END, " +
+                "status=CASE WHEN (SELECT COUNT(*) FROM game_online_room_members WHERE room_id=?)<2 THEN 'closed' ELSE status END " +
+                "WHERE id=? AND game_id=? AND status='waiting'"
+              ).bind(queueRoomId, userId, queueRoomId, queueRoomId, queueRoomId, gameId)
             ]);
-            return json({ ok: true, cancelled: true, status: "cancelled", roomId: queueRoomId, source: "cloudflare-d1" });
+            const updatedRoom = await queue.prepare(
+              "SELECT status FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+            ).bind(queueRoomId, gameId).first();
+            if (updatedRoom?.status === "closed") {
+              await queue.batch([
+                queue.prepare("DELETE FROM game_sevens_room_votes WHERE room_id=?").bind(queueRoomId),
+                queue.prepare("DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=? AND status='matched'")
+                  .bind(gameId, queueRoomId)
+              ]);
+            }
+            return json({
+              ok: true, cancelled: true, status: "cancelled", roomId: queueRoomId,
+              roomPreserved: updatedRoom?.status === "waiting",
+              source: "cloudflare-d1"
+            });
           }
         }
         return json({
