@@ -25,10 +25,11 @@ class MockDatabase {
     const statement = {
       query: String(query),
       values: [],
+      database: this,
       bind(...values) { this.values = values; return this; },
-      first: async () => {
+      first: async function() {
         if (this.query.includes("FROM kuro_ai_lab_experiments WHERE id")) {
-          const row = this.experiments.get(this.values[0]) || null;
+          const row = this.database.experiments.get(this.values[0]) || null;
           if (!row) return null;
           return this.query.includes("SELECT id,status") ? { id: row.id, status: row.status } : row;
         }
