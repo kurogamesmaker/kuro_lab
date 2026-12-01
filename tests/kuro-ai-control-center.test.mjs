@@ -51,6 +51,7 @@ test("AI Control Center defaults to 30 seconds and validates global and per-game
   assert.equal(getKuroAiGameSettings(settings, DAIFUGO).humanWaitSeconds, 0);
   assert.equal(getKuroAiGameSettings(settings, UNON).enabled, false);
   assert.equal(getKuroAiGameSettings(settings, SEVENS).enabled, false);
+  assert.equal(settings.emergencyStop, true);
 });
 
 test("public matchmaking config returns only a game-specific wait and safe AI settings", async () => {
