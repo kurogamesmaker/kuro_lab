@@ -3,6 +3,7 @@ const SUPABASE_FUNCTION = "kurogames-online";
 import { adaptUnoSnapshot, chooseUnoAction, createSeededRandom } from "./kuro-ai/index.mjs";
 import { KURO_AI_PLAYER_ID } from "./kuro-ai/d1-runner.mjs";
 import { readKuroAiRuntimeSettings, getKuroAiGameSettings, reserveKuroAiRoom, setKuroAiRoomStatus, releaseKuroAiRoom } from "./kuro-ai/runtime-config.mjs";
+import { recordKuroAiRuntimeMetric, isKuroAiCircuitOpen } from "./kuro-ai/metrics.mjs";
 
 const UNON_GAME_ID = "faa155cb-2143-4361-9a96-dc759d334e46";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -472,71 +473,100 @@ export class Room {
   }
 
   async runUnonAiTurns() {
+    const startedAt = Date.now();
+    let metricStatus = "ok";
+    let metricErrorCode = null;
+    let actionCount = 0;
     try {
-      const runtimeSettings = await readKuroAiRuntimeSettings(this.env?.KURO_GAME_ONLINE_DB, this.env);
-      if (runtimeSettings.emergencyStop === true) return;
+      const database = this.env?.KURO_GAME_ONLINE_DB;
+      if (await isKuroAiCircuitOpen(database, UNON_GAME_ID)) return;
+      let runtimeSettings;
+      try {
+        runtimeSettings = await readKuroAiRuntimeSettings(database, this.env);
+        if (runtimeSettings.emergencyStop === true) return;
+      } catch (error) {
+        metricStatus = "error";
+        metricErrorCode = "AI_SETTINGS_UNAVAILABLE";
+        console.warn("[kuro-online-room] AI turn skipped because runtime settings are unavailable", error?.message || error);
+        return;
+      }
+
+      for (let step = 0; step < 6; step++) {
+        const game = this.data.unonGame;
+        if (game?.phase === "finished") {
+          await releaseKuroAiRoom(database, UNON_GAME_ID, this.roomId).catch(error => {
+            console.warn("[kuro-online-room] AI slot release failed", error?.message || error);
+          });
+          return;
+        }
+        if (!game || game.phase !== "playing" ||
+            !Array.isArray(game.players) ||
+            !game.players.some(item => item && item.userId === KURO_AI_PLAYER_ID)) return;
+        const currentPlayer = game.players[game.turn];
+        if (!currentPlayer || currentPlayer.userId !== KURO_AI_PLAYER_ID) return;
+
+        const split = UNON_RULES.split(game);
+        const aiPrivate = split.private && split.private[KURO_AI_PLAYER_ID];
+        if (!aiPrivate || !Array.isArray(aiPrivate.hand)) {
+          metricStatus = "error";
+          metricErrorCode = "AI_PRIVATE_HAND_MISSING";
+          console.error("[kuro-online-room] KURO AI private hand missing");
+          return;
+        }
+        const aiOpponent = this.data.state && this.data.state.aiOpponent || {};
+        const difficulty = ["easy", "normal", "hard", "expert"].includes(aiOpponent.difficulty)
+          ? aiOpponent.difficulty : "normal";
+        const snapshot = {
+          public: split.public,
+          private: { [KURO_AI_PLAYER_ID]: aiPrivate },
+          version: Number(game.version) || 0,
+        };
+        const state = adaptUnoSnapshot(snapshot, KURO_AI_PLAYER_ID);
+        const random = createSeededRandom(String(game.matchId || this.roomId) + ":" + state.version + ":" + step);
+        const decision = chooseUnoAction(state, { difficulty, random });
+        if (!decision || !decision.action || ["wait", "none"].includes(decision.action.type)) return;
+
+        const previousGame = game;
+        const applied = UNON_RULES.applyAction(game, KURO_AI_PLAYER_ID, decision.action);
+        if (!applied || applied.ok !== true) {
+          metricStatus = "error";
+          metricErrorCode = applied && applied.code || "AI_ACTION_REJECTED";
+          console.error("[kuro-online-room] KURO AI UNON action rejected", {
+            code: applied && applied.code || "AI_ACTION_REJECTED",
+            reason: decision.reason || null,
+          });
+          return;
+        }
+        this.data.unonGame = applied.state;
+        this.syncUnonRoomMetadata(applied.state);
+        this.data.unonActionIds = (Array.isArray(this.data.unonActionIds) ? this.data.unonActionIds : [])
+          .concat([KURO_AI_PLAYER_ID + ":ai:" + String(previousGame.version || 0)]).slice(-128);
+        this.data.unoDeadline = applied.state.unoPending ? Date.now() + 3000 : null;
+        this.data.updatedAt = Math.max(Date.now(), (Number(this.data.updatedAt) || 0) + 1);
+        await this.save();
+        actionCount++;
+        await this.scheduleAlarm();
+        await this.broadcastUnonPatch(previousGame, applied.state, applied.events, null, null);
+        if (applied.state.phase !== "playing") {
+          await releaseKuroAiRoom(database, UNON_GAME_ID, this.roomId).catch(error => {
+            console.warn("[kuro-online-room] AI slot release failed", error?.message || error);
+          });
+          return;
+        }
+      }
     } catch (error) {
-      console.warn("[kuro-online-room] AI turn skipped because runtime settings are unavailable", error?.message || error);
-      return;
-    }
-    for (let step = 0; step < 6; step++) {
-      const game = this.data.unonGame;
-      if (game?.phase === "finished") {
-        await releaseKuroAiRoom(this.env?.KURO_GAME_ONLINE_DB, UNON_GAME_ID, this.roomId).catch(error => {
-          console.warn("[kuro-online-room] AI slot release failed", error?.message || error);
-        });
-        return;
-      }
-      if (!game || game.phase !== "playing" ||
-          !Array.isArray(game.players) ||
-          !game.players.some(item => item && item.userId === KURO_AI_PLAYER_ID)) return;
-      const currentPlayer = game.players[game.turn];
-      if (!currentPlayer || currentPlayer.userId !== KURO_AI_PLAYER_ID) return;
-
-      const split = UNON_RULES.split(game);
-      const aiPrivate = split.private && split.private[KURO_AI_PLAYER_ID];
-      if (!aiPrivate || !Array.isArray(aiPrivate.hand)) {
-        console.error("[kuro-online-room] KURO AI private hand missing", { roomId: this.roomId });
-        return;
-      }
-      const aiOpponent = this.data.state && this.data.state.aiOpponent || {};
-      const difficulty = ["easy", "normal", "hard", "expert"].includes(aiOpponent.difficulty)
-        ? aiOpponent.difficulty : "normal";
-      const snapshot = {
-        public: split.public,
-        private: { [KURO_AI_PLAYER_ID]: aiPrivate },
-        version: Number(game.version) || 0,
-      };
-      const state = adaptUnoSnapshot(snapshot, KURO_AI_PLAYER_ID);
-      const random = createSeededRandom(String(game.matchId || this.roomId) + ":" + state.version + ":" + step);
-      const decision = chooseUnoAction(state, { difficulty, random });
-      if (!decision || !decision.action || ["wait", "none"].includes(decision.action.type)) return;
-
-      const previousGame = game;
-      const applied = UNON_RULES.applyAction(game, KURO_AI_PLAYER_ID, decision.action);
-      if (!applied || applied.ok !== true) {
-        console.error("[kuro-online-room] KURO AI UNON action rejected", {
-          roomId: this.roomId,
-          code: applied && applied.code || "AI_ACTION_REJECTED",
-          reason: decision.reason || null,
-        });
-        return;
-      }
-      this.data.unonGame = applied.state;
-      this.syncUnonRoomMetadata(applied.state);
-      this.data.unonActionIds = (Array.isArray(this.data.unonActionIds) ? this.data.unonActionIds : [])
-        .concat([KURO_AI_PLAYER_ID + ":ai:" + String(previousGame.version || 0)]).slice(-128);
-      this.data.unoDeadline = applied.state.unoPending ? Date.now() + 3000 : null;
-      this.data.updatedAt = Math.max(Date.now(), (Number(this.data.updatedAt) || 0) + 1);
-      await this.save();
-      await this.scheduleAlarm();
-      await this.broadcastUnonPatch(previousGame, applied.state, applied.events, null, null);
-      if (applied.state.phase !== "playing") {
-        await releaseKuroAiRoom(this.env?.KURO_GAME_ONLINE_DB, UNON_GAME_ID, this.roomId).catch(error => {
-          console.warn("[kuro-online-room] AI slot release failed", error?.message || error);
-        });
-        return;
-      }
+      metricStatus = "error";
+      metricErrorCode = error?.code || "AI_RUNNER_ERROR";
+      console.error("[kuro-online-room] KURO AI UNON turn failed", {
+        code: String(metricErrorCode).slice(0, 64),
+        message: String(error?.message || error).slice(0, 160),
+      });
+      throw error;
+    } finally {
+      await recordKuroAiRuntimeMetric(this.env?.KURO_GAME_ONLINE_DB, UNON_GAME_ID, {
+        status: metricStatus, errorCode: metricErrorCode, actionCount,
+        durationMs: Date.now() - startedAt
+      });
     }
   }
 

@@ -137,6 +137,39 @@ export async function handleKuroAiAdminStatus(request, env, deps = {}) {
     // A missing health response is presented as unknown, never as disabled.
   }
 
+  let metricRows = [];
+  let metricsAvailable = true;
+  try {
+    const result = await onlineDb.prepare(
+      "SELECT game_id,total_runs,successful_runs,error_runs,total_actions,consecutive_errors,last_status," +
+      "last_error_code,last_error_at,last_success_at,last_duration_ms,total_duration_ms,circuit_open_until,last_run_at " +
+      "FROM kuro_ai_runtime_metrics ORDER BY game_id"
+    ).all();
+    metricRows = Array.isArray(result?.results) ? result.results : [];
+  } catch (_) {
+    metricsAvailable = false;
+  }
+  const runtimeMetrics = GAME_LIST.map(game => {
+    const row = metricRows.find(item => String(item.game_id) === game.gameId) || {};
+    const totalRuns = Math.max(0, Number(row.total_runs || 0));
+    const consecutiveErrors = Math.max(0, Number(row.consecutive_errors || 0));
+    const circuitUntil = Date.parse(row.circuit_open_until || "");
+    return {
+      gameId: game.gameId, name: game.name, totalRuns,
+      successfulRuns: Math.max(0, Number(row.successful_runs || 0)),
+      errorRuns: Math.max(0, Number(row.error_runs || 0)),
+      totalActions: Math.max(0, Number(row.total_actions || 0)),
+      consecutiveErrors, lastStatus: String(row.last_status || "未実行"),
+      lastErrorCode: String(row.last_error_code || ""),
+      lastErrorAt: row.last_error_at || null,
+      lastSuccessAt: row.last_success_at || null,
+      lastDurationMs: Math.max(0, Number(row.last_duration_ms || 0)),
+      averageDurationMs: totalRuns ? Math.round(Number(row.total_duration_ms || 0) / totalRuns) : 0,
+      circuitOpen: consecutiveErrors >= 3 && Number.isFinite(circuitUntil) && circuitUntil > Date.now(),
+      circuitOpenUntil: row.circuit_open_until || null, lastRunAt: row.last_run_at || null
+    };
+  });
+
   const countFor = (gameId, status) => {
     const row = activeRows.find(item => item.game_id === gameId && item.status === status);
     return Math.max(0, Number(row?.room_count || 0));
@@ -177,6 +210,7 @@ export async function handleKuroAiAdminStatus(request, env, deps = {}) {
     games,
     activeRooms,
     activeRoomStats: { available: roomStatsAvailable },
+    runtimeMetrics: { available: metricsAvailable, circuitErrorLimit: 3, circuitCooldownSeconds: 60, games: runtimeMetrics },
     aiven: { persistenceConnected: false, note: "Aiven PostgreSQLのセッション・戦績保存は未接続です。" },
     results: { persisted: false, completedMatches: null },
     settings: runtimeSettings,

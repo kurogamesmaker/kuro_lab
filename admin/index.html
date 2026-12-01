@@ -1149,6 +1149,19 @@
    <div class="toolbar"><div><strong>AI参加ルーム監視</strong><div class="sns-muted">AIプレイヤーIDで集計した現在のルーム数。ユーザー個人情報は表示しません。</div></div></div>
    <div class="ops-tablewrap"><table class="ops-table" style="min-width:520px"><thead><tr><th>ゲーム</th><th>状態</th><th>ルーム数</th></tr></thead><tbody id="opsAiRoomsBody"><tr><td colspan="3">状態を取得しています…</td></tr></tbody></table></div>
   </section>
+  <section class="panel ops-analytics-panel" id="opsAiMetricsPanel">
+   <div class="toolbar">
+    <div><strong>AI実行メトリクス / 自動保護</strong><div class="sns-muted">AI処理の成功・失敗・所要時間をゲーム別に集計。連続3回失敗すると対象ゲームのAI処理を60秒間だけ自動停止し、時間経過後に自動再試行します。</div></div>
+    <span class="sns-muted" id="opsAiMetricsStatus">監視データを取得しています…</span>
+   </div>
+   <div class="ops-tablewrap">
+    <table class="ops-table" style="min-width:1080px">
+     <thead><tr><th>ゲーム</th><th>総実行</th><th>成功</th><th>失敗</th><th>連続失敗</th><th>平均処理</th><th>直近の結果</th><th>直近エラー</th><th>保護状態 / 最終実行</th></tr></thead>
+     <tbody id="opsAiMetricsBody"><tr><td colspan="9">監視データを取得しています…</td></tr></tbody>
+    </table>
+   </div>
+   <div class="ops-meta">監視データはルームID・ユーザーID・手札を保存しません。エラーは安全なコードのみ記録します。監視DBに一時的に書き込めなくてもゲームの進行は止めません。</div>
+  </section>
   <section class="panel">
    <div class="toolbar"><div><strong>接続・運用メモ</strong><div class="sns-muted">未実装の機能や、管理画面から変更できない安全スイッチを明示します。</div></div></div>
    <div class="list" id="opsAiNotes">
@@ -3257,6 +3270,35 @@ async function loadOpsAi(){
   $("#opsAiGamesBody").innerHTML=games.length?games.map(g=>'<tr><td><strong>'+esc(g.name||g.gameId)+'</strong></td><td>'+esc(g.runtime||"—")+'</td><td>'+gateLabel(g.enabled)+'</td><td>'+(g.roomStatsAvailable===true?Number(g.activeRooms?.waiting||0).toLocaleString("ja-JP"):"—")+'</td><td>'+(g.roomStatsAvailable===true?Number(g.activeRooms?.playing||0).toLocaleString("ja-JP"):"—")+'</td></tr>').join(""):'<tr><td colspan="5">対応ゲーム情報がありません。</td></tr>';
   const roomRows=Array.isArray(data.activeRooms)?data.activeRooms:[];
   $("#opsAiRoomsBody").innerHTML=!roomStatsAvailable?'<tr><td colspan="3">このプレビュー環境のD1ではオンラインルーム統計を取得できません。</td></tr>':(roomRows.length?roomRows.map(row=>'<tr><td>'+esc(row.gameName||row.gameId)+'</td><td>'+esc(row.statusLabel||row.status)+'</td><td>'+Number(row.roomCount||0).toLocaleString("ja-JP")+'</td></tr>').join(""):'<tr><td colspan="3">現在AI参加中のルームはありません。</td></tr>');
+  const metricInfo=data.runtimeMetrics||{};
+  const metricRows=Array.isArray(metricInfo.games)?metricInfo.games:[];
+  const metricBody=$("#opsAiMetricsBody"),metricStatus=$("#opsAiMetricsStatus");
+  if(metricInfo.available===false){
+   metricBody.innerHTML='<tr><td colspan="9">監視テーブルを取得できません。デプロイ後に再読み込みしてください。</td></tr>';
+   metricStatus.textContent="監視DBに未接続";
+  }else{
+   metricBody.innerHTML=metricRows.map(row=>{
+    const protection=row.circuitOpen
+     ?'<span class="ops-status banned">自動保護中（再試行 '+esc(row.circuitOpenUntil?new Date(row.circuitOpenUntil).toLocaleTimeString("ja-JP"):"—")+'）</span>'
+     :'<span class="ops-status">通常</span>';
+    const error=row.lastErrorCode
+     ?esc(row.lastErrorCode)+'<small>'+esc(row.lastErrorAt?new Date(row.lastErrorAt).toLocaleString("ja-JP"):"")+'</small>'
+     :'—';
+    const last=row.lastRunAt?new Date(row.lastRunAt).toLocaleString("ja-JP"):"未実行";
+    return '<tr><td><strong>'+esc(row.name||row.gameId)+'</strong></td>'+
+     '<td>'+Number(row.totalRuns||0).toLocaleString("ja-JP")+'</td>'+
+     '<td>'+Number(row.successfulRuns||0).toLocaleString("ja-JP")+'</td>'+
+     '<td>'+Number(row.errorRuns||0).toLocaleString("ja-JP")+'</td>'+
+     '<td>'+Number(row.consecutiveErrors||0)+'</td>'+
+     '<td>'+Number(row.averageDurationMs||0).toLocaleString("ja-JP")+' ms</td>'+
+     '<td>'+esc(row.lastStatus||"未実行")+' / '+Number(row.lastDurationMs||0)+' ms</td>'+
+     '<td>'+error+'</td><td>'+protection+'<small>'+esc(last)+'</small></td></tr>';
+   }).join("")||'<tr><td colspan="9">まだAI実行記録がありません。</td></tr>';
+   const protectedGames=metricRows.filter(row=>row.circuitOpen).map(row=>row.name);
+   metricStatus.textContent=protectedGames.length
+    ?"自動保護中: "+protectedGames.join(" / ")
+    :"正常監視 · 連続3回失敗時にゲーム別60秒保護";
+  }
   const totalWaiting=roomRows.filter(x=>x.status==="waiting").reduce((n,x)=>n+Number(x.roomCount||0),0);
   const totalPlaying=roomRows.filter(x=>x.status==="playing").reduce((n,x)=>n+Number(x.roomCount||0),0);
   status.textContent=(roomStatsAvailable?("待機 "+totalWaiting.toLocaleString("ja-JP")+" · 対戦中 "+totalPlaying.toLocaleString("ja-JP")):"ルーム統計: この環境では集計不可")+" · 試合結果保存: "+(data.results?.persisted===true?"有効":"未実装");
@@ -3666,7 +3708,11 @@ $("#opsAiMatchesClearCompleted").addEventListener("click",()=>clearOpsAiComplete
 $("#opsAiReleaseStart").addEventListener("click",()=>createOpsAiRelease().catch(error=>alert("AI放出に失敗しました："+error.message)));
 $("#opsAiReleaseRefresh").addEventListener("click",()=>loadOpsAiReleaseJobs().catch(()=>{}));
 $("#opsAiMatchesRefresh").addEventListener("click",()=>loadOpsAiReleaseMatches().catch(()=>{}));
-setInterval(()=>{if(document.visibilityState==="visible"&&$("#opsAiView")&&!$("#opsAiView").hidden&&$("#opsAiMatches"))loadOpsAiReleaseMatches().catch(()=>{});},15000);
+setInterval(()=>{
+ if(document.visibilityState!=="visible"||!$("#opsAiView")||$("#opsAiView").hidden)return;
+ loadOpsAi().catch(()=>{});
+ loadOpsAiReleaseMatches().catch(()=>{});
+},30000);
 $("#opsAiReleaseJobs").addEventListener("click",e=>{const b=e.target.closest("[data-ai-release-action]");if(!b)return;opsAiReleaseAction(b.dataset.aiReleaseAction,b.dataset.aiReleaseJob,b).catch(error=>alert("AI放出ジョブを更新できません："+error.message));});
 $("#opsAnalyticsRefresh").addEventListener("click",loadOpsAnalytics);
 $("#opsOverviewRefresh").addEventListener("click",loadOpsOverview);
