@@ -344,6 +344,39 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
  .chatbody{padding:14px 12px}.bubble{max-width:75%}
  .pmain{padding:0 16px}.pactions{position:static;margin-top:10px;flex-wrap:wrap}.pav{margin-top:-48px;width:96px;height:96px}
 }
+.kuro-gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px;margin-top:10px;max-width:100%}
+.kuro-gallery img{display:block;width:100%;height:220px;object-fit:cover;border-radius:12px;border:1px solid var(--line);cursor:zoom-in}
+.kuro-quote{margin-top:10px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--bg);font-size:13px;line-height:1.6}
+.kuro-quote strong{display:block;font-size:12px;margin-bottom:4px}
+.kuro-poll{margin-top:12px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.kuro-poll-option{display:block;width:100%;text-align:left;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px;background:var(--card);position:relative;overflow:hidden}
+.kuro-poll-option:hover{border-color:var(--accent)}
+.kuro-poll-option .kuro-meter{position:absolute;inset:0 auto 0 0;background:var(--accent-soft);z-index:0}
+.kuro-poll-option span{position:relative;z-index:1}
+.kuro-poll-option b{float:right}
+.kuro-poll-meta{font-size:12px;color:var(--muted);margin-top:8px}
+.kuro-action{font-size:12px!important;padding:0 8px!important;min-width:0!important}
+.kuro-more-wrap{position:relative;display:inline-flex}
+.kuro-menu{position:absolute;right:0;top:40px;z-index:30;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px;min-width:180px;box-shadow:0 12px 32px rgba(20,20,43,.16)}
+.kuro-menu button{display:block;width:100%;padding:10px 12px;border-radius:8px;font-size:13px}
+.kuro-menu button:hover{background:var(--bg)}
+.kuro-compose-extra{margin:10px 0;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.kuro-compose-extra input{width:100%;height:38px;border:1px solid var(--line);border-radius:8px;padding:0 10px;margin-top:7px;background:var(--card);color:var(--ink)}
+.kuro-compose-extra button{font-size:12px;color:var(--accent);font-weight:700;margin-top:8px}
+.kuro-compose-preview{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.kuro-compose-preview img{width:72px;height:72px;object-fit:cover;border-radius:9px}
+.kuro-compose-preview button{font-size:12px;color:var(--danger)}
+.kuro-modal{position:fixed;inset:0;background:rgba(20,20,43,.58);z-index:100;display:flex;align-items:center;justify-content:center;padding:16px}
+.kuro-modal[hidden]{display:none}
+.kuro-modal-card{width:min(560px,96vw);max-height:88vh;overflow:auto;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:0 18px 60px rgba(0,0,0,.22)}
+.kuro-modal-card h2{margin:0 0 14px;font-size:18px}
+.kuro-modal-card textarea{width:100%;min-height:150px;resize:vertical;border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--bg);color:var(--ink);font:inherit}
+.kuro-modal-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:14px}
+.kuro-safety-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.kuro-safety-row span{flex:1;min-width:0}
+.kuro-safety-row small{display:block;color:var(--muted)}
+.kuro-prototype-note{padding:10px 12px;border-radius:10px;background:var(--accent-soft);font-size:12px;line-height:1.6;color:var(--muted);margin:8px 0 14px}
+@media(max-width:680px){.kuro-gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.kuro-gallery img{height:150px}.kuro-action{padding:0 5px!important}}
 </style>
 </head>
 <body>
@@ -430,7 +463,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 <main class="main">
 <section class="view active" id="view-home">
   <div class="feedcol">
-    <div class="feedhead"><h1>ホーム</h1><div class="tabs" id="feedtabs"><button class="on">すべて</button><button>フォロー中</button><button>保存</button></div></div>
+    <div class="feedhead"><h1>ホーム</h1><div class="tabs" id="feedtabs"><button class="on">おすすめ</button><button>フォロー中</button><button>最新</button><button>人気</button><button>保存</button></div></div>
     <div class="feedscroll" id="feed">
       <div class="composer"><span id="myav"></span><div class="box">
         <label class="sr" for="composer">投稿内容</label>
@@ -669,7 +702,7 @@ function refreshAll(){
   if(!ME)return;const v=$('.view.active').id.slice(5);
   ({home:()=>{$('#feed').scrollTop>80?toast('新しい投稿があります'):loadFeed();loadStories()},community:loadComms,chat:()=>{loadConvs();conv&&loadMsgs()},notif:loadNotifs,profile:loadProfile,thread:loadThread})[v]();badges();
 }
-window.Kuro={refresh:refreshAll};
+window.Kuro={refresh:refreshAll,get api(){return API},get me(){return ME},get remote(){return REMOTE}};
 addEventListener('storage',e=>{if(e.key===KEY)refreshAll()});
 
 /* ---------- ホーム ---------- */
@@ -765,7 +798,7 @@ $('#storydelete').onclick=async()=>{
 
 let tid=null,lastView='home',viewHandle=null;
 function postEl(p,full){
-  const a=h('article','post text'),b=h('div');b.style.cssText='flex:1;min-width:0';
+  const a=h('article','post text'),b=h('div');a.dataset.postId=p.id||'';a.dataset.postUid=p.uid||'';b.style.cssText='flex:1;min-width:0';
   const top=h('div'),nm=h('span','name',p.name);nm.onclick=()=>openUser(p.handle);
   top.append(nm,h('span','meta','@'+p.handle+' · '+ago(p.ts)));
   if(p.mine){const d=h('button','del','削除');d.onclick=async e=>{e.stopPropagation();if(!await ask('この投稿を削除しますか?',false))return;await API.deletePost(p.id);toast('削除しました');if(full)go(lastView);else{a.remove();loadFeed()}};top.appendChild(d)}
@@ -795,7 +828,7 @@ async function loadThread(){
 $('#tback').onclick=()=>go(lastView);
 $('#rtext').addEventListener('input',e=>{$('#rbtn').disabled=!e.target.value.trim()});
 $('#rbtn').onclick=async()=>{const t=$('#rtext'),text=t.value.trim();if(!text)return;t.value='';$('#rbtn').disabled=true;await API.createPost({text,parent:tid});loadThread()};
-$$('#feedtabs button').forEach((b,i)=>b.addEventListener('click',()=>{$$('#feedtabs button').forEach(x=>x.classList.toggle('on',x===b));feed.tab=['','following','saved'][i];loadFeed()}));
+$$('#feedtabs button').forEach((b,i)=>b.addEventListener('click',()=>{$$('#feedtabs button').forEach(x=>x.classList.toggle('on',x===b));feed.tab=['','following','latest','popular','saved'][i];loadFeed()}));
 async function loadTrends(){
   const l=await API.trends(),box=$('#trends');box.innerHTML='';
   l.forEach(t=>{const b=h('button','trend',t.tag);b.append(h('span',null,t.count+'件の投稿'));b.onclick=()=>{$('#q').value=t.tag;feed.q=t.tag;loadFeed();loadUsers()};box.appendChild(b)});
@@ -990,7 +1023,7 @@ function openSettings(){
       b.append(sec('パスワードを変更'),fld('いまのパスワード',o),fld('新しいパスワード(6文字以上)',n),row(bx('変更する','',async()=>{
         await API.changePassword(o.value,n.value);close();toast('パスワードを変更しました')})));
     }
-    b.append(sec('アカウント'),row(bx('ログアウト','ghost',()=>{close();$('#logoutbtn').click()}),bx('アカウントを削除','danger',()=>{
+    if(window.KuroFeatures)window.KuroFeatures.renderSafetySettings(b);\n    b.append(sec('アカウント'),row(bx('ログアウト','ghost',()=>{close();$('#logoutbtn').click()}),bx('アカウントを削除','danger',()=>{
       dlg('アカウントを削除',(b2,close2)=>{
         b2.appendChild(h('div','dtext','投稿・メッセージ・フォロー情報がすべて消え、元に戻せません。'+(REMOTE?'確認のため、パスワードを入力してください。':'')));
         const pw=inp('',128);pw.type='password';pw.autocomplete='current-password';if(REMOTE)b2.appendChild(fld('パスワード',pw));
@@ -1082,7 +1115,7 @@ sub('#lform',async()=>{
 });
 let es=null,evt;
 function startEvents(){if(!REMOTE||es||!token)return;es=new EventSource(API_BASE+'/events?token='+encodeURIComponent(token));es.onmessage=()=>{clearTimeout(evt);evt=setTimeout(refreshAll,300)}}
-function enter(){$('#login').hidden=true;paintMe();upd();startEvents();go('home')}
+function enter(){$('#login').hidden=true;paintMe();upd();startEvents();window.dispatchEvent(new Event('kuro-sns-ready'));go('home')}
 const setDark=d=>{document.documentElement.classList.toggle('dark',d);try{localStorage.setItem('kuro-theme',d?'d':'l')}catch(e){}};
 let sv=null;try{sv=localStorage.getItem('kuro-theme')}catch(e){}
 setDark(sv?sv==='d':matchMedia('(prefers-color-scheme:dark)').matches);
@@ -1097,11 +1130,11 @@ document.addEventListener('keydown',e=>{
 });
 (async()=>{
   try{const r=await fetch(API_BASE+'/health',{cache:'no-store'});REMOTE=r.ok&&(await r.json()).app==='kuro-sns'}catch(e){}
-  if(REMOTE)API=RemoteAPI;
+  if(REMOTE)API=RemoteAPI;window.dispatchEvent(new Event('kuro-sns-api-ready'));
   $('#lmode').textContent=REMOTE?'サーバーに接続中。初めてのIDは新規登録されます。':ls?'ローカルモード:データはこのブラウザ内にのみ保存されます。':'この環境ではブラウザ保存が使えないため、ページを閉じるとデータは消えます。';
   $('#lpl').hidden=!REMOTE;
   ME=await API.me();if(ME)enter();else{$('#login').hidden=false;$('#lname').focus()}
 })();
 </script>
-</body>
+<script src="/test/kuro-sns-enhancements.js?v=20261201-ui1"></script>\n</body>
 </html>
