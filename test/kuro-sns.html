@@ -1201,7 +1201,7 @@ async function loadComms(){
 }
 function renderRail(){
   const r=$('#rail');r.innerHTML='';
-  C.list.forEach((c,i)=>{const b=h('button','srv c'+(i%5+1)+(c.id===C.cid?' on':''),[...c.name][0]);b.title=c.name;
+  C.list.forEach((c,i)=>{const b=h('button','srv c'+(i%5+1)+(c.id===C.cid?' on':''),[...c.name][0]);b.dataset.communityId=String(c.id);b.title=c.name;
     if(c.unread&&c.id!==C.cid)b.appendChild(h('span','badge',c.unread>99?'99+':c.unread));
     b.onclick=()=>{C.cid=c.id;C.chid=null;$('#cq').value='';renderRail();loadChs()};r.appendChild(b)});
   r.appendChild(h('hr'));
@@ -1214,7 +1214,7 @@ async function loadChs(){
   if(!c){l.appendChild(h('div','hint','左の＋から、コミュニティを作るか\n招待コードで参加しましょう'));$('#mlist').innerHTML='';loadChMsgs();return}
   l.appendChild(h('div','sect','チャンネル'));
   C.chs.forEach(x=>{
-    const un=x.unread&&x.id!==C.chid,w=h('div','chrow'),b=h('button','ch'+(x.id===C.chid?' sel':'')+(un?' unread':''));
+    const un=x.unread&&x.id!==C.chid,w=h('div','chrow'),b=h('button','ch'+(x.id===C.chid?' sel':'')+(un?' unread':''));b.dataset.channelId=String(x.id);
     b.append(h('span','h','#'),h('span','n',x.name));if(un)b.appendChild(h('span','badge',x.unread>99?'99+':x.unread));
     b.onclick=()=>{C.chid=x.id;$('#cq').value='';loadChs()};w.appendChild(b);
     if(isAdmin(c)){const g=h('button','gear iconbtn');g.type='button';g.setAttribute('aria-label',x.name+'の設定');g.appendChild(ic('settings'));g.onclick=e=>{e.stopPropagation();openChSettings(x)};w.appendChild(g)}
@@ -1239,7 +1239,7 @@ $('#mq').addEventListener('input',e=>{C.mq=e.target.value.trim();renderMembers()
 $('#mtoggle').onclick=()=>$('#members').classList.toggle('show');
 
 function msgEl(m,ch){
-  const d=h('div','cm'),w=h('div');w.style.cssText='flex:1;min-width:0';
+  const d=h('div','cm'),w=h('div');d.dataset.communityMessageId=String(m.id||'');d.dataset.channelId=String(ch.id||'');w.style.cssText='flex:1;min-width:0';
   const nm=h('div','nm'),n=h('b',null,m.name);n.style.cursor='pointer';n.onclick=()=>{if(m.handle)openUser(m.handle)};
   nm.append(n,h('span',null,tm(m.ts)+(m.edited?'(編集済み)':'')));
   const acts=h('span','macts'),ib=(icon,label,fn)=>{const b=h('button','iconbtn');b.type='button';b.title=label;b.setAttribute('aria-label',label);b.appendChild(ic(icon));b.onclick=fn;return b};
@@ -1622,6 +1622,7 @@ document.addEventListener('keydown',e=>{
 })();
 </script>
 <script src="/test/kuro-sns-enhancements.js?v=20261202-follow-core"></script>
+<script src="/test/kuro-sns-community-enhancements.js?v=20261202-community1"></script>
 <script src="/test/kuro-sns-chat-enhancements.js?v=20261202-chat-system1"></script>
 </body>
 </html>
