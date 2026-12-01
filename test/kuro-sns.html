@@ -410,6 +410,38 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .kuro-relationship-details strong{font-size:14px}
 .kuro-relationship-details small{font-size:12px;color:var(--muted)}
 .kuro-relationship-row .btn{height:34px;padding:0 12px;font-size:12px}
+.discover-feed .feedhead{padding:18px 20px 14px}
+.discover-intro{margin:7px 20px 14px;color:var(--muted);font-size:13px;line-height:1.6}
+.discover-interest-panel{padding:16px 20px;background:#fff;border-bottom:1px solid var(--line)}
+.discover-section-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.discover-section-heading b{display:block;font-size:14px}
+.discover-section-heading small{display:block;color:var(--muted);font-size:11px;margin-top:3px}
+.discover-section-heading button{font-size:12px;color:var(--accent);font-weight:700}
+.discover-interest-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+.discover-interest-chip{border:1px solid var(--line);border-radius:18px;padding:7px 12px;font-size:12px;background:#fff;color:var(--ink)}
+.discover-interest-chip.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:700}
+.discover-tabs{background:#fff}
+.discover-summary{padding:12px 18px 4px;color:var(--muted);font-size:12px;line-height:1.6}
+.discover-card{display:flex;gap:12px;padding:16px 18px;background:#fff;border-bottom:1px solid var(--line)}
+.discover-card .avatar{width:48px;height:48px;font-size:17px}
+.discover-card-main{flex:1;min-width:0}
+.discover-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.discover-card-name{font-size:14px;font-weight:800;cursor:pointer}
+.discover-card-handle{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.discover-card-badges{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px}
+.discover-badge{display:inline-flex;align-items:center;border-radius:12px;background:var(--accent-soft);color:var(--accent);padding:3px 8px;font-size:10px;font-weight:700}
+.discover-badge.mutual{background:#E9F7EE;color:#247443}
+.discover-card-reason{font-size:12px;color:var(--muted);line-height:1.6;margin-top:7px;overflow-wrap:anywhere}
+.discover-card-bio{font-size:12px;color:var(--ink);opacity:.8;margin-top:6px;line-height:1.55;white-space:normal;overflow-wrap:anywhere}
+.discover-card-actions{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
+.discover-card-actions .btn{height:34px;padding:0 14px;font-size:12px}
+.discover-card-actions .btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
+.discover-no-results{padding:32px 18px;text-align:center;color:var(--muted);font-size:13px;line-height:1.7}
+.profile-relation-info{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0 4px;font-size:12px;color:var(--muted)}
+.profile-relation-info:empty{display:none}
+.profile-relation-info .discover-badge{font-size:11px}
+.profile-common-link{border:0;background:transparent;color:var(--accent);font:inherit;font-size:12px;cursor:pointer;padding:0}
+@media(max-width:680px){.discover-card{padding:14px 12px}.discover-card>.avatar{width:42px;height:42px}.discover-card-head{flex-wrap:wrap}}
 </style>
 </head>
 <body>
@@ -485,6 +517,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
   <div class="logo"><b>K</b><span>Kuro</span></div>
   <button class="navitem active" data-go="home"><svg class="i"><use href="#home"/></svg><span class="l">ホーム</span></button>
   <button class="navitem" data-go="community"><svg class="i"><use href="#hash"/></svg><span class="l">コミュニティ</span></button>
+  <button class="navitem" data-go="discover"><svg class="i"><use href="#users"/></svg><span class="l">つながり</span></button>
   <button class="navitem" data-go="chat"><svg class="i"><use href="#reply"/></svg><span class="l">トーク</span><span class="badge" id="navchat" style="display:none"></span></button>
   <button class="navitem" data-go="notif"><svg class="i"><use href="#bell"/></svg><span class="l">通知</span><span class="badge" id="navnotif" style="display:none"></span></button>
   <button class="navitem" data-go="profile"><svg class="i"><use href="#user"/></svg><span class="l">プロフィール</span></button>
@@ -516,6 +549,25 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
   <div class="panel"><h2>トレンド</h2><div id="trends"></div><div style="height:6px"></div></div>
   <div class="panel"><h2>ユーザー</h2><div id="sugg"></div><div style="height:6px"></div></div>
   <div style="font-size:12px;color:var(--muted);line-height:1.9;padding:0 6px">ショートカット<br>/ 検索 ・ N 投稿 ・ 1〜5 画面移動 ・ Esc 閉じる</div></aside>
+</section>
+<section class="view" id="view-discover">
+  <div class="feedcol discover-feed">
+    <div class="feedhead"><h1>つながりを見つける</h1><p class="discover-intro">興味・投稿内容・共通のつながりから、相性のよいユーザーを探せます。</p></div>
+    <div class="feedscroll">
+      <section class="discover-interest-panel">
+        <div class="discover-section-heading"><div><b>興味のあるテーマ</b><small>選んだテーマはおすすめの順位に反映されます</small></div><button type="button" id="discover-interest-reset">リセット</button></div>
+        <div class="discover-interest-chips" id="discover-interests"></div>
+      </section>
+      <div class="tabs discover-tabs" id="discover-tabs">
+        <button type="button" class="on" data-discover-mode="recommended">おすすめ</button>
+        <button type="button" data-discover-mode="active">最近活動</button>
+        <button type="button" data-discover-mode="common">共通フォロー</button>
+      </div>
+      <div class="discover-summary" id="discover-summary"></div>
+      <div id="discover-users"></div>
+      <div style="height:24px"></div>
+    </div>
+  </div>
 </section>
 <section class="view" id="view-community">
   <aside class="rail" id="rail" aria-label="コミュニティ一覧"></aside>
@@ -567,7 +619,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
       <div class="pactions"><button class="btn" id="editbtn">プロフィールを編集</button><button class="btn ghost" id="settingsbtn">設定</button><button class="btn ghost" id="logoutbtn">ログアウト</button><button class="btn" id="followbtn" style="display:none"></button><button class="btn ghost" id="dmbtn" style="display:none">メッセージ</button></div>
       <div class="pname" id="pname"></div><div class="pid" id="pid"></div>
       <p id="pbio" style="white-space:pre-wrap"></p><div id="plink" style="margin-top:10px;font-size:13px;color:#44445C"></div>
-      <div class="pstats" id="pstats"></div>
+      <div class="pstats" id="pstats"></div><div id="prelation" class="profile-relation-info"></div>
     </div>
     <div class="ptabs" id="ptabs" style="margin-top:16px"><button class="on"><svg class="i"><use href="#list"/></svg>投稿</button><button><svg class="i"><use href="#grid"/></svg>写真</button></div>
     <div id="pbody"></div><div class="grid" id="grid" style="display:none"></div>
