@@ -10,6 +10,7 @@ on:
       - "test/kuro-sns-chat-enhancements.js"
       - "test/kuro-sns-community-enhancements.js"
       - "test/kuro-sns-profile-enhancements.js"
+      - "test/kuro-sns-discovery-enhancements.js"
       - ".github/workflows/kuro-sns-prototype-check.yml"
   workflow_dispatch:
 
@@ -34,6 +35,8 @@ jobs:
         run: node --check test/kuro-sns-community-enhancements.js
       - name: Check profile enhancement syntax
         run: node --check test/kuro-sns-profile-enhancements.js
+      - name: Check discovery enhancement syntax
+        run: node --check test/kuro-sns-discovery-enhancements.js
       - name: Check existing inline application script syntax
         run: |
           node <<'NODE'
@@ -91,6 +94,11 @@ jobs:
           new Function(community);
           for (const marker of ["openCreate()", "openHub()", "recruiting", "recruitmentText", "pinnedMessageId", "モデレーター", "joinCommunity", "leaveCommunity", "createChannel"]) {
             if (!community.includes(marker)) throw new Error("Missing community prototype marker: " + marker);
+          }
+          const discovery = fs.readFileSync("test/kuro-sns-discovery-enhancements.js", "utf8");
+          new Function(discovery);
+          for (const marker of ["renderNotifications", "openNotificationSettings", "runSearch", "openTrends", "kuro-sns-search-overlay", "kuro-sns-notification-read-v1"]) {
+            if (!discovery.includes(marker)) throw new Error("Missing SNS discovery marker: " + marker);
           }
           const profile = fs.readFileSync("test/kuro-sns-profile-enhancements.js", "utf8");
           new Function(profile);
