@@ -335,7 +335,7 @@ window.addEventListener("message", async event => {
   };
   const gameId=String(msg.gameId||"");
   if(!/^[A-Za-z0-9_-]{1,120}$/.test(requestId)||gameId!=="4ccccb72-d5db-4098-a7d4-1c28a0755e7b"||
-     gameId!==kuroGameFrameGameId||msg.preserveMatched!==true){
+     gameId!==kuroGameFrameGameId||typeof msg.preserveMatched!=="boolean"){
    reply({ok:false,error:"matchmaking_request_invalid"});
    return;
   }
@@ -345,7 +345,7 @@ window.addEventListener("message", async event => {
    const response=await fetch(new URL("/api/kuro-d1/online-room",window.location.origin).href,{
     method:"POST",credentials:"same-origin",cache:"no-store",
     headers:{"Content-Type":"application/json","Authorization":"Bearer "+activeSession.access_token},
-    body:JSON.stringify({gameId:gameId,action:"sevens_matchmaking_cancel",preserveMatched:true})
+    body:JSON.stringify({gameId:gameId,action:"sevens_matchmaking_cancel",preserveMatched:msg.preserveMatched===true})
    });
    const result=await response.json().catch(()=>({}));
    reply({ok:response.ok,result:result,error:result?.error||null,status:response.status});
