@@ -29,7 +29,7 @@
       const old=wrap.querySelector('.kuro-chat-settings-menu');if(old){old.remove();return;}
       const menu=document.createElement('div');menu.className='kuro-chat-settings-menu';
       const item=(label,action,danger=false)=>{const b=document.createElement('button');b.type='button';b.textContent=label;if(danger)b.className='danger';b.onclick=()=>{menu.remove();action();};menu.appendChild(b);};
-      const id=window.Kuro&&window.Kuro.activeConversationId;
+      const id=$('.conv.sel')?.dataset.conversationId;
       item(session.pinned.has(key(id))?'ピン留めを解除':'トークをピン留め',()=>{if(!id)return;session.pinned.has(key(id))?session.pinned.delete(key(id)):session.pinned.add(key(id));sortConversations();toast(session.pinned.has(key(id))?'ピン留めしました':'ピン留めを解除しました');});
       item('通知をミュート / 解除',()=>$('#chatmutebtn')?.click());
       item('メッセージ検索',()=>$('#chatsearchtoggle')?.click());
@@ -61,8 +61,9 @@
     if(send)send.disabled=blocked;
     if(blocked){const body=$('#chatbody');if(body)body.replaceChildren();}
   }
+  let sorting=false;
   function sortConversations(){
-    const list=$('#convs');if(!list)return;
+    const list=$('#convs');if(!list||sorting)return;sorting=true;
     [...list.querySelectorAll('.conv')].sort((a,b)=>{
       const ap=session.pinned.has(a.dataset.conversationId),bp=session.pinned.has(b.dataset.conversationId);
       return Number(bp)-Number(ap);
@@ -71,6 +72,7 @@
       const id=row.dataset.conversationId;if(!id)return;
       let pin=row.querySelector('.kuro-chat-pin');if(session.pinned.has(id)){if(!pin){pin=document.createElement('small');pin.className='kuro-chat-pin';pin.textContent='📌';row.querySelector('.t b')?.appendChild(pin);}}else if(pin)pin.remove();
     });
+    sorting=false;
   }
   function enhanceRows(){
     const body=$('#chatbody');if(!body)return;
@@ -96,7 +98,7 @@
     style();settingsMenu();addTyping();enhanceRows();sortConversations();refreshBlockedUI();
     const body=$('#chatbody'),list=$('#convs');
     if(body)new MutationObserver(enhanceRows).observe(body,{childList:true,subtree:true});
-    if(list)new MutationObserver(sortConversations).observe(list,{childList:true,subtree:true});
+    if(list)new MutationObserver(()=>{if(!sorting)sortConversations();}).observe(list,{childList:true});
   }
   document.addEventListener('kuro-sns-ready',boot);document.addEventListener('kuro-sns-api-ready',boot);boot();
 })();
