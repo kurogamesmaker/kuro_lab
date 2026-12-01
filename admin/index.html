@@ -1093,12 +1093,19 @@
    </div>
    <div class="ops-form-grid">
     <label class="ops-check"><input id="opsAiGlobalEnabled" type="checkbox"> KURO AIを全体で稼働</label>
+    <label class="ops-check"><input id="opsAiEmergencyStop" type="checkbox"> 緊急停止（新規AI参加・AI自動進行を停止）</label>
     <label>全ゲーム合計・同時AI参加試合数<input id="opsAiMaxRooms" type="number" min="1" max="500" step="1" value="30"></label>
+    <label>人間プレイヤーの基本待機時間（秒）<input id="opsAiHumanWaitSeconds" type="number" min="0" max="180" step="1" value="30"></label>
+    <label class="ops-check"><input id="opsAiAdaptiveMatchmaking" type="checkbox"> 混雑状況に応じて待機時間を自動調整</label>
+    <label>自動調整・最短（秒）<input id="opsAiAdaptiveMinWait" type="number" min="0" max="180" step="1" value="5"></label>
+    <label>自動調整・最長（秒）<input id="opsAiAdaptiveMaxWait" type="number" min="0" max="180" step="1" value="90"></label>
+    <label class="ops-check"><input id="opsAiAutoThrottle" type="checkbox" checked> 高負荷時にAI処理を自動抑制</label>
+    <label>1回のスケジュールで進めるAI試合数<input id="opsAiMaxAdvances" type="number" min="1" max="12" step="1" value="12"></label>
    </div>
-   <div class="sns-muted" style="margin:8px 0 12px">ゲームごとに稼働ON/OFF・AIの強さ・同時参加試合数・1試合のAI上限を選択できます。七ならべ・大富豪は0〜4体から選択（4席まで）。UNONは現在のロビー仕様上1体固定です。</div>
+   <div class="sns-muted" style="margin:8px 0 12px">ゲーム別の待機時間を指定できます。空欄なら全体設定を使用します。0秒なら即時AIへ切り替えます。自動調整では待機キューの人数に応じて最短〜最長の間で切り替えます。</div>
    <div class="ops-tablewrap">
-    <table class="ops-table" style="min-width:720px">
-     <thead><tr><th>ゲーム</th><th>稼働</th><th>AIの強さ</th><th>同時AI試合数</th><th>1試合のAI上限</th></tr></thead>
+    <table class="ops-table" style="min-width:900px">
+     <thead><tr><th>ゲーム</th><th>稼働</th><th>AIの強さ</th><th>人間待ち（秒・空欄=全体）</th><th>同時AI試合数</th><th>1試合のAI上限</th></tr></thead>
      <tbody id="opsAiSettingsGames"><tr><td colspan="5">設定を取得しています…</td></tr></tbody>
     </table>
    </div>
@@ -1106,6 +1113,11 @@
     <button class="btn primary" id="opsAiSettingsSave" type="button">AI設定を保存</button>
     <span class="sns-muted" id="opsAiSettingsStatus">サーバー設定を取得してください。</span>
    </div>
+  </section>
+  <section class="panel ops-analytics-panel" id="opsAiAuditPanel">
+   <div class="toolbar"><div><strong>AI設定の変更履歴</strong><div class="sns-muted">緊急停止・待機秒数・稼働設定の変更を記録します。</div></div><button class="btn" id="opsAiAuditRefresh" type="button">履歴を更新</button></div>
+   <div class="ops-tablewrap"><table class="ops-table" style="min-width:620px"><thead><tr><th>日時</th><th>変更者</th><th>全体AI</th><th>緊急停止</th><th>待機時間</th><th>自動調整</th></tr></thead><tbody id="opsAiAuditRows"><tr><td colspan="6">履歴を取得しています…</td></tr></tbody></table></div>
+   <div class="sns-muted" id="opsAiAuditStatus">変更履歴を読み込みます。</div>
   </section>
   <section class="panel ops-analytics-panel" id="opsAiReleasePanel">
    <div class="toolbar"><div><strong>AIマッチング放出</strong><div class="sns-muted">指定数のAIを待機キューへ投入します。人間プレイヤーとマッチすると、通常のゲーム処理で対戦します。</div></div><button class="btn" id="opsAiReleaseRefresh" type="button">一覧更新</button></div>
@@ -1125,7 +1137,7 @@
     <tbody id="opsAiReleaseJobs"><tr><td colspan="8">放出ジョブを取得しています…</td></tr></tbody>
    </table></div>
    <div class="sns-muted" style="margin-top:8px">放出数は投入するAI総数です。同時試合数と1試合のAI上限は別設定です。AI同士を許可すると、空き席数を満たしたAIグループをサーバーが自動で開始・進行します。</div>
-   <div class="toolbar" style="margin-top:22px"><div><strong>AI試合ライブモニター</strong><div class="sns-muted">D1に保存された実際の試合状態を表示します。手札などの非公開情報は表示しません。</div></div><button class="btn" id="opsAiMatchesRefresh" type="button">試合を更新</button></div>
+   <div class="toolbar" style="margin-top:22px"><div><strong>AI試合ライブモニター</strong><div class="sns-muted">D1に保存された実際の試合状態を表示します。手札などの非公開情報は表示しません。終了済みルームだけ削除でき、ランキング・正式な戦績は保持します。</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="opsAiMatchesRefresh" type="button">試合を更新</button><button class="btn" id="opsAiMatchesClearCompleted" type="button">終了済み試合を削除</button></div></div>
    <div class="sns-muted" id="opsAiMatchesStatus">監視対象の試合を読み込んでいます…</div>
    <div class="ops-tablewrap" style="margin-top:10px"><table class="ops-table" style="min-width:900px"><thead><tr><th>ゲーム / ルーム</th><th>状態</th><th>参加者</th><th>手番</th><th>経過</th><th>公開状態</th></tr></thead><tbody id="opsAiMatches"><tr><td colspan="6">試合を取得しています…</td></tr></tbody></table></div>
   </section>
@@ -2941,7 +2953,14 @@ let opsAiSettings = null;
 function renderOpsAiSettings(){
  if(!opsAiSettings)return;
  $("#opsAiGlobalEnabled").checked=opsAiSettings.enabled===true;
+ $("#opsAiEmergencyStop").checked=opsAiSettings.emergencyStop===true;
  $("#opsAiMaxRooms").value=String(opsAiSettings.maxConcurrentRooms||30);
+ $("#opsAiHumanWaitSeconds").value=String(opsAiSettings.humanWaitSeconds??30);
+ $("#opsAiAdaptiveMatchmaking").checked=opsAiSettings.adaptiveMatchmaking===true;
+ $("#opsAiAdaptiveMinWait").value=String(opsAiSettings.adaptiveMinWaitSeconds??5);
+ $("#opsAiAdaptiveMaxWait").value=String(opsAiSettings.adaptiveMaxWaitSeconds??90);
+ $("#opsAiAutoThrottle").checked=opsAiSettings.autoThrottleEnabled!==false;
+ $("#opsAiMaxAdvances").value=String(opsAiSettings.maxAutonomousAdvancesPerTick||12);
  const difficultyLabels={easy:"かんたん",normal:"ふつう",hard:"強い",expert:"最強"};
  const multiAiGames=["4ccccb72-d5db-4098-a7d4-1c28a0755e7b","2eb37847-1b7e-43e4-ad98-901d5b830ac4"];
  $("#opsAiSettingsGames").innerHTML=(opsAiSettings.games||[]).map(game=>{
@@ -2949,6 +2968,7 @@ function renderOpsAiSettings(){
   const minAiPerRoom=multiAiGames.includes(game.gameId)?0:1;
   const currentMax=Math.max(minAiPerRoom,Math.min(maxPerRoom,Number(game.maxAiPerRoom)||0));
   const maxMatches=Math.max(1,Math.min(200,Number(game.maxConcurrentRooms)||15));
+  const waitSeconds=game.humanWaitSeconds==null?"":String(Math.max(0,Math.min(180,Number(game.humanWaitSeconds)||0)));
   const difficultyOptions=Object.entries(difficultyLabels).map(([value,label])=>'<option value="'+value+'" '+ (game.difficulty===value?'selected':'') +'>'+label+'</option>').join("");
   const aiSeatOptions=Array.from({length:maxPerRoom-minAiPerRoom+1},(_,index)=>{
    const value=minAiPerRoom+index;
@@ -2957,6 +2977,7 @@ function renderOpsAiSettings(){
   return '<tr><td><strong>'+esc(game.name||game.gameId)+'</strong></td>'+
    '<td><label class="ops-check"><input type="checkbox" data-ai-game-enabled="'+esc(game.gameId)+'" '+(game.enabled===true?'checked':'')+'> ON</label></td>'+
    '<td><select data-ai-game-difficulty="'+esc(game.gameId)+'">'+difficultyOptions+'</select></td>'+
+   '<td><input type="number" min="0" max="180" step="1" value="'+waitSeconds+'" placeholder="全体設定" data-ai-game-wait="'+esc(game.gameId)+'" style="width:100px"></td>'+
    '<td><input type="number" min="1" max="200" step="1" value="'+maxMatches+'" data-ai-game-limit="'+esc(game.gameId)+'" style="width:100px"></td>'+
    '<td><select data-ai-game-max-per-room="'+esc(game.gameId)+'" style="min-width:76px" '+(game.gameId==="faa155cb-2143-4361-9a96-dc759d334e46"?"disabled":"")+'>'+aiSeatOptions+'</select></td></tr>';
  }).join("");
@@ -2975,6 +2996,21 @@ async function loadOpsAiSettings(accessToken){
   ?"最終保存 "+new Date(data.updatedAt).toLocaleString("ja-JP")
   :"初期設定（未保存）";
  status.textContent="現在のサーバー設定を表示しています。";
+ await loadOpsAiSettingsAudit(accessToken);
+}
+async function loadOpsAiSettingsAudit(accessToken){
+ const body=$("#opsAiAuditRows"),status=$("#opsAiAuditStatus");
+ if(!body||!status)return;
+ try{
+  if(!accessToken){const session=await db.auth.getSession();if(session.error)throw session.error;accessToken=session.data?.session?.access_token;}
+  if(!accessToken)throw new Error("管理者セッションを確認できません。");
+  const response=await fetch("/api/kuro-d1/ai-admin-settings?view=audit",{method:"GET",headers:{Authorization:"Bearer "+accessToken,Accept:"application/json"},cache:"no-store"});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||data?.error)throw new Error(data?.error||"AI設定履歴を取得できません。");
+  const rows=Array.isArray(data.audit)?data.audit:[];
+  body.innerHTML=rows.length?rows.map(row=>'<tr><td>'+esc(row.createdAt?new Date(row.createdAt).toLocaleString("ja-JP"):"—")+'</td><td>'+esc(row.changedBy||"admin")+'</td><td>'+(row.enabled?"ON":"OFF")+'</td><td>'+(row.emergencyStop?"停止":"通常")+'</td><td>'+esc(String(row.humanWaitSeconds??30))+'秒</td><td>'+(row.adaptiveMatchmaking?"ON":"OFF")+'</td></tr>').join(""):'<tr><td colspan="6">変更履歴はありません。</td></tr>';
+  status.textContent=rows.length+"件の変更履歴を取得";
+ }catch(error){body.innerHTML='<tr><td colspan="6" class="error">'+esc(error.message)+'</td></tr>';status.textContent="履歴を取得できませんでした。";}
 }
 async function saveOpsAiSettings(){
  const button=$("#opsAiSettingsSave"),status=$("#opsAiSettingsStatus");
@@ -2988,14 +3024,25 @@ async function saveOpsAiSettings(){
   const difficulty=$('[data-ai-game-difficulty="'+game.gameId+'"]');
   const limit=$('[data-ai-game-limit="'+game.gameId+'"]');
   const aiLimitInput=$('[data-ai-game-max-per-room="'+game.gameId+'"]');
+  const waitInput=$('[data-ai-game-wait="'+game.gameId+'"]');
   const aiSeatCap=["4ccccb72-d5db-4098-a7d4-1c28a0755e7b","2eb37847-1b7e-43e4-ad98-901d5b830ac4"].includes(game.gameId)?4:1;
   const aiSeatLimit=Math.max(aiSeatCap===4?0:1,Math.min(aiSeatCap,Math.floor(Number(aiLimitInput?.value)||0)));
+  const waitValue=String(waitInput?.value??"").trim();
   return {...game,enabled:enabled?.checked===true,difficulty:difficulty?.value||"normal",
+   humanWaitSeconds:waitValue===""?null:Math.max(0,Math.min(180,Math.floor(Number(waitValue)||0))),
    maxConcurrentRooms:Math.max(1,Math.min(200,Math.floor(Number(limit?.value)||1))),
    maxAiPerRoom:aiSeatLimit};
  });
+ const waitNumber=(selector,fallback)=>Math.max(0,Math.min(180,Math.floor(Number($(selector).value??fallback)||0)));
  const settings={
   enabled:$("#opsAiGlobalEnabled").checked===true,
+  emergencyStop:$("#opsAiEmergencyStop").checked===true,
+  humanWaitSeconds:waitNumber("#opsAiHumanWaitSeconds",30),
+  adaptiveMatchmaking:$("#opsAiAdaptiveMatchmaking").checked===true,
+  adaptiveMinWaitSeconds:waitNumber("#opsAiAdaptiveMinWait",5),
+  adaptiveMaxWaitSeconds:waitNumber("#opsAiAdaptiveMaxWait",90),
+  autoThrottleEnabled:$("#opsAiAutoThrottle").checked===true,
+  maxAutonomousAdvancesPerTick:Math.max(1,Math.min(12,Math.floor(Number($("#opsAiMaxAdvances").value)||12))),
   maxConcurrentRooms:Math.max(1,Math.min(500,Math.floor(Number($("#opsAiMaxRooms").value)||1))),
   games
  };
@@ -3012,6 +3059,7 @@ async function saveOpsAiSettings(){
   renderOpsAiSettings();
   $("#opsAiSettingsUpdated").textContent="最終保存 "+new Date(data.updatedAt||Date.now()).toLocaleString("ja-JP");
   status.textContent="保存しました。新しいAI参加に反映されています。";
+  await loadOpsAiSettingsAudit(accessToken);
   await loadOpsAi();
  }catch(error){
   status.textContent="保存に失敗しました。";
@@ -3131,6 +3179,22 @@ async function loadOpsAiReleaseMatches(accessToken){
   body.innerHTML='<tr><td colspan="6" class="error">'+esc(error.message)+'</td></tr>';
   status.textContent="ライブモニターを取得できませんでした。";
  }
+}
+
+async function clearOpsAiCompletedMatches(){
+ const button=$("#opsAiMatchesClearCompleted"),status=$("#opsAiMatchesStatus");
+ if(!confirm("終了済み・期限切れのAI試合ルームを削除しますか？\nランキング・正式な戦績は削除されません。"))return;
+ const session=await db.auth.getSession();if(session.error)throw session.error;
+ const accessToken=session.data?.session?.access_token;if(!accessToken)throw new Error("管理者セッションを確認できません。");
+ button.disabled=true;status.textContent="終了済みの試合を整理しています…";
+ try{
+  const response=await fetch("/api/kuro-d1/ai-admin-release",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{Authorization:"Bearer "+accessToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({action:"clear_completed_matches"})});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||data?.error)throw new Error(data?.error||"終了済み試合を削除できませんでした。");
+  status.textContent=String(data.deleted||0)+"件の終了済み試合を削除しました。ランキング・戦績は保持されています。";
+  await loadOpsAiReleaseMatches(accessToken);
+  await loadOpsAiReleaseJobs(accessToken);
+ }finally{button.disabled=false;}
 }
 async function createOpsAiRelease(){
  const button=$("#opsAiReleaseStart"),status=$("#opsAiReleaseStatus");
@@ -3597,6 +3661,8 @@ $("#snsAnnList").addEventListener("click",e=>{const b=e.target.closest("[data-sn
 $("#opsFlagsRefresh").addEventListener("click",loadOpsFlags);
 $("#opsAiRefresh").addEventListener("click",loadOpsAi);
 $("#opsAiSettingsSave").addEventListener("click",()=>saveOpsAiSettings().catch(error=>alert("AI設定を保存できませんでした："+error.message)));
+$("#opsAiAuditRefresh").addEventListener("click",()=>loadOpsAiSettingsAudit().catch(()=>{}));
+$("#opsAiMatchesClearCompleted").addEventListener("click",()=>clearOpsAiCompletedMatches().catch(error=>alert("終了済み試合を削除できませんでした："+error.message)));
 $("#opsAiReleaseStart").addEventListener("click",()=>createOpsAiRelease().catch(error=>alert("AI放出に失敗しました："+error.message)));
 $("#opsAiReleaseRefresh").addEventListener("click",()=>loadOpsAiReleaseJobs().catch(()=>{}));
 $("#opsAiMatchesRefresh").addEventListener("click",()=>loadOpsAiReleaseMatches().catch(()=>{}));
