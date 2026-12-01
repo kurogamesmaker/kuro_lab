@@ -28,6 +28,9 @@ test("test and permanent AI release profiles are read as independent saved setti
             { profile_type: "test", game_id: TEST_GAME, release_count: 3, difficulty: "easy", allow_ai_only: 0 },
             { profile_type: "permanent", game_id: DAIFUGO, release_count: 24, difficulty: "expert", allow_ai_only: 1 }
           ] };
+          if (String(sql).includes("kuro_ai_permanent_pool_settings")) return { results: [
+            { game_id: DAIFUGO, pool_enabled: 1, target_count: 24, difficulty: "expert", allow_ai_only: 1 }
+          ] };
           if (String(sql).includes("kuro_ai_release_jobs")) return { results: [] };
           throw new Error("Unexpected query: " + sql);
         }
@@ -60,7 +63,8 @@ test("saving one release profile writes only that profile type", async () => {
         bind(...values) { statement.values = values; return this; },
         run: async () => { writes.push({ sql: statement.sql, values: statement.values }); return { meta: { changes: 1 } }; }
       };
-    }
+    },
+    async batch(statements) { for (const statement of statements) await statement.run(); return statements.map(() => ({ meta: { changes: 1 } })); }
   };
   const result = await handleKuroAiAdminRelease(
     adminRequest({
