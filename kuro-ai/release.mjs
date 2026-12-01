@@ -322,7 +322,7 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
     }
     const count = Math.floor(Number(body.count));
     if (!Number.isSafeInteger(count) || count < 1 || count > MAX_RELEASE_COUNT) {
-      return respond({ error: "放出数は1〜1000体で指定してください。" }, 400);
+      return respond({ error: profileType === "permanent" ? "プール目標総数は1〜1000体で指定してください。" : "テストAI投入数は1〜1000体で指定してください。" }, 400);
     }
     const profile = normalizeReleaseProfile(profileType, body);
     try {
