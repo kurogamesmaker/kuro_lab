@@ -249,7 +249,14 @@ test("KURO Admin displays four-player Daifugo AI capacity and AI release control
   assert.ok(html.includes('id="opsAiTestSave"'));
   assert.ok(html.includes('id="opsAiPermanentSave"'));
   assert.ok(html.includes('profileType:"test"') || html.includes('createOpsAiRelease("test")'));
-  assert.ok(html.includes('createOpsAiRelease("permanent")'));
+  assert.equal(html.includes('createOpsAiRelease("permanent")'), false);
+  assert.ok(html.includes('id="opsAiPermanentPoolEnabled"'));
+  assert.ok(html.includes('常備AIプール'));
+  assert.ok(html.includes('自動補充'));
+  const worker = await readFile(new URL("../worker.js", import.meta.url), "utf8");
+  assert.match(worker, /async function maintainKuroAiPermanentPools/);
+  assert.match(worker, /pool_enabled/);
+  assert.match(worker, /常備システムAI/);
   assert.equal(html.includes("opsAiReleaseTestMode"), false);
   assert.ok(html.includes('id="opsAiMatches"'));
   assert.ok(html.includes("loadOpsAiReleaseMatches"));

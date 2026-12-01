@@ -1137,17 +1137,17 @@
      </div>
     </section>
     <section class="panel" id="opsAiPermanentProfile" style="margin:0">
-     <div class="toolbar"><div><strong>常備AI 放出設定</strong><div class="sns-muted">通常運用のAIとして登録され、テスト用フラグは付きません。</div></div><span class="ops-status">PERMANENT</span></div>
+     <div class="toolbar"><div><strong>常備AIプール</strong><div class="sns-muted">放出ボタンはありません。ONにすると待機AI数を自動で維持します。</div></div><span class="ops-status">PERMANENT POOL</span></div>
      <div class="ops-form-grid">
       <label>対象ゲーム<select id="opsAiPermanentGame"><option value="4ccccb72-d5db-4098-a7d4-1c28a0755e7b">七ならべ（最大4体/試合）</option><option value="2eb37847-1b7e-43e4-ad98-901d5b830ac4">大富豪（最大4体/試合）</option></select></label>
-      <label>放出するAI総数<input id="opsAiPermanentCount" type="number" min="1" max="1000" step="1" value="10"></label>
+      <label>常時維持する待機AI数<input id="opsAiPermanentCount" type="number" min="1" max="1000" step="1" value="10"></label>
+      <label class="ops-check"><input id="opsAiPermanentPoolEnabled" type="checkbox"> 常備AIプールを稼働（自動補充）</label>
       <label>AIの強さ<select id="opsAiPermanentDifficulty"><option value="easy">かんたん</option><option value="normal" selected>ふつう</option><option value="hard">強い</option><option value="expert">最強</option></select></label>
       <label class="ops-check"><input id="opsAiPermanentAllowAiOnly" type="checkbox"> AI同士だけの試合も許可</label>
      </div>
      <div class="ops-form-actions" style="margin-top:12px">
-      <button class="btn" id="opsAiPermanentSave" type="button">常備AI設定を保存</button>
-      <button class="btn primary" id="opsAiPermanentStart" type="button">常備AIを放出</button>
-      <span class="sns-muted" id="opsAiPermanentStatus">常備用の設定はテスト用とは独立しています。</span>
+      <button class="btn primary" id="opsAiPermanentSave" type="button">常備AIプール設定を保存</button>
+      <span class="sns-muted" id="opsAiPermanentStatus">ONにすると待機AI数を自動補充します。</span>
      </div>
     </section>
    </div>
@@ -3142,7 +3142,8 @@ function opsAiReleaseProfileElements(profileType) {
   count:$("#opsAi"+prefix+"Count"),
   difficulty:$("#opsAi"+prefix+"Difficulty"),
   allowAiOnly:$("#opsAi"+prefix+"AllowAiOnly"),
-  status:$("#opsAi"+prefix+"Status")
+  status:$("#opsAi"+prefix+"Status"),
+  poolEnabled:profileType==="permanent"?$("#opsAiPermanentPoolEnabled"):null
  };
 }
 function readOpsAiReleaseProfile(profileType) {
@@ -3152,7 +3153,8 @@ function readOpsAiReleaseProfile(profileType) {
   gameId:elements.game.value,
   count:Math.floor(Number(elements.count.value)),
   difficulty:elements.difficulty.value,
-  allowAiOnly:elements.allowAiOnly.checked
+  allowAiOnly:elements.allowAiOnly.checked,
+  poolEnabled:profileType==="permanent"?elements.poolEnabled.checked:false
  };
 }
 function applyOpsAiReleaseProfiles(profiles) {
@@ -3165,6 +3167,7 @@ function applyOpsAiReleaseProfiles(profiles) {
   if(Number.isFinite(Number(profile.count)))elements.count.value=String(profile.count);
   if(profile.difficulty)elements.difficulty.value=profile.difficulty;
   elements.allowAiOnly.checked=profile.allowAiOnly===true;
+  if(type==="permanent"&&elements.poolEnabled)elements.poolEnabled.checked=profile.poolEnabled===true;
  });
 }
 async function saveOpsAiReleaseProfile(profileType, options={}) {
@@ -3918,9 +3921,9 @@ $("#opsAiMatchesClearCompleted").addEventListener("click",()=>clearOpsAiComplete
 $("#opsAiTestSave").addEventListener("click",()=>saveOpsAiReleaseProfile("test").catch(error=>alert("テスト用AI設定を保存できませんでした："+error.message)));
 $("#opsAiPermanentSave").addEventListener("click",()=>saveOpsAiReleaseProfile("permanent").catch(error=>alert("常備AI設定を保存できませんでした："+error.message)));
 $("#opsAiTestStart").addEventListener("click",()=>createOpsAiRelease("test").catch(error=>alert("テストAI放出に失敗しました："+error.message)));
-$("#opsAiPermanentStart").addEventListener("click",()=>createOpsAiRelease("permanent").catch(error=>alert("常備AI放出に失敗しました："+error.message)));
+
 ["opsAiTestGame","opsAiTestCount","opsAiTestDifficulty","opsAiTestAllowAiOnly"].forEach(id=>$("#"+id).addEventListener("change",()=>{opsAiReleaseProfileDirty.test=true;}));
-["opsAiPermanentGame","opsAiPermanentCount","opsAiPermanentDifficulty","opsAiPermanentAllowAiOnly"].forEach(id=>$("#"+id).addEventListener("change",()=>{opsAiReleaseProfileDirty.permanent=true;}));
+["opsAiPermanentGame","opsAiPermanentCount","opsAiPermanentDifficulty","opsAiPermanentAllowAiOnly","opsAiPermanentPoolEnabled"].forEach(id=>$("#"+id).addEventListener("change",()=>{opsAiReleaseProfileDirty.permanent=true;}));
 ["opsAiTestCount","opsAiPermanentCount"].forEach(id=>$("#"+id).addEventListener("input",event=>{opsAiReleaseProfileDirty[id==="opsAiTestCount"?"test":"permanent"]=true;}));
 $("#opsAiReleaseRefresh").addEventListener("click",()=>loadOpsAiReleaseJobs().catch(()=>{}));
 $("#opsAiMatchesRefresh").addEventListener("click",()=>loadOpsAiReleaseMatches().catch(()=>{}));
