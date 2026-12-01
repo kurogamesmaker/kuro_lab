@@ -607,16 +607,56 @@ const db=()=>{if(!ls)return mem;try{return JSON.parse(localStorage.getItem(KEY))
 const put=d=>{if(!ls){mem=JSON.parse(JSON.stringify(d));return}localStorage.setItem(KEY,JSON.stringify(d))};
 const mut=f=>{const d=db();const r=f(d);put(d);return r};
 const friendly=m=>Object.assign(new Error(m),{friendly:true});
+const DEMO_USERS=[
+  {id:'demo-user-game',name:'ゲーム開発ノート',handle:'game_note_demo',bio:'ゲームのアイデアや制作メモを投稿するテストアカウントです。',avatar:'',demo:true,followers:18,following:12},
+  {id:'demo-user-pixel',name:'ピクセル工房',handle:'pixel_room_demo',bio:'ドット絵・UI・デザインのテスト投稿をしています。',avatar:'',demo:true,followers:32,following:21},
+  {id:'demo-user-daily',name:'日々のメモ',handle:'daily_log_demo',bio:'日常の小さな発見を共有するサンプルアカウントです。',avatar:'',demo:true,followers:9,following:35},
+  {id:'demo-user-friend',name:'テストフレンド',handle:'test_friend_demo',bio:'フォローやトーク機能を確認するためのサンプルアカウントです。',avatar:'',demo:true,followers:5,following:8}
+];
+function ensureDemoData(d){
+  d.posts=Array.isArray(d.posts)?d.posts:[];
+  d.stories=Array.isArray(d.stories)?d.stories:[];
+  d.convs=Array.isArray(d.convs)?d.convs:[];
+  d.msgs=d.msgs&&typeof d.msgs==='object'?d.msgs:{};
+  d.notifs=Array.isArray(d.notifs)?d.notifs:[];
+  d.users=Array.isArray(d.users)?d.users:JSON.parse(JSON.stringify(DEMO_USERS));
+  d.following=Array.isArray(d.following)?d.following:[DEMO_USERS[0].id];
+  d.comms=Array.isArray(d.comms)?d.comms:[];
+  d.chm=d.chm&&typeof d.chm==='object'?d.chm:{};
+  if(!d.demoSeeded){
+    const now=Date.now();
+    const samples=[
+      {id:'demo-post-game-1',uid:'demo-user-game',name:'ゲーム開発ノート',handle:'game_note_demo',text:'新しいゲームのUIを調整中。操作したときの反応が気持ちよくなると、完成度がぐっと上がる。 #ゲーム開発 #UI',ts:now-7200000,likes:12,reposts:2,liked:false,reposted:false,parent:null,replies:1,demo:true},
+      {id:'demo-post-pixel-1',uid:'demo-user-pixel',name:'ピクセル工房',handle:'pixel_room_demo',text:'今日のテーマは「小さくても見やすいアイコン」。余白とコントラストを見直しています。 #デザイン',ts:now-3600000,likes:8,reposts:1,liked:false,reposted:false,parent:null,replies:1,demo:true},
+      {id:'demo-post-daily-1',uid:'demo-user-daily',name:'日々のメモ',handle:'daily_log_demo',text:'作業を小さく分けて、一つずつ終わらせる日。進捗が見えると続けやすい。 #日常',ts:now-1500000,likes:5,reposts:0,liked:false,reposted:false,parent:null,replies:0,demo:true},
+      {id:'demo-reply-pixel-1',uid:'demo-user-friend',name:'テストフレンド',handle:'test_friend_demo',text:'色の組み合わせを変えるだけでも印象がかなり変わりますね！',ts:now-3300000,likes:1,reposts:0,liked:false,reposted:false,parent:'demo-post-pixel-1',replies:0,demo:true},
+      {id:'demo-reply-game-1',uid:'demo-user-pixel',name:'ピクセル工房',handle:'pixel_room_demo',text:'操作時のフィードバック、大事ですね。完成が楽しみです！',ts:now-6900000,likes:2,reposts:0,liked:false,reposted:false,parent:'demo-post-game-1',replies:0,demo:true}
+    ];
+    d.posts.push(...samples);
+    d.stories.push(
+      {id:'demo-story-game',uid:'demo-user-game',name:'ゲーム開発ノート',handle:'game_note_demo',avatar:'',text:'テスト用ストーリーです。',img:'',ts:now-1800000,expiresAt:now+82800000},
+      {id:'demo-story-pixel',uid:'demo-user-pixel',name:'ピクセル工房',handle:'pixel_room_demo',avatar:'',text:'新しいデザインを試しています。',img:'',ts:now-900000,expiresAt:now+85500000}
+    );
+    d.notifs.push({id:'demo-notif-1',text:'テストフレンドさんがあなたをフォローしました（サンプル）',ts:now-600000,read:false,handle:'test_friend_demo',demo:true});
+    if(!d.convs.some(c=>c.handle==='pixel_room_demo')){
+      const id='demo-conv-pixel';
+      d.convs.push({id,name:'ピクセル工房',handle:'pixel_room_demo',avatar:''});
+      d.msgs[id]=[{id:'demo-msg-pixel-1',mine:false,name:'ピクセル工房',text:'こんにちは！トーク機能のテスト用メッセージです。',ts:now-300000}];
+    }
+    d.demoSeeded=true;
+  }
+  return d;
+}
 const needServer=async()=>{throw friendly('この機能はサーバーに接続しているときだけ使えます')};
 const LocalAPI={
   me:async()=>{const d=db();return d&&!d.out?{...d.user,posts:d.posts.filter(p=>p.uid===d.user.id).length}:null},
   stories:async()=>{const d=db();if(!Array.isArray(d.stories))d.stories=[];const active=d.stories.filter(s=>s.expiresAt>Date.now());if(active.length!==d.stories.length){d.stories=active;put(d)}return active.map(s=>({...s,mine:s.uid===d.user.id}))},
   createStory:async b=>mut(d=>{d.stories=d.stories||[];const ts=Date.now(),s={id:uid(),uid:d.user.id,name:d.user.name,handle:d.user.handle,avatar:d.user.avatar||'',text:b.text||'',img:b.img||'',ts,expiresAt:ts+86400000,mine:true};d.stories.push(s);return s}),
   deleteStory:async id=>mut(d=>{d.stories=(d.stories||[]).filter(s=>s.id!==id)}),
-  login:async({name,handle})=>{let d=db();if(!d)d={user:{id:uid(),name,handle,bio:'',link:''},posts:[],stories:[],comms:[{id:uid(),name:'はじめてのコミュニティ',channels:[{id:uid(),name:'雑談'}]}],chm:{},convs:[],msgs:{},notifs:[{id:uid(),text:'Kuro SNS へようこそ!',ts:Date.now(),read:false}]};d.user.name=name;d.user.handle=handle;d.out=false;put(d);return d.user},
+  login:async({name,handle})=>{let d=db();if(!d)d={user:{id:uid(),name,handle,bio:'',link:''},posts:[],stories:[],comms:[{id:uid(),name:'はじめてのコミュニティ',channels:[{id:uid(),name:'雑談'}]}],chm:{},convs:[],msgs:{},notifs:[{id:uid(),text:'Kuro SNS へようこそ!',ts:Date.now(),read:false}]};d.user.name=name;d.user.handle=handle;d.out=false;ensureDemoData(d);put(d);return d.user},
   logout:async()=>{const d=db();if(d){d.out=true;put(d)}},
   updateMe:async b=>mut(d=>{Object.assign(d.user,b);d.posts.forEach(p=>{if(p.uid===d.user.id)p.name=d.user.name});return d.user}),
-  feed:async({q,cursor,author,tab})=>{const d=db(),i=+cursor||0,a=d.posts.slice().reverse().filter(p=>!p.parent&&(!author||p.uid===author)&&(tab!=='saved'||p.saved)&&(!q||(p.text||'').toLowerCase().includes(q.toLowerCase())));return{items:a.slice(i,i+20).map(p=>({...p,avatar:p.uid===d.user.id?d.user.avatar:'',mine:p.uid===d.user.id})),next:a.length>i+20?String(i+20):null}},
+  feed:async({q,cursor,author,tab})=>{const d=db(),i=+cursor||0,a=d.posts.slice().reverse().filter(p=>!p.parent&&(!author||p.uid===author)&&(tab!=='saved'||p.saved)&&(tab!=='following'||p.uid===d.user.id||(d.following||[]).includes(p.uid))&&(!q||(p.text||'').toLowerCase().includes(q.toLowerCase())));return{items:a.slice(i,i+20).map(p=>({...p,avatar:p.uid===d.user.id?d.user.avatar:(d.users||[]).find(u=>u.id===p.uid)?.avatar||'',mine:p.uid===d.user.id})),next:a.length>i+20?String(i+20):null}},
   createPost:async b=>mut(d=>{d.posts.push({id:uid(),uid:d.user.id,name:d.user.name,handle:d.user.handle,text:b.text,img:b.img,ts:Date.now(),likes:0,reposts:0,liked:false,reposted:false,parent:b.parent||null,replies:0});if(b.parent){const q=d.posts.find(x=>x.id===b.parent);if(q)q.replies++}}),
   deletePost:async id=>mut(d=>{d.posts=d.posts.filter(p=>p.id!==id&&p.parent!==id)}),
   react:async(id,k,on)=>mut(d=>{const p=d.posts.find(x=>x.id===id);if(k==='save'){p.saved=on;return}const f=k==='like'?['likes','liked']:['reposts','reposted'];p[f[1]]=on;p[f[0]]=Math.max(0,p[f[0]]+(on?1:-1))}),
@@ -643,8 +683,9 @@ const LocalAPI={
   sendMessage:async(i,b)=>mut(d=>{(d.msgs[i]=d.msgs[i]||[]).push({id:uid(),mine:true,text:b.text,img:b.img,ts:Date.now()})}),
   markRead:async()=>{},
   post:async id=>{const d=db(),f=p=>({...p,avatar:d.user.avatar,mine:true});return{post:f(d.posts.find(x=>x.id===id)),replies:d.posts.filter(x=>x.parent===id).map(f)}},
-  user:async hd=>{const d=db();if(hd!==d.user.handle)throw new Error('ユーザーが見つかりません');return{...d.user,posts:d.posts.filter(p=>p.uid===d.user.id&&!p.parent).length,followers:0,following:0,isMe:true}},
-  follow:async()=>{},users:async()=>[],
+  user:async hd=>{const d=db();if(hd===d.user.handle)return{...d.user,posts:d.posts.filter(p=>p.uid===d.user.id&&!p.parent).length,followers:0,following:(d.following||[]).length,isMe:true};const u=(d.users||[]).find(x=>x.handle===hd);if(!u)throw new Error('ユーザーが見つかりません');return{...u,posts:d.posts.filter(p=>p.uid===u.id&&!p.parent).length,isFollowing:(d.following||[]).includes(u.id),isMe:false}},
+  follow:async(hd,on)=>mut(d=>{const u=(d.users||[]).find(x=>x.handle===hd);if(!u)throw new Error('ユーザーが見つかりません');d.following=d.following||[];d.following=d.following.filter(id=>id!==u.id);if(on)d.following.push(u.id)}),
+  users:async q=>{const d=db(),query=(q||'').toLowerCase();return(d.users||[]).filter(u=>u.id!==d.user.id&&(!query||u.handle.toLowerCase().includes(query)||u.name.toLowerCase().includes(query))).map(u=>({...u,isFollowing:(d.following||[]).includes(u.id)}))},
   trends:async()=>{const c={},s=Date.now()-6048e5;db().posts.forEach(p=>{if(!p.parent&&p.ts>s)new Set([...(p.text||'').matchAll(/#([^\s#@]+)/g)].map(m=>m[1].toLowerCase())).forEach(t=>c[t]=(c[t]||0)+1)});return Object.entries(c).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([t,n])=>({tag:'#'+t,count:n}))},
   notifs:async()=>db().notifs.slice().reverse(),
   readNotifs:async()=>mut(d=>{d.notifs.forEach(n=>n.read=true)}),
@@ -800,7 +841,7 @@ let tid=null,lastView='home',viewHandle=null;
 function postEl(p,full){
   const a=h('article','post text'),b=h('div');a.dataset.postId=p.id||'';a.dataset.postUid=p.uid||'';b.style.cssText='flex:1;min-width:0';
   const top=h('div'),nm=h('span','name',p.name);nm.onclick=()=>openUser(p.handle);
-  top.append(nm,h('span','meta','@'+p.handle+' · '+ago(p.ts)));
+  top.append(nm,h('span','meta','@'+p.handle+' · '+ago(p.ts)+(p.demo?' · デモ':'')));
   if(p.mine){const d=h('button','del','削除');d.onclick=async e=>{e.stopPropagation();if(!await ask('この投稿を削除しますか?',false))return;await API.deletePost(p.id);toast('削除しました');if(full)go(lastView);else{a.remove();loadFeed()}};top.appendChild(d)}
   const body=h('div','body');rich(body,p.text||'');
   if(!full)body.onclick=e=>{if(!e.target.closest('.lnk,a'))openThread(p.id)};
