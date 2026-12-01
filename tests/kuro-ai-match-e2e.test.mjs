@@ -5,7 +5,7 @@ if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 import { Room, UNON_RULES } from "../online-room-worker.js";
 import { runKuroAiD1TurnLoop, KURO_AI_PLAYER_ID } from "../kuro-ai/d1-runner.mjs";
-import { defaultKuroAiSettings, readKuroAiRuntimeSettings, getKuroAiGameSettings } from "../kuro-ai/runtime-config.mjs";
+import { defaultKuroAiSettings, readKuroAiRuntimeSettings, getKuroAiGameSettings, cleanupKuroAiActiveRooms } from "../kuro-ai/runtime-config.mjs";
 import { runKuroAiAutonomousMatches } from "../worker.js";
 
 const GAME = Object.freeze({
@@ -444,6 +444,20 @@ class MemoryD1 {
       return { meta: { changes: 1 } };
     }
     if (sql.startsWith("DELETE FROM kuro_ai_active_rooms")) {
+      if (sql.includes("NOT EXISTS")) {
+        let changes = 0;
+        for (const [key, row] of this.activeRooms) {
+          const room = this.rooms.get(this.roomKey(row.room_id));
+          const terminal = ["closed", "finished", "cancelled", "expired"].includes(String(room?.status || ""));
+          const expired = typeof room?.expires_at === "string" && room.expires_at <= p[1];
+          const orphaned = !room || String(room.game_id) !== String(row.game_id);
+          if (row.reserved_at < p[0] || terminal || expired || orphaned) {
+            this.activeRooms.delete(key);
+            changes++;
+          }
+        }
+        return { meta: { changes } };
+      }
       if (sql.includes("reserved_at <")) {
         let changes = 0;
         for (const [key, row] of this.activeRooms) {
@@ -602,6 +616,45 @@ class MemoryD1 {
     return { meta: { changes: 0 } };
   }
 }
+
+test("AI reservation cleanup releases expired, closed, orphaned, and over-age rooms but keeps live rooms", async () => {
+  const database = new MemoryD1(GAME.daifugo);
+  const now = Date.now();
+  const timestamp = offset => new Date(now + offset).toISOString();
+  const reserve = (roomId, reservedAt = timestamp(-60_000)) => {
+    database.activeRooms.set(database.gameRoomKey(GAME.daifugo, roomId), {
+      game_id: GAME.daifugo,
+      room_id: roomId,
+      status: "playing",
+      reserved_at: reservedAt,
+    });
+  };
+  const addRoom = (roomId, status, expiresAt) => database.rooms.set(roomId, {
+    id: roomId,
+    game_id: GAME.daifugo,
+    status,
+    expires_at: expiresAt,
+  });
+
+  reserve("expired-room");
+  addRoom("expired-room", "playing", timestamp(-1_000));
+  reserve("closed-room");
+  addRoom("closed-room", "closed", timestamp(60 * 60 * 1000));
+  reserve("live-room");
+  addRoom("live-room", "playing", timestamp(60 * 60 * 1000));
+  reserve("orphaned-room");
+  reserve("over-age-room", timestamp(-25 * 60 * 60 * 1000));
+  addRoom("over-age-room", "playing", timestamp(60 * 60 * 1000));
+
+  const released = await cleanupKuroAiActiveRooms(database, now);
+
+  assert.equal(released, 4);
+  assert.equal(database.activeRooms.has(database.gameRoomKey(GAME.daifugo, "expired-room")), false);
+  assert.equal(database.activeRooms.has(database.gameRoomKey(GAME.daifugo, "closed-room")), false);
+  assert.equal(database.activeRooms.has(database.gameRoomKey(GAME.daifugo, "orphaned-room")), false);
+  assert.equal(database.activeRooms.has(database.gameRoomKey(GAME.daifugo, "over-age-room")), false);
+  assert.equal(database.activeRooms.has(database.gameRoomKey(GAME.daifugo, "live-room")), true);
+});
 
 function seedAutonomousBots(db, gameId) {
   const jobId = "e2e-job-" + gameId;
