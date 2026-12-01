@@ -1217,6 +1217,8 @@
      </div>
     </section>
    </div>
+   <div class="toolbar" style="margin-top:16px"><div><strong>ゲーム別・常備AIプール状況</strong><div class="sns-muted">目標数と、実際に待機・マッチ済み・対戦中のAI総数を比較します。ゲームを選ぶと設定フォームを切り替えます。</div></div><span id="opsAiPermanentPoolsStatus" class="sns-muted">プール状況を取得しています。</span></div>
+   <div class="ops-tablewrap"><table class="ops-table" style="min-width:760px"><thead><tr><th>ゲーム</th><th>稼働</th><th>目標総数</th><th>現在総数</th><th>待機</th><th>マッチ済</th><th>対戦中</th><th>設定</th></tr></thead><tbody id="opsAiPermanentPoolsBody"><tr><td colspan="8">状況を取得しています…</td></tr></tbody></table></div>
    <div class="ops-tablewrap" style="margin-top:14px"><table class="ops-table" style="min-width:760px">
     <thead><tr><th>用途</th><th>対象ゲーム</th><th>状態</th><th>登録AI数</th><th>待機</th><th>マッチ済</th><th>対戦中</th><th>完了</th><th>操作</th></tr></thead>
     <tbody id="opsAiReleaseJobs"><tr><td colspan="9">放出ジョブを取得しています…</td></tr></tbody>
@@ -3239,6 +3241,38 @@ function applyOpsAiReleaseProfiles(profiles) {
   if(type==="permanent"&&elements.poolEnabled)elements.poolEnabled.checked=profile.poolEnabled===true;
  });
 }
+let opsAiPermanentPools=[];
+function selectOpsAiPermanentPool(gameId) {
+ const pool=opsAiPermanentPools.find(item=>item.gameId===gameId);
+ const elements=opsAiReleaseProfileElements("permanent");
+ if(pool){
+  elements.count.value=String(pool.targetCount);
+  elements.difficulty.value=pool.difficulty||"normal";
+  elements.allowAiOnly.checked=pool.allowAiOnly===true;
+  elements.poolEnabled.checked=pool.poolEnabled===true;
+ }else{
+  elements.count.value="10";
+  elements.difficulty.value="normal";
+  elements.allowAiOnly.checked=false;
+  elements.poolEnabled.checked=false;
+ }
+ opsAiReleaseProfileDirty.permanent=false;
+ elements.status.textContent=pool?"保存済みのゲーム別設定を表示しています。":"このゲームの常備AI設定は未保存です。";
+}
+function renderOpsAiPermanentPools(pools) {
+ opsAiPermanentPools=Array.isArray(pools)?pools:[];
+ const names={"4ccccb72-d5db-4098-a7d4-1c28a0755e7b":"七ならべ","2eb37847-1b7e-43e4-ad98-901d5b830ac4":"大富豪"};
+ const body=$("#opsAiPermanentPoolsBody");
+ body.innerHTML=opsAiPermanentPools.length?opsAiPermanentPools.map(pool=>{
+  const counts=pool.counts||{};
+  return '<tr><td><strong>'+esc(names[pool.gameId]||pool.gameId)+'</strong></td>'+
+   '<td>'+(pool.poolEnabled?'<span class="ops-status">稼働中</span>':'<span class="ops-status banned">停止中</span>')+'</td>'+
+   '<td>'+Number(pool.targetCount||0)+'</td><td><strong>'+Number(counts.total||0)+'</strong></td>'+
+   '<td>'+Number(counts.waiting||0)+'</td><td>'+Number(counts.matched||0)+'</td><td>'+Number(counts.playing||0)+'</td>'+
+   '<td><button class="btn" type="button" data-ai-pool-select="'+esc(pool.gameId)+'">設定</button></td></tr>';
+ }).join(""):'<tr><td colspan="8">常備AIプール設定はまだありません。対象ゲームを選んで設定を保存してください。</td></tr>';
+ $("#opsAiPermanentPoolsStatus").textContent=opsAiPermanentPools.length+" ゲーム分のプール設定を確認しました。";
+}
 async function saveOpsAiReleaseProfile(profileType, options={}) {
  const elements=opsAiReleaseProfileElements(profileType);
  const profile=readOpsAiReleaseProfile(profileType);
@@ -3269,6 +3303,7 @@ async function loadOpsAiReleaseJobs(accessToken){
   const data=await response.json().catch(()=>({}));
   if(!response.ok||data?.error)throw new Error(data?.error||"AI放出ジョブを取得できません。");
   applyOpsAiReleaseProfiles(data.profiles);
+  renderOpsAiPermanentPools(data.pools);
   const names={"4ccccb72-d5db-4098-a7d4-1c28a0755e7b":"七ならべ","2eb37847-1b7e-43e4-ad98-901d5b830ac4":"大富豪"};
   const labels={active:"稼働中",paused:"一時停止",stopped:"停止",completed:"完了",failed:"エラー"};
   body.innerHTML=(data.jobs||[]).length?data.jobs.map(job=>{
@@ -4137,7 +4172,7 @@ $("#opsAiLabGame").addEventListener("change",updateOpsAiLabAgentSlots);
 updateOpsAiLabAgentSlots();
 
 ["opsAiTestGame","opsAiTestCount","opsAiTestDifficulty","opsAiTestAllowAiOnly"].forEach(id=>$("#"+id).addEventListener("change",()=>{opsAiReleaseProfileDirty.test=true;}));
-["opsAiPermanentGame","opsAiPermanentCount","opsAiPermanentDifficulty","opsAiPermanentAllowAiOnly","opsAiPermanentPoolEnabled"].forEach(id=>$("#"+id).addEventListener("change",()=>{opsAiReleaseProfileDirty.permanent=true;}));
+["opsAiPermanentCount","opsAiPermanentDifficulty","opsAiPermanentAllowAiOnly","opsAiPermanentPoolEnabled"].forEach(id=>$("#"+id).addEventListener("change",()=>{opsAiReleaseProfileDirty.permanent=true;}));
 ["opsAiTestCount","opsAiPermanentCount"].forEach(id=>$("#"+id).addEventListener("input",event=>{opsAiReleaseProfileDirty[id==="opsAiTestCount"?"test":"permanent"]=true;}));
 $("#opsAiReleaseRefresh").addEventListener("click",()=>loadOpsAiReleaseJobs().catch(()=>{}));
 $("#opsAiMatchesRefresh").addEventListener("click",()=>loadOpsAiReleaseMatches().catch(()=>{}));
@@ -4157,6 +4192,13 @@ setInterval(()=>{
  else if(opsAiTab==="lab" && Date.now()-opsAiLabLastLoadedAt>=15000)loadOpsAiLab().catch(()=>{});
 },5000);
 $("#opsAiReleaseJobs").addEventListener("click",e=>{const b=e.target.closest("[data-ai-release-action]");if(!b)return;opsAiReleaseAction(b.dataset.aiReleaseAction,b.dataset.aiReleaseJob,b).catch(error=>alert("AI放出ジョブを更新できません："+error.message));});
+$("#opsAiPermanentGame").addEventListener("change",()=>selectOpsAiPermanentPool($("#opsAiPermanentGame").value));
+$("#opsAiPermanentPoolsBody").addEventListener("click",event=>{
+ const button=event.target.closest("[data-ai-pool-select]");
+ if(!button)return;
+ $("#opsAiPermanentGame").value=button.dataset.aiPoolSelect;
+ selectOpsAiPermanentPool(button.dataset.aiPoolSelect);
+});
 $("#opsAnalyticsRefresh").addEventListener("click",loadOpsAnalytics);
 $("#opsOverviewRefresh").addEventListener("click",loadOpsOverview);
 $("#opsRealtimeRefresh").addEventListener("click",loadOpsRealtime);
