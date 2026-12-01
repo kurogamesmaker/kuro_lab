@@ -1403,6 +1403,10 @@ async function attachKuroAiReleaseParticipants(database, gameId, roomId, playerI
 }
 
 async function runKuroD1AiTurns(database, gameId, roomId) {
+  let aiRuntime;
+  try { aiRuntime = await readKuroAiRuntimeSettings(database); }
+  catch (_) { return { status: "disabled", actions: [], error: "AI_SETTINGS_UNAVAILABLE" }; }
+  if (aiRuntime.emergencyStop === true) return { status: "disabled", actions: [], emergencyStop: true };
   const room = await database.prepare(
     "SELECT game_data,status FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
   ).bind(roomId, gameId).first();
