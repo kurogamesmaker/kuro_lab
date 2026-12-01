@@ -425,6 +425,18 @@ async function sevensRequest(action,params){
 function sevensCleanupRoomOnPageHide(event){
   if(event&&event.persisted)return;
   if(SEVENS_EXIT_CLEANUP_SENT)return;
+  if(typeof M!=='undefined'&&M.state==='search'){
+    SEVENS_EXIT_CLEANUP_SENT=true;
+    try{
+      window.parent.postMessage({
+        type:'kuro-sevens-matchmaking-cancel-request',
+        requestId:'sevens-pagehide-cancel-'+Date.now().toString(36)+'-'+(++SEVENS_REQUEST_SEQ),
+        gameId:SEVENS_GAME_ID,
+        preserveMatched:false
+      },'*');
+    }catch(e){}
+    return;
+  }
   var activeRoom=SEVENS_ROOM,session=SEVENS_LAST_SESSION;
   if(!activeRoom||!activeRoom.id||!session||!session.accessToken||!SEVENS_USER_ID)return;
   SEVENS_EXIT_CLEANUP_SENT=true;
