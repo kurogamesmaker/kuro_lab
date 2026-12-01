@@ -11,6 +11,7 @@ on:
       - "test/kuro-sns-community-enhancements.js"
       - "test/kuro-sns-profile-enhancements.js"
       - "test/kuro-sns-discovery-enhancements.js"
+      - "test/kuro-sns-platform-enhancements.js"
       - ".github/workflows/kuro-sns-prototype-check.yml"
   workflow_dispatch:
 
@@ -37,6 +38,8 @@ jobs:
         run: node --check test/kuro-sns-profile-enhancements.js
       - name: Check discovery enhancement syntax
         run: node --check test/kuro-sns-discovery-enhancements.js
+      - name: Check full platform enhancement syntax
+        run: node --check test/kuro-sns-platform-enhancements.js
       - name: Check existing inline application script syntax
         run: |
           node <<'NODE'
@@ -99,6 +102,11 @@ jobs:
           new Function(discovery);
           for (const marker of ["renderNotifications", "openNotificationSettings", "runSearch", "openTrends", "kuro-sns-search-overlay", "kuro-sns-notification-read-v1"]) {
             if (!discovery.includes(marker)) throw new Error("Missing SNS discovery marker: " + marker);
+          }
+          const platform = fs.readFileSync("test/kuro-sns-platform-enhancements.js", "utf8");
+          new Function(platform);
+          for (const marker of ["savedCollections", "gameProfile", "scheduledPosts", "safetyReports", "openGroupChatCreator", "publishDuePosts", "renderActivityPage", "kuro-nav-saved"]) {
+            if (!platform.includes(marker)) throw new Error("Missing SNS platform marker: " + marker);
           }
           const profile = fs.readFileSync("test/kuro-sns-profile-enhancements.js", "utf8");
           new Function(profile);
