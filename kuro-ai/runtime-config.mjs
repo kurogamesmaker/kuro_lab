@@ -130,6 +130,7 @@ export function getKuroAiGameSettings(settings, gameId) {
     enabled: normalized.enabled && !normalized.emergencyStop && game.enabled,
     difficulty: game.difficulty,
     humanWaitSeconds: game.humanWaitSeconds == null ? normalized.humanWaitSeconds : game.humanWaitSeconds,
+    hasCustomHumanWait: game.humanWaitSeconds != null,
     adaptiveMatchmaking: normalized.adaptiveMatchmaking,
     adaptiveMinWaitSeconds: normalized.adaptiveMinWaitSeconds,
     adaptiveMaxWaitSeconds: normalized.adaptiveMaxWaitSeconds,
