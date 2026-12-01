@@ -1411,7 +1411,7 @@ $('#chback').onclick=()=>$('#view-chat').classList.remove('convopen');
 async function loadConvs(){
   const list=await API.convs(),q=$('#convq').value.trim().toLowerCase(),box=$('#convs');box.innerHTML='';
   list.filter(c=>!q||c.name.toLowerCase().includes(q)||(c.handle||'').toLowerCase().includes(q)||(c.last||'').toLowerCase().includes(q)).forEach(c=>{
-    const b=h('button','conv'+(conv&&conv.id===c.id?' sel':''));
+    const b=h('button','conv'+(conv&&conv.id===c.id?' sel':''));b.dataset.conversationId=String(c.id);
     const t=h('div','t'),r=h('div','r',c.ts?tm(c.ts):'');
     const title=h('b');title.textContent=c.name;
     if(c.muted)title.appendChild(h('small','conv-muted',' · ミュート中'));
@@ -1622,5 +1622,6 @@ document.addEventListener('keydown',e=>{
 })();
 </script>
 <script src="/test/kuro-sns-enhancements.js?v=20261202-follow-core"></script>
+<script src="/test/kuro-sns-chat-enhancements.js?v=20261202-chat-system1"></script>
 </body>
 </html>
