@@ -1075,18 +1075,84 @@
    <div class="list" id="opsFlagsList"><div class="empty">読み込み中…</div></div>
   </section>
  </div>
+<style id="ops-ai-control-center-style">
+#opsAiView .ops-ai-nav{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 18px;padding-bottom:12px;border-bottom:1px solid var(--border,#d8dde5)}
+#opsAiView .ops-ai-nav button{border:1px solid var(--border,#d8dde5);background:var(--surface,#fff);color:inherit;border-radius:999px;padding:9px 14px;font-weight:650;cursor:pointer}
+#opsAiView .ops-ai-nav button.active{background:var(--accent,#263b68);color:#fff;border-color:transparent}
+#opsAiView .ops-ai-lab-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:12px}
+#opsAiView .ops-ai-agent-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
+#opsAiView .ops-ai-agent-grid>div{border:1px solid var(--border,#d8dde5);border-radius:10px;padding:10px;display:grid;gap:7px;min-width:0}
+#opsAiView .ops-ai-agent-grid label{display:grid;gap:4px;font-size:12px}
+#opsAiView .ops-ai-agent-grid input,#opsAiView .ops-ai-agent-grid select{min-width:0;width:100%}
+#opsAiView [data-ai-section][hidden]{display:none!important}
+@media(max-width:900px){#opsAiView .ops-ai-lab-grid{grid-template-columns:1fr}#opsAiView .ops-ai-agent-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){#opsAiView .ops-ai-agent-grid{grid-template-columns:1fr}#opsAiView .ops-ai-nav button{flex:1 1 42%;}}
+</style>
 <div id="opsAiView" hidden>
   <div class="ops-overview-head">
    <div><strong>KURO AI Brain 運用管理</strong><div class="sns-muted">新しいAI参加・自動マッチングに適用する運用設定です。変更は共有D1を通じて両Workerへ反映します。</div></div>
    <div class="ops-overview-tools"><span id="opsAiUpdated" class="sns-muted">未取得</span><button class="btn" id="opsAiRefresh" type="button">状態を更新</button></div>
   </div>
-  <div class="ops-analytics-grid">
+  <nav class="ops-ai-nav" id="opsAiNav" aria-label="KURO AI管理メニュー">
+   <button class="active" type="button" data-ai-tab="dashboard">概要</button>
+   <button type="button" data-ai-tab="lab">AI LAB・実験</button>
+   <button type="button" data-ai-tab="agents">AI管理・プール</button>
+   <button type="button" data-ai-tab="settings">本番設定</button>
+   <button type="button" data-ai-tab="monitor">監視・分析</button>
+  </nav>
+  <div class="ops-analytics-grid" data-ai-section="dashboard">
    <article class="ops-metric"><small>D1ゲーム Worker ゲート</small><strong id="opsAiD1Gate">—</strong><span class="sns-muted" id="opsAiD1Note">サーバー状態を取得中</span></article>
    <article class="ops-metric"><small>UNON Durable Objects ゲート</small><strong id="opsAiUnonGate">—</strong><span class="sns-muted" id="opsAiUnonNote">別Workerの状態を確認中</span></article>
    <article class="ops-metric"><small>AI参加中ルーム</small><strong id="opsAiActiveRooms">—</strong><span class="sns-muted">七ならべ・大富豪の待機中 / 対戦中</span></article>
    <article class="ops-metric"><small>Aiven戦績保存</small><strong id="opsAiAivenStatus">—</strong><span class="sns-muted" id="opsAiAivenNote">AIセッション・戦績DB</span></article>
   </div>
-  <section class="panel ops-analytics-panel" id="opsAiSettingsPanel">
+  <section class="panel ops-analytics-panel" id="opsAiLabPanel" data-ai-section="lab" hidden>
+   <div class="toolbar">
+    <div><strong>KURO AI LAB</strong><div class="sns-muted">本番マッチング・本番ルーム・ランキングから独立した実験環境です。実験結果はLAB内だけに保存されます。</div></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="sns-muted" id="opsAiLabStatus">実験データを読み込みます。</span><button class="btn" id="opsAiLabRefresh" type="button">更新</button></div>
+   </div>
+   <div class="ops-ai-lab-grid">
+    <section class="panel" style="margin:0">
+     <div class="toolbar"><div><strong>新しい実験</strong><div class="sns-muted">AIを2〜4体選び、試合数と同時実行数を指定します。</div></div><span class="ops-status">SANDBOX</span></div>
+     <div class="ops-form-grid">
+      <label>実験名<input id="opsAiLabName" maxlength="80" value="七ならべ AI比較実験" placeholder="例：強さ別の総当たり"></label>
+      <label>ゲーム<select id="opsAiLabGame"><option value="4ccccb72-d5db-4098-a7d4-1c28a0755e7b">七ならべ</option><option value="2eb37847-1b7e-43e4-ad98-901d5b830ac4">大富豪</option></select></label>
+      <label>参加AI数<select id="opsAiLabPlayerCount"><option value="2">2体</option><option value="3">3体</option><option value="4" selected>4体</option></select></label>
+      <label>実施試合数<input id="opsAiLabGames" type="number" min="1" max="500" value="10"></label>
+      <label>同時実行数<select id="opsAiLabConcurrency"><option value="1">1試合</option><option value="2" selected>2試合</option><option value="3">3試合</option><option value="4">4試合</option></select></label>
+     </div>
+     <div class="ops-ai-agent-grid" id="opsAiLabAgentInputs">
+      <div><strong>AI A</strong><label>名前<input id="opsAiLabAgentName1" maxlength="32" value="AI A"></label><label>強さ<select id="opsAiLabAgentDifficulty1"><option value="easy">かんたん</option><option value="normal">ふつう</option><option value="hard" selected>強い</option><option value="expert">最強</option></select></label></div>
+      <div><strong>AI B</strong><label>名前<input id="opsAiLabAgentName2" maxlength="32" value="AI B"></label><label>強さ<select id="opsAiLabAgentDifficulty2"><option value="easy">かんたん</option><option value="normal">ふつう</option><option value="hard">強い</option><option value="expert" selected>最強</option></select></label></div>
+      <div><strong>AI C</strong><label>名前<input id="opsAiLabAgentName3" maxlength="32" value="AI C"></label><label>強さ<select id="opsAiLabAgentDifficulty3"><option value="easy">かんたん</option><option value="normal" selected>ふつう</option><option value="hard">強い</option><option value="expert">最強</option></select></label></div>
+      <div><strong>AI D</strong><label>名前<input id="opsAiLabAgentName4" maxlength="32" value="AI D"></label><label>強さ<select id="opsAiLabAgentDifficulty4"><option value="easy" selected>かんたん</option><option value="normal">ふつう</option><option value="hard">強い</option><option value="expert">最強</option></select></label></div>
+     </div>
+     <div id="opsAiLabDaifugoRules" hidden style="margin-top:12px">
+      <strong>大富豪ルール</strong>
+      <div class="ops-form-grid">
+       <label class="ops-check"><input id="opsAiLabRevolution" type="checkbox"> 革命</label>
+       <label class="ops-check"><input id="opsAiLabEight" type="checkbox"> 8切り</label>
+       <label class="ops-check"><input id="opsAiLabJoker" type="checkbox" checked> ジョーカー</label>
+       <label class="ops-check"><input id="opsAiLabSpade3" type="checkbox"> スペ3返し</label>
+      </div>
+     </div>
+     <div class="ops-form-actions" style="margin-top:14px"><button class="btn primary" id="opsAiLabCreate" type="button">実験を作成・開始</button><span class="sns-muted" id="opsAiLabCreateStatus">実験は一時停止・再開・停止できます。</span></div>
+    </section>
+    <section class="panel" style="margin:0">
+     <div class="toolbar"><div><strong>AI性能比較</strong><div class="sns-muted">直近の完了試合から勝率・平均順位を集計します。</div></div></div>
+     <div class="ops-tablewrap"><table class="ops-table" style="min-width:460px"><thead><tr><th>AI</th><th>強さ</th><th>試合数</th><th>勝率</th><th>平均順位</th></tr></thead><tbody id="opsAiLabLeaderboard"><tr><td colspan="5">まだ比較データがありません。</td></tr></tbody></table></div>
+     <div class="sns-muted" id="opsAiLabSelected">最新の実験結果を表示します。</div>
+    </section>
+   </div>
+   <div class="toolbar" style="margin-top:18px"><div><strong>実験一覧</strong><div class="sns-muted">進行中の実験は停止しても結果・ログが残ります。</div></div></div>
+   <div class="ops-tablewrap"><table class="ops-table" style="min-width:900px"><thead><tr><th>実験</th><th>ゲーム</th><th>状態</th><th>進行</th><th>同時実行</th><th>操作</th></tr></thead><tbody id="opsAiLabExperiments"><tr><td colspan="6">実験を読み込んでいます…</td></tr></tbody></table></div>
+   <div class="ops-ai-lab-grid" style="margin-top:14px">
+    <section class="panel" style="margin:0"><strong>試合結果</strong><div class="ops-tablewrap" style="margin-top:8px"><table class="ops-table" style="min-width:520px"><thead><tr><th>試合</th><th>状態</th><th>手数</th><th>結果</th></tr></thead><tbody id="opsAiLabMatches"><tr><td colspan="4">結果はここに表示されます。</td></tr></tbody></table></div></section>
+    <section class="panel" style="margin:0"><strong>実験イベント</strong><div id="opsAiLabEvents" class="list" style="margin-top:8px"><div class="empty">イベントはまだありません。</div></div></section>
+   </div>
+   <div class="ops-meta">AI LABは七ならべ・大富豪から開始します。実験データは本番ランキング、コイン、XP、オンラインルームに反映されません。</div>
+  </section>
+  <section class="panel ops-analytics-panel" id="opsAiSettingsPanel" data-ai-section="settings" hidden>
    <div class="toolbar">
     <div><strong>AI運用設定</strong><div class="sns-muted">保存後、新しいAI参加に即時反映。進行中の試合は継続します。</div></div>
     <span class="sns-muted" id="opsAiSettingsUpdated">未取得</span>
@@ -1114,12 +1180,12 @@
     <span class="sns-muted" id="opsAiSettingsStatus">サーバー設定を取得してください。</span>
    </div>
   </section>
-  <section class="panel ops-analytics-panel" id="opsAiAuditPanel">
+  <section class="panel ops-analytics-panel" id="opsAiAuditPanel" data-ai-section="settings" hidden>
    <div class="toolbar"><div><strong>AI設定の変更履歴</strong><div class="sns-muted">緊急停止・待機秒数・稼働設定の変更を記録します。</div></div><button class="btn" id="opsAiAuditRefresh" type="button">履歴を更新</button></div>
    <div class="ops-tablewrap"><table class="ops-table" style="min-width:620px"><thead><tr><th>日時</th><th>変更者</th><th>全体AI</th><th>緊急停止</th><th>待機時間</th><th>自動調整</th></tr></thead><tbody id="opsAiAuditRows"><tr><td colspan="6">履歴を取得しています…</td></tr></tbody></table></div>
    <div class="sns-muted" id="opsAiAuditStatus">変更履歴を読み込みます。</div>
   </section>
-  <section class="panel ops-analytics-panel" id="opsAiReleasePanel">
+  <section class="panel ops-analytics-panel" id="opsAiReleasePanel" data-ai-section="agents" hidden>
    <div class="toolbar"><div><strong>AIマッチング放出</strong><div class="sns-muted">テスト用AIと常備用AIは別々の設定として保存され、放出後の記録も区別されます。人間プレイヤーとマッチすると通常のゲーム処理で対戦します。</div></div><div style="display:flex;gap:8px;align-items:center"><span class="sns-muted" id="opsAiReleaseJobsStatus">放出ジョブを読み込みます。</span><button class="btn" id="opsAiReleaseRefresh" type="button">一覧更新</button></div></div>
    <div class="ops-analytics-grid" style="align-items:stretch">
     <section class="panel" id="opsAiTestProfile" style="margin:0">
@@ -1140,7 +1206,7 @@
      <div class="toolbar"><div><strong>常備AIプール</strong><div class="sns-muted">放出ボタンはありません。ONにすると待機AI数を自動で維持します。</div></div><span class="ops-status">PERMANENT POOL</span></div>
      <div class="ops-form-grid">
       <label>対象ゲーム<select id="opsAiPermanentGame"><option value="4ccccb72-d5db-4098-a7d4-1c28a0755e7b">七ならべ（最大4体/試合）</option><option value="2eb37847-1b7e-43e4-ad98-901d5b830ac4">大富豪（最大4体/試合）</option></select></label>
-      <label>常時維持する待機AI数<input id="opsAiPermanentCount" type="number" min="1" max="1000" step="1" value="10"></label>
+      <label>プール目標AI総数（待機中＋マッチ済＋対戦中）<input id="opsAiPermanentCount" type="number" min="1" max="1000" step="1" value="10"></label>
       <label class="ops-check"><input id="opsAiPermanentPoolEnabled" type="checkbox"> 常備AIプールを稼働（自動補充）</label>
       <label>AIの強さ<select id="opsAiPermanentDifficulty"><option value="easy">かんたん</option><option value="normal" selected>ふつう</option><option value="hard">強い</option><option value="expert">最強</option></select></label>
       <label class="ops-check"><input id="opsAiPermanentAllowAiOnly" type="checkbox"> AI同士だけの試合も許可</label>
@@ -1152,23 +1218,26 @@
     </section>
    </div>
    <div class="ops-tablewrap" style="margin-top:14px"><table class="ops-table" style="min-width:760px">
-    <thead><tr><th>用途</th><th>対象ゲーム</th><th>状態</th><th>放出数</th><th>待機</th><th>マッチ済</th><th>対戦中</th><th>完了</th><th>操作</th></tr></thead>
+    <thead><tr><th>用途</th><th>対象ゲーム</th><th>状態</th><th>登録AI数</th><th>待機</th><th>マッチ済</th><th>対戦中</th><th>完了</th><th>操作</th></tr></thead>
     <tbody id="opsAiReleaseJobs"><tr><td colspan="9">放出ジョブを取得しています…</td></tr></tbody>
    </table></div>
-   <div class="sns-muted" style="margin-top:8px">放出数は投入するAI総数です。同時試合数と1試合のAI上限は別設定です。AI同士を許可すると、空き席数を満たしたAIグループをサーバーが自動で開始・進行します。</div>
+   <div class="sns-muted" style="margin-top:8px">テストAIだけを手動投入します。常備AIの目標数は待機中・マッチ済・対戦中を合計した総数で管理し、常備AIを個別投入する操作はありません。</div>
+  </section>
+  <section class="panel ops-analytics-panel" id="opsAiMatchesPanel" data-ai-section="monitor" hidden>
    <div class="toolbar" style="margin-top:22px"><div><strong>AI試合ライブモニター</strong><div class="sns-muted">D1に保存された実際の試合状態を表示します。手札などの非公開情報は表示しません。終了済みルームだけ削除でき、ランキング・正式な戦績は保持します。</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="opsAiMatchesRefresh" type="button">試合を更新</button><button class="btn" id="opsAiMatchesClearCompleted" type="button">終了済み試合を削除</button></div></div>
    <div class="sns-muted" id="opsAiMatchesStatus">監視対象の試合を読み込んでいます…</div>
    <div class="ops-tablewrap" style="margin-top:10px"><table class="ops-table" style="min-width:900px"><thead><tr><th>ゲーム / ルーム</th><th>状態</th><th>参加者</th><th>手番</th><th>経過</th><th>公開状態</th></tr></thead><tbody id="opsAiMatches"><tr><td colspan="6">試合を取得しています…</td></tr></tbody></table></div>
+
   </section>
-  <section class="panel ops-analytics-panel">
+  <section class="panel ops-analytics-panel" id="opsAiGamesPanel" data-ai-section="monitor" hidden>
    <div class="toolbar"><div><strong>ゲーム別AI接続状態</strong><div class="sns-muted">サーバー側の最終ゲートを表示します。</div></div></div>
    <div class="ops-tablewrap"><table class="ops-table" style="min-width:620px"><thead><tr><th>ゲーム</th><th>実行基盤</th><th>AIゲート</th><th>待機ルーム</th><th>対戦中</th></tr></thead><tbody id="opsAiGamesBody"><tr><td colspan="5">状態を取得しています…</td></tr></tbody></table></div>
   </section>
-  <section class="panel ops-analytics-panel">
+  <section class="panel ops-analytics-panel" id="opsAiRoomsPanel" data-ai-section="monitor" hidden>
    <div class="toolbar"><div><strong>AI参加ルーム監視</strong><div class="sns-muted">AIプレイヤーIDで集計した現在のルーム数。ユーザー個人情報は表示しません。</div></div></div>
    <div class="ops-tablewrap"><table class="ops-table" style="min-width:520px"><thead><tr><th>ゲーム</th><th>状態</th><th>ルーム数</th></tr></thead><tbody id="opsAiRoomsBody"><tr><td colspan="3">状態を取得しています…</td></tr></tbody></table></div>
   </section>
-  <section class="panel ops-analytics-panel" id="opsAiMetricsPanel">
+  <section class="panel ops-analytics-panel" id="opsAiMetricsPanel" data-ai-section="monitor" hidden>
    <div class="toolbar">
     <div><strong>AI実行メトリクス / 自動保護</strong><div class="sns-muted">AI処理の成功・失敗・所要時間をゲーム別に集計。連続3回失敗すると対象ゲームのAI処理を60秒間だけ自動停止し、時間経過後に自動再試行します。</div></div>
     <span class="sns-muted" id="opsAiMetricsStatus">監視データを取得しています…</span>
@@ -1181,7 +1250,7 @@
    </div>
    <div class="ops-meta">監視データはルームID・ユーザーID・手札を保存しません。エラーは安全なコードのみ記録します。監視DBに一時的に書き込めなくてもゲームの進行は止めません。</div>
   </section>
-  <section class="panel ops-analytics-panel" id="opsAiLiveMonitorPanel">
+  <section class="panel ops-analytics-panel" id="opsAiLiveMonitorPanel" data-ai-section="monitor" hidden>
    <div class="toolbar">
     <div><strong>KURO AI LIVE MONITOR</strong><div class="sns-muted">1分単位の集計と直近イベントを5秒ごとに更新します。記録がない期間はゼロ補完せず、未計測として表示します。</div></div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
