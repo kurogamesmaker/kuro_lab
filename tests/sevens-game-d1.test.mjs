@@ -176,3 +176,10 @@ test("Worker and Edge Function route Seven gameplay through D1 and keep PostgreS
   assert.match(roomRoute, /game\.id === SEVENS_GAME_ID/);
   assert.match(roomRoute, /requestSevensD1Action/);
 });
+
+test("Sevens manual and heartbeat departures release queue tickets and close undersized lobbies", () => {
+  const source = fs.readFileSync(new URL("../kuro-sevens-game-d1.js", import.meta.url), "utf8");
+  assert.match(source, /DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=\? AND user_id=\? AND room_id=\?/);
+  assert.match(source, /Number\(remaining\.member_count \|\| 0\) < 2/);
+  assert.match(source, /DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=\? AND room_id=\? AND status='matched'/);
+});
