@@ -173,3 +173,16 @@ test("AI Lab supports only pause, resume and stop commands for an existing exper
   assert.equal((await result.json()).ok, true);
   assert.ok(database.queries.some(entry => entry.query.includes("SET status='paused'")));
 });
+
+test("AI Lab deployment is wired into the Worker and its isolated migration", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const worker = await readFile(new URL("../worker.js", import.meta.url), "utf8");
+  const migration = await readFile(new URL("../migrations/20261201_kuro_ai_lab.sql", import.meta.url), "utf8");
+  assert.match(worker, /handleKuroAiLab/);
+  assert.match(worker, /runKuroAiLabTick\(env, \{ maxMatches: 4 \}\)/);
+  assert.match(worker, /url\.pathname === "\/api\/kuro-d1\/ai-lab"/);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS kuro_ai_lab_experiments/);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS kuro_ai_lab_matches/);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS kuro_ai_lab_rooms/);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS kuro_ai_lab_daifugo_sessions/);
+});
