@@ -324,7 +324,7 @@
     const list=node('ul',null,'kuro-community-rules');
     (c.rules||[]).forEach(v=>list.appendChild(node('li',v)));
     if(!list.children.length)list.appendChild(node('li','ルールはまだ設定されていません'));
-    panel.appendChild(list); actions(panel,[{label:'閉じる',run:close}]);
+    panel.appendChild(list); const menu=[{label:'閉じる',run:close}]; if(currentMember(c)&&roleIn(c)!=='owner') menu.unshift({label:'このコミュニティから退会',cls:'danger',run:async()=>{if(!confirm('「'+c.name+'」から退会しますか？'))return;await window.Kuro.api.leaveCommunity(c.id);close();await window.Kuro.refresh();toast('退会しました');}}); if(roleIn(c)==='owner') panel.appendChild(node('p','オーナーは先にメンバーへ権限を譲渡すると退会できます。')); actions(panel,menu);
   }
   function activeCommunity() {
     const b=$('#rail .srv.on'); return b ? community(b.dataset.communityId) : null;
