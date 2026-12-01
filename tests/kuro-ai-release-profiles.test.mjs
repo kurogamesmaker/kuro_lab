@@ -55,10 +55,10 @@ test("saving one release profile writes only that profile type", async () => {
   const writes = [];
   const database = {
     prepare(sql) {
+      const statement = { sql: String(sql), values: [] };
       return {
-        values: [],
-        bind(...values) { this.values = values; return this; },
-        run: async () => { writes.push({ sql: String(sql), values: this.values }); return { meta: { changes: 1 } }; }
+        bind(...values) { statement.values = values; return this; },
+        run: async () => { writes.push({ sql: statement.sql, values: statement.values }); return { meta: { changes: 1 } }; }
       };
     }
   };
@@ -118,7 +118,7 @@ test("release mode is explicitly derived from profile type, not a shared checkbo
   assert.ok(jobWrite);
   assert.ok(botWrite);
   assert.equal(jobWrite.values[4], 0);
-  assert.equal(botWrite.values[5], 0);
+  assert.equal(botWrite.values[4], 0);
 });
 
 test("legacy release calls retain their previous test-mode behavior", async () => {
