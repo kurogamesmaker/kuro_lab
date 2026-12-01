@@ -26,20 +26,24 @@ function normalizeReleaseProfile(profileType, input = {}) {
 async function readReleaseProfiles(database) {
   const defaults = Object.values(RELEASE_PROFILE_DEFAULTS).map(profile => ({ ...profile }));
   const result = await database.prepare(
-    "SELECT profile_type,game_id,release_count,difficulty,allow_ai_only,pool_enabled,updated_at,updated_by FROM kuro_ai_release_profiles"
+    "SELECT profile_type,game_id,release_count,difficulty,allow_ai_only,updated_at,updated_by FROM kuro_ai_release_profiles"
   ).all();
   const rows = Array.isArray(result?.results) ? result.results : [];
+  const poolResult = await database.prepare("SELECT game_id,pool_enabled,target_count,difficulty,allow_ai_only FROM kuro_ai_permanent_pool_settings").all();
+  const poolRows = Array.isArray(poolResult?.results) ? poolResult.results : [];
   return defaults.map(fallback => {
     const row = rows.find(item => item.profile_type === fallback.profileType);
     if (!row) return fallback;
+    const pool = fallback.profileType === "permanent" ? poolRows.find(item => String(item.game_id) === String(row.game_id)) : null;
     return {
       ...normalizeReleaseProfile(fallback.profileType, {
         gameId: row.game_id,
         count: row.release_count,
         difficulty: row.difficulty,
         allowAiOnly: Number(row.allow_ai_only) === 1,
-        poolEnabled: Number(row.pool_enabled) === 1
+        poolEnabled: false
       }),
+      poolEnabled: Number(pool?.pool_enabled) === 1,
       updatedAt: row.updated_at || null,
       updatedBy: row.updated_by || null
     };
@@ -283,15 +287,28 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
     }
     const profile = normalizeReleaseProfile(profileType, body);
     try {
-      await database.prepare(
-        "INSERT INTO kuro_ai_release_profiles(profile_type,game_id,release_count,difficulty,allow_ai_only,pool_enabled,updated_at,updated_by) " +
-        "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(profile_type) DO UPDATE SET " +
+      const profileWrite = database.prepare(
+        "INSERT INTO kuro_ai_release_profiles(profile_type,game_id,release_count,difficulty,allow_ai_only,updated_at,updated_by) " +
+        "VALUES(?,?,?,?,?,?,?) ON CONFLICT(profile_type) DO UPDATE SET " +
         "game_id=excluded.game_id,release_count=excluded.release_count,difficulty=excluded.difficulty," +
-        "allow_ai_only=excluded.allow_ai_only,pool_enabled=excluded.pool_enabled,updated_at=excluded.updated_at,updated_by=excluded.updated_by"
+        "allow_ai_only=excluded.allow_ai_only,updated_at=excluded.updated_at,updated_by=excluded.updated_by"
       ).bind(
         profile.profileType, profile.gameId, profile.count, profile.difficulty,
-        profile.allowAiOnly ? 1 : 0, profile.poolEnabled ? 1 : 0, now, actor
-      ).run();
+        profile.allowAiOnly ? 1 : 0, now, actor
+      );
+      if (profile.profileType === "permanent") {
+        await database.batch([
+          profileWrite,
+          database.prepare(
+            "INSERT INTO kuro_ai_permanent_pool_settings(game_id,pool_enabled,target_count,difficulty,allow_ai_only,updated_at,updated_by) " +
+            "VALUES(?,?,?,?,?,?,?) ON CONFLICT(game_id) DO UPDATE SET " +
+            "pool_enabled=excluded.pool_enabled,target_count=excluded.target_count,difficulty=excluded.difficulty," +
+            "allow_ai_only=excluded.allow_ai_only,updated_at=excluded.updated_at,updated_by=excluded.updated_by"
+          ).bind(profile.gameId, profile.poolEnabled ? 1 : 0, profile.count, profile.difficulty, profile.allowAiOnly ? 1 : 0, now, actor)
+        ]);
+      } else {
+        await profileWrite.run();
+      }
       return respond({ ok: true, profile: { ...profile, updatedAt: now, updatedBy: actor } });
     } catch (error) {
       return respond({ error: "AI放出設定を保存できませんでした。", detail: String(error?.message || error).slice(0, 140) }, 503);
