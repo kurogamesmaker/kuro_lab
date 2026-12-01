@@ -129,12 +129,15 @@ test("D1 matchmaking releases closed-room and timed-out materialization reservat
   assert.match(worker, /Date\.now\(\) - 2 \* 60 \* 1000/);
 });
 
-test("Seven cancels waiting tickets but preserves an existing match for remaining players", async () => {
+test("Seven removes only the departing member and closes lobbies with fewer than two players", async () => {
   const sevens = await read("../game-source/published/kuro-game-mwslp23x--4ccccb72-d5db-4098-a7d4-1c28a0755e7b/shared.js");
   const launcher = await read("../games/play/launcher.js");
-  assert.match(sevens, /M\.state==='search'[\s\S]*?kuro-sevens-matchmaking-cancel-request[\s\S]*?preserveMatched:true/);
+  assert.match(sevens, /M\.state==='search'[\s\S]*?kuro-sevens-matchmaking-cancel-request[\s\S]*?preserveMatched:false/);
   assert.match(launcher, /typeof msg\.preserveMatched!=="boolean"/);
   assert.match(launcher, /preserveMatched:msg\.preserveMatched===true/);
   const worker = await read("../worker.js");
   assert.match(worker, /DELETE FROM kuro_d1_matchmaking_queue WHERE room_id=\? AND user_id=\?/);
+  assert.match(worker, /player_count=\(SELECT COUNT\(\*\) FROM game_online_room_members WHERE room_id=\?\)/);
+  assert.match(worker, /Number\(sevensRoom\.member_count \|\| 0\) < 2/);
+  assert.match(worker, /roomPreserved: updatedRoom\?\.status === "waiting"/);
 });
