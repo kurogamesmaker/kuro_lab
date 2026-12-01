@@ -85,6 +85,35 @@ test("public matchmaking config returns only a game-specific wait and safe AI se
   assert.equal("settings" in data, false);
 });
 
+test("explicit per-game human wait overrides the global adaptive wait", async () => {
+  const saved = {
+    enabled: true,
+    humanWaitSeconds: 30,
+    adaptiveMatchmaking: true,
+    adaptiveMinWaitSeconds: 5,
+    adaptiveMaxWaitSeconds: 90,
+    games: [{ gameId: SEVENS, enabled: true, difficulty: "normal", humanWaitSeconds: 42, maxAiPerRoom: 4 }],
+  };
+  const database = {
+    prepare(query) {
+      return {
+        bind() { return this; },
+        first: async () => String(query).includes("kuro_ai_runtime_settings")
+          ? { settings_json: JSON.stringify(saved) }
+          : { waiting_count: 1 },
+      };
+    },
+  };
+  const result = await handleKuroAiMatchmakingConfig(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/ai-matchmaking-config?gameId=" + SEVENS),
+    { KURO_GAME_ONLINE_DB: database }
+  );
+  const data = await result.json();
+  assert.equal(result.status, 200);
+  assert.equal(data.adaptiveMatchmaking, true);
+  assert.equal(data.humanWaitSeconds, 42);
+});
+
 test("adaptive matchmaking chooses a bounded wait from the live human queue count", async () => {
   const saved = {
     enabled: true,

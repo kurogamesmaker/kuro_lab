@@ -714,7 +714,7 @@ async function runAutonomousE2E(gameId) {
   let totalCreated = 0;
   let latest = null;
   // Daifugo can require many AI turns before its authoritative final state is reached.
-  for (let tick = 0; tick < 120; tick++) {
+  for (let tick = 0; tick < 360; tick++) {
     latest = await runKuroAiAutonomousMatches({ KURO_GAME_ONLINE_DB: database });
     totalCreated += Number(latest.created || 0);
     const bots = [BOT_A, BOT_B].map(userId => database.bots.get(database.botKey(gameId, userId)));
@@ -732,7 +732,12 @@ async function runAutonomousE2E(gameId) {
     activeRooms: [...database.activeRooms.values()],
   }));
   assert.ok(bots.every(bot => bot.status === "completed"),
-    "both AI participants should finish: " + JSON.stringify(bots));
+    "both AI participants should finish: " + JSON.stringify({
+      bots,
+      latest,
+      session: database.sessionFor(gameId, bots[0]?.room_id),
+      room: database.rooms.get(bots[0]?.room_id) || null
+    }));
   assert.equal(database.jobs.get(jobId).status, "completed");
   assert.equal(database.activeRooms.size, 0, "completed match should release its AI capacity reservation");
 

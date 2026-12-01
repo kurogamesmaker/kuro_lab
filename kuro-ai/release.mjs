@@ -23,31 +23,68 @@ function normalizeReleaseProfile(profileType, input = {}) {
   return { profileType: type, gameId, count, difficulty, allowAiOnly: input.allowAiOnly === true, poolEnabled: type === "permanent" && input.poolEnabled === true };
 }
 
-async function readReleaseProfiles(database) {
-  const defaults = Object.values(RELEASE_PROFILE_DEFAULTS).map(profile => ({ ...profile }));
+async function readPermanentPools(database) {
   const result = await database.prepare(
-    "SELECT profile_type,game_id,release_count,difficulty,allow_ai_only,updated_at,updated_by FROM kuro_ai_release_profiles"
+    "SELECT s.game_id,s.pool_enabled,s.target_count,s.difficulty,s.allow_ai_only,s.updated_at,s.updated_by," +
+    "COALESCE(SUM(CASE WHEN b.status='waiting' THEN 1 ELSE 0 END),0) AS waiting_count," +
+    "COALESCE(SUM(CASE WHEN b.status='matched' THEN 1 ELSE 0 END),0) AS matched_count," +
+    "COALESCE(SUM(CASE WHEN b.status='playing' THEN 1 ELSE 0 END),0) AS playing_count " +
+    "FROM kuro_ai_permanent_pool_settings s " +
+    "LEFT JOIN kuro_ai_release_jobs j ON j.game_id=s.game_id AND j.test_mode=0 " +
+    "AND j.created_by='permanent-pool' AND j.status IN ('active','paused') " +
+    "LEFT JOIN kuro_ai_release_bots b ON b.job_id=j.id AND b.game_id=s.game_id " +
+    "GROUP BY s.game_id ORDER BY s.game_id"
   ).all();
-  const rows = Array.isArray(result?.results) ? result.results : [];
-  const poolResult = await database.prepare("SELECT game_id,pool_enabled,target_count,difficulty,allow_ai_only FROM kuro_ai_permanent_pool_settings").all();
-  const poolRows = Array.isArray(poolResult?.results) ? poolResult.results : [];
-  return defaults.map(fallback => {
-    const row = rows.find(item => item.profile_type === fallback.profileType);
-    if (!row) return fallback;
-    const pool = fallback.profileType === "permanent" ? poolRows.find(item => String(item.game_id) === String(row.game_id)) : null;
+  return (Array.isArray(result?.results) ? result.results : []).map(row => {
+    const waiting = Number(row.waiting_count || 0);
+    const matched = Number(row.matched_count || 0);
+    const playing = Number(row.playing_count || 0);
     return {
-      ...normalizeReleaseProfile(fallback.profileType, {
-        gameId: row.game_id,
-        count: row.release_count,
-        difficulty: row.difficulty,
-        allowAiOnly: Number(row.allow_ai_only) === 1,
-        poolEnabled: false
-      }),
-      poolEnabled: Number(pool?.pool_enabled) === 1,
+      gameId: String(row.game_id),
+      poolEnabled: Number(row.pool_enabled) === 1,
+      targetCount: Number(row.target_count || 0),
+      difficulty: String(row.difficulty || "normal"),
+      allowAiOnly: Number(row.allow_ai_only) === 1,
+      counts: { waiting, matched, playing, total: waiting + matched + playing },
       updatedAt: row.updated_at || null,
       updatedBy: row.updated_by || null
     };
   });
+}
+
+async function readReleaseProfiles(database) {
+  const defaults = Object.values(RELEASE_PROFILE_DEFAULTS).map(profile => ({ ...profile }));
+  const [testResult, poolResult] = await Promise.all([
+    database.prepare(
+      "SELECT profile_type,game_id,release_count,difficulty,allow_ai_only,updated_at,updated_by FROM kuro_ai_release_profiles WHERE profile_type='test' LIMIT 1"
+    ).first(),
+    database.prepare(
+      "SELECT game_id,pool_enabled,target_count,difficulty,allow_ai_only,updated_at,updated_by " +
+      "FROM kuro_ai_permanent_pool_settings ORDER BY updated_at DESC,game_id ASC LIMIT 1"
+    ).first()
+  ]);
+  const test = testResult ? {
+    ...normalizeReleaseProfile("test", {
+      gameId: testResult.game_id,
+      count: testResult.release_count,
+      difficulty: testResult.difficulty,
+      allowAiOnly: Number(testResult.allow_ai_only) === 1
+    }),
+    updatedAt: testResult.updated_at || null,
+    updatedBy: testResult.updated_by || null
+  } : defaults.find(profile => profile.profileType === "test");
+  const permanent = poolResult ? {
+    ...normalizeReleaseProfile("permanent", {
+      gameId: poolResult.game_id,
+      count: poolResult.target_count,
+      difficulty: poolResult.difficulty,
+      allowAiOnly: Number(poolResult.allow_ai_only) === 1,
+      poolEnabled: Number(poolResult.pool_enabled) === 1
+    }),
+    updatedAt: poolResult.updated_at || null,
+    updatedBy: poolResult.updated_by || null
+  } : defaults.find(profile => profile.profileType === "permanent");
+  return [test, permanent];
 }
 
 function reply(data, status = 200, origin = null) {
@@ -251,8 +288,10 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
       if (new URL(request.url).searchParams.get("view") === "matches") {
         return respond({ ok: true, matches: await readMatches(database), checkedAt: new Date().toISOString() });
       }
-      const [jobs, profiles] = await Promise.all([readJobs(database), readReleaseProfiles(database)]);
-      return respond({ ok: true, jobs, profiles, checkedAt: new Date().toISOString() });
+      const [jobs, profiles, pools] = await Promise.all([
+        readJobs(database), readReleaseProfiles(database), readPermanentPools(database)
+      ]);
+      return respond({ ok: true, jobs, profiles, pools, checkedAt: new Date().toISOString() });
     } catch (error) {
       return respond({ error: "AI放出状況を読み込めません。", detail: String(error?.message || error).slice(0, 160) }, 503);
     }
@@ -283,31 +322,28 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
     }
     const count = Math.floor(Number(body.count));
     if (!Number.isSafeInteger(count) || count < 1 || count > MAX_RELEASE_COUNT) {
-      return respond({ error: "放出数は1〜1000体で指定してください。" }, 400);
+      return respond({ error: profileType === "permanent" ? "プール目標総数は1〜1000体で指定してください。" : "テストAI投入数は1〜1000体で指定してください。" }, 400);
     }
     const profile = normalizeReleaseProfile(profileType, body);
     try {
-      const profileWrite = database.prepare(
-        "INSERT INTO kuro_ai_release_profiles(profile_type,game_id,release_count,difficulty,allow_ai_only,updated_at,updated_by) " +
-        "VALUES(?,?,?,?,?,?,?) ON CONFLICT(profile_type) DO UPDATE SET " +
-        "game_id=excluded.game_id,release_count=excluded.release_count,difficulty=excluded.difficulty," +
-        "allow_ai_only=excluded.allow_ai_only,updated_at=excluded.updated_at,updated_by=excluded.updated_by"
-      ).bind(
-        profile.profileType, profile.gameId, profile.count, profile.difficulty,
-        profile.allowAiOnly ? 1 : 0, now, actor
-      );
       if (profile.profileType === "permanent") {
-        await database.batch([
-          profileWrite,
-          database.prepare(
-            "INSERT INTO kuro_ai_permanent_pool_settings(game_id,pool_enabled,target_count,difficulty,allow_ai_only,updated_at,updated_by) " +
-            "VALUES(?,?,?,?,?,?,?) ON CONFLICT(game_id) DO UPDATE SET " +
-            "pool_enabled=excluded.pool_enabled,target_count=excluded.target_count,difficulty=excluded.difficulty," +
-            "allow_ai_only=excluded.allow_ai_only,updated_at=excluded.updated_at,updated_by=excluded.updated_by"
-          ).bind(profile.gameId, profile.poolEnabled ? 1 : 0, profile.count, profile.difficulty, profile.allowAiOnly ? 1 : 0, now, actor)
-        ]);
+        // A permanent AI is a per-game managed pool, not a release profile or one-off job.
+        await database.prepare(
+          "INSERT INTO kuro_ai_permanent_pool_settings(game_id,pool_enabled,target_count,difficulty,allow_ai_only,updated_at,updated_by) " +
+          "VALUES(?,?,?,?,?,?,?) ON CONFLICT(game_id) DO UPDATE SET " +
+          "pool_enabled=excluded.pool_enabled,target_count=excluded.target_count,difficulty=excluded.difficulty," +
+          "allow_ai_only=excluded.allow_ai_only,updated_at=excluded.updated_at,updated_by=excluded.updated_by"
+        ).bind(profile.gameId, profile.poolEnabled ? 1 : 0, profile.count, profile.difficulty, profile.allowAiOnly ? 1 : 0, now, actor).run();
       } else {
-        await profileWrite.run();
+        await database.prepare(
+          "INSERT INTO kuro_ai_release_profiles(profile_type,game_id,release_count,difficulty,allow_ai_only,updated_at,updated_by) " +
+          "VALUES(?,?,?,?,?,?,?) ON CONFLICT(profile_type) DO UPDATE SET " +
+          "game_id=excluded.game_id,release_count=excluded.release_count,difficulty=excluded.difficulty," +
+          "allow_ai_only=excluded.allow_ai_only,updated_at=excluded.updated_at,updated_by=excluded.updated_by"
+        ).bind(
+          profile.profileType, profile.gameId, profile.count, profile.difficulty,
+          profile.allowAiOnly ? 1 : 0, now, actor
+        ).run();
       }
       return respond({ ok: true, profile: { ...profile, updatedAt: now, updatedBy: actor } });
     } catch (error) {
@@ -327,8 +363,9 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
   if (action === "stop" || action === "pause" || action === "resume") {
     const jobId = String(body.jobId || "");
     if (!/^[0-9a-f-]{36}$/i.test(jobId)) return respond({ error: "invalid_job_id" }, 400);
-    const job = await database.prepare("SELECT id,status FROM kuro_ai_release_jobs WHERE id=? LIMIT 1").bind(jobId).first();
+    const job = await database.prepare("SELECT id,status,test_mode,created_by FROM kuro_ai_release_jobs WHERE id=? LIMIT 1").bind(jobId).first();
     if (!job) return respond({ error: "release_job_not_found" }, 404);
+    if (Number(job.test_mode) !== 1) return respond({ error: "常備AIはプール設定から一括管理してください。個別ジョブ操作はできません。" }, 409);
     const nextStatus = action === "stop" ? "stopped" : action === "pause" ? "paused" : "active";
     try {
       if (action === "stop") {
@@ -355,6 +392,9 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
   }
 
   if (action !== "create") return respond({ error: "unsupported_action" }, 400);
+  if (String(body.profileType || "") === "permanent" || body.testMode === false) {
+    return respond({ error: "常備AIは手動放出できません。常備AIプール設定を使用してください。" }, 409);
+  }
   const gameId = String(body.gameId || "");
   if (!SUPPORTED_QUEUE_GAMES.has(gameId)) {
     return respond({ error: "このゲームのAIマッチング放出はまだ対応していません。七ならべ・大富豪を選択してください。" }, 400);

@@ -1075,18 +1075,84 @@
    <div class="list" id="opsFlagsList"><div class="empty">読み込み中…</div></div>
   </section>
  </div>
+<style id="ops-ai-control-center-style">
+#opsAiView .ops-ai-nav{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 18px;padding-bottom:12px;border-bottom:1px solid var(--border,#d8dde5)}
+#opsAiView .ops-ai-nav button{border:1px solid var(--border,#d8dde5);background:var(--surface,#fff);color:inherit;border-radius:999px;padding:9px 14px;font-weight:650;cursor:pointer}
+#opsAiView .ops-ai-nav button.active{background:var(--accent,#263b68);color:#fff;border-color:transparent}
+#opsAiView .ops-ai-lab-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:12px}
+#opsAiView .ops-ai-agent-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
+#opsAiView .ops-ai-agent-grid>div{border:1px solid var(--border,#d8dde5);border-radius:10px;padding:10px;display:grid;gap:7px;min-width:0}
+#opsAiView .ops-ai-agent-grid label{display:grid;gap:4px;font-size:12px}
+#opsAiView .ops-ai-agent-grid input,#opsAiView .ops-ai-agent-grid select{min-width:0;width:100%}
+#opsAiView [data-ai-section][hidden]{display:none!important}
+@media(max-width:900px){#opsAiView .ops-ai-lab-grid{grid-template-columns:1fr}#opsAiView .ops-ai-agent-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){#opsAiView .ops-ai-agent-grid{grid-template-columns:1fr}#opsAiView .ops-ai-nav button{flex:1 1 42%;}}
+</style>
 <div id="opsAiView" hidden>
   <div class="ops-overview-head">
    <div><strong>KURO AI Brain 運用管理</strong><div class="sns-muted">新しいAI参加・自動マッチングに適用する運用設定です。変更は共有D1を通じて両Workerへ反映します。</div></div>
    <div class="ops-overview-tools"><span id="opsAiUpdated" class="sns-muted">未取得</span><button class="btn" id="opsAiRefresh" type="button">状態を更新</button></div>
   </div>
-  <div class="ops-analytics-grid">
+  <nav class="ops-ai-nav" id="opsAiNav" aria-label="KURO AI管理メニュー">
+   <button class="active" type="button" data-ai-tab="dashboard">概要</button>
+   <button type="button" data-ai-tab="lab">AI LAB・実験</button>
+   <button type="button" data-ai-tab="agents">AI管理・プール</button>
+   <button type="button" data-ai-tab="settings">本番設定</button>
+   <button type="button" data-ai-tab="monitor">監視・分析</button>
+  </nav>
+  <div class="ops-analytics-grid" data-ai-section="dashboard">
    <article class="ops-metric"><small>D1ゲーム Worker ゲート</small><strong id="opsAiD1Gate">—</strong><span class="sns-muted" id="opsAiD1Note">サーバー状態を取得中</span></article>
    <article class="ops-metric"><small>UNON Durable Objects ゲート</small><strong id="opsAiUnonGate">—</strong><span class="sns-muted" id="opsAiUnonNote">別Workerの状態を確認中</span></article>
    <article class="ops-metric"><small>AI参加中ルーム</small><strong id="opsAiActiveRooms">—</strong><span class="sns-muted">七ならべ・大富豪の待機中 / 対戦中</span></article>
    <article class="ops-metric"><small>Aiven戦績保存</small><strong id="opsAiAivenStatus">—</strong><span class="sns-muted" id="opsAiAivenNote">AIセッション・戦績DB</span></article>
   </div>
-  <section class="panel ops-analytics-panel" id="opsAiSettingsPanel">
+  <section class="panel ops-analytics-panel" id="opsAiLabPanel" data-ai-section="lab" hidden>
+   <div class="toolbar">
+    <div><strong>KURO AI LAB</strong><div class="sns-muted">本番マッチング・本番ルーム・ランキングから独立した実験環境です。実験結果はLAB内だけに保存されます。</div></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="sns-muted" id="opsAiLabStatus">実験データを読み込みます。</span><button class="btn" id="opsAiLabRefresh" type="button">更新</button></div>
+   </div>
+   <div class="ops-ai-lab-grid">
+    <section class="panel" style="margin:0">
+     <div class="toolbar"><div><strong>新しい実験</strong><div class="sns-muted">AIを2〜4体選び、試合数と同時実行数を指定します。</div></div><span class="ops-status">SANDBOX</span></div>
+     <div class="ops-form-grid">
+      <label>実験名<input id="opsAiLabName" maxlength="80" value="七ならべ AI比較実験" placeholder="例：強さ別の総当たり"></label>
+      <label>ゲーム<select id="opsAiLabGame"><option value="4ccccb72-d5db-4098-a7d4-1c28a0755e7b">七ならべ</option><option value="2eb37847-1b7e-43e4-ad98-901d5b830ac4">大富豪</option></select></label>
+      <label>参加AI数<select id="opsAiLabPlayerCount"><option value="2">2体</option><option value="3">3体</option><option value="4" selected>4体</option></select></label>
+      <label>実施試合数<input id="opsAiLabGames" type="number" min="1" max="500" value="10"></label>
+      <label>同時実行数<select id="opsAiLabConcurrency"><option value="1">1試合</option><option value="2" selected>2試合</option><option value="3">3試合</option><option value="4">4試合</option></select></label>
+     </div>
+     <div class="ops-ai-agent-grid" id="opsAiLabAgentInputs">
+      <div><strong>AI A</strong><label>名前<input id="opsAiLabAgentName1" maxlength="32" value="AI A"></label><label>強さ<select id="opsAiLabAgentDifficulty1"><option value="easy">かんたん</option><option value="normal">ふつう</option><option value="hard" selected>強い</option><option value="expert">最強</option></select></label></div>
+      <div><strong>AI B</strong><label>名前<input id="opsAiLabAgentName2" maxlength="32" value="AI B"></label><label>強さ<select id="opsAiLabAgentDifficulty2"><option value="easy">かんたん</option><option value="normal">ふつう</option><option value="hard">強い</option><option value="expert" selected>最強</option></select></label></div>
+      <div><strong>AI C</strong><label>名前<input id="opsAiLabAgentName3" maxlength="32" value="AI C"></label><label>強さ<select id="opsAiLabAgentDifficulty3"><option value="easy">かんたん</option><option value="normal" selected>ふつう</option><option value="hard">強い</option><option value="expert">最強</option></select></label></div>
+      <div><strong>AI D</strong><label>名前<input id="opsAiLabAgentName4" maxlength="32" value="AI D"></label><label>強さ<select id="opsAiLabAgentDifficulty4"><option value="easy" selected>かんたん</option><option value="normal">ふつう</option><option value="hard">強い</option><option value="expert">最強</option></select></label></div>
+     </div>
+     <div id="opsAiLabDaifugoRules" hidden style="margin-top:12px">
+      <strong>大富豪ルール</strong>
+      <div class="ops-form-grid">
+       <label class="ops-check"><input id="opsAiLabRevolution" type="checkbox"> 革命</label>
+       <label class="ops-check"><input id="opsAiLabEight" type="checkbox"> 8切り</label>
+       <label class="ops-check"><input id="opsAiLabJoker" type="checkbox" checked> ジョーカー</label>
+       <label class="ops-check"><input id="opsAiLabSpade3" type="checkbox"> スペ3返し</label>
+      </div>
+     </div>
+     <div class="ops-form-actions" style="margin-top:14px"><button class="btn primary" id="opsAiLabCreate" type="button">実験を作成・開始</button><span class="sns-muted" id="opsAiLabCreateStatus">実験は一時停止・再開・停止できます。</span></div>
+    </section>
+    <section class="panel" style="margin:0">
+     <div class="toolbar"><div><strong>AI性能比較</strong><div class="sns-muted">直近の完了試合から勝率・平均順位を集計します。</div></div></div>
+     <div class="ops-tablewrap"><table class="ops-table" style="min-width:460px"><thead><tr><th>AI</th><th>強さ</th><th>試合数</th><th>勝率</th><th>平均順位</th></tr></thead><tbody id="opsAiLabLeaderboard"><tr><td colspan="5">まだ比較データがありません。</td></tr></tbody></table></div>
+     <div class="sns-muted" id="opsAiLabSelected">最新の実験結果を表示します。</div>
+    </section>
+   </div>
+   <div class="toolbar" style="margin-top:18px"><div><strong>実験一覧</strong><div class="sns-muted">進行中の実験は停止しても結果・ログが残ります。</div></div></div>
+   <div class="ops-tablewrap"><table class="ops-table" style="min-width:900px"><thead><tr><th>実験</th><th>ゲーム</th><th>状態</th><th>進行</th><th>同時実行</th><th>操作</th></tr></thead><tbody id="opsAiLabExperiments"><tr><td colspan="6">実験を読み込んでいます…</td></tr></tbody></table></div>
+   <div class="ops-ai-lab-grid" style="margin-top:14px">
+    <section class="panel" style="margin:0"><strong>試合結果</strong><div class="ops-tablewrap" style="margin-top:8px"><table class="ops-table" style="min-width:520px"><thead><tr><th>試合</th><th>状態</th><th>手数</th><th>結果</th></tr></thead><tbody id="opsAiLabMatches"><tr><td colspan="4">結果はここに表示されます。</td></tr></tbody></table></div></section>
+    <section class="panel" style="margin:0"><strong>実験イベント</strong><div id="opsAiLabEvents" class="list" style="margin-top:8px"><div class="empty">イベントはまだありません。</div></div></section>
+   </div>
+   <div class="ops-meta">AI LABは七ならべ・大富豪から開始します。実験データは本番ランキング、コイン、XP、オンラインルームに反映されません。</div>
+  </section>
+  <section class="panel ops-analytics-panel" id="opsAiSettingsPanel" data-ai-section="settings" hidden>
    <div class="toolbar">
     <div><strong>AI運用設定</strong><div class="sns-muted">保存後、新しいAI参加に即時反映。進行中の試合は継続します。</div></div>
     <span class="sns-muted" id="opsAiSettingsUpdated">未取得</span>
@@ -1114,61 +1180,66 @@
     <span class="sns-muted" id="opsAiSettingsStatus">サーバー設定を取得してください。</span>
    </div>
   </section>
-  <section class="panel ops-analytics-panel" id="opsAiAuditPanel">
+  <section class="panel ops-analytics-panel" id="opsAiAuditPanel" data-ai-section="settings" hidden>
    <div class="toolbar"><div><strong>AI設定の変更履歴</strong><div class="sns-muted">緊急停止・待機秒数・稼働設定の変更を記録します。</div></div><button class="btn" id="opsAiAuditRefresh" type="button">履歴を更新</button></div>
    <div class="ops-tablewrap"><table class="ops-table" style="min-width:620px"><thead><tr><th>日時</th><th>変更者</th><th>全体AI</th><th>緊急停止</th><th>待機時間</th><th>自動調整</th></tr></thead><tbody id="opsAiAuditRows"><tr><td colspan="6">履歴を取得しています…</td></tr></tbody></table></div>
    <div class="sns-muted" id="opsAiAuditStatus">変更履歴を読み込みます。</div>
   </section>
-  <section class="panel ops-analytics-panel" id="opsAiReleasePanel">
-   <div class="toolbar"><div><strong>AIマッチング放出</strong><div class="sns-muted">テスト用AIと常備用AIは別々の設定として保存され、放出後の記録も区別されます。人間プレイヤーとマッチすると通常のゲーム処理で対戦します。</div></div><div style="display:flex;gap:8px;align-items:center"><span class="sns-muted" id="opsAiReleaseJobsStatus">放出ジョブを読み込みます。</span><button class="btn" id="opsAiReleaseRefresh" type="button">一覧更新</button></div></div>
+  <section class="panel ops-analytics-panel" id="opsAiReleasePanel" data-ai-section="agents" hidden>
+   <div class="toolbar"><div><strong>AI管理・テスト投入</strong><div class="sns-muted">テストAIは本番マッチングの確認用です。AI同士の性能実験は独立したAI LABで行い、常備AIはゲーム別プールで自動維持します。</div></div><div style="display:flex;gap:8px;align-items:center"><span class="sns-muted" id="opsAiReleaseJobsStatus">AIジョブ履歴を読み込みます。</span><button class="btn" id="opsAiReleaseRefresh" type="button">履歴を更新</button></div></div>
    <div class="ops-analytics-grid" style="align-items:stretch">
     <section class="panel" id="opsAiTestProfile" style="margin:0">
-     <div class="toolbar"><div><strong>テスト用AI 放出設定</strong><div class="sns-muted">試運転用として登録され、テストAIとして区別されます。</div></div><span class="ops-status">TEST</span></div>
+     <div class="toolbar"><div><strong>テストAI・本番マッチング投入</strong><div class="sns-muted">本番マッチングに投入するテスト用AIです。AI同士の性能実験はAI LABで行います。</div></div><span class="ops-status">TEST</span></div>
      <div class="ops-form-grid">
       <label>対象ゲーム<select id="opsAiTestGame"><option value="4ccccb72-d5db-4098-a7d4-1c28a0755e7b">七ならべ（最大4体/試合）</option><option value="2eb37847-1b7e-43e4-ad98-901d5b830ac4">大富豪（最大4体/試合）</option></select></label>
-      <label>放出するAI総数<input id="opsAiTestCount" type="number" min="1" max="1000" step="1" value="10"></label>
+      <label>投入するAI総数<input id="opsAiTestCount" type="number" min="1" max="1000" step="1" value="10"></label>
       <label>AIの強さ<select id="opsAiTestDifficulty"><option value="easy">かんたん</option><option value="normal" selected>ふつう</option><option value="hard">強い</option><option value="expert">最強</option></select></label>
       <label class="ops-check"><input id="opsAiTestAllowAiOnly" type="checkbox"> AI同士だけの試合も許可</label>
      </div>
      <div class="ops-form-actions" style="margin-top:12px">
       <button class="btn" id="opsAiTestSave" type="button">テスト設定を保存</button>
-      <button class="btn primary" id="opsAiTestStart" type="button">テストAIを放出</button>
+      <button class="btn primary" id="opsAiTestStart" type="button">テストAIを投入</button>
       <span class="sns-muted" id="opsAiTestStatus">テスト用の設定は常備AIとは別に保存されます。</span>
      </div>
     </section>
     <section class="panel" id="opsAiPermanentProfile" style="margin:0">
-     <div class="toolbar"><div><strong>常備AIプール</strong><div class="sns-muted">放出ボタンはありません。ONにすると待機AI数を自動で維持します。</div></div><span class="ops-status">PERMANENT POOL</span></div>
+     <div class="toolbar"><div><strong>常備AIプール</strong><div class="sns-muted">放出ボタンはありません。ONにすると待機中・マッチ済・対戦中を合計した目標数を自動で維持します。</div></div><span class="ops-status">PERMANENT POOL</span></div>
      <div class="ops-form-grid">
       <label>対象ゲーム<select id="opsAiPermanentGame"><option value="4ccccb72-d5db-4098-a7d4-1c28a0755e7b">七ならべ（最大4体/試合）</option><option value="2eb37847-1b7e-43e4-ad98-901d5b830ac4">大富豪（最大4体/試合）</option></select></label>
-      <label>常時維持する待機AI数<input id="opsAiPermanentCount" type="number" min="1" max="1000" step="1" value="10"></label>
+      <label>プール目標AI総数（待機中＋マッチ済＋対戦中）<input id="opsAiPermanentCount" type="number" min="1" max="1000" step="1" value="10"></label>
       <label class="ops-check"><input id="opsAiPermanentPoolEnabled" type="checkbox"> 常備AIプールを稼働（自動補充）</label>
       <label>AIの強さ<select id="opsAiPermanentDifficulty"><option value="easy">かんたん</option><option value="normal" selected>ふつう</option><option value="hard">強い</option><option value="expert">最強</option></select></label>
       <label class="ops-check"><input id="opsAiPermanentAllowAiOnly" type="checkbox"> AI同士だけの試合も許可</label>
      </div>
      <div class="ops-form-actions" style="margin-top:12px">
       <button class="btn primary" id="opsAiPermanentSave" type="button">常備AIプール設定を保存</button>
-      <span class="sns-muted" id="opsAiPermanentStatus">ONにすると待機AI数を自動補充します。</span>
+      <span class="sns-muted" id="opsAiPermanentStatus">設定した目標総数に不足した場合だけ自動補充します。</span>
      </div>
     </section>
    </div>
+   <div class="toolbar" style="margin-top:16px"><div><strong>ゲーム別・常備AIプール状況</strong><div class="sns-muted">目標数と、実際に待機・マッチ済み・対戦中のAI総数を比較します。ゲームを選ぶと設定フォームを切り替えます。</div></div><span id="opsAiPermanentPoolsStatus" class="sns-muted">プール状況を取得しています。</span></div>
+   <div class="ops-tablewrap"><table class="ops-table" style="min-width:760px"><thead><tr><th>ゲーム</th><th>稼働</th><th>目標総数</th><th>現在総数</th><th>待機</th><th>マッチ済</th><th>対戦中</th><th>設定</th></tr></thead><tbody id="opsAiPermanentPoolsBody"><tr><td colspan="8">状況を取得しています…</td></tr></tbody></table></div>
    <div class="ops-tablewrap" style="margin-top:14px"><table class="ops-table" style="min-width:760px">
-    <thead><tr><th>用途</th><th>対象ゲーム</th><th>状態</th><th>放出数</th><th>待機</th><th>マッチ済</th><th>対戦中</th><th>完了</th><th>操作</th></tr></thead>
+    <thead><tr><th>用途</th><th>対象ゲーム</th><th>状態</th><th>登録AI数</th><th>待機</th><th>マッチ済</th><th>対戦中</th><th>完了</th><th>操作</th></tr></thead>
     <tbody id="opsAiReleaseJobs"><tr><td colspan="9">放出ジョブを取得しています…</td></tr></tbody>
    </table></div>
-   <div class="sns-muted" style="margin-top:8px">放出数は投入するAI総数です。同時試合数と1試合のAI上限は別設定です。AI同士を許可すると、空き席数を満たしたAIグループをサーバーが自動で開始・進行します。</div>
+   <div class="sns-muted" style="margin-top:8px">テストAIだけを手動投入します。常備AIの目標数は待機中・マッチ済・対戦中を合計した総数で管理し、常備AIを個別投入する操作はありません。</div>
+  </section>
+  <section class="panel ops-analytics-panel" id="opsAiMatchesPanel" data-ai-section="monitor" hidden>
    <div class="toolbar" style="margin-top:22px"><div><strong>AI試合ライブモニター</strong><div class="sns-muted">D1に保存された実際の試合状態を表示します。手札などの非公開情報は表示しません。終了済みルームだけ削除でき、ランキング・正式な戦績は保持します。</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="opsAiMatchesRefresh" type="button">試合を更新</button><button class="btn" id="opsAiMatchesClearCompleted" type="button">終了済み試合を削除</button></div></div>
    <div class="sns-muted" id="opsAiMatchesStatus">監視対象の試合を読み込んでいます…</div>
    <div class="ops-tablewrap" style="margin-top:10px"><table class="ops-table" style="min-width:900px"><thead><tr><th>ゲーム / ルーム</th><th>状態</th><th>参加者</th><th>手番</th><th>経過</th><th>公開状態</th></tr></thead><tbody id="opsAiMatches"><tr><td colspan="6">試合を取得しています…</td></tr></tbody></table></div>
+
   </section>
-  <section class="panel ops-analytics-panel">
+  <section class="panel ops-analytics-panel" id="opsAiGamesPanel" data-ai-section="monitor" hidden>
    <div class="toolbar"><div><strong>ゲーム別AI接続状態</strong><div class="sns-muted">サーバー側の最終ゲートを表示します。</div></div></div>
    <div class="ops-tablewrap"><table class="ops-table" style="min-width:620px"><thead><tr><th>ゲーム</th><th>実行基盤</th><th>AIゲート</th><th>待機ルーム</th><th>対戦中</th></tr></thead><tbody id="opsAiGamesBody"><tr><td colspan="5">状態を取得しています…</td></tr></tbody></table></div>
   </section>
-  <section class="panel ops-analytics-panel">
+  <section class="panel ops-analytics-panel" id="opsAiRoomsPanel" data-ai-section="monitor" hidden>
    <div class="toolbar"><div><strong>AI参加ルーム監視</strong><div class="sns-muted">AIプレイヤーIDで集計した現在のルーム数。ユーザー個人情報は表示しません。</div></div></div>
    <div class="ops-tablewrap"><table class="ops-table" style="min-width:520px"><thead><tr><th>ゲーム</th><th>状態</th><th>ルーム数</th></tr></thead><tbody id="opsAiRoomsBody"><tr><td colspan="3">状態を取得しています…</td></tr></tbody></table></div>
   </section>
-  <section class="panel ops-analytics-panel" id="opsAiMetricsPanel">
+  <section class="panel ops-analytics-panel" id="opsAiMetricsPanel" data-ai-section="monitor" hidden>
    <div class="toolbar">
     <div><strong>AI実行メトリクス / 自動保護</strong><div class="sns-muted">AI処理の成功・失敗・所要時間をゲーム別に集計。連続3回失敗すると対象ゲームのAI処理を60秒間だけ自動停止し、時間経過後に自動再試行します。</div></div>
     <span class="sns-muted" id="opsAiMetricsStatus">監視データを取得しています…</span>
@@ -1181,7 +1252,7 @@
    </div>
    <div class="ops-meta">監視データはルームID・ユーザーID・手札を保存しません。エラーは安全なコードのみ記録します。監視DBに一時的に書き込めなくてもゲームの進行は止めません。</div>
   </section>
-  <section class="panel ops-analytics-panel" id="opsAiLiveMonitorPanel">
+  <section class="panel ops-analytics-panel" id="opsAiLiveMonitorPanel" data-ai-section="monitor" hidden>
    <div class="toolbar">
     <div><strong>KURO AI LIVE MONITOR</strong><div class="sns-muted">1分単位の集計と直近イベントを5秒ごとに更新します。記録がない期間はゼロ補完せず、未計測として表示します。</div></div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -3170,6 +3241,39 @@ function applyOpsAiReleaseProfiles(profiles) {
   if(type==="permanent"&&elements.poolEnabled)elements.poolEnabled.checked=profile.poolEnabled===true;
  });
 }
+let opsAiPermanentPools=[];
+function selectOpsAiPermanentPool(gameId) {
+ const pool=opsAiPermanentPools.find(item=>item.gameId===gameId);
+ const elements=opsAiReleaseProfileElements("permanent");
+ if(pool){
+  elements.count.value=String(pool.targetCount);
+  elements.difficulty.value=pool.difficulty||"normal";
+  elements.allowAiOnly.checked=pool.allowAiOnly===true;
+  elements.poolEnabled.checked=pool.poolEnabled===true;
+ }else{
+  elements.count.value="10";
+  elements.difficulty.value="normal";
+  elements.allowAiOnly.checked=false;
+  elements.poolEnabled.checked=false;
+ }
+ opsAiReleaseProfileDirty.permanent=false;
+ elements.status.textContent=pool?"保存済みのゲーム別設定を表示しています。":"このゲームの常備AI設定は未保存です。";
+}
+function renderOpsAiPermanentPools(pools) {
+ opsAiPermanentPools=Array.isArray(pools)?pools:[];
+ const names={"4ccccb72-d5db-4098-a7d4-1c28a0755e7b":"七ならべ","2eb37847-1b7e-43e4-ad98-901d5b830ac4":"大富豪"};
+ const body=$("#opsAiPermanentPoolsBody");
+ body.innerHTML=opsAiPermanentPools.length?opsAiPermanentPools.map(pool=>{
+  const counts=pool.counts||{};
+  return '<tr><td><strong>'+esc(names[pool.gameId]||pool.gameId)+'</strong></td>'+
+   '<td>'+(pool.poolEnabled?'<span class="ops-status">稼働中</span>':'<span class="ops-status banned">停止中</span>')+'</td>'+
+   '<td>'+Number(pool.targetCount||0)+'</td><td><strong>'+Number(counts.total||0)+'</strong></td>'+
+   '<td>'+Number(counts.waiting||0)+'</td><td>'+Number(counts.matched||0)+'</td><td>'+Number(counts.playing||0)+'</td>'+
+   '<td><button class="btn" type="button" data-ai-pool-select="'+esc(pool.gameId)+'">設定</button></td></tr>';
+ }).join(""):'<tr><td colspan="8">常備AIプール設定はまだありません。対象ゲームを選んで設定を保存してください。</td></tr>';
+ $("#opsAiPermanentPoolsStatus").textContent=opsAiPermanentPools.length+" ゲーム分のプール設定を確認しました。";
+ if(!opsAiReleaseProfileDirty.permanent)selectOpsAiPermanentPool($("#opsAiPermanentGame").value||"4ccccb72-d5db-4098-a7d4-1c28a0755e7b");
+}
 async function saveOpsAiReleaseProfile(profileType, options={}) {
  const elements=opsAiReleaseProfileElements(profileType);
  const profile=readOpsAiReleaseProfile(profileType);
@@ -3200,25 +3304,25 @@ async function loadOpsAiReleaseJobs(accessToken){
   const data=await response.json().catch(()=>({}));
   if(!response.ok||data?.error)throw new Error(data?.error||"AI放出ジョブを取得できません。");
   applyOpsAiReleaseProfiles(data.profiles);
+  renderOpsAiPermanentPools(data.pools);
   const names={"4ccccb72-d5db-4098-a7d4-1c28a0755e7b":"七ならべ","2eb37847-1b7e-43e4-ad98-901d5b830ac4":"大富豪"};
   const labels={active:"稼働中",paused:"一時停止",stopped:"停止",completed:"完了",failed:"エラー"};
   body.innerHTML=(data.jobs||[]).length?data.jobs.map(job=>{
    const c=job.counts||{};
    const aiOnly=job.allowAiOnly?'<div class="sns-muted">AI同士も許可</div>':'<div class="sns-muted">人間プレイヤー優先</div>';
-   const buttons=job.status==="active"
+   const profileType=job.profileType||(job.testMode?"test":"permanent");
+   const buttons=profileType!=="test"?'<span class="sns-muted">プールが自動管理</span>':(job.status==="active"
     ?'<button class="btn" type="button" data-ai-release-action="pause" data-ai-release-job="'+esc(job.id)+'">一時停止</button> <button class="btn danger" type="button" data-ai-release-action="stop" data-ai-release-job="'+esc(job.id)+'">停止</button>'
     :job.status==="paused"
      ?'<button class="btn" type="button" data-ai-release-action="resume" data-ai-release-job="'+esc(job.id)+'">再開</button> <button class="btn danger" type="button" data-ai-release-action="stop" data-ai-release-job="'+esc(job.id)+'">停止</button>'
-     :'—';
-   const profileType=job.profileType||(job.testMode?"test":"permanent");
+     :'—');
    const profileLabel=profileType==="test"?'<span class="ops-status">テスト用</span>':'<span class="ops-status banned">常備用</span>';
    return '<tr><td>'+profileLabel+'</td><td>'+esc(names[job.gameId]||job.gameId)+aiOnly+'</td><td>'+esc(labels[job.status]||job.status)+'</td><td>'+Number(job.requestedCount||0).toLocaleString("ja-JP")+'</td><td>'+Number(c.waiting||0).toLocaleString("ja-JP")+'</td><td>'+Number(c.matched||0).toLocaleString("ja-JP")+'</td><td>'+Number(c.playing||0).toLocaleString("ja-JP")+'</td><td>'+Number(c.completed||0).toLocaleString("ja-JP")+'</td><td>'+buttons+'</td></tr>';
-  }).join(""):'<tr><td colspan="9">AI放出ジョブはありません。</td></tr>';
-  status.textContent="放出ジョブ "+(data.jobs||[]).length+" 件を取得しました。";
-  await loadOpsAiReleaseMatches(accessToken);
+  }).join(""):'<tr><td colspan="9">AIジョブ履歴はありません。</td></tr>';
+  status.textContent="AIジョブ "+(data.jobs||[]).length+" 件を取得しました。";
  }catch(error){
   body.innerHTML='<tr><td colspan="9" class="error">'+esc(error.message)+'</td></tr>';
-  status.textContent="AI放出状況を取得できませんでした。";
+  status.textContent="AI管理状況を取得できませんでした。";
   throw error;
  }
 }
@@ -3329,12 +3433,13 @@ async function clearOpsAiCompletedMatches(){
  }finally{button.disabled=false;}
 }
 async function createOpsAiRelease(profileType){
- const prefix=profileType==="test"?"Test":"Permanent";
+ if(profileType!=="test")throw new Error("常備AIはプール管理から自動補充されます。手動放出はできません。");
+ const prefix="Test";
  const button=$("#opsAi"+prefix+"Start"),elements=opsAiReleaseProfileElements(profileType);
  const profile=readOpsAiReleaseProfile(profileType);
  if(!Number.isSafeInteger(profile.count)||profile.count<1||profile.count>1000)throw new Error("放出数は1〜1000体で入力してください。");
- const label=profileType==="test"?"テスト用AI":"常備AI";
- if(!confirm(label+"を"+profile.count+"体、マッチング待機キューへ放出しますか？"))return;
+ const label="テスト用AI";
+ if(!confirm(label+"を"+profile.count+"体、マッチング待機キューへ投入しますか？"))return;
  const session=await db.auth.getSession();if(session.error)throw session.error;
  const accessToken=session.data?.session?.access_token;if(!accessToken)throw new Error("管理者セッションを確認できません。再ログインしてください。");
  button.disabled=true;elements.status.textContent="設定を保存してAIを待機キューへ登録しています…";
@@ -3348,7 +3453,7 @@ async function createOpsAiRelease(profileType){
   });
   const data=await response.json().catch(()=>({}));
   if(!response.ok||data?.error)throw new Error(data?.error||"AI放出に失敗しました。");
-  elements.status.textContent=profile.count+"体を"+(profileType==="test"?"テスト用":"常備用")+"待機キューへ投入しました。";
+  elements.status.textContent=profile.count+"体をテスト用待機キューへ投入しました。";
   await loadOpsAiReleaseJobs(accessToken);
   await loadOpsAiReleaseMatches(accessToken);
  }finally{button.disabled=false;}
@@ -3366,6 +3471,136 @@ async function opsAiReleaseAction(action,jobId,button){
 }
 let opsAiMonitorLoading = false;
 let opsAiMonitorRange = "1h";
+let opsAiTab = "dashboard";
+let opsAiLabLoading = false;
+let opsAiLabLastData = null;
+let opsAiLabLastLoadedAt = 0;
+
+function setOpsAiTab(tab, refresh = true) {
+ const allowed=["dashboard","lab","agents","settings","monitor"];
+ opsAiTab=allowed.includes(tab)?tab:"dashboard";
+ document.querySelectorAll("#opsAiNav [data-ai-tab]").forEach(button=>{
+  button.classList.toggle("active",button.dataset.aiTab===opsAiTab);
+  button.setAttribute("aria-current",button.dataset.aiTab===opsAiTab?"page":"false");
+ });
+ document.querySelectorAll("#opsAiView [data-ai-section]").forEach(section=>{
+  section.hidden=section.dataset.aiSection!==opsAiTab;
+ });
+ if(!refresh)return;
+ if(opsAiTab==="lab")loadOpsAiLab().catch(()=>{});
+ else if(opsAiTab==="agents")loadOpsAiReleaseJobs().catch(()=>{});
+ else if(opsAiTab==="monitor"){
+  loadOpsAi().catch(()=>{});
+  loadOpsAiMonitor().catch(()=>{});
+ }else loadOpsAi().catch(()=>{});
+}
+
+async function opsAiLabRequest(method="GET", body=null) {
+ const session=await db.auth.getSession();
+ if(session.error)throw session.error;
+ const accessToken=session.data?.session?.access_token;
+ if(!accessToken)throw new Error("管理者セッションを確認できません。");
+ const response=await fetch("/api/kuro-d1/ai-lab",{
+  method,credentials:"same-origin",cache:"no-store",
+  headers:{Authorization:"Bearer "+accessToken,Accept:"application/json",...(body?{"Content-Type":"application/json"}:{})},
+  body:body?JSON.stringify(body):undefined
+ });
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok||data?.error)throw new Error(data?.error||"AI LAB APIに接続できません。");
+ return data;
+}
+function renderOpsAiLab(data) {
+ const experiments=Array.isArray(data.experiments)?data.experiments:[];
+ const labels={running:"実行中",paused:"一時停止",stopped:"停止",completed:"完了",failed:"エラー",queued:"待機中"};
+ const matchLabels={queued:"待機中",running:"実行中",paused:"一時停止",completed:"完了",failed:"エラー",stopped:"停止"};
+ const body=$("#opsAiLabExperiments");
+ body.innerHTML=experiments.length?experiments.map(experiment=>{
+  const counts=experiment.counts||{},progress=Number(counts.completed||0)+Number(counts.failed||0)+Number(counts.stopped||0);
+  const controls=experiment.status==="running"
+   ?'<button class="btn" type="button" data-ai-lab-action="pause" data-ai-lab-id="'+esc(experiment.id)+'">一時停止</button> <button class="btn danger" type="button" data-ai-lab-action="stop" data-ai-lab-id="'+esc(experiment.id)+'">停止</button>'
+   :experiment.status==="paused"
+    ?'<button class="btn" type="button" data-ai-lab-action="resume" data-ai-lab-id="'+esc(experiment.id)+'">再開</button> <button class="btn danger" type="button" data-ai-lab-action="stop" data-ai-lab-id="'+esc(experiment.id)+'">停止</button>'
+    :'—';
+  return '<tr><td><strong>'+esc(experiment.name)+'</strong><small>'+esc(experiment.createdAt?new Date(experiment.createdAt).toLocaleString("ja-JP"):"")+'</small></td>'+
+   '<td>'+esc(experiment.gameName)+'</td><td>'+esc(labels[experiment.status]||experiment.status)+'</td>'+
+   '<td>'+progress.toLocaleString("ja-JP")+' / '+Number(experiment.targetGames||0).toLocaleString("ja-JP")+
+   '<small>完了 '+Number(counts.completed||0)+' · 実行 '+Number(counts.running||0)+' · 待機 '+Number(counts.queued||0)+' · 失敗 '+Number(counts.failed||0)+'</small></td>'+
+   '<td>'+Number(experiment.concurrency||1)+' 試合</td><td>'+controls+'</td></tr>';
+ }).join(""):'<tr><td colspan="6">実験はまだありません。上のフォームから作成できます。</td></tr>';
+ const latest=experiments[0]||null;
+ const stats=latest&&Array.isArray(latest.leaderboard)?latest.leaderboard:[];
+ $("#opsAiLabLeaderboard").innerHTML=stats.length?stats.map(item=>
+  '<tr><td><strong>'+esc(item.name)+'</strong></td><td>'+esc(item.difficulty)+'</td><td>'+Number(item.games||0)+'</td><td>'+Number(item.winRate||0).toFixed(1)+'%</td><td>'+Number(item.averagePlacement||0).toFixed(2)+'</td></tr>'
+ ).join(""):'<tr><td colspan="5">完了した試合が増えると比較結果が表示されます。</td></tr>';
+ $("#opsAiLabSelected").textContent=latest?"対象： "+latest.name+" · "+latest.gameName+" · "+labels[latest.status]: "最新の実験結果を表示します。";
+ const matches=latest&&Array.isArray(latest.matches)?latest.matches:[];
+ $("#opsAiLabMatches").innerHTML=matches.length?matches.slice(-30).reverse().map(match=>{
+  const ranking=match.result?.ranking||[];
+  const resultText=ranking.length?ranking.map(item=>item.placement+"位 "+item.name).join(" / "):(match.errorCode||"—");
+  return '<tr><td>#'+Number(match.index||0)+'</td><td>'+esc(matchLabels[match.status]||match.status)+'</td><td>'+Number(match.turnCount||0)+'</td><td>'+esc(resultText)+'</td></tr>';
+ }).join(""):'<tr><td colspan="4">試合結果はまだありません。</td></tr>';
+ const events=latest&&Array.isArray(latest.events)?latest.events:[];
+ $("#opsAiLabEvents").innerHTML=events.length?events.slice(0,15).map(event=>{
+  const payload=event.payload||{};
+  const eventNames={experiment_created:"実験を作成",experiment_pause:"一時停止",experiment_resume:"再開",experiment_stop:"停止",match_started:"試合開始",match_completed:"試合完了",match_failed:"試合エラー"};
+  return '<article class="ops-ann-item"><div class="ops-ann-copy"><div class="meta"><strong>'+esc(eventNames[event.type]||event.type)+'</strong><span>'+esc(event.createdAt?new Date(event.createdAt).toLocaleString("ja-JP"):"")+'</span></div><div class="sns-muted">'+esc(payload.matchIndex?"試合 #"+payload.matchIndex:payload.name||payload.errorCode||"")+'</div></div></article>';
+ }).join(""):'<div class="empty">イベントはまだありません。</div>';
+ $("#opsAiLabStatus").textContent=experiments.length?"実験 "+experiments.length+" 件 · "+new Date(data.checkedAt||Date.now()).toLocaleTimeString("ja-JP")+" 更新":"実験はまだありません。";
+}
+async function loadOpsAiLab() {
+ if(opsAiLabLoading)return;
+ opsAiLabLoading=true;
+ try{
+  const data=await opsAiLabRequest("GET");
+  opsAiLabLastData=data;
+  opsAiLabLastLoadedAt=Date.now();
+  renderOpsAiLab(data);
+ }catch(error){
+  $("#opsAiLabStatus").textContent="取得失敗："+error.message;
+  throw error;
+ }finally{opsAiLabLoading=false;}
+}
+async function createOpsAiLab() {
+ const button=$("#opsAiLabCreate"),status=$("#opsAiLabCreateStatus");
+ const count=Number($("#opsAiLabPlayerCount").value)||4;
+ const agents=[];
+ for(let i=1;i<=count;i++){
+  agents.push({name:$("#opsAiLabAgentName"+i).value.trim()||("AI "+String.fromCharCode(64+i)),difficulty:$("#opsAiLabAgentDifficulty"+i).value});
+ }
+ const gameId=$("#opsAiLabGame").value;
+ const rules=gameId==="2eb37847-1b7e-43e4-ad98-901d5b830ac4"?{
+  revolution:$("#opsAiLabRevolution").checked,
+  eight:$("#opsAiLabEight").checked,
+  joker:$("#opsAiLabJoker").checked,
+  spade3:$("#opsAiLabSpade3").checked
+ }:{};
+ const payload={
+  action:"create",name:$("#opsAiLabName").value.trim(),gameId,
+  agents,targetGames:Number($("#opsAiLabGames").value),
+  concurrency:Number($("#opsAiLabConcurrency").value),rules
+ };
+ if(!Number.isSafeInteger(payload.targetGames)||payload.targetGames<1||payload.targetGames>500)throw new Error("試合数は1〜500で指定してください。");
+ button.disabled=true;status.textContent="実験を作成しています…";
+ try{
+  const result=await opsAiLabRequest("POST",payload);
+  status.textContent="実験を作成しました。試合の進行を開始しています。";
+  await loadOpsAiLab();
+ }catch(error){status.textContent="作成に失敗しました。";throw error;}
+ finally{button.disabled=false;}
+}
+async function updateOpsAiLabExperiment(action,experimentId,button) {
+ if(action==="stop"&&!confirm("この実験を停止しますか？保存済みの結果とログは残ります。"))return;
+ button.disabled=true;
+ try{
+  await opsAiLabRequest("POST",{action,experimentId});
+  await loadOpsAiLab();
+ }finally{button.disabled=false;}
+}
+function updateOpsAiLabAgentSlots(){
+ const count=Number($("#opsAiLabPlayerCount").value)||4;
+ for(let i=1;i<=4;i++)$("#opsAiLabAgentInputs").children[i-1].hidden=i>count;
+ $("#opsAiLabDaifugoRules").hidden=$("#opsAiLabGame").value!=="2eb37847-1b7e-43e4-ad98-901d5b830ac4";
+}
 
 function renderOpsAiMonitorChart(elementId, rows, definitions, fixedMax) {
  const svg=$("#"+elementId);
@@ -3476,8 +3711,9 @@ async function loadOpsAi(){
   $("#opsAiActiveRooms").setAttribute("aria-label",roomStatsAvailable?"AI参加中ルーム数":"ルーム統計はこの環境では集計できません");
   $("#opsAiAivenStatus").textContent=aiven.persistenceConnected===true?"接続済み":"未接続";
   $("#opsAiAivenNote").textContent=aiven.persistenceConnected===true?"試合結果保存が有効":"AIセッション・戦績の保存は未接続";
-  await loadOpsAiSettings(accessToken);
-  await loadOpsAiReleaseJobs(accessToken);
+  if(opsAiTab==="settings") await loadOpsAiSettings(accessToken);
+  if(opsAiTab==="agents") await loadOpsAiReleaseJobs(accessToken);
+  if(opsAiTab==="monitor") await loadOpsAiReleaseMatches(accessToken);
   const gateLabel=enabled=>enabled===true?'<span class="ops-status">有効</span>':'<span class="ops-status banned">停止中</span>';
   $("#opsAiGamesBody").innerHTML=games.length?games.map(g=>'<tr><td><strong>'+esc(g.name||g.gameId)+'</strong></td><td>'+esc(g.runtime||"—")+'</td><td>'+gateLabel(g.enabled)+'</td><td>'+(g.roomStatsAvailable===true?Number(g.activeRooms?.waiting||0).toLocaleString("ja-JP"):"—")+'</td><td>'+(g.roomStatsAvailable===true?Number(g.activeRooms?.playing||0).toLocaleString("ja-JP"):"—")+'</td></tr>').join(""):'<tr><td colspan="5">対応ゲーム情報がありません。</td></tr>';
   const roomRows=Array.isArray(data.activeRooms)?data.activeRooms:[];
@@ -3791,7 +4027,7 @@ function startAdminPolling(){
    else if(opsView==="announcements")loadOpsAnnouncements();
    else if(opsView==="messages")loadOpsMessages();
    else if(opsView==="flags")loadOpsFlags();
-   else if(opsView==="ai")loadOpsAi();
+   else if(opsView==="ai"){ /* KURO AI has its own tab-aware polling. */ }
    else if(opsView==="realtime")loadOpsRealtime();
    else if(opsView==="logs")loadOpsLogs();
    else loadOpsAnalytics();
@@ -3919,11 +4155,28 @@ $("#opsAiSettingsSave").addEventListener("click",()=>saveOpsAiSettings().catch(e
 $("#opsAiAuditRefresh").addEventListener("click",()=>loadOpsAiSettingsAudit().catch(()=>{}));
 $("#opsAiMatchesClearCompleted").addEventListener("click",()=>clearOpsAiCompletedMatches().catch(error=>alert("終了済み試合を削除できませんでした："+error.message)));
 $("#opsAiTestSave").addEventListener("click",()=>saveOpsAiReleaseProfile("test").catch(error=>alert("テスト用AI設定を保存できませんでした："+error.message)));
-$("#opsAiPermanentSave").addEventListener("click",()=>saveOpsAiReleaseProfile("permanent").catch(error=>alert("常備AI設定を保存できませんでした："+error.message)));
-$("#opsAiTestStart").addEventListener("click",()=>createOpsAiRelease("test").catch(error=>alert("テストAI放出に失敗しました："+error.message)));
+$("#opsAiPermanentSave").addEventListener("click",async()=>{
+ try{await saveOpsAiReleaseProfile("permanent");await loadOpsAiReleaseJobs();}
+ catch(error){alert("常備AI設定を保存できませんでした："+error.message);}
+});
+$("#opsAiNav").addEventListener("click",event=>{
+ const button=event.target.closest("[data-ai-tab]");
+ if(button)setOpsAiTab(button.dataset.aiTab);
+});
+setOpsAiTab("dashboard",false);
+$("#opsAiTestStart").addEventListener("click",()=>createOpsAiRelease("test").catch(error=>alert("テストAIの投入に失敗しました："+error.message)));
+$("#opsAiLabCreate").addEventListener("click",()=>createOpsAiLab().catch(error=>alert("AI LAB実験を開始できませんでした："+error.message)));
+$("#opsAiLabRefresh").addEventListener("click",()=>loadOpsAiLab().catch(()=>{}));
+$("#opsAiLabExperiments").addEventListener("click",event=>{
+ const button=event.target.closest("[data-ai-lab-action]");
+ if(button)updateOpsAiLabExperiment(button.dataset.aiLabAction,button.dataset.aiLabId,button).catch(error=>alert("実験を更新できません："+error.message));
+});
+$("#opsAiLabPlayerCount").addEventListener("change",updateOpsAiLabAgentSlots);
+$("#opsAiLabGame").addEventListener("change",updateOpsAiLabAgentSlots);
+updateOpsAiLabAgentSlots();
 
 ["opsAiTestGame","opsAiTestCount","opsAiTestDifficulty","opsAiTestAllowAiOnly"].forEach(id=>$("#"+id).addEventListener("change",()=>{opsAiReleaseProfileDirty.test=true;}));
-["opsAiPermanentGame","opsAiPermanentCount","opsAiPermanentDifficulty","opsAiPermanentAllowAiOnly","opsAiPermanentPoolEnabled"].forEach(id=>$("#"+id).addEventListener("change",()=>{opsAiReleaseProfileDirty.permanent=true;}));
+["opsAiPermanentCount","opsAiPermanentDifficulty","opsAiPermanentAllowAiOnly","opsAiPermanentPoolEnabled"].forEach(id=>$("#"+id).addEventListener("change",()=>{opsAiReleaseProfileDirty.permanent=true;}));
 ["opsAiTestCount","opsAiPermanentCount"].forEach(id=>$("#"+id).addEventListener("input",event=>{opsAiReleaseProfileDirty[id==="opsAiTestCount"?"test":"permanent"]=true;}));
 $("#opsAiReleaseRefresh").addEventListener("click",()=>loadOpsAiReleaseJobs().catch(()=>{}));
 $("#opsAiMatchesRefresh").addEventListener("click",()=>loadOpsAiReleaseMatches().catch(()=>{}));
@@ -3931,14 +4184,25 @@ $("#opsAiMonitorRefresh").addEventListener("click",()=>loadOpsAiMonitor().catch(
 $("#opsAiMonitorRange").addEventListener("change",event=>{opsAiMonitorRange=event.target.value;loadOpsAiMonitor().catch(()=>{});});
 setInterval(()=>{
  if(document.visibilityState!=="visible"||!$("#opsAiView")||$("#opsAiView").hidden)return;
- loadOpsAi().catch(()=>{});
- loadOpsAiReleaseMatches().catch(()=>{});
+ if(opsAiTab==="dashboard"||opsAiTab==="settings")loadOpsAi().catch(()=>{});
+ else if(opsAiTab==="agents")loadOpsAiReleaseJobs().catch(()=>{});
+ else if(opsAiTab==="monitor"){
+  loadOpsAi().catch(()=>{});
+ }else if(opsAiTab==="lab")loadOpsAiLab().catch(()=>{});
 },30000);
 setInterval(()=>{
  if(document.visibilityState!=="visible"||!$("#opsAiView")||$("#opsAiView").hidden)return;
- loadOpsAiMonitor().catch(()=>{});
+ if(opsAiTab==="monitor")loadOpsAiMonitor().catch(()=>{});
+ else if(opsAiTab==="lab" && Date.now()-opsAiLabLastLoadedAt>=15000)loadOpsAiLab().catch(()=>{});
 },5000);
 $("#opsAiReleaseJobs").addEventListener("click",e=>{const b=e.target.closest("[data-ai-release-action]");if(!b)return;opsAiReleaseAction(b.dataset.aiReleaseAction,b.dataset.aiReleaseJob,b).catch(error=>alert("AI放出ジョブを更新できません："+error.message));});
+$("#opsAiPermanentGame").addEventListener("change",()=>selectOpsAiPermanentPool($("#opsAiPermanentGame").value));
+$("#opsAiPermanentPoolsBody").addEventListener("click",event=>{
+ const button=event.target.closest("[data-ai-pool-select]");
+ if(!button)return;
+ $("#opsAiPermanentGame").value=button.dataset.aiPoolSelect;
+ selectOpsAiPermanentPool(button.dataset.aiPoolSelect);
+});
 $("#opsAnalyticsRefresh").addEventListener("click",loadOpsAnalytics);
 $("#opsOverviewRefresh").addEventListener("click",loadOpsOverview);
 $("#opsRealtimeRefresh").addEventListener("click",loadOpsRealtime);
