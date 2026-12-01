@@ -1,0 +1,37 @@
+name: KURO SNS test prototype syntax
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "test/kuro-sns.html"
+      - "test/kuro-sns-enhancements.js"
+      - ".github/workflows/kuro-sns-prototype-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check enhancement module syntax
+        run: node --check test/kuro-sns-enhancements.js
+      - name: Check existing inline application script syntax
+        run: |
+          node <<'NODE'
+          const fs = require("node:fs");
+          const html = fs.readFileSync("test/kuro-sns.html", "utf8");
+          const blocks = [...html.matchAll(/<script(?![^>]*\\bsrc=)[^>]*>([\\s\\S]*?)<\\/script>/gi)];
+          if (blocks.length !== 1) throw new Error("Expected one inline application script, found " + blocks.length);
+          new Function(blocks[0][1]);
+          console.log("Inline KURO SNS script syntax OK");
+          NODE
