@@ -98,7 +98,7 @@
     style();settingsMenu();addTyping();enhanceRows();sortConversations();refreshBlockedUI();
     const body=$('#chatbody'),list=$('#convs');
     if(body)new MutationObserver(enhanceRows).observe(body,{childList:true,subtree:true});
-    if(list)new MutationObserver(()=>{if(!sorting)sortConversations();}).observe(list,{childList:true});
+    if(list){let count=list.children.length;new MutationObserver(()=>{const next=list.children.length;if(next!==count){count=next;if(!sorting)sortConversations();}}).observe(list,{childList:true});}
   }
   document.addEventListener('kuro-sns-ready',boot);document.addEventListener('kuro-sns-api-ready',boot);boot();
 })();
