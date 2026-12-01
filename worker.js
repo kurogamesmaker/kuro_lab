@@ -2266,13 +2266,13 @@ async function handleKuroD1OnlineRoom(request, env) {
       }
 
       await queue.prepare(
-        "DELETE FROM kuro_d1_matchmaking_queue q WHERE q.game_id=? AND q.status='waiting' " +
-        "AND NOT EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=q.game_id AND b.user_id=q.user_id AND b.status='waiting') " +
-        "AND q.last_seen_at<?"
+        "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='waiting' " +
+        "AND NOT EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=kuro_d1_matchmaking_queue.game_id AND b.user_id=kuro_d1_matchmaking_queue.user_id AND b.status='waiting') " +
+        "AND last_seen_at<?"
       ).bind(gameId, staleBefore).run();
       await queue.prepare(
-        "DELETE FROM kuro_d1_matchmaking_queue q WHERE q.game_id=? AND q.status='waiting' " +
-        "AND EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=q.game_id AND b.user_id=q.user_id " +
+        "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='waiting' " +
+        "AND EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=kuro_d1_matchmaking_queue.game_id AND b.user_id=kuro_d1_matchmaking_queue.user_id " +
         "AND (b.status<>'waiting' OR NOT EXISTS(SELECT 1 FROM kuro_ai_release_jobs j WHERE j.id=b.job_id AND j.status IN ('active','paused'))))"
       ).bind(gameId).run();
       await queue.prepare(
@@ -2282,9 +2282,9 @@ async function handleKuroD1OnlineRoom(request, env) {
       // Release completed or abandoned reservations before reusing a user's unique queue ticket.
       // A missing room gets a short grace period so a concurrent materialize request can finish.
       await queue.prepare(
-        "DELETE FROM kuro_d1_matchmaking_queue q WHERE q.game_id=? AND q.status='matched' AND (" +
-        "EXISTS(SELECT 1 FROM game_online_rooms r WHERE r.id=q.room_id AND r.game_id=q.game_id AND r.status='closed') OR " +
-        "(q.matched_at<? AND NOT EXISTS(SELECT 1 FROM game_online_rooms r WHERE r.id=q.room_id AND r.game_id=q.game_id))" +
+        "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='matched' AND (" +
+        "EXISTS(SELECT 1 FROM game_online_rooms r WHERE r.id=kuro_d1_matchmaking_queue.room_id AND r.game_id=kuro_d1_matchmaking_queue.game_id AND r.status='closed') OR " +
+        "(matched_at<? AND NOT EXISTS(SELECT 1 FROM game_online_rooms r WHERE r.id=kuro_d1_matchmaking_queue.room_id AND r.game_id=kuro_d1_matchmaking_queue.game_id))" +
         ")"
       ).bind(gameId, new Date(Date.now() - 2 * 60 * 1000).toISOString()).run();
 
@@ -2550,12 +2550,12 @@ async function handleKuroD1OnlineRoom(request, env) {
       }
 
       await queue.prepare(
-        "DELETE FROM kuro_d1_matchmaking_queue q WHERE q.game_id=? AND q.status='waiting' " +
-        "AND NOT EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=q.game_id AND b.user_id=q.user_id) AND q.last_seen_at<?"
+        "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='waiting' " +
+        "AND NOT EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=kuro_d1_matchmaking_queue.game_id AND b.user_id=kuro_d1_matchmaking_queue.user_id) AND last_seen_at<?"
       ).bind(gameId, staleBefore).run();
       await queue.prepare(
-        "DELETE FROM kuro_d1_matchmaking_queue q WHERE q.game_id=? AND q.status='waiting' " +
-        "AND EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=q.game_id AND b.user_id=q.user_id " +
+        "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='waiting' " +
+        "AND EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=kuro_d1_matchmaking_queue.game_id AND b.user_id=kuro_d1_matchmaking_queue.user_id " +
         "AND (b.status<>'waiting' OR NOT EXISTS(SELECT 1 FROM kuro_ai_release_jobs j WHERE j.id=b.job_id AND j.status IN ('active','paused'))))"
       ).bind(gameId).run();
       await queue.prepare(
@@ -2564,9 +2564,9 @@ async function handleKuroD1OnlineRoom(request, env) {
       // Release completed or abandoned reservations before reusing a user's unique queue ticket.
       // A missing room gets a short grace period so a concurrent materialize request can finish.
       await queue.prepare(
-        "DELETE FROM kuro_d1_matchmaking_queue q WHERE q.game_id=? AND q.status='matched' AND (" +
-        "EXISTS(SELECT 1 FROM game_online_rooms r WHERE r.id=q.room_id AND r.game_id=q.game_id AND r.status='closed') OR " +
-        "(q.matched_at<? AND NOT EXISTS(SELECT 1 FROM game_online_rooms r WHERE r.id=q.room_id AND r.game_id=q.game_id))" +
+        "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='matched' AND (" +
+        "EXISTS(SELECT 1 FROM game_online_rooms r WHERE r.id=kuro_d1_matchmaking_queue.room_id AND r.game_id=kuro_d1_matchmaking_queue.game_id AND r.status='closed') OR " +
+        "(matched_at<? AND NOT EXISTS(SELECT 1 FROM game_online_rooms r WHERE r.id=kuro_d1_matchmaking_queue.room_id AND r.game_id=kuro_d1_matchmaking_queue.game_id))" +
         ")"
       ).bind(gameId, new Date(Date.now() - 2 * 60 * 1000).toISOString()).run();
 
