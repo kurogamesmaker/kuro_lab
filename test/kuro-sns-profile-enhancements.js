@@ -188,15 +188,13 @@
     bio.maxLength = 160;
     bio.value = me.bio || '';
     field('自己紹介（160文字まで）', bio, dialog);
-    field('ひとこと（40文字まで）', makeInput('text', me.statusText, 40, '例：新しいゲームを制作中'), dialog);
-    const status = dialog.querySelectorAll('input')[2];
+    const status = field('ひとこと（40文字まで）', makeInput('text', me.statusText, 40, '例：新しいゲームを制作中'), dialog);
     const category = makeSelect(me.category || '', [
       ['', 'カテゴリを選択'], ['ゲーム', 'ゲーム'], ['開発', '開発'], ['デザイン', 'デザイン'],
       ['日常', '日常'], ['学習', '学習'], ['創作', '創作'], ['その他', 'その他']
     ]);
     field('カテゴリ', category, dialog);
-    field('場所（任意）', makeInput('text', me.location, 40, '例：東京 / オンライン'), dialog);
-    const location = dialog.querySelectorAll('input')[3];
+    const location = field('場所（任意）', makeInput('text', me.location, 40, '例：東京 / オンライン'), dialog);
     const website = field('ウェブサイト', makeInput('url', me.link, 200, 'https://example.com'), dialog);
 
     dialog.appendChild(node('div', 'kuro-profile-section', '外部SNSリンク'));
@@ -270,6 +268,7 @@
     const close = () => overlay.remove();
     cancel.onclick = close;
     overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+    overlay.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
 
     save.onclick = async () => {
       const displayName = name.value.trim();
