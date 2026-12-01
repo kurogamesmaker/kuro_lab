@@ -569,7 +569,7 @@ async function acceptMatch(res){
    if(typeof conn.addAiOpponent!=="function")throw new Error("AI追加機能を利用できません。");
    // setRoom() has now registered the human player's public key and persisted
    // the initial lobby state required by the Durable Object's lobby guard.
-   await conn.addAiOpponent({difficulty:res.difficulty||"normal"});
+   await conn.addAiOpponent({difficulty:"normal"});
   }catch(e){
    const detail=String(e&& (e.code||e.message)||"ai_join_failed").slice(0,180);
    console.warn("UNON 自動AI参加:",e);
