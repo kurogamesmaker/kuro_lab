@@ -100,7 +100,7 @@ test("AI Lab validates supported game and agent count before creating a sandbox"
   const unsupported = await handleKuroAiLab(
     new Request("https://kurolab.cc.cd/api/kuro-d1/ai-lab", {
       method: "POST", headers: { Authorization: "Bearer test", "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "create", gameId: "faa155cb-2143-4361-9a96-dc759d334e46", agents: [{}, {}], targetGames: 10 })
+      body: JSON.stringify({ action: "create", gameId: "unsupported-game", agents: [{}, {}], targetGames: 10 })
     }),
     { KURO_GAME_ONLINE_DB: database },
     { checkAdmin }
