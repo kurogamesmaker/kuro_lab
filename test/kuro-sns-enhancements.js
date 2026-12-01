@@ -9,6 +9,7 @@
     quoteDraft: null,
     extraByPost: new Map(),
     textByPost: new Map(),
+    editHistoryByPost: new Map(),
     votesByPost: new Map(),
     blocked: new Map(),
     muted: new Map(),
@@ -94,7 +95,8 @@
       imgs: images,
       quoteId: extra.quoteId || post.quoteId || null,
       poll,
-      edited: state.textByPost.has(id) || !!post.edited
+      editHistory: (state.editHistoryByPost.get(id) || []).slice(),
+      edited: state.textByPost.has(id) || !!post.edited || (state.editHistoryByPost.get(id) || []).length > 0
     };
   }
 
@@ -167,7 +169,18 @@
     }
 
     a.updatePost = async (id, text) => {
-      state.textByPost.set(String(id), text);
+      const key = String(id);
+      let previous = state.textByPost.has(key) ? state.textByPost.get(key) : '';
+      try {
+        const response = basePost ? await basePost(id) : null;
+        if (!state.textByPost.has(key) && response && response.post) previous = response.post.text || '';
+      } catch (_) {}
+      if (previous !== text) {
+        const history = state.editHistoryByPost.get(key) || [];
+        history.push({ text: previous, editedAt: Date.now() });
+        state.editHistoryByPost.set(key, history);
+      }
+      state.textByPost.set(key, text);
       return true;
     };
     a.votePoll = async (id, option) => {
@@ -483,6 +496,10 @@
       if (!post || !card.isConnected) return;
       const actions = card.querySelector('.actions');
       if (!actions) return;
+      const meta = card.querySelector('.meta');
+      if (post.edited && meta && !meta.querySelector('.kuro-edited-label')) {
+        meta.appendChild(make('span', 'kuro-edited-label', ' · 編集済み'));
+      }
       const content = card.children[1];
       const images = (post.imgs || (post.img ? [post.img] : [])).filter(safeImage);
       card.querySelectorAll('.pimg,.kuro-gallery').forEach(node => node.remove());
@@ -580,7 +597,15 @@
             }));
           } else {
             add('編集履歴を見る', () => showModal('投稿の編集履歴', (panel, close) => {
-              panel.appendChild(make('p', 'kuro-poll-meta', '試作版では編集履歴の永続保存は行いません。'));
+              const history = post.editHistory || [];
+              panel.appendChild(make('p', 'kuro-poll-meta', 'このページのセッション内で記録した過去の本文です。'));
+              if (!history.length) panel.appendChild(make('p', 'kuro-poll-meta', '編集履歴はありません。'));
+              history.forEach((entry, index) => {
+                const item = make('section', 'kuro-history-item');
+                item.appendChild(make('small', '', '変更前 · ' + new Date(entry.editedAt).toLocaleString('ja-JP')));
+                item.appendChild(make('p', '', entry.text || '（本文なし）'));
+                panel.appendChild(item);
+              });
               const button = make('button', 'btn', '閉じる');
               button.type = 'button';
               button.onclick = close;
