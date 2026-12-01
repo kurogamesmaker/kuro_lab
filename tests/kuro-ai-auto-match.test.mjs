@@ -12,7 +12,7 @@ test("UNON and Daifugo preserve human matchmaking for 30 seconds before AI fallb
   assert.match(sdk, /beginKuroAiMatchSearch\("unon"\)/);
   assert.match(sdk, /maybeUseKuroAiAutomaticMatch\("daifugo"/);
   assert.match(sdk, /maybeUseKuroAiAutomaticMatch\("unon"/);
-  assert.match(sdk, /addAiOpponent\(\{ difficulty: KURO_AI_AUTO_MATCH_DIFFICULTY \}\)/);
+  assert.match(sdk, /addAiOpponent\(\{ difficulty: state\.difficulty \|\| KURO_AI_AUTO_MATCH_DIFFICULTY \}\)/);
 });
 
 test("automatic fallback checks a human reservation before it creates an AI room", async () => {
@@ -87,7 +87,7 @@ test("UNON automatic AI join waits until the game client has initialized its lob
   const unon = await read("../game-source/published/kuro-game-mwr4r29p--faa155cb-2143-4361-9a96-dc759d334e46/extra.js");
   const fallbackStart = sdk.indexOf("async function tryKuroAiAutomaticMatch");
   const deferredJoin = sdk.indexOf('if (kind === "unon") {', fallbackStart);
-  const genericJoin = sdk.indexOf("await room.addAiOpponent({ difficulty: KURO_AI_AUTO_MATCH_DIFFICULTY })", fallbackStart);
+  const genericJoin = sdk.indexOf("await room.addAiOpponent({ difficulty: state.difficulty || KURO_AI_AUTO_MATCH_DIFFICULTY })", fallbackStart);
   assert.ok(fallbackStart >= 0 && deferredJoin > fallbackStart);
   assert.ok(genericJoin > deferredJoin);
   assert.match(sdk, /autoAiPending: true/);
