@@ -418,7 +418,7 @@
 
   async function load() {
     const client = activeDb();
-    if (!client) {
+    if (!client || !client.auth || typeof client.auth.getUser !== "function") {
       if (status) status.textContent = "通知データベースに接続できません";
       if (list) list.innerHTML = '<div class="kuro-nb-error">通知データベースを初期化できませんでした。ページを再読み込みしてください。</div>';
       return;
@@ -431,7 +431,11 @@
       const auth = await client.auth.getUser();
       if (auth?.error) throw auth.error;
       if (!auth?.data) throw new Error("認証情報の応答がありません。");
-      user = auth.data && auth.data.user && !auth.data.user.is_anonymous ? auth.data.user : null;
+      const candidateUser = auth?.data?.user ?? null;
+      // Auth hydration may temporarily return a missing user/id; treat as signed out.
+      user = candidateUser && !candidateUser.is_anonymous && typeof candidateUser.id === "string" && candidateUser.id.trim()
+        ? candidateUser
+        : null;
       if (!user) {
         items = [];
         prefs = {};
@@ -449,7 +453,10 @@
         client.from("portal_announcements").select("id,title,body,href,created_at").eq("published", true).order("created_at", { ascending: false }).limit(100),
         client.from("portal_preferences").select("preferences").eq("user_id", user.id).maybeSingle()
       ]);
-      for (const result of [messagesResult, socialResult, repliesResult, announcementsResult, preferencesResult]) { if (result?.error) throw result.error; if (!result) throw new Error("通知データの応答がありません。"); }
+      for (const result of [messagesResult, socialResult, repliesResult, announcementsResult, preferencesResult]) {
+        if (!result) throw new Error("通知データの応答がありません。");
+        if (result.error) throw result.error;
+      }
       prefs = preferencesResult.data && preferencesResult.data.preferences && typeof preferencesResult.data.preferences === "object" ? preferencesResult.data.preferences : {};
       const messages = objectRows(messagesResult.data).filter((row) => row.id != null && row.id !== "");
       const messageIds = messages.map((row) => row.id);
