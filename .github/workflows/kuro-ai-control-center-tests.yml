@@ -1,0 +1,21 @@
+name: KURO AI Control Center tests
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "admin/index.html"
+      - "kuro-ai/**"
+      - "worker.js"
+      - "migrations/20261201_kuro_ai_*.sql"
+      - "tests/kuro-ai-*.test.mjs"
+      - ".github/workflows/**"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Complete unit and integration test suite
+    uses: ./.github/workflows/test-suite.yml
