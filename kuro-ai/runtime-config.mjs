@@ -146,7 +146,7 @@ export function getKuroAiGameSettings(settings, gameId) {
 export async function reserveKuroAiRoom(database, gameId, roomId, settings) {
   const runtime = normalizeKuroAiSettings(settings);
   const game = runtime.games.find(item => item.gameId === String(gameId));
-  if (!game || !runtime.enabled || !game.enabled) return { ok: false, code: "AI_DISABLED" };
+  if (!game || !runtime.enabled || runtime.emergencyStop || !game.enabled) return { ok: false, code: "AI_DISABLED" };
   const existing = await database.prepare(
     "SELECT room_id FROM kuro_ai_active_rooms WHERE game_id=? AND room_id=? LIMIT 1"
   ).bind(String(gameId), String(roomId)).first();
