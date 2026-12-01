@@ -36,14 +36,6 @@ jobs:
           if (html.indexOf("<script>", start + 1) !== -1) throw new Error("Unexpected extra inline script");
           const inline = html.slice(start + 8, end);
           new Function(inline);
-          const required = [
-            "async function renderReplyBranches",
-            "replyParentId||tid",
-            "relationships:async hd",
-            "kuro-relationship-row",
-            "followingByUser",
-            "followedByUser"
-          ];
           const enhancement = fs.readFileSync("test/kuro-sns-enhancements.js", "utf8");
           new Function(enhancement);
           const required = [
