@@ -143,7 +143,7 @@ export async function handleKuroAiAdminStatus(request, env, deps = {}) {
   };
   const games = GAME_LIST.map(game => {
     const configured = runtimeSettings.games.find(item => item.gameId === game.gameId);
-    const enabled = runtimeSettings.enabled === true && configured?.enabled === true &&
+    const enabled = runtimeSettings.enabled === true && runtimeSettings.emergencyStop !== true && configured?.enabled === true &&
       (game.gate !== "unon" || unonHealth.enabled === true);
     const waiting = countFor(game.gameId, "waiting");
     const playing = countFor(game.gameId, "playing");
