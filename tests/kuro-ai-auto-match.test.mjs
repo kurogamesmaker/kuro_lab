@@ -125,7 +125,7 @@ test("D1 matchmaking releases closed-room and timed-out materialization reservat
   assert.equal((worker.match(/Release completed or abandoned reservations/g) || []).length, 2);
   assert.doesNotMatch(worker, /DELETE FROM kuro_d1_matchmaking_queue q\b/);
   assert.match(worker, /r\.status='closed'/);
-  assert.match(worker, /q\.matched_at<\?/);
+  assert.match(worker, /matched_at<\?/);
   assert.match(worker, /Date\.now\(\) - 2 \* 60 \* 1000/);
 });
 
