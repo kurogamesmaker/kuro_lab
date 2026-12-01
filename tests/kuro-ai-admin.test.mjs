@@ -240,7 +240,17 @@ test("AI release stores AI-only permission and supports four Daifugo AI seats", 
 test("KURO Admin displays four-player Daifugo AI capacity and AI release controls", async () => {
   const html = await readFile(new URL("../admin/index.html", import.meta.url), "utf8");
   assert.ok(html.includes("大富豪（最大4体/試合）"));
-  assert.ok(html.includes('id="opsAiReleaseAllowAiOnly"'));
+  assert.ok(html.includes('id="opsAiTestProfile"'));
+  assert.ok(html.includes('id="opsAiPermanentProfile"'));
+  assert.ok(html.includes('id="opsAiTestGame"'));
+  assert.ok(html.includes('id="opsAiPermanentGame"'));
+  assert.ok(html.includes('id="opsAiTestAllowAiOnly"'));
+  assert.ok(html.includes('id="opsAiPermanentAllowAiOnly"'));
+  assert.ok(html.includes('id="opsAiTestSave"'));
+  assert.ok(html.includes('id="opsAiPermanentSave"'));
+  assert.ok(html.includes('profileType:"test"') || html.includes('createOpsAiRelease("test")'));
+  assert.ok(html.includes('createOpsAiRelease("permanent")'));
+  assert.equal(html.includes("opsAiReleaseTestMode"), false);
   assert.ok(html.includes('id="opsAiMatches"'));
   assert.ok(html.includes("loadOpsAiReleaseMatches"));
   assert.ok(html.includes("function renderOpsAiMatchSpectator(match)"));
