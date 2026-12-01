@@ -411,7 +411,10 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .kuro-relationship-details small{font-size:12px;color:var(--muted)}
 .kuro-relationship-row .btn{height:34px;padding:0 12px;font-size:12px}
 .discover-feed .feedhead{padding:18px 20px 14px}
-.discover-intro{margin:7px 20px 14px;color:var(--muted);font-size:13px;line-height:1.6}
+.discover-intro{margin:7px 20px 8px;color:var(--muted);font-size:13px;line-height:1.6}
+.discover-tools{display:flex;align-items:center;gap:10px;padding:0 20px 6px}
+.discover-tools button{font-size:11px;color:var(--accent);font-weight:700;border:1px solid var(--line);border-radius:15px;padding:6px 10px}
+.discover-tools small{font-size:10px;color:var(--muted)}
 .discover-interest-panel{padding:16px 20px;background:#fff;border-bottom:1px solid var(--line)}
 .discover-section-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .discover-section-heading b{display:block;font-size:14px}
@@ -547,12 +550,12 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
   </div>
   <aside class="rightcol"><label class="search"><svg class="i" style="width:20px;height:20px"><use href="#search"/></svg><span class="sr">検索</span><input type="text" id="q" placeholder="投稿を検索( / で移動)"></label>
   <div class="panel"><h2>トレンド</h2><div id="trends"></div><div style="height:6px"></div></div>
-  <div class="panel"><h2>ユーザー</h2><div id="sugg"></div><div style="height:6px"></div></div>
+  <div class="panel"><h2>おすすめユーザー</h2><div id="sugg"></div><button class="trend" data-go="discover">つながりをもっと見る</button><div style="height:6px"></div></div>
   <div style="font-size:12px;color:var(--muted);line-height:1.9;padding:0 6px">ショートカット<br>/ 検索 ・ N 投稿 ・ 1〜5 画面移動 ・ Esc 閉じる</div></aside>
 </section>
 <section class="view" id="view-discover">
   <div class="feedcol discover-feed">
-    <div class="feedhead"><h1>つながりを見つける</h1><p class="discover-intro">興味・投稿内容・共通のつながりから、相性のよいユーザーを探せます。</p></div>
+    <div class="feedhead"><h1>つながりを見つける</h1><p class="discover-intro">興味・投稿内容・共通のつながりから、相性のよいユーザーを探せます。</p><div class="discover-tools"><button type="button" id="discover-test-follow">デモのフォロー通知を受け取る</button><small>試作環境の受信テスト用です</small></div></div>
     <div class="feedscroll">
       <section class="discover-interest-panel">
         <div class="discover-section-heading"><div><b>興味のあるテーマ</b><small>選んだテーマはおすすめの順位に反映されます</small></div><button type="button" id="discover-interest-reset">リセット</button></div>
@@ -728,6 +731,7 @@ function ensureDemoData(d){
     if(!Array.isArray(d.followedByUser[id]))d.followedByUser[id]=[];
   });
   if(!Array.isArray(d.followedByUser[d.user.id]))d.followedByUser[d.user.id]=['demo-user-daily','demo-user-friend'];
+  ['demo-user-daily','demo-user-friend'].forEach(id=>{if(d.followedByUser[d.user.id].includes(id)&&!d.followingByUser[id].includes(d.user.id))d.followingByUser[id].push(d.user.id)});
   if(!d.followedByUser['demo-user-game'].includes(d.user.id))d.followedByUser['demo-user-game'].push(d.user.id);
   d.followingByUser[d.user.id]=d.following.slice();
   d.comms=Array.isArray(d.comms)?d.comms:[];
@@ -852,7 +856,7 @@ function go(n){
   const cur=$('.view.active');if(cur&&cur.id!=='view-'+n&&cur.id!=='view-thread')lastView=cur.id.slice(5);
   $$('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+n));
   $$('.navitem[data-go]').forEach(x=>x.classList.toggle('active',x.dataset.go===n));
-  ({home:()=>{loadFeed();loadUsers();loadTrends();loadStories()},community:loadComms,chat:loadConvs,notif:loadNotifs,profile:loadProfile,thread:loadThread})[n]();badges();
+  ({home:()=>{loadFeed();loadUsers();loadTrends();loadStories()},community:loadComms,discover:loadDiscover,chat:loadConvs,notif:loadNotifs,profile:loadProfile,thread:loadThread})[n]();badges();
 }
 document.addEventListener('click',e=>{const t=e.target.closest('[data-go]');if(!t)return;if(t.dataset.go==='profile')viewHandle=null;go(t.dataset.go);if(t.dataset.focus)setTimeout(()=>$('#composer').focus(),0)});
 async function badges(){
@@ -861,7 +865,7 @@ async function badges(){
 }
 function refreshAll(){
   if(!ME)return;const v=$('.view.active').id.slice(5);
-  ({home:()=>{$('#feed').scrollTop>80?toast('新しい投稿があります'):loadFeed();loadStories()},community:loadComms,chat:()=>{loadConvs();conv&&loadMsgs()},notif:loadNotifs,profile:loadProfile,thread:loadThread})[v]();badges();
+  ({home:()=>{$('#feed').scrollTop>80?toast('新しい投稿があります'):loadFeed();loadStories()},community:loadComms,discover:loadDiscover,chat:()=>{loadConvs();conv&&loadMsgs()},notif:loadNotifs,profile:loadProfile,thread:loadThread})[v]();badges();
 }
 window.Kuro={refresh:refreshAll,get api(){return API},get me(){return ME},get remote(){return REMOTE},openProfile:handle=>{viewHandle=handle===ME?.handle?null:handle;go('profile')},setReplyParent:id=>{replyParentId=id?String(id):null;const input=$('#rtext');if(input)input.placeholder=replyParentId?'この返信に返信しています':'返信を投稿'}};
 addEventListener('storage',e=>{if(e.key===KEY)refreshAll()});
