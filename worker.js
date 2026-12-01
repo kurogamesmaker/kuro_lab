@@ -4501,7 +4501,7 @@ export default {
           ? await request.clone().json().catch(() => ({}))
           : {};
         const result = await handleKuroAiLab(request, env);
-        if (request.method === "POST" && ["create", "resume"].includes(String(actionBody?.action || "")) && ctx?.waitUntil) {
+        if (result.ok && request.method === "POST" && ["create", "resume"].includes(String(actionBody?.action || "")) && ctx?.waitUntil) {
           ctx.waitUntil(runKuroAiLabTick(env, { maxMatches: 2 }).catch(error => {
             console.error("KURO AI LAB immediate runner failed", error?.message || error);
           }));
