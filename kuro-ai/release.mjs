@@ -10,7 +10,7 @@ const MAX_RELEASE_COUNT = 1000;
 const RELEASE_PROFILE_TYPES = new Set(["test", "permanent"]);
 const RELEASE_PROFILE_DEFAULTS = Object.freeze({
   test: Object.freeze({ profileType: "test", gameId: SEVENS_GAME_ID, count: 10, difficulty: "normal", allowAiOnly: false }),
-  permanent: Object.freeze({ profileType: "permanent", gameId: SEVENS_GAME_ID, count: 10, difficulty: "normal", allowAiOnly: false })
+  permanent: Object.freeze({ profileType: "permanent", gameId: SEVENS_GAME_ID, count: 10, difficulty: "normal", allowAiOnly: false, poolEnabled: false })
 });
 
 function normalizeReleaseProfile(profileType, input = {}) {
@@ -20,13 +20,13 @@ function normalizeReleaseProfile(profileType, input = {}) {
   const countValue = Math.floor(Number(input.count ?? fallback.count));
   const count = Number.isSafeInteger(countValue) ? Math.max(1, Math.min(MAX_RELEASE_COUNT, countValue)) : fallback.count;
   const difficulty = DIFFICULTIES.has(input.difficulty) ? input.difficulty : fallback.difficulty;
-  return { profileType: type, gameId, count, difficulty, allowAiOnly: input.allowAiOnly === true };
+  return { profileType: type, gameId, count, difficulty, allowAiOnly: input.allowAiOnly === true, poolEnabled: type === "permanent" && input.poolEnabled === true };
 }
 
 async function readReleaseProfiles(database) {
   const defaults = Object.values(RELEASE_PROFILE_DEFAULTS).map(profile => ({ ...profile }));
   const result = await database.prepare(
-    "SELECT profile_type,game_id,release_count,difficulty,allow_ai_only,updated_at,updated_by FROM kuro_ai_release_profiles"
+    "SELECT profile_type,game_id,release_count,difficulty,allow_ai_only,pool_enabled,updated_at,updated_by FROM kuro_ai_release_profiles"
   ).all();
   const rows = Array.isArray(result?.results) ? result.results : [];
   return defaults.map(fallback => {
@@ -37,7 +37,8 @@ async function readReleaseProfiles(database) {
         gameId: row.game_id,
         count: row.release_count,
         difficulty: row.difficulty,
-        allowAiOnly: Number(row.allow_ai_only) === 1
+        allowAiOnly: Number(row.allow_ai_only) === 1,
+        poolEnabled: Number(row.pool_enabled) === 1
       }),
       updatedAt: row.updated_at || null,
       updatedBy: row.updated_by || null
@@ -283,13 +284,13 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
     const profile = normalizeReleaseProfile(profileType, body);
     try {
       await database.prepare(
-        "INSERT INTO kuro_ai_release_profiles(profile_type,game_id,release_count,difficulty,allow_ai_only,updated_at,updated_by) " +
-        "VALUES(?,?,?,?,?,?,?) ON CONFLICT(profile_type) DO UPDATE SET " +
+        "INSERT INTO kuro_ai_release_profiles(profile_type,game_id,release_count,difficulty,allow_ai_only,pool_enabled,updated_at,updated_by) " +
+        "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(profile_type) DO UPDATE SET " +
         "game_id=excluded.game_id,release_count=excluded.release_count,difficulty=excluded.difficulty," +
-        "allow_ai_only=excluded.allow_ai_only,updated_at=excluded.updated_at,updated_by=excluded.updated_by"
+        "allow_ai_only=excluded.allow_ai_only,pool_enabled=excluded.pool_enabled,updated_at=excluded.updated_at,updated_by=excluded.updated_by"
       ).bind(
         profile.profileType, profile.gameId, profile.count, profile.difficulty,
-        profile.allowAiOnly ? 1 : 0, now, actor
+        profile.allowAiOnly ? 1 : 0, profile.poolEnabled ? 1 : 0, now, actor
       ).run();
       return respond({ ok: true, profile: { ...profile, updatedAt: now, updatedBy: actor } });
     } catch (error) {
