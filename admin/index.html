@@ -3438,6 +3438,7 @@ let opsAiMonitorRange = "1h";
 let opsAiTab = "dashboard";
 let opsAiLabLoading = false;
 let opsAiLabLastData = null;
+let opsAiLabLastLoadedAt = 0;
 
 function setOpsAiTab(tab, refresh = true) {
  const allowed=["dashboard","lab","agents","settings","monitor"];
@@ -3516,6 +3517,7 @@ async function loadOpsAiLab() {
  try{
   const data=await opsAiLabRequest("GET");
   opsAiLabLastData=data;
+  opsAiLabLastLoadedAt=Date.now();
   renderOpsAiLab(data);
  }catch(error){
   $("#opsAiLabStatus").textContent="取得失敗："+error.message;
@@ -4152,7 +4154,7 @@ setInterval(()=>{
 setInterval(()=>{
  if(document.visibilityState!=="visible"||!$("#opsAiView")||$("#opsAiView").hidden)return;
  if(opsAiTab==="monitor")loadOpsAiMonitor().catch(()=>{});
- else if(opsAiTab==="lab")loadOpsAiLab().catch(()=>{});
+ else if(opsAiTab==="lab" && Date.now()-opsAiLabLastLoadedAt>=15000)loadOpsAiLab().catch(()=>{});
 },5000);
 $("#opsAiReleaseJobs").addEventListener("click",e=>{const b=e.target.closest("[data-ai-release-action]");if(!b)return;opsAiReleaseAction(b.dataset.aiReleaseAction,b.dataset.aiReleaseJob,b).catch(error=>alert("AI放出ジョブを更新できません："+error.message));});
 $("#opsAnalyticsRefresh").addEventListener("click",loadOpsAnalytics);
