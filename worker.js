@@ -21,6 +21,7 @@ import { preserveKuroAiRoomMetadata } from "./kuro-ai/room-metadata.mjs";
 import { recordKuroAiRuntimeMetric, isKuroAiCircuitOpen, cleanupKuroAiMonitorTelemetry } from "./kuro-ai/metrics.mjs";
 import { handleKuroAiAdminStatus, handleKuroAiAdminSettings, handleKuroAiAdminMonitor, handleKuroAiMatchmakingConfig } from "./kuro-ai/admin.mjs";
 import { handleKuroAiAdminRelease } from "./kuro-ai/release.mjs";
+import { handleKuroAiLab, runKuroAiLabTick } from "./kuro-ai/lab.mjs";
 import { readKuroAiRuntimeSettings, getKuroAiGameSettings, reserveKuroAiRoom, setKuroAiRoomStatus, releaseKuroAiRoom, cleanupKuroAiActiveRooms } from "./kuro-ai/runtime-config.mjs";
 const FORCE_MARU_ICON_VERSION = "20261122forcefavicon3";
 const FORCE_SECURITY_GATE_VERSION = "20261128gate5";
@@ -1564,11 +1565,15 @@ async function maintainKuroAiPermanentPools(database, runtime) {
         "UPDATE kuro_ai_release_jobs SET status='active',updated_at=? WHERE status='paused' AND test_mode=0 AND game_id=? " +
         "AND id IN (SELECT DISTINCT job_id FROM kuro_ai_release_bots WHERE game_id=? AND status='waiting')"
       ).bind(now, gameId, gameId).run();
-      const waiting = await database.prepare(
-        "SELECT COUNT(*) AS waiting FROM kuro_ai_release_bots b JOIN kuro_ai_release_jobs j ON j.id=b.job_id " +
-        "WHERE b.game_id=? AND b.status='waiting' AND j.status='active' AND j.test_mode=0"
+      // The permanent target is the total pool size: waiting + matched + playing.
+      // Only jobs created by the pool reconciler count; manual test jobs never affect the target.
+      const poolBots = await database.prepare(
+        "SELECT COUNT(*) AS active_count FROM kuro_ai_release_bots b JOIN kuro_ai_release_jobs j ON j.id=b.job_id " +
+        "WHERE b.game_id=? AND b.status IN ('waiting','matched','playing') " +
+        "AND j.status IN ('active','paused') AND j.test_mode=0 AND j.created_by='permanent-pool'"
       ).bind(gameId).first();
-      const missing = Math.max(0, target - Number(waiting?.waiting || 0));
+      const currentPoolSize = Number(poolBots?.active_count || 0);
+      const missing = Math.max(0, target - currentPoolSize);
       if (!missing) continue;
       const count = Math.min(missing, 100);
       const jobId = crypto.randomUUID();
@@ -4301,7 +4306,7 @@ async function cleanupExpiredAdminTelemetry(env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     try {
       const ipBanResponse = await checkIncomingIpBan(request, url, env?.KURO_ADMIN_DB);
@@ -4487,6 +4492,24 @@ export default {
       } catch (error) {
         console.error("KURO AI admin release failed", error?.message || error);
         return json({ error: "AI放出を処理できませんでした。" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-d1/ai-lab") {
+      try {
+        const actionBody = request.method === "POST"
+          ? await request.clone().json().catch(() => ({}))
+          : {};
+        const result = await handleKuroAiLab(request, env);
+        if (request.method === "POST" && ["create", "resume"].includes(String(actionBody?.action || "")) && ctx?.waitUntil) {
+          ctx.waitUntil(runKuroAiLabTick(env, { maxMatches: 2 }).catch(error => {
+            console.error("KURO AI LAB immediate runner failed", error?.message || error);
+          }));
+        }
+        return result;
+      } catch (error) {
+        console.error("KURO AI LAB API failed", error?.message || error);
+        return json({ error: "AI LABを処理できませんでした。" }, 503);
       }
     }
 
@@ -5033,14 +5056,22 @@ export default {
           cleanupKuroAiMonitorTelemetry(env.KURO_GAME_ONLINE_DB)
         ]);
         let aiAutonomous = { created: 0, advanced: 0 };
-        try { aiAutonomous = await runKuroAiAutonomousMatches(env); }
-        catch (aiError) { console.error("KURO AI autonomous scheduler failed", aiError?.message || aiError); }
+        let aiLab = { processed: 0, completed: 0, failed: 0 };
+        const scheduledAiTasks = await Promise.allSettled([
+          runKuroAiAutonomousMatches(env),
+          runKuroAiLabTick(env, { maxMatches: 2 })
+        ]);
+        if (scheduledAiTasks[0].status === "fulfilled") aiAutonomous = scheduledAiTasks[0].value;
+        else console.error("KURO AI autonomous scheduler failed", scheduledAiTasks[0].reason?.message || scheduledAiTasks[0].reason);
+        if (scheduledAiTasks[1].status === "fulfilled") aiLab = scheduledAiTasks[1].value;
+        else console.error("KURO AI LAB scheduled runner failed", scheduledAiTasks[1].reason?.message || scheduledAiTasks[1].reason);
         console.log("KURO D1 scheduled cleanup completed", {
           scheduledTime: controller?.scheduledTime || null,
           deletedReadDmRows,
           telemetryRetention,
           aiMonitorRetention,
-          aiAutonomous
+          aiAutonomous,
+          aiLab
         });
       } catch (error) {
         console.error("KURO D1 scheduled cleanup failed", error?.message || error);
