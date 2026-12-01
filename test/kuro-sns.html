@@ -202,8 +202,27 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .chathead{height:64px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px 0 20px;background:#fff;border-bottom:1px solid var(--line)}
 .chathead .who2{flex:1;min-width:0}
 .chathead .who2 b{display:block;font-size:16px}
-.chathead .who2 span{font-size:12px;color:#1F7A47;display:flex;align-items:center;gap:5px}
+.chathead .who2 span{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px}
+.chat-head-action{flex:none;border:1px solid var(--line);border-radius:18px;padding:7px 12px;color:var(--ink);font-size:12px;font-weight:700;background:#fff}
+.chat-head-action[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.chat-searchbar{display:flex;align-items:center;gap:8px;padding:9px 14px;background:#fff;border-bottom:1px solid var(--line)}
+.chat-searchbar[hidden]{display:none}
+.chat-searchbar input{flex:1;min-width:0;height:36px;border:1px solid var(--line);border-radius:18px;padding:0 12px;background:var(--bg);color:var(--ink)}
+.chat-searchbar button{font-size:12px;color:var(--accent);font-weight:700}
+.chat-searchbar span{font-size:11px;color:var(--muted);white-space:nowrap}
 .chatbody{flex:1;min-height:0;overflow-y:auto;padding:20px 28px;display:flex;flex-direction:column;gap:14px}
+.chat-reply-preview{display:flex;align-items:center;gap:12px;padding:8px 16px;background:#fff;border-top:1px solid var(--line)}
+.chat-reply-preview[hidden]{display:none}
+.chat-reply-preview>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;border-left:3px solid var(--accent);padding-left:10px}
+.chat-reply-preview small{font-size:11px;color:var(--accent);font-weight:700}
+.chat-reply-preview span{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-reply-preview button{font-size:20px;color:var(--muted);padding:2px 8px}
+.msg-stamp-status{font-size:10px;color:var(--muted);margin-top:2px}
+.msg-reply-button{font-size:10px;color:var(--accent);font-weight:700;margin-top:3px}
+.msg-reply-quote{font-size:11px;color:var(--muted);border-left:2px solid var(--accent);padding-left:8px;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:320px}
+.msg-hit{background:#FFF0A8;color:#2A2600;border-radius:3px;padding:0 1px}
+.conv-muted{font-size:10px;color:var(--muted);font-weight:500}
+.conv-unread-dot{width:8px;height:8px;border-radius:50%;background:var(--accent);display:inline-block;margin-right:5px}
 .datechip{align-self:center;background:#D9D9EA;color:#44445C;font-size:12px;padding:4px 14px;border-radius:12px}
 .msg{display:flex;gap:10px;align-items:flex-end}
 .msg.me{justify-content:flex-end;gap:8px}
@@ -517,8 +536,10 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
     <div style="flex:1;min-height:0;overflow-y:auto" id="convs"></div>
   </div>
   <div class="chatpane">
-    <header class="chathead"><button class="iconbtn backbtn" id="chback" aria-label="戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg></button><span id="chav"></span><div class="who2"><b id="chname">トークを選んでください</b></div></header>
+    <header class="chathead"><button class="iconbtn backbtn" id="chback" aria-label="戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg></button><span id="chav"></span><div class="who2"><b id="chname">トークを選んでください</b><span id="chstatus"></span></div><button type="button" class="chat-head-action" id="chatsearchtoggle" aria-expanded="false">検索</button><button type="button" class="chat-head-action" id="chatmutebtn" aria-pressed="false">ミュート</button></header>
+    <div class="chat-searchbar" id="chatsearchbar" hidden><input type="search" id="msgsearch" maxlength="80" placeholder="このトーク内を検索"><button type="button" id="msgsearchclear">クリア</button><span id="msgsearchcount"></span></div>
     <div class="chatbody" id="chatbody"></div>
+    <div class="chat-reply-preview" id="chatreplypreview" hidden><div><small>返信先</small><span id="chatreplytext"></span></div><button type="button" id="chatreplycancel" aria-label="返信を解除">×</button></div>
     <div class="inputbar" id="chatform"><button type="button" class="iconbtn" id="chimg" aria-label="写真を送る"><svg class="i"><use href="#image"/></svg></button>
       <div class="field"><label class="sr" for="msg">メッセージ</label><input id="msg" type="text" placeholder="メッセージを入力" autocomplete="off"></div>
       <button type="button" class="send" data-submit aria-label="送信"><svg class="i" style="width:20px;height:20px"><use href="#send"/></svg></button></div>
@@ -1228,6 +1249,6 @@ document.addEventListener('keydown',e=>{
   ME=await API.me();if(ME)enter();else{$('#login').hidden=false;$('#lname').focus()}
 })();
 </script>
-<script src="/test/kuro-sns-enhancements.js?v=20261201-phase1"></script>
+<script src="/test/kuro-sns-enhancements.js?v=20261202-chat2"></script>
 </body>
 </html>
