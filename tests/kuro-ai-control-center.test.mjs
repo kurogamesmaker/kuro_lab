@@ -122,6 +122,7 @@ test("clear completed AI monitor matches deletes only terminal rooms and retains
     prepare(query) {
       const sql = String(query);
       const statement = {
+        query: sql,
         values: [],
         bind(...values) { this.values = values; return this; },
         all: async () => sql.includes("SELECT DISTINCT r.id")
