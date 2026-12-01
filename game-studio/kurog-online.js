@@ -942,8 +942,8 @@ async function connectRoom(roomData, members, options) {
 const KURO_AI_AUTO_MATCH_WAIT_MS = 30000;
 const KURO_AI_AUTO_MATCH_DIFFICULTY = "normal";
 const KURO_AI_MATCH_SEARCH = {
-  daifugo: { startedAt: 0, pending: false, blocked: false, waitMs: KURO_AI_AUTO_MATCH_WAIT_MS, difficulty: KURO_AI_AUTO_MATCH_DIFFICULTY },
-  unon: { startedAt: 0, pending: false, blocked: false, waitMs: KURO_AI_AUTO_MATCH_WAIT_MS, difficulty: KURO_AI_AUTO_MATCH_DIFFICULTY }
+  daifugo: { startedAt: 0, pending: false, blocked: false, waitMs: KURO_AI_AUTO_MATCH_WAIT_MS, difficulty: KURO_AI_AUTO_MATCH_DIFFICULTY, enabled: null },
+  unon: { startedAt: 0, pending: false, blocked: false, waitMs: KURO_AI_AUTO_MATCH_WAIT_MS, difficulty: KURO_AI_AUTO_MATCH_DIFFICULTY, enabled: null }
 };
 
 async function loadKuroAiAutoMatchSettings(kind, startedAt) {
@@ -956,6 +956,7 @@ async function loadKuroAiAutoMatchSettings(kind, startedAt) {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || data?.ok !== true || state.startedAt !== startedAt) return;
+    state.enabled = data.enabled === true;
     state.waitMs = Math.max(0, Math.min(180, Number(data.humanWaitSeconds) || 0)) * 1000;
     state.difficulty = ["easy", "normal", "hard", "expert"].includes(data.difficulty)
       ? data.difficulty : KURO_AI_AUTO_MATCH_DIFFICULTY;
@@ -972,6 +973,7 @@ function beginKuroAiMatchSearch(kind) {
   state.blocked = false;
   state.waitMs = KURO_AI_AUTO_MATCH_WAIT_MS;
   state.difficulty = KURO_AI_AUTO_MATCH_DIFFICULTY;
+  state.enabled = null;
   void loadKuroAiAutoMatchSettings(kind, state.startedAt);
 }
 
@@ -1024,7 +1026,7 @@ async function resumeKuroHumanMatchmaking(kind, ruleMode) {
 
 async function tryKuroAiAutomaticMatch(kind, ruleMode) {
   const state = KURO_AI_MATCH_SEARCH[kind];
-  if (!state || state.pending || state.blocked) return { status: "waiting" };
+  if (!state || state.pending || state.blocked || state.enabled === false) return { status: "waiting" };
   if (!state.startedAt) state.startedAt = Date.now();
   if (Date.now() - state.startedAt < state.waitMs) return { status: "waiting" };
 
@@ -1088,7 +1090,7 @@ async function maybeUseKuroAiAutomaticMatch(kind, rawResult, ruleMode) {
   const state = KURO_AI_MATCH_SEARCH[kind];
   if (!state) return { status: "waiting" };
   if (!state.startedAt) state.startedAt = Date.now();
-  if (state.blocked || state.pending || Date.now() - state.startedAt < state.waitMs) {
+  if (state.enabled === false || state.blocked || state.pending || Date.now() - state.startedAt < state.waitMs) {
     return { status: "waiting" };
   }
   return await tryKuroAiAutomaticMatch(kind, ruleMode);
