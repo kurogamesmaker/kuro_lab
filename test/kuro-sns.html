@@ -661,7 +661,8 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
  *  リアルタイム: WebSocket 等で受信したら  Kuro.refresh()  を呼ぶと表示中の画面が更新されます。
  *   例) const ws=new WebSocket('wss://...'); ws.onmessage=()=>Kuro.refresh();
  * ===================================================================== */
-const API_BASE = '/api'; // 別サーバーなら 'https://example.com/api'
+const API_BASE = '/api'; // 別サーバー向け互換定義。現在の試作では使用しません。
+const REMOTE_API_ENABLED = false; // test/kuro-sns はローカル保存のみ
 
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
@@ -1614,7 +1615,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='n'){e.preventDefault();go('home');ta.focus()}
 });
 (async()=>{
-  try{const r=await fetch(API_BASE+'/health',{cache:'no-store'});REMOTE=r.ok&&(await r.json()).app==='kuro-sns'}catch(e){}
+  if(REMOTE_API_ENABLED){try{const r=await fetch(API_BASE+'/health',{cache:'no-store'});REMOTE=r.ok&&(await r.json()).app==='kuro-sns'}catch(e){}}
   if(REMOTE)API=RemoteAPI;window.dispatchEvent(new Event('kuro-sns-api-ready'));
   $('#lmode').textContent=REMOTE?'サーバーに接続中。初めてのIDは新規登録されます。':ls?'ローカルモード:データはこのブラウザ内にのみ保存されます。':'この環境ではブラウザ保存が使えないため、ページを閉じるとデータは消えます。';
   $('#lpl').hidden=!REMOTE;
@@ -1623,6 +1624,7 @@ document.addEventListener('keydown',e=>{
 </script>
 <script src="/test/kuro-sns-enhancements.js?v=20261202-follow-core"></script>
 <script src="/test/kuro-sns-community-enhancements.js?v=20261202-community1"></script>
+<script src="/test/kuro-sns-profile-enhancements.js?v=20261202-profile1"></script>
 <script src="/test/kuro-sns-chat-enhancements.js?v=20261202-chat-system1"></script>
 </body>
 </html>
