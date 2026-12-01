@@ -3271,6 +3271,22 @@ async function handleKuroD1OnlineRoom(request, env) {
         for (const staleMember of (Array.isArray(stale?.results) ? stale.results : [])) {
           await removeKuroD1OnlineRoomMember(onlineDb, roomId, String(staleMember.user_id));
         }
+        if (gameId === sevensGameId && Array.isArray(stale?.results) && stale.results.length) {
+          const sevensRoom = await onlineDb.prepare(
+            "SELECT status,(SELECT COUNT(*) FROM game_online_room_members WHERE room_id=?) AS member_count " +
+            "FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+          ).bind(roomId, roomId, gameId).first();
+          if (sevensRoom?.status === "waiting" && Number(sevensRoom.member_count || 0) < 2) {
+            await onlineDb.batch([
+              onlineDb.prepare(
+                "UPDATE game_online_rooms SET status='closed',player_count=? WHERE id=? AND game_id=? AND status='waiting'"
+              ).bind(Number(sevensRoom.member_count || 0), roomId, gameId),
+              onlineDb.prepare("DELETE FROM game_sevens_room_votes WHERE room_id=?").bind(roomId),
+              onlineDb.prepare("DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=? AND status='matched'")
+                .bind(gameId, roomId)
+            ]);
+          }
+        }
         if (gameId === daifugoGameId && Array.isArray(stale?.results) && stale.results.length) {
           await onlineDb.prepare(
             "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=?"
