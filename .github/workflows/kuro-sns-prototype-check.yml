@@ -12,6 +12,7 @@ on:
       - "test/kuro-sns-profile-enhancements.js"
       - "test/kuro-sns-discovery-enhancements.js"
       - "test/kuro-sns-platform-enhancements.js"
+      - "test/kuro-sns-experience-enhancements.js"
       - ".github/workflows/kuro-sns-prototype-check.yml"
   workflow_dispatch:
 
@@ -40,6 +41,8 @@ jobs:
         run: node --check test/kuro-sns-discovery-enhancements.js
       - name: Check full platform enhancement syntax
         run: node --check test/kuro-sns-platform-enhancements.js
+      - name: Check experience enhancement syntax
+        run: node --check test/kuro-sns-experience-enhancements.js
       - name: Check existing inline application script syntax
         run: |
           node <<'NODE'
