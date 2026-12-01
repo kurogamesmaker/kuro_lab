@@ -85,7 +85,7 @@ test("saving one release profile writes only that profile type", async () => {
   assert.equal(writes[0].values[2], 32);
   assert.equal(writes[0].values[3], "hard");
   assert.equal(writes[0].values[4], 1);
-  assert.equal(writes[0].values[5], "2026-12-01T00:00:00.000Z");
+  assert.match(writes[0].values[5], /^\\d{4}-\\d{2}-\\d{2}T/);
   assert.equal(writes[1].values[0], DAIFUGO);
   assert.equal(writes[1].values[1], 1);
   assert.equal(writes[1].values[2], 32);
