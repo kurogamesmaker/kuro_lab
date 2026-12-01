@@ -479,11 +479,17 @@ export class Room {
     let actionCount = 0;
     try {
       const database = this.env?.KURO_GAME_ONLINE_DB;
-      if (await isKuroAiCircuitOpen(database, UNON_GAME_ID)) return;
+      if (await isKuroAiCircuitOpen(database, UNON_GAME_ID)) {
+        metricStatus = "skipped";
+        return;
+      }
       let runtimeSettings;
       try {
         runtimeSettings = await readKuroAiRuntimeSettings(database, this.env);
-        if (runtimeSettings.emergencyStop === true) return;
+        if (runtimeSettings.emergencyStop === true) {
+          metricStatus = "skipped";
+          return;
+        }
       } catch (error) {
         metricStatus = "error";
         metricErrorCode = "AI_SETTINGS_UNAVAILABLE";
