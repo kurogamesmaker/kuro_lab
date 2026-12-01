@@ -534,6 +534,8 @@ async function syncDepartedPlayer(db, roomId, session) {
     await db.batch([
       db.prepare("DELETE FROM game_online_room_members WHERE room_id=? AND user_id=?").bind(roomId, player.userId),
       db.prepare("DELETE FROM game_sevens_room_votes WHERE room_id=? AND user_id=?").bind(roomId, player.userId),
+      db.prepare("DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND user_id=? AND room_id=?")
+        .bind(SEVENS_D1_GAME_ID, player.userId, roomId),
       db.prepare(
         "UPDATE game_online_rooms SET player_count=(SELECT COUNT(*) FROM game_online_room_members WHERE room_id=?)," +
         "host_user_id=CASE WHEN host_user_id=? THEN (SELECT user_id FROM game_online_room_members WHERE room_id=? ORDER BY joined_at,user_id LIMIT 1) ELSE host_user_id END " +
@@ -663,9 +665,20 @@ async function performLeave(db, roomId, userId) {
     db.prepare("DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND user_id=? AND room_id=?")
       .bind(SEVENS_D1_GAME_ID, userId, roomId)
   ]);
-  const remaining = await first(db,
-    "SELECT status FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1",
-    [roomId, SEVENS_D1_GAME_ID]);
+  let remaining = await first(db,
+    "SELECT status,(SELECT COUNT(*) FROM game_online_room_members WHERE room_id=?) AS member_count " +
+    "FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1",
+    [roomId, roomId, SEVENS_D1_GAME_ID]);
+  if (remaining?.status === "waiting" && Number(remaining.member_count || 0) < 2) {
+    await db.batch([
+      db.prepare("UPDATE game_online_rooms SET status='closed',player_count=? WHERE id=? AND game_id=? AND status='waiting'")
+        .bind(Number(remaining.member_count || 0), roomId, SEVENS_D1_GAME_ID),
+      db.prepare("DELETE FROM game_sevens_room_votes WHERE room_id=?").bind(roomId),
+      db.prepare("DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND room_id=? AND status='matched'")
+        .bind(SEVENS_D1_GAME_ID, roomId)
+    ]);
+    remaining = { ...remaining, status: "closed" };
+  }
   return { ok: true, left: true, roomStatus: remaining?.status || "closed", completedResults: [] };
 }
 
