@@ -18,7 +18,7 @@ import { DaifugoD1Error, runKuroD1DaifugoGameAction } from "./kuro-daifugo-game-
 import { WerewolfD1Error, runKuroD1WerewolfAction, initializeKuroD1WerewolfRoom, joinKuroD1WerewolfRoom, syncKuroD1WerewolfRoomMembers, readKuroD1WerewolfState } from "./kuro-werewolf-game-d1.js";
 import { runKuroAiD1TurnLoop, KURO_AI_PLAYER_ID } from "./kuro-ai/d1-runner.mjs";
 import { preserveKuroAiRoomMetadata } from "./kuro-ai/room-metadata.mjs";
-import { handleKuroAiAdminStatus, handleKuroAiAdminSettings } from "./kuro-ai/admin.mjs";
+import { handleKuroAiAdminStatus, handleKuroAiAdminSettings, handleKuroAiMatchmakingConfig } from "./kuro-ai/admin.mjs";
 import { handleKuroAiAdminRelease } from "./kuro-ai/release.mjs";
 import { readKuroAiRuntimeSettings, getKuroAiGameSettings, reserveKuroAiRoom, setKuroAiRoomStatus, releaseKuroAiRoom, cleanupKuroAiActiveRooms } from "./kuro-ai/runtime-config.mjs";
 const FORCE_MARU_ICON_VERSION = "20261122forcefavicon3";
@@ -1526,6 +1526,9 @@ export async function runKuroAiAutonomousMatches(env) {
   let runtime;
   try { runtime = await readKuroAiRuntimeSettings(database, env); }
   catch (_) { return { created, advanced, staleReservationsReleased, unavailable: true }; }
+  if (runtime.emergencyStop === true || runtime.enabled !== true) {
+    return { created, advanced, staleReservationsReleased, emergencyStop: runtime.emergencyStop === true, disabled: true };
+  }
 
   for (const gameId of gameIds) {
     const settings = getKuroAiGameSettings(runtime, gameId);
@@ -1635,6 +1638,19 @@ export async function runKuroAiAutonomousMatches(env) {
 
   // Only autonomous all-AI rooms are advanced here. Human-containing matches continue
   // through the normal authenticated gameplay requests.
+  let advanceLimit = Math.max(1, Math.min(12, Number(runtime.maxAutonomousAdvancesPerTick) || 12));
+  if (runtime.autoThrottleEnabled !== false) {
+    try {
+      const capacity = await database.prepare(
+        "SELECT COUNT(*) AS active_count FROM kuro_ai_active_rooms WHERE reserved_at>=?"
+      ).bind(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).first();
+      const utilization = Math.max(0, Number(capacity?.active_count || 0)) / Math.max(1, Number(runtime.maxConcurrentRooms) || 30);
+      if (utilization >= 0.9) advanceLimit = Math.max(1, Math.floor(advanceLimit * 0.25));
+      else if (utilization >= 0.75) advanceLimit = Math.max(1, Math.floor(advanceLimit * 0.5));
+    } catch (_) {
+      // Quota checks in the reservation layer remain authoritative if this metric is unavailable.
+    }
+  }
   const activeRooms = await database.prepare(
     "SELECT DISTINCT b.game_id,b.room_id FROM kuro_ai_release_bots b " +
     "JOIN kuro_ai_release_jobs j ON j.id=b.job_id " +
@@ -1643,8 +1659,8 @@ export async function runKuroAiAutonomousMatches(env) {
     "WHERE b.status='playing' AND b.room_id IS NOT NULL " +
     "AND NOT EXISTS(SELECT 1 FROM game_online_room_members m WHERE m.room_id=r.id " +
       "AND NOT EXISTS(SELECT 1 FROM kuro_ai_release_bots rb WHERE rb.game_id=r.game_id AND rb.user_id=m.user_id)) " +
-    "ORDER BY b.updated_at ASC LIMIT 12"
-  ).all();
+    "ORDER BY b.updated_at ASC LIMIT ?"
+  ).bind(advanceLimit).all();
   for (const room of Array.isArray(activeRooms?.results) ? activeRooms.results : []) {
     try {
       for (let pass = 0; pass < 4; pass++) {
@@ -4317,6 +4333,15 @@ export default {
       } catch (error) {
         console.error("KURO D1 admin content failed", error?.message || error);
         return json({ error: "管理コンテンツを保存できませんでした。" }, Number(error?.status) || 503);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-d1/ai-matchmaking-config") {
+      try {
+        return await handleKuroAiMatchmakingConfig(request, env);
+      } catch (error) {
+        console.error("KURO AI matchmaking config failed", error?.message || error);
+        return json({ error: "AIマッチング設定を取得できませんでした。" }, 503);
       }
     }
 
