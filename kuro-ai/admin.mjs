@@ -1,5 +1,5 @@
 import { handleKuroD1AdminCheck } from "../kuro-security-d1.js";
-import { readKuroAiRuntimeSettings, normalizeKuroAiSettings, KURO_AI_GAMES } from "./runtime-config.mjs";
+import { readKuroAiRuntimeSettings, normalizeKuroAiSettings, getKuroAiGameSettings, KURO_AI_GAMES } from "./runtime-config.mjs";
 
 const AI_PLAYER_ID = "00000000-0000-4000-8000-0000000000a1";
 const ONLINE_ROOM_HEALTH_URL = "https://kuro-online-room.kurogamesmaker.workers.dev/health";
@@ -21,6 +21,53 @@ function json(data, status = 200, origin = null) {
   };
   if (origin && ALLOWED_ORIGINS.has(origin)) headers["Access-Control-Allow-Origin"] = origin;
   return new Response(JSON.stringify(data), { status, headers });
+}
+
+
+export async function handleKuroAiMatchmakingConfig(request, env) {
+  const origin = request.headers.get("Origin");
+  const reply = (data, status = 200) => json(data, status, origin);
+  if (origin && !ALLOWED_ORIGINS.has(origin)) return reply({ error: "Origin not allowed" }, 403);
+  if (request.method !== "GET") return reply({ error: "Method not allowed" }, 405);
+  const gameId = new URL(request.url).searchParams.get("gameId") || "";
+  if (!KURO_AI_GAMES.some(game => game.gameId === gameId)) return reply({ error: "unsupported_game" }, 404);
+  const database = env?.KURO_GAME_ONLINE_DB;
+  if (!database) return reply({ error: "オンライン対戦D1に接続できません。" }, 503);
+  try {
+    const runtime = await readKuroAiRuntimeSettings(database, env);
+    const game = getKuroAiGameSettings(runtime, gameId);
+    let waitingPlayers = 0;
+    try {
+      const row = await database.prepare(
+        "SELECT COUNT(*) AS waiting_count FROM kuro_d1_matchmaking_queue q " +
+        "WHERE q.game_id=? AND q.status='waiting' AND q.last_seen_at>=? " +
+        "AND NOT EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.game_id=q.game_id AND b.user_id=q.user_id)"
+      ).bind(gameId, new Date(Date.now() - 20000).toISOString()).first();
+      waitingPlayers = Math.max(0, Number(row?.waiting_count || 0));
+    } catch (_) {
+      // Queue statistics are optional; a database without the matchmaking table uses the fixed setting.
+    }
+    let waitSeconds = game.humanWaitSeconds;
+    if (game.adaptiveMatchmaking) {
+      const minimum = game.adaptiveMinWaitSeconds;
+      const maximum = game.adaptiveMaxWaitSeconds;
+      if (waitingPlayers <= 1) waitSeconds = minimum;
+      else if (waitingPlayers >= 4) waitSeconds = maximum;
+      else waitSeconds = Math.max(minimum, Math.min(maximum, Math.round((minimum + maximum) / 2)));
+    }
+    return reply({
+      ok: true,
+      gameId,
+      enabled: game.enabled === true,
+      humanWaitSeconds: Math.max(0, Math.min(180, Number(waitSeconds) || 0)),
+      adaptiveMatchmaking: game.adaptiveMatchmaking === true,
+      waitingPlayers,
+      difficulty: game.difficulty,
+      maxAiPerRoom: game.maxAiPerRoom
+    });
+  } catch (error) {
+    return reply({ error: "AIマッチング設定を読み込めません。", detail: String(error?.message || error).slice(0, 140) }, 503);
+  }
 }
 
 export async function handleKuroAiAdminStatus(request, env, deps = {}) {
@@ -124,7 +171,7 @@ export async function handleKuroAiAdminStatus(request, env, deps = {}) {
     ok: true,
     checkedAt: new Date().toISOString(),
     gates: {
-      d1: { reachable: true, enabled: runtimeSettings.enabled === true },
+      d1: { reachable: true, enabled: runtimeSettings.enabled === true && runtimeSettings.emergencyStop !== true },
       unon: unonHealth
     },
     games,
@@ -133,7 +180,7 @@ export async function handleKuroAiAdminStatus(request, env, deps = {}) {
     aiven: { persistenceConnected: false, note: "Aiven PostgreSQLのセッション・戦績保存は未接続です。" },
     results: { persisted: false, completedMatches: null },
     settings: runtimeSettings,
-    controls: { canChangeWorkerEnvironment: true, note: "KURO Adminの設定は共有D1に保存され、両方のWorkerから参照されます。" }
+    controls: { emergencyStop: runtimeSettings.emergencyStop === true, autoThrottleEnabled: runtimeSettings.autoThrottleEnabled !== false, canChangeWorkerEnvironment: true, note: "KURO Adminの設定は共有D1に保存され、両方のWorkerから参照されます。" }
   });
 }
 
@@ -175,6 +222,25 @@ export async function handleKuroAiAdminSettings(request, env, deps = {}) {
       const row = await database.prepare(
         "SELECT updated_at,updated_by FROM kuro_ai_runtime_settings WHERE config_id='global' LIMIT 1"
       ).first();
+      if (new URL(request.url).searchParams.get("view") === "audit") {
+        const auditRows = await database.prepare(
+          "SELECT id,settings_json,changed_by,created_at FROM kuro_ai_settings_audit ORDER BY created_at DESC LIMIT 30"
+        ).all();
+        const audit = (Array.isArray(auditRows?.results) ? auditRows.results : []).map(item => {
+          let saved = {};
+          try { saved = JSON.parse(item.settings_json || "{}"); } catch (_) {}
+          return {
+            id: String(item.id || ""),
+            changedBy: String(item.changed_by || "admin").slice(0, 128),
+            createdAt: item.created_at || null,
+            enabled: saved.enabled === true,
+            emergencyStop: saved.emergencyStop === true,
+            humanWaitSeconds: Number(saved.humanWaitSeconds ?? 30),
+            adaptiveMatchmaking: saved.adaptiveMatchmaking === true
+          };
+        });
+        return reply({ ok: true, audit });
+      }
       return reply({ ok: true, settings, updatedAt: row?.updated_at || null, updatedBy: row?.updated_by || null });
     } catch (error) {
       return reply({ error: "AI運用設定を読み込めません。", detail: String(error?.message || error).slice(0, 160) }, 503);
