@@ -1,0 +1,630 @@
+(() => {
+  'use strict';
+
+  // New SNS interactions are prototypes held only in this page session.
+  // They intentionally do not create a new database schema or persistent store.
+  const state = {
+    images: [],
+    pollDraft: null,
+    quoteDraft: null,
+    extraByPost: new Map(),
+    textByPost: new Map(),
+    votesByPost: new Map(),
+    blocked: new Map(),
+    muted: new Map(),
+    reports: []
+  };
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const make = (tag, className, text) => {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (text !== undefined) element.textContent = text;
+    return element;
+  };
+  const safeImage = value => typeof value === 'string' && /^(https?:\/\/|data:image\/|blob:|\/)/.test(value);
+  const app = () => window.Kuro;
+  const api = () => app() && app().api;
+  const currentUser = () => app() && app().me;
+  const toast = message => {
+    const node = $('#toast');
+    if (!node) return;
+    node.textContent = message;
+    node.classList.add('show');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => node.classList.remove('show'), 2600);
+  };
+
+  function showModal(title, build) {
+    const overlay = make('div', 'kuro-modal');
+    const panel = make('section', 'kuro-modal-card');
+    panel.appendChild(make('h2', '', title));
+    const close = () => overlay.remove();
+    build(panel, close);
+    overlay.addEventListener('click', event => {
+      if (event.target === overlay) close();
+    });
+    document.addEventListener('keydown', function onKey(event) {
+      if (event.key === 'Escape' && overlay.isConnected) {
+        close();
+        document.removeEventListener('keydown', onKey);
+      }
+    });
+    overlay.appendChild(panel);
+    document.body.appendChild(overlay);
+    return close;
+  }
+
+  function actionRow(panel, close, onSave, label) {
+    const row = make('div', 'kuro-modal-actions');
+    const cancel = make('button', 'btn ghost', 'キャンセル');
+    const save = make('button', 'btn', label || '保存');
+    cancel.type = save.type = 'button';
+    cancel.onclick = close;
+    save.onclick = onSave;
+    row.append(cancel, save);
+    panel.appendChild(row);
+  }
+
+  function getExtra(postId) {
+    return state.extraByPost.get(String(postId)) || {};
+  }
+
+  function decoratePost(post) {
+    if (!post) return post;
+    const id = String(post.id);
+    const extra = getExtra(id);
+    const images = extra.images || post.imgs || (post.img ? [post.img] : []);
+    const vote = state.votesByPost.get(id);
+    let poll = extra.poll || post.poll || null;
+    if (poll) {
+      const counts = (poll.options || []).map((_, index) => {
+        const initial = Number((poll.counts || [])[index]) || 0;
+        return initial + (vote && vote.option === index ? 1 : 0);
+      });
+      poll = {
+        options: poll.options || [],
+        counts,
+        myVote: vote ? vote.option : poll.myVote
+      };
+    }
+    return {
+      ...post,
+      text: state.textByPost.has(id) ? state.textByPost.get(id) : post.text,
+      imgs: images,
+      quoteId: extra.quoteId || post.quoteId || null,
+      poll,
+      edited: state.textByPost.has(id) || !!post.edited
+    };
+  }
+
+  function enhanceApi() {
+    const a = api();
+    if (!a || a.__kuroUiEnhancements) return;
+    a.__kuroUiEnhancements = true;
+
+    const baseFeed = a.feed && a.feed.bind(a);
+    const basePost = a.post && a.post.bind(a);
+    const baseCreatePost = a.createPost && a.createPost.bind(a);
+
+    if (baseFeed) {
+      a.feed = async options => {
+        const result = await baseFeed(options || {});
+        if (!result || !Array.isArray(result.items)) return result;
+        let items = result.items.map(decoratePost);
+        const hidden = new Set([...state.blocked.keys(), ...state.muted.keys()]);
+        items = items.filter(post => !hidden.has(post.handle));
+        if (options && options.tab === 'popular') {
+          items.sort((left, right) =>
+            ((right.likes || 0) + (right.reposts || 0) * 2) -
+            ((left.likes || 0) + (left.reposts || 0) * 2) ||
+            right.ts - left.ts
+          );
+        }
+        return { ...result, items };
+      };
+    }
+
+    if (basePost) {
+      a.post = async id => {
+        const result = await basePost(id);
+        if (!result) return result;
+        return {
+          ...result,
+          post: decoratePost(result.post),
+          replies: Array.isArray(result.replies) ? result.replies.map(decoratePost) : []
+        };
+      };
+    }
+
+    if (baseCreatePost) {
+      a.createPost = async payload => {
+        const images = state.images.slice(0, 4);
+        const poll = state.pollDraft ? { options: state.pollDraft.options.slice(0, 4) } : null;
+        const quoteId = state.quoteDraft;
+        const result = await baseCreatePost({
+          ...payload,
+          img: images[0] || payload.img || ''
+        });
+        let id = result && result.id;
+        if (!id && a.feed) {
+          const user = currentUser();
+          const own = await baseFeed({ author: user && user.id });
+          const candidate = own && own.items && own.items.find(item =>
+            item.text === (payload.text || '') && Math.abs(Date.now() - item.ts) < 15000
+          );
+          id = candidate && candidate.id;
+        }
+        if (id && (images.length || poll || quoteId)) {
+          state.extraByPost.set(String(id), { images, poll, quoteId });
+        }
+        state.images = [];
+        state.pollDraft = null;
+        state.quoteDraft = null;
+        renderComposerState();
+        return result;
+      };
+    }
+
+    a.updatePost = async (id, text) => {
+      state.textByPost.set(String(id), text);
+      return true;
+    };
+    a.votePoll = async (id, option) => {
+      const post = await a.post(id);
+      const poll = post && post.post && post.post.poll;
+      if (!poll || option < 0 || option >= poll.options.length) throw new Error('投票を確認できません');
+      state.votesByPost.set(String(id), { option, ts: Date.now() });
+      return true;
+    };
+    a.setSafety = async (kind, handle, enabled) => {
+      const target = kind === 'block' ? state.blocked : state.muted;
+      if (enabled) target.set(handle, { handle, ts: Date.now() });
+      else target.delete(handle);
+      return true;
+    };
+    a.safety = async () => ({
+      blocked: Array.from(state.blocked.values()),
+      muted: Array.from(state.muted.values())
+    });
+    a.reportPost = async (postId, reason) => {
+      state.reports.push({ postId, reason, ts: Date.now() });
+      return { accepted: true };
+    };
+  }
+
+  const filePicker = make('input');
+  filePicker.type = 'file';
+  filePicker.accept = 'image/png,image/jpeg,image/gif,image/webp';
+  filePicker.multiple = true;
+  filePicker.hidden = true;
+  document.body.appendChild(filePicker);
+
+  function renderComposerState() {
+    const preview = $('#prev');
+    if (!preview) return;
+    preview.replaceChildren();
+    preview.classList.add('kuro-compose-preview');
+
+    state.images.forEach((url, index) => {
+      if (!safeImage(url)) return;
+      const item = make('span');
+      const image = make('img');
+      image.src = url;
+      image.alt = '添付画像 ' + (index + 1);
+      const remove = make('button', '', '削除');
+      remove.type = 'button';
+      remove.onclick = () => {
+        state.images.splice(index, 1);
+        renderComposerState();
+      };
+      item.append(image, remove);
+      preview.appendChild(item);
+    });
+
+    let quotePreview = $('#kuro-quote-preview');
+    if (state.quoteDraft) {
+      if (!quotePreview) {
+        quotePreview = make('div', 'kuro-quote');
+        quotePreview.id = 'kuro-quote-preview';
+        preview.after(quotePreview);
+      }
+      quotePreview.replaceChildren(
+        make('strong', '', '引用する投稿'),
+        make('span', '', 'この投稿を引用して投稿します')
+      );
+      const cancel = make('button', '', '解除');
+      cancel.type = 'button';
+      cancel.style.marginLeft = '12px';
+      cancel.onclick = () => {
+        state.quoteDraft = null;
+        renderComposerState();
+      };
+      quotePreview.appendChild(cancel);
+    } else if (quotePreview) {
+      quotePreview.remove();
+    }
+
+    const text = $('#composer');
+    const button = $('#postbtn');
+    if (text && button) button.disabled = !(text.value.trim() || state.images.length || state.quoteDraft);
+  }
+
+  const imageButton = $('#imgbtn');
+  if (imageButton) {
+    imageButton.title = '画像を最大4枚添付';
+    imageButton.setAttribute('aria-label', '画像を最大4枚添付');
+    imageButton.onclick = () => filePicker.click();
+  }
+
+  filePicker.addEventListener('change', async () => {
+    const files = Array.from(filePicker.files || []);
+    filePicker.value = '';
+    if (!files.length) return;
+    if (state.images.length + files.length > 4) return toast('画像は合計4枚までです');
+    if (files.some(file => !/^image\/(png|jpeg|gif|webp)$/.test(file.type) || file.size > 5 * 1024 * 1024)) {
+      return toast('PNG・JPG・GIF・WebP、1枚5MB以下の画像を選んでください');
+    }
+    const a = api();
+    if (!a || typeof a.upload !== 'function') return toast('画像機能を利用できません');
+    try {
+      const uploads = await Promise.all(files.map(file => a.upload(file)));
+      state.images.push(...uploads.filter(safeImage));
+      renderComposerState();
+    } catch (error) {
+      console.error('[KURO SNS test] upload failed', error);
+      toast('画像を追加できませんでした');
+    }
+  });
+
+  const tools = imageButton && imageButton.parentElement;
+  if (tools && !$('#kuro-poll-button')) {
+    const pollButton = make('button', 'iconbtn', '投票');
+    pollButton.type = 'button';
+    pollButton.id = 'kuro-poll-button';
+    pollButton.title = '投票を追加';
+    pollButton.style.cssText = 'width:auto;padding:0 12px;font-size:13px;font-weight:700';
+    tools.appendChild(pollButton);
+    pollButton.onclick = () => {
+      const old = $('#kuro-poll-editor');
+      if (old) {
+        old.remove();
+        state.pollDraft = null;
+        pollButton.classList.remove('on');
+        return renderComposerState();
+      }
+      const editor = make('div', 'kuro-compose-extra');
+      editor.id = 'kuro-poll-editor';
+      editor.appendChild(make('strong', '', '投票の選択肢（質問は投稿本文に入力）'));
+      const fields = make('div');
+      const update = () => {
+        const options = Array.from(fields.querySelectorAll('input'))
+          .map(input => input.value.trim()).filter(Boolean);
+        state.pollDraft = options.length >= 2 ? { options } : null;
+        pollButton.classList.toggle('on', !!state.pollDraft);
+        renderComposerState();
+      };
+      const addField = () => {
+        if (fields.children.length >= 4) return toast('選択肢は4つまでです');
+        const input = make('input');
+        input.type = 'text';
+        input.maxLength = 40;
+        input.placeholder = '選択肢 ' + (fields.children.length + 1);
+        input.addEventListener('input', update);
+        fields.appendChild(input);
+      };
+      addField();
+      addField();
+      const add = make('button', '', '＋ 選択肢を追加');
+      add.type = 'button';
+      add.onclick = () => { addField(); update(); };
+      editor.append(fields, add, make('small', '', '2〜4個の選択肢を設定できます。'));
+      editor.lastChild.style.cssText = 'display:block;color:var(--muted);margin-top:8px';
+      const composer = $('#composer');
+      composer.parentElement.insertBefore(editor, composer.parentElement.querySelector('.bar'));
+      pollButton.classList.add('on');
+      update();
+    };
+  }
+
+  const composer = $('#composer');
+  if (composer) composer.addEventListener('input', renderComposerState);
+
+  const postButton = $('#postbtn');
+  if (postButton) {
+    postButton.onclick = async () => {
+      const text = composer ? composer.value.trim() : '';
+      if (!text && !state.images.length && !state.quoteDraft) return;
+      postButton.disabled = true;
+      try {
+        await api().createPost({ text, img: state.images[0] || '' });
+        if (composer) composer.value = '';
+        const editor = $('#kuro-poll-editor');
+        if (editor) editor.remove();
+        const pollButton = $('#kuro-poll-button');
+        if (pollButton) pollButton.classList.remove('on');
+        renderComposerState();
+        toast('投稿しました');
+        app().refresh();
+        const feed = $('#feed');
+        if (feed) feed.scrollTop = 0;
+      } catch (error) {
+        console.error('[KURO SNS test] create post failed', error);
+        toast(error.message || '投稿できませんでした');
+      } finally {
+        renderComposerState();
+      }
+    };
+  }
+
+  function beginQuote(id) {
+    state.quoteDraft = String(id);
+    document.querySelector('[data-go="home"]')?.click();
+    renderComposerState();
+    setTimeout(() => $('#composer') && $('#composer').focus(), 0);
+  }
+
+  async function editPost(id, text) {
+    showModal('投稿を編集', (panel, close) => {
+      const input = make('textarea');
+      input.maxLength = 200;
+      input.value = text || '';
+      panel.appendChild(input);
+      actionRow(panel, close, async () => {
+        const value = input.value.trim();
+        if (!value) return toast('投稿本文を入力してください');
+        await api().updatePost(id, value);
+        close();
+        toast('投稿を編集しました（この画面を開いている間のみ反映）');
+        app().refresh();
+      }, '更新');
+      input.focus();
+    });
+  }
+
+  async function changeSafety(kind, handle, enabled) {
+    const label = kind === 'block' ? 'ブロック' : 'ミュート';
+    try {
+      await api().setSafety(kind, handle, enabled);
+      toast(enabled ? label + 'しました' : label + 'を解除しました');
+      app().refresh();
+    } catch (error) {
+      toast(error.message || label + 'を変更できませんでした');
+    }
+  }
+
+  function safetySettingsButton(container) {
+    const button = make('button', 'btn ghost', 'ブロック・ミュート管理');
+    button.type = 'button';
+    button.onclick = async () => {
+      try {
+        const data = await api().safety();
+        showModal('ブロック・ミュート管理', (panel, close) => {
+          panel.appendChild(make('div', 'kuro-prototype-note',
+            '試作機能です。設定はこのページを開いている間だけ保持され、再読み込みするとリセットされます。'));
+          const addList = (title, kind, items) => {
+            panel.appendChild(make('h3', '', title));
+            if (!items.length) {
+              panel.appendChild(make('p', 'kuro-poll-meta', '登録はありません'));
+              return;
+            }
+            items.forEach(item => {
+              const row = make('div', 'kuro-safety-row');
+              const label = make('span', '', '@' + item.handle);
+              const remove = make('button', 'btn ghost', '解除');
+              remove.type = 'button';
+              remove.onclick = async () => {
+                await changeSafety(kind, item.handle, false);
+                row.remove();
+              };
+              row.append(label, remove);
+              panel.appendChild(row);
+            });
+          };
+          addList('ブロック中', 'block', data.blocked);
+          addList('ミュート中', 'mute', data.muted);
+          const done = make('button', 'btn', '閉じる');
+          done.type = 'button';
+          done.style.marginTop = '14px';
+          done.onclick = close;
+          panel.appendChild(done);
+        });
+      } catch (error) {
+        toast(error.message || '安全設定を読み込めませんでした');
+      }
+    };
+    container.appendChild(button);
+  }
+
+  function renderPoll(post, card, actions) {
+    if (!post.poll || !Array.isArray(post.poll.options) || card.querySelector('.kuro-poll')) return;
+    const options = post.poll.options;
+    const counts = post.poll.counts || options.map(() => 0);
+    const myVote = post.poll.myVote;
+    const total = counts.reduce((sum, number) => sum + (Number(number) || 0), 0);
+    const box = make('div', 'kuro-poll');
+    box.appendChild(make('strong', '', '投票'));
+    options.forEach((option, index) => {
+      const count = Number(counts[index]) || 0;
+      const percent = total ? Math.round(count / total * 100) : 0;
+      const button = make('button', 'kuro-poll-option');
+      button.type = 'button';
+      const meter = make('i', 'kuro-meter');
+      meter.style.width = percent + '%';
+      button.append(meter, make('span', '', option), make('b', '', percent + '%'));
+      if (myVote === undefined || myVote === null) {
+        button.onclick = async () => {
+          try {
+            await api().votePoll(post.id, index);
+            app().refresh();
+          } catch (error) {
+            toast(error.message || '投票できませんでした');
+          }
+        };
+      } else {
+        button.disabled = true;
+        button.style.cursor = 'default';
+      }
+      box.appendChild(button);
+    });
+    box.appendChild(make('div', 'kuro-poll-meta',
+      total + '票' + (myVote !== undefined && myVote !== null ? ' ・投票済み' : ' ・選択して投票')));
+    actions.parentElement.insertBefore(box, actions);
+  }
+
+  async function decorateCard(card) {
+    if (!card || card.dataset.kuroEnhancing === '1' || card.dataset.kuroEnhanced === '1') return;
+    const id = card.dataset.postId;
+    if (!id || !api() || !api().post) return;
+    card.dataset.kuroEnhancing = '1';
+    try {
+      const response = await api().post(id);
+      const post = response && response.post;
+      if (!post || !card.isConnected) return;
+      const actions = card.querySelector('.actions');
+      if (!actions) return;
+      const content = card.children[1];
+      const images = (post.imgs || (post.img ? [post.img] : [])).filter(safeImage);
+      card.querySelectorAll('.pimg,.kuro-gallery').forEach(node => node.remove());
+      if (images.length > 1) {
+        const gallery = make('div', 'kuro-gallery');
+        images.slice(0, 4).forEach((url, index) => {
+          const image = make('img');
+          image.src = url;
+          image.alt = '投稿画像 ' + (index + 1);
+          image.loading = 'lazy';
+          image.onclick = () => {
+            const lightbox = $('#lb'), target = $('#lbi');
+            if (lightbox && target) { target.src = url; lightbox.hidden = false; }
+          };
+          gallery.appendChild(image);
+        });
+        actions.parentElement.insertBefore(gallery, actions);
+      } else if (images.length === 1 && !content.querySelector('.pimg')) {
+        const image = make('img', 'pimg');
+        image.src = images[0];
+        image.alt = '投稿画像';
+        image.loading = 'lazy';
+        content.appendChild(image);
+      }
+
+      if (post.quoteId && !card.querySelector('.kuro-quote')) {
+        let quoted = null;
+        try {
+          const quoteResponse = await api().post(post.quoteId);
+          quoted = quoteResponse && quoteResponse.post;
+        } catch (_) {}
+        if (quoted) {
+          const quote = make('div', 'kuro-quote');
+          quote.appendChild(make('strong', '', '引用 · ' + quoted.name + ' (@' + quoted.handle + ')'));
+          quote.appendChild(make('div', '', quoted.text || '投稿を引用しました'));
+          actions.parentElement.insertBefore(quote, actions);
+        }
+      }
+
+      renderPoll(post, card, actions);
+
+      if (!actions.querySelector('.kuro-quote-action')) {
+        const quote = make('button', 'act kuro-action kuro-quote-action', '引用');
+        quote.type = 'button';
+        quote.onclick = () => beginQuote(id);
+        actions.appendChild(quote);
+      }
+
+      const me = currentUser();
+      if (me && String(post.uid) === String(me.id) && !actions.querySelector('.kuro-edit-action')) {
+        const edit = make('button', 'act kuro-action kuro-edit-action', '編集');
+        edit.type = 'button';
+        edit.onclick = () => editPost(id, post.text || '');
+        actions.appendChild(edit);
+      }
+
+      if (!actions.querySelector('.kuro-more-wrap')) {
+        const wrap = make('span', 'kuro-more-wrap');
+        const more = make('button', 'act kuro-action', 'その他');
+        more.type = 'button';
+        more.onclick = () => {
+          const existing = wrap.querySelector('.kuro-menu');
+          if (existing) { existing.remove(); return; }
+          const menu = make('div', 'kuro-menu');
+          const add = (label, callback) => {
+            const button = make('button', '', label);
+            button.type = 'button';
+            button.onclick = async () => {
+              menu.remove();
+              await callback();
+            };
+            menu.appendChild(button);
+          };
+          if (!me || String(post.uid) !== String(me.id)) {
+            add('このユーザーをミュート', () => changeSafety('mute', post.handle, true));
+            add('このユーザーをブロック', () => changeSafety('block', post.handle, true));
+            add('投稿を通報', () => showModal('投稿を通報', (panel, close) => {
+              panel.appendChild(make('p', '', '通報理由を選択してください。'));
+              [
+                ['spam', 'スパム・宣伝'],
+                ['harassment', '嫌がらせ・攻撃的な内容'],
+                ['impersonation', 'なりすまし'],
+                ['unsafe', '危険・不適切な内容'],
+                ['other', 'その他']
+              ].forEach(([value, label]) => {
+                const button = make('button', 'kuro-poll-option', label);
+                button.type = 'button';
+                button.onclick = async () => {
+                  await api().reportPost(id, value);
+                  close();
+                  toast('通報を記録しました（試作・画面内のみ）');
+                };
+                panel.appendChild(button);
+              });
+            }));
+          } else {
+            add('編集履歴を見る', () => showModal('投稿の編集履歴', (panel, close) => {
+              panel.appendChild(make('p', 'kuro-poll-meta', '試作版では編集履歴の永続保存は行いません。'));
+              const button = make('button', 'btn', '閉じる');
+              button.type = 'button';
+              button.onclick = close;
+              panel.appendChild(button);
+            }));
+          }
+          wrap.appendChild(menu);
+        };
+        wrap.appendChild(more);
+        actions.appendChild(wrap);
+      }
+      card.dataset.kuroEnhanced = '1';
+    } catch (error) {
+      console.warn('[KURO SNS test] card enhancement failed', error);
+    } finally {
+      delete card.dataset.kuroEnhancing;
+    }
+  }
+
+  function scanCards(root) {
+    const target = root || document;
+    if (target.matches && target.matches('.post[data-post-id]')) decorateCard(target);
+    if (target.querySelectorAll) target.querySelectorAll('.post[data-post-id]').forEach(decorateCard);
+  }
+
+  const observer = new MutationObserver(records => {
+    records.forEach(record => record.addedNodes.forEach(node => {
+      if (node.nodeType === 1) scanCards(node);
+    }));
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+
+  window.KuroFeatures = {
+    renderSafetySettings: safetySettingsButton,
+    state
+  };
+
+  window.addEventListener('kuro-sns-api-ready', enhanceApi);
+  window.addEventListener('kuro-sns-ready', () => {
+    enhanceApi();
+    scanCards(document);
+    renderComposerState();
+  });
+  enhanceApi();
+  scanCards(document);
+  renderComposerState();
+})();
