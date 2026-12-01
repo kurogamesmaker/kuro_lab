@@ -1532,6 +1532,88 @@ async function runKuroD1AiTurns(database, gameId, roomId) {
   }
 }
 
+async function maintainKuroAiPermanentPools(database, runtime) {
+  const gameIds = [
+    "4ccccb72-d5db-4098-a7d4-1c28a0755e7b",
+    "2eb37847-1b7e-43e4-ad98-901d5b830ac4"
+  ];
+  const summary = { enabledGames: 0, created: 0, paused: 0, errors: 0 };
+  const now = new Date().toISOString();
+  for (const gameId of gameIds) {
+    try {
+      const profile = await database.prepare(
+        "SELECT game_id,release_count,difficulty,allow_ai_only,pool_enabled FROM kuro_ai_release_profiles WHERE profile_type='permanent' LIMIT 1"
+      ).first();
+      if (!profile || String(profile.game_id) !== gameId) continue;
+      const poolEnabled = Number(profile.pool_enabled) === 1 && runtime?.enabled === true && runtime?.emergencyStop !== true &&
+        getKuroAiGameSettings(runtime, gameId)?.enabled === true;
+      if (!poolEnabled) {
+        const result = await database.prepare(
+          "UPDATE kuro_ai_release_jobs SET status='paused',updated_at=? WHERE status='active' AND test_mode=0 AND game_id=? " +
+          "AND id IN (SELECT DISTINCT job_id FROM kuro_ai_release_bots WHERE game_id=? AND status='waiting')"
+        ).bind(now, gameId, gameId).run();
+        summary.paused += Number(result?.meta?.changes || 0);
+        continue;
+      }
+      summary.enabledGames++;
+      const target = Math.max(0, Math.min(1000, Math.floor(Number(profile.release_count) || 0)));
+      if (!target) continue;
+      // Resume paused pool jobs first so their waiting bots can rejoin the queue.
+      await database.prepare(
+        "UPDATE kuro_ai_release_jobs SET status='active',updated_at=? WHERE status='paused' AND test_mode=0 AND game_id=? " +
+        "AND id IN (SELECT DISTINCT job_id FROM kuro_ai_release_bots WHERE game_id=? AND status='waiting')"
+      ).bind(now, gameId, gameId).run();
+      const waiting = await database.prepare(
+        "SELECT COUNT(*) AS waiting FROM kuro_ai_release_bots b JOIN kuro_ai_release_jobs j ON j.id=b.job_id " +
+        "WHERE b.game_id=? AND b.status='waiting' AND j.status='active' AND j.test_mode=0"
+      ).bind(gameId).first();
+      const missing = Math.max(0, target - Number(waiting?.waiting || 0));
+      if (!missing) continue;
+      const count = Math.min(missing, 100);
+      const jobId = crypto.randomUUID();
+      const difficulty = ["easy","normal","hard","expert"].includes(String(profile.difficulty)) ? String(profile.difficulty) : "normal";
+      const allowAiOnly = Number(profile.allow_ai_only) === 1;
+      await database.batch([
+        database.prepare(
+          "INSERT INTO kuro_ai_release_jobs(id,game_id,requested_count,difficulty,test_mode,status,created_by,created_at,updated_at) VALUES(?,?,?,?,0,'active','permanent-pool',?,?,?)"
+        ).bind(jobId, gameId, count, difficulty, now, now, now),
+        database.prepare("INSERT INTO kuro_ai_release_job_options(job_id,allow_ai_only) VALUES(?,?)").bind(jobId, allowAiOnly ? 1 : 0)
+      ]);
+      const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      const botBatch = [];
+      for (let index = 0; index < count; index++) {
+        const random = new Uint8Array(12);
+        crypto.getRandomValues(random);
+        const userId = "00000000-0000-4000-8000-" + Array.from(random, byte => byte.toString(16).padStart(2,"0")).join("").slice(0,12);
+        const suffix = userId.slice(-4).toUpperCase();
+        const label = "KURO AI " + suffix;
+        const username = "kuro_ai_" + userId.slice(-12);
+        botBatch.push({ userId, label, username });
+      }
+      for (let offset = 0; offset < botBatch.length; offset += 25) {
+        const batch = [];
+        for (const bot of botBatch.slice(offset, offset + 25)) {
+          batch.push(database.prepare(
+            "INSERT INTO profiles(id,username,display_name,bio,avatar_url,created_at,updated_at,official_follow_initialized,kuro_id) VALUES(?,?,?, ?,NULL,?,?,1,?)"
+          ).bind(bot.userId, bot.username, bot.label, "KURO GAMESの常備システムAI", now, now, "KAI-" + bot.userId.slice(-6).toUpperCase()));
+          batch.push(database.prepare(
+            "INSERT INTO kuro_ai_release_bots(user_id,job_id,game_id,status,difficulty,test_mode,created_at,updated_at) VALUES(?,?,?,'waiting',?,0,?,?)"
+          ).bind(bot.userId, jobId, gameId, difficulty, now, now));
+          batch.push(database.prepare(
+            "INSERT INTO kuro_d1_matchmaking_queue(game_id,user_id,status,room_id,created_at,last_seen_at,matched_at,match_rule,acknowledged_at) VALUES(?,?,'waiting',NULL,?,?,NULL,'official',NULL)"
+          ).bind(gameId, bot.userId, now, now));
+        }
+        await database.batch(batch);
+      }
+      summary.created += count;
+    } catch (error) {
+      summary.errors++;
+      console.error("KURO AI permanent pool maintenance failed", { gameId, message: String(error?.message || error).slice(0,120) });
+    }
+  }
+  return summary;
+}
+
 export async function runKuroAiAutonomousMatches(env) {
   const database = env?.KURO_GAME_ONLINE_DB;
   if (!database) return { created: 0, advanced: 0, staleReservationsReleased: 0 };
@@ -1555,6 +1637,7 @@ export async function runKuroAiAutonomousMatches(env) {
     return { created, advanced, staleReservationsReleased, emergencyStop: runtime.emergencyStop === true, disabled: true };
   }
 
+  const permanentPool = await maintainKuroAiPermanentPools(database, runtime);
   for (const gameId of gameIds) {
     const settings = getKuroAiGameSettings(runtime, gameId);
     const aiLimit = runtime?.enabled === true && settings?.enabled === true
@@ -1706,7 +1789,7 @@ export async function runKuroAiAutonomousMatches(env) {
     "AND NOT EXISTS(SELECT 1 FROM kuro_ai_release_bots b WHERE b.job_id=kuro_ai_release_jobs.id " +
     "AND b.status IN ('waiting','matched','playing'))"
   ).bind(now).run();
-  return { created, advanced, staleReservationsReleased };
+  return { created, advanced, staleReservationsReleased, permanentPool };
 }
 
 async function handleKuroD1OnlineRoom(request, env) {
