@@ -25,6 +25,7 @@ import { handleKuroAiLab, runKuroAiLabTick } from "./kuro-ai/lab.mjs";
 import { readKuroAiRuntimeSettings, getKuroAiGameSettings, reserveKuroAiRoom, setKuroAiRoomStatus, releaseKuroAiRoom, cleanupKuroAiActiveRooms } from "./kuro-ai/runtime-config.mjs";
 const FORCE_MARU_ICON_VERSION = "20261122forcefavicon3";
 const FORCE_SECURITY_GATE_VERSION = "20261128gate5";
+const FORCE_KURO_CONSOLE_SECURITY_VERSION = "20261201-base1";
 // 20261130: Deploy published Daifugo client optimistic-card UX changes.
 
 function applyKuroOnlineSdkVersion(html) {
@@ -59,18 +60,20 @@ function applyMaruFavicon(html, requestPath = "") {
   const suspensionGuardTag = isSuspensionSupportPath
     ? ""
     : '<script id="kuro-suspension-guard-loader" src="/suspension-guard.js?v=20261127abortfix1"></script>';
+  const consoleSecurityTag = '<script id="kuro-console-security-loader" src="/kuro-console-security.js?v=' + FORCE_KURO_CONSOLE_SECURITY_VERSION + '" defer></script>';
   let cleanHtml = String(html || "").replace(iconTags, "");
   cleanHtml = cleanHtml.replace(/\/security\/kuro-security-gate\.js(?:\?[^"'\s]*)?/gi,
     "/security/kuro-security-gate.js?v=" + FORCE_SECURITY_GATE_VERSION
   );
   cleanHtml = cleanHtml.replace(/<script\b[^>]*\bid=["']kuro-suspension-guard-loader["'][^>]*><\/script>/gi, "");
+  cleanHtml = cleanHtml.replace(/<script\b[^>]*\bid=["']kuro-console-security-loader["'][^>]*><\/script>/gi, "");
   if (isGamePlayPath) {
     cleanHtml = cleanHtml.replace(
       /(<script\b[^>]*\bsrc\s*=\s*["']\/games\/recommendations\.js)(?:\?[^"']*)?(["'][^>]*>)/i,
       '$1?v=20261122-sidecards100fix1$2'
     );
   }
-  const withFavicon = cleanHtml.replace(/<head\b[^>]*>/i, head => head + forcedLinks + suspensionGuardTag);
+  const withFavicon = cleanHtml.replace(/<head\b[^>]*>/i, head => head + forcedLinks + suspensionGuardTag + consoleSecurityTag);
   const retiredRailGuard = isGamePlayPath
     ? '<style id="kuro-retired-rail-guard-style">' +
       'a[href*="/game/kaiten-sushi-typing"],a[href*="/game/block-blast"],' +
