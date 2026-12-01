@@ -425,6 +425,7 @@
           const avatar = make('span', 'kuro-relationship-avatar', Array.from(person.name || '?')[0] || '?');
           const details = make('span', 'kuro-relationship-details');
           details.append(make('strong', '', person.name), make('small', '', '@' + person.handle));
+          if (person.isMutual) details.append(make('small', 'kuro-relationship-mutual', '相互フォロー'));
           const open = make('button', 'btn ghost', 'プロフィール');
           open.type = 'button';
           open.onclick = () => {
