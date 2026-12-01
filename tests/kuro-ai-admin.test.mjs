@@ -103,6 +103,12 @@ test("KURO Admin contains a dedicated AI management tab and refresh flow", async
   assert.ok(html.includes('data-ai-tab="monitor"'));
   assert.ok(html.includes('id="opsAiLabCreate"'));
   assert.ok(html.includes('id="opsAiPermanentPoolsBody"'));
+  assert.ok(html.includes('value="faa155cb-2143-4361-9a96-dc759d334e46">UNON'));
+  assert.ok(html.includes('id="opsAiLabUnonRules"'));
+  assert.ok(html.includes('id="opsAiLabAgentVersion1"'));
+  assert.ok(html.includes('id="opsAiLabVersionPreset"'));
+  assert.ok(html.includes('tempo-v2'));
+  assert.ok(html.includes('control-v2'));
   assert.ok(html.includes('Authorization:"Bearer "+accessToken'));
 });
 
