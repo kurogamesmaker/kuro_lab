@@ -641,6 +641,10 @@ function ensureDemoData(d){
     'demo-user-daily':['demo-user-game'],
     'demo-user-friend':['demo-user-pixel']
   };
+  ['demo-user-game','demo-user-pixel','demo-user-daily','demo-user-friend'].forEach(id=>{
+    if(!Array.isArray(d.followingByUser[id]))d.followingByUser[id]=[];
+    if(!Array.isArray(d.followedByUser[id]))d.followedByUser[id]=[];
+  });
   if(!Array.isArray(d.followedByUser[d.user.id]))d.followedByUser[d.user.id]=['demo-user-daily','demo-user-friend'];
   if(!d.followedByUser['demo-user-game'].includes(d.user.id))d.followedByUser['demo-user-game'].push(d.user.id);
   d.followingByUser[d.user.id]=d.following.slice();
@@ -891,7 +895,7 @@ async function renderReplyBranches(replies,container,depth,ancestors,budget){
   for(const p of replies){
     if(!p||!p.id||ancestors.has(String(p.id))||budget.count>=80)continue;
     budget.count++;
-    const branch=h('div','reply-branch');branch.dataset.depth=String(depth);
+    const branch=h('div','reply-branch');branch.dataset.depth=String(depth);branch.style.setProperty('--reply-depth',String(depth));
     branch.appendChild(postEl(p,true));container.appendChild(branch);
     if(depth<4){
       try{
@@ -1218,6 +1222,6 @@ document.addEventListener('keydown',e=>{
   ME=await API.me();if(ME)enter();else{$('#login').hidden=false;$('#lname').focus()}
 })();
 </script>
-<script src="/test/kuro-sns-enhancements.js?v=20261201-ui1"></script>
+<script src="/test/kuro-sns-enhancements.js?v=20261201-phase1"></script>
 </body>
 </html>
