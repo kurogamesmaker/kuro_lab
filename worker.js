@@ -1200,6 +1200,10 @@ async function removeKuroD1OnlineRoomMember(db, roomId, userId) {
       "DELETE FROM game_online_matchmaking WHERE room_id=? " +
       "AND NOT EXISTS(SELECT 1 FROM game_online_room_members WHERE room_id=?)"
     ).bind(roomId, roomId),
+    // Drop the departed member's D1 reservation as well, so a stale room heartbeat
+    // cannot leave a ghost player in the next matchmaking status response.
+    db.prepare("DELETE FROM kuro_d1_matchmaking_queue WHERE room_id=? AND user_id=?")
+      .bind(roomId, userId),
     db.prepare(
       "DELETE FROM game_sevens_room_votes WHERE room_id=? " +
       "AND EXISTS(SELECT 1 FROM game_online_rooms WHERE id=? AND status='waiting')"
