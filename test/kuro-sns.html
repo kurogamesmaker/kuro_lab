@@ -649,7 +649,7 @@ function ensureDemoData(d){
 }
 const needServer=async()=>{throw friendly('この機能はサーバーに接続しているときだけ使えます')};
 const LocalAPI={
-  me:async()=>{const d=db();return d&&!d.out?{...d.user,posts:d.posts.filter(p=>p.uid===d.user.id).length}:null},
+  me:async()=>{const d=db();if(!d||d.out)return null;if(!d.demoSeeded){ensureDemoData(d);put(d)}return{...d.user,posts:d.posts.filter(p=>p.uid===d.user.id).length}},
   stories:async()=>{const d=db();if(!Array.isArray(d.stories))d.stories=[];const active=d.stories.filter(s=>s.expiresAt>Date.now());if(active.length!==d.stories.length){d.stories=active;put(d)}return active.map(s=>({...s,mine:s.uid===d.user.id}))},
   createStory:async b=>mut(d=>{d.stories=d.stories||[];const ts=Date.now(),s={id:uid(),uid:d.user.id,name:d.user.name,handle:d.user.handle,avatar:d.user.avatar||'',text:b.text||'',img:b.img||'',ts,expiresAt:ts+86400000,mine:true};d.stories.push(s);return s}),
   deleteStory:async id=>mut(d=>{d.stories=(d.stories||[]).filter(s=>s.id!==id)}),
