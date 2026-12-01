@@ -18,8 +18,8 @@ import { DaifugoD1Error, runKuroD1DaifugoGameAction } from "./kuro-daifugo-game-
 import { WerewolfD1Error, runKuroD1WerewolfAction, initializeKuroD1WerewolfRoom, joinKuroD1WerewolfRoom, syncKuroD1WerewolfRoomMembers, readKuroD1WerewolfState } from "./kuro-werewolf-game-d1.js";
 import { runKuroAiD1TurnLoop, KURO_AI_PLAYER_ID } from "./kuro-ai/d1-runner.mjs";
 import { preserveKuroAiRoomMetadata } from "./kuro-ai/room-metadata.mjs";
-import { recordKuroAiRuntimeMetric, isKuroAiCircuitOpen } from "./kuro-ai/metrics.mjs";
-import { handleKuroAiAdminStatus, handleKuroAiAdminSettings, handleKuroAiMatchmakingConfig } from "./kuro-ai/admin.mjs";
+import { recordKuroAiRuntimeMetric, isKuroAiCircuitOpen, cleanupKuroAiMonitorTelemetry } from "./kuro-ai/metrics.mjs";
+import { handleKuroAiAdminStatus, handleKuroAiAdminSettings, handleKuroAiAdminMonitor, handleKuroAiMatchmakingConfig } from "./kuro-ai/admin.mjs";
 import { handleKuroAiAdminRelease } from "./kuro-ai/release.mjs";
 import { readKuroAiRuntimeSettings, getKuroAiGameSettings, reserveKuroAiRoom, setKuroAiRoomStatus, releaseKuroAiRoom, cleanupKuroAiActiveRooms } from "./kuro-ai/runtime-config.mjs";
 const FORCE_MARU_ICON_VERSION = "20261122forcefavicon3";
@@ -4370,6 +4370,15 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/kuro-d1/ai-admin-monitor") {
+      try {
+        return await handleKuroAiAdminMonitor(request, env);
+      } catch (error) {
+        console.error("KURO AI live monitor failed", error?.message || error);
+        return json({ error: "AIライブ監視データを取得できませんでした。" }, 503);
+      }
+    }
+
     if (url.pathname === "/api/kuro-d1/ai-admin-status") {
       try {
         return await handleKuroAiAdminStatus(request, env);
@@ -4934,9 +4943,10 @@ export default {
   async scheduled(controller, env, ctx) {
     ctx.waitUntil((async () => {
       try {
-        const [deletedReadDmRows, telemetryRetention] = await Promise.all([
+        const [deletedReadDmRows, telemetryRetention, aiMonitorRetention] = await Promise.all([
           cleanupExpiredReadDmMessages(env),
-          cleanupExpiredAdminTelemetry(env)
+          cleanupExpiredAdminTelemetry(env),
+          cleanupKuroAiMonitorTelemetry(env.KURO_GAME_ONLINE_DB)
         ]);
         let aiAutonomous = { created: 0, advanced: 0 };
         try { aiAutonomous = await runKuroAiAutonomousMatches(env); }
@@ -4945,6 +4955,7 @@ export default {
           scheduledTime: controller?.scheduledTime || null,
           deletedReadDmRows,
           telemetryRetention,
+          aiMonitorRetention,
           aiAutonomous
         });
       } catch (error) {
