@@ -304,7 +304,10 @@ async function runLabUnonMatchSlice(database, experiment, match, leaseOwner) {
   const matchIndex = Math.max(1, Number(match.match_index) || 1);
   const agents = rotateLabAgents(baseAgents, matchIndex);
   let agentIds = safeJson(match.agent_ids_json, []);
-  let game = safeJson(match.state_json, null);
+  const storedState = await database.prepare(
+    "SELECT state_json FROM kuro_ai_lab_match_states WHERE match_id=? LIMIT 1"
+  ).bind(match.id).first();
+  let game = safeJson(storedState?.state_json, null);
   const rules = normalizeRules(UNON_GAME_ID, safeJson(experiment.rules_json, {}));
   const seed = UNON_GAME_ID + ":" + matchIndex + ":" + rules.ruleMode;
 
@@ -316,12 +319,16 @@ async function runLabUnonMatchSlice(database, experiment, match, leaseOwner) {
       ruleMode: rules.ruleMode
     });
     game.matchId = "kuro-ai-lab-" + match.id;
-    await database.prepare(
-      "UPDATE kuro_ai_lab_matches SET agent_ids_json=?,state_json=?,status='running',lease_owner=?,lease_until=?,updated_at=? WHERE id=?"
-    ).bind(
-      JSON.stringify(agentIds), JSON.stringify(game), leaseOwner,
-      new Date(Date.now() + 120000).toISOString(), new Date().toISOString(), match.id
-    ).run();
+    const createdAt = new Date().toISOString();
+    await database.batch([
+      database.prepare(
+        "UPDATE kuro_ai_lab_matches SET agent_ids_json=?,status='running',lease_owner=?,lease_until=?,updated_at=? WHERE id=?"
+      ).bind(JSON.stringify(agentIds), leaseOwner, new Date(Date.now() + 120000).toISOString(), createdAt, match.id),
+      database.prepare(
+        "INSERT INTO kuro_ai_lab_match_states(match_id,state_json,updated_at) VALUES(?,?,?) " +
+        "ON CONFLICT(match_id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at"
+      ).bind(match.id, JSON.stringify(game), createdAt)
+    ]);
     await logEvent(database, experiment.id, "match_started", {
       matchIndex, game: GAME_NAMES[UNON_GAME_ID], ruleMode: rules.ruleMode
     }, match.id);
@@ -337,13 +344,20 @@ async function runLabUnonMatchSlice(database, experiment, match, leaseOwner) {
       if (current?.status !== "running") {
         const matchStatus = current?.status === "stopped" ? "stopped" : "paused";
         const now = new Date().toISOString();
-        await database.prepare(
-          "UPDATE kuro_ai_lab_matches SET status=?,state_json=?,turn_count=?,lease_owner=NULL,lease_until=NULL,updated_at=? WHERE id=?"
-        ).bind(matchStatus, JSON.stringify(game), turns, now, match.id).run();
+        await database.batch([
+          database.prepare(
+            "UPDATE kuro_ai_lab_matches SET status=?,turn_count=?,lease_owner=NULL,lease_until=NULL,updated_at=? WHERE id=?"
+          ).bind(matchStatus, turns, now, match.id),
+          database.prepare(
+            "INSERT INTO kuro_ai_lab_match_states(match_id,state_json,updated_at) VALUES(?,?,?) " +
+            "ON CONFLICT(match_id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at"
+          ).bind(match.id, JSON.stringify(game), now)
+        ]);
         return { status: matchStatus, turns: progressedThisSlice };
       }
     }
     if (game.phase === "finished") break;
+    if (turns >= 3000) throw new Error("AI_LAB_UNON_TURN_LIMIT");
     const actorId = String(game.unoPending || game.players[game.turn]?.userId || "");
     const agentIndex = agentIds.indexOf(actorId);
     if (agentIndex < 0) throw new Error("AI_LAB_UNON_UNKNOWN_TURN_OWNER");
@@ -377,8 +391,12 @@ async function runLabUnonMatchSlice(database, experiment, match, leaseOwner) {
     const result = rankUnonLabGame(game, agents, agentIds, turns, matchIndex);
     await database.batch([
       database.prepare(
-        "UPDATE kuro_ai_lab_matches SET status='completed',turn_count=?,state_json=?,result_json=?,lease_owner=NULL,lease_until=NULL,updated_at=?,finished_at=? WHERE id=?"
-      ).bind(turns, JSON.stringify(game), JSON.stringify(result), now, now, now, match.id),
+        "UPDATE kuro_ai_lab_matches SET status='completed',turn_count=?,result_json=?,lease_owner=NULL,lease_until=NULL,updated_at=?,finished_at=? WHERE id=?"
+      ).bind(turns, JSON.stringify(result), now, now, match.id),
+      database.prepare(
+        "INSERT INTO kuro_ai_lab_match_states(match_id,state_json,updated_at) VALUES(?,?,?) " +
+        "ON CONFLICT(match_id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at"
+      ).bind(match.id, JSON.stringify(game), now),
       database.prepare(
         "INSERT INTO kuro_ai_lab_events(id,experiment_id,match_id,event_type,payload_json,created_at) VALUES(?,?,?,?,?,?)"
       ).bind(crypto.randomUUID(), experiment.id, match.id, "match_completed", JSON.stringify({
@@ -390,14 +408,17 @@ async function runLabUnonMatchSlice(database, experiment, match, leaseOwner) {
     return { status: "completed", turns: progressedThisSlice, result };
   }
 
-  await database.prepare(
-    "UPDATE kuro_ai_lab_matches SET status='running',turn_count=?,state_json=?,lease_owner=NULL,lease_until=?,updated_at=? WHERE id=?"
-  ).bind(
-    turns, JSON.stringify(game), new Date(Date.now() + 1000).toISOString(), now, match.id
-  ).run();
+  await database.batch([
+    database.prepare(
+      "UPDATE kuro_ai_lab_matches SET status='running',turn_count=?,lease_owner=NULL,lease_until=?,updated_at=? WHERE id=?"
+    ).bind(turns, new Date(Date.now() + 1000).toISOString(), now, match.id),
+    database.prepare(
+      "INSERT INTO kuro_ai_lab_match_states(match_id,state_json,updated_at) VALUES(?,?,?) " +
+      "ON CONFLICT(match_id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at"
+    ).bind(match.id, JSON.stringify(game), now)
+  ]);
   return { status: "running", turns: progressedThisSlice };
 }
-
 async function finishExperimentIfDone(database, experimentId) {
   const counts = await database.prepare(
     "SELECT COUNT(*) AS total,SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completed," +
