@@ -30,8 +30,10 @@ jobs:
           node <<'NODE'
           const fs = require("node:fs");
           const html = fs.readFileSync("test/kuro-sns.html", "utf8");
-          const blocks = [...html.matchAll(/<script(?![^>]*\\bsrc=)[^>]*>([\\s\\S]*?)<\\/script>/gi)];
-          if (blocks.length !== 1) throw new Error("Expected one inline application script, found " + blocks.length);
-          new Function(blocks[0][1]);
+          const start = html.indexOf("<script>");
+          const end = html.indexOf("</script>", start);
+          if (start < 0 || end < 0) throw new Error("Inline application script not found");
+          if (html.indexOf("<script>", start + 1) !== -1) throw new Error("Unexpected extra inline script");
+          new Function(html.slice(start + 8, end));
           console.log("Inline KURO SNS script syntax OK");
           NODE
