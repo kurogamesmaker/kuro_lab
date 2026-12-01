@@ -1113,7 +1113,7 @@
    </div>
    <div class="ops-ai-lab-grid">
     <section class="panel" style="margin:0">
-     <div class="toolbar"><div><strong>新しい実験</strong><div class="sns-muted">AIを2〜4体選び、試合数と同時実行数を指定します。</div></div><span class="ops-status">SANDBOX</span></div>
+     <div class="toolbar"><div><strong>新しい実験</strong><div class="sns-muted">UNON・七ならべ・大富豪のAIを2〜4体選び、難易度と戦略バージョンを組み合わせて試合数を指定します。</div></div><span class="ops-status">SANDBOX</span></div>
      <div class="ops-form-grid">
       <label>実験名<input id="opsAiLabName" maxlength="80" value="七ならべ AI比較実験" placeholder="例：強さ別の総当たり"></label>
       <label>ゲーム<select id="opsAiLabGame"><option value="faa155cb-2143-4361-9a96-dc759d334e46">UNON</option><option value="4ccccb72-d5db-4098-a7d4-1c28a0755e7b" selected>七ならべ</option><option value="2eb37847-1b7e-43e4-ad98-901d5b830ac4">大富豪</option></select></label>
@@ -1155,7 +1155,7 @@
     <section class="panel" style="margin:0"><strong>試合結果</strong><div class="ops-tablewrap" style="margin-top:8px"><table class="ops-table" style="min-width:520px"><thead><tr><th>試合</th><th>状態</th><th>手数</th><th>結果</th></tr></thead><tbody id="opsAiLabMatches"><tr><td colspan="4">結果はここに表示されます。</td></tr></tbody></table></div></section>
     <section class="panel" style="margin:0"><strong>実験イベント</strong><div id="opsAiLabEvents" class="list" style="margin-top:8px"><div class="empty">イベントはまだありません。</div></div></section>
    </div>
-   <div class="ops-meta">AI LABは七ならべ・大富豪から開始します。実験データは本番ランキング、コイン、XP、オンラインルームに反映されません。</div>
+   <div class="ops-meta">AI LABはUNON・七ならべ・大富豪に対応します。実験データは本番ランキング、コイン、XP、オンラインルームに反映されません。</div>
   </section>
   <section class="panel ops-analytics-panel" id="opsAiSettingsPanel" data-ai-section="settings" hidden>
    <div class="toolbar">
@@ -3535,13 +3535,13 @@ function renderOpsAiLab(data) {
  const latest=experiments[0]||null;
  const stats=latest&&Array.isArray(latest.leaderboard)?latest.leaderboard:[];
  $("#opsAiLabLeaderboard").innerHTML=stats.length?stats.map(item=>
-  '<tr><td><strong>'+esc(item.name)+'</strong></td><td>'+esc(item.difficulty)+'</td><td>'+Number(item.games||0)+'</td><td>'+Number(item.winRate||0).toFixed(1)+'%</td><td>'+Number(item.averagePlacement||0).toFixed(2)+'</td></tr>'
- ).join(""):'<tr><td colspan="5">完了した試合が増えると比較結果が表示されます。</td></tr>';
+  '<tr><td><strong>'+esc(item.name)+'</strong></td><td>'+esc(({ "baseline-v1":"標準 v1","tempo-v2":"テンポ重視 v2","control-v2":"制御重視 v2" })[item.version]||item.version||"標準 v1")+'</td><td>'+esc(item.difficulty)+'</td><td>'+Number(item.games||0)+'</td><td>'+Number(item.winRate||0).toFixed(1)+'%</td><td>'+Number(item.averagePlacement||0).toFixed(2)+'</td></tr>'
+ ).join(""):'<tr><td colspan="6">完了した試合が増えると比較結果が表示されます。</td></tr>';
  $("#opsAiLabSelected").textContent=latest?"対象： "+latest.name+" · "+latest.gameName+" · "+labels[latest.status]: "最新の実験結果を表示します。";
  const matches=latest&&Array.isArray(latest.matches)?latest.matches:[];
  $("#opsAiLabMatches").innerHTML=matches.length?matches.slice(-30).reverse().map(match=>{
   const ranking=match.result?.ranking||[];
-  const resultText=ranking.length?ranking.map(item=>item.placement+"位 "+item.name).join(" / "):(match.errorCode||"—");
+  const resultText=ranking.length?ranking.map(item=>item.placement+"位 "+item.name+" ["+item.version+"]").join(" / "):(match.errorCode||"—");
   return '<tr><td>#'+Number(match.index||0)+'</td><td>'+esc(matchLabels[match.status]||match.status)+'</td><td>'+Number(match.turnCount||0)+'</td><td>'+esc(resultText)+'</td></tr>';
  }).join(""):'<tr><td colspan="4">試合結果はまだありません。</td></tr>';
  const events=latest&&Array.isArray(latest.events)?latest.events:[];
@@ -3570,10 +3570,12 @@ async function createOpsAiLab() {
  const count=Number($("#opsAiLabPlayerCount").value)||4;
  const agents=[];
  for(let i=1;i<=count;i++){
-  agents.push({name:$("#opsAiLabAgentName"+i).value.trim()||("AI "+String.fromCharCode(64+i)),difficulty:$("#opsAiLabAgentDifficulty"+i).value});
+  agents.push({name:$("#opsAiLabAgentName"+i).value.trim()||("AI "+String.fromCharCode(64+i)),difficulty:$("#opsAiLabAgentDifficulty"+i).value,version:$("#opsAiLabAgentVersion"+i).value});
  }
  const gameId=$("#opsAiLabGame").value;
- const rules=gameId==="2eb37847-1b7e-43e4-ad98-901d5b830ac4"?{
+ const rules=gameId==="faa155cb-2143-4361-9a96-dc759d334e46"?{
+  ruleMode:$("#opsAiLabUnonRuleMode").value
+ }:gameId==="2eb37847-1b7e-43e4-ad98-901d5b830ac4"?{
   revolution:$("#opsAiLabRevolution").checked,
   eight:$("#opsAiLabEight").checked,
   joker:$("#opsAiLabJoker").checked,
@@ -3605,6 +3607,7 @@ function updateOpsAiLabAgentSlots(){
  const count=Number($("#opsAiLabPlayerCount").value)||4;
  for(let i=1;i<=4;i++)$("#opsAiLabAgentInputs").children[i-1].hidden=i>count;
  $("#opsAiLabDaifugoRules").hidden=$("#opsAiLabGame").value!=="2eb37847-1b7e-43e4-ad98-901d5b830ac4";
+ $("#opsAiLabUnonRules").hidden=$("#opsAiLabGame").value!=="faa155cb-2143-4361-9a96-dc759d334e46";
 }
 
 function renderOpsAiMonitorChart(elementId, rows, definitions, fixedMax) {
@@ -4172,6 +4175,23 @@ setOpsAiTab("dashboard",false);
 $("#opsAiTestStart").addEventListener("click",()=>createOpsAiRelease("test").catch(error=>alert("テストAIの投入に失敗しました："+error.message)));
 $("#opsAiLabCreate").addEventListener("click",()=>createOpsAiLab().catch(error=>alert("AI LAB実験を開始できませんでした："+error.message)));
 $("#opsAiLabRefresh").addEventListener("click",()=>loadOpsAiLab().catch(()=>{}));
+$("#opsAiLabVersionPreset").addEventListener("click",()=>{
+ $("#opsAiLabPlayerCount").value="3";
+ updateOpsAiLabAgentSlots();
+ const presets=[
+  {name:"Standard",version:"baseline-v1",difficulty:"hard"},
+  {name:"Tempo",version:"tempo-v2",difficulty:"hard"},
+  {name:"Control",version:"control-v2",difficulty:"hard"}
+ ];
+ presets.forEach((agent,index)=>{
+  const slot=index+1;
+  $("#opsAiLabAgentName"+slot).value=agent.name;
+  $("#opsAiLabAgentVersion"+slot).value=agent.version;
+  $("#opsAiLabAgentDifficulty"+slot).value=agent.difficulty;
+ });
+ $("#opsAiLabName").value="AI戦略バージョン比較";
+ $("#opsAiLabCreateStatus").textContent="3バージョンの比較セットを設定しました。";
+});
 $("#opsAiLabExperiments").addEventListener("click",event=>{
  const button=event.target.closest("[data-ai-lab-action]");
  if(button)updateOpsAiLabExperiment(button.dataset.aiLabAction,button.dataset.aiLabId,button).catch(error=>alert("実験を更新できません："+error.message));
