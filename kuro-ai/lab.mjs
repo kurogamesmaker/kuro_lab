@@ -446,6 +446,8 @@ async function runLabMatchSlice(database, experiment, match, leaseOwner) {
     agents = created.agents;
     await logEvent(database, experiment.id, "match_started", { matchIndex: Number(match.match_index), roomId }, match.id);
   } else {
+    // Resume with the same rotated seat-to-agent mapping used when this match was created.
+    agents = rotateLabAgents(agents, match.match_index);
     await gameAction(labDb, experiment.game_id, agentIds[0], GAME_ACTIONS[experiment.game_id].start, {
       roomId, rules: normalizeRules(experiment.game_id, safeJson(experiment.rules_json, {}))
     });
