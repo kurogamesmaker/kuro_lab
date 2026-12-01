@@ -782,8 +782,9 @@ const RemoteAPI={
   upload:async f=>{const r=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});if(!r.ok)throw new Error(r.status);return (await r.json()).url}
 };
 const CHAT_PREFS_KEY='kuro-sns-chat-prefs-v1';
-function readChatPrefs(){try{return JSON.parse(localStorage.getItem(CHAT_PREFS_KEY)||'{}')}catch(_){return{}}}
-function writeChatPrefs(prefs){try{localStorage.setItem(CHAT_PREFS_KEY,JSON.stringify(prefs))}catch(_){}}
+function chatPrefsStorageKey(){return CHAT_PREFS_KEY+':'+(ME&&ME.id?String(ME.id):'guest')}
+function readChatPrefs(){try{return JSON.parse(localStorage.getItem(chatPrefsStorageKey())||'{}')}catch(_){return{}}}
+function writeChatPrefs(prefs){try{localStorage.setItem(chatPrefsStorageKey(),JSON.stringify(prefs))}catch(_){}}
 let API=LocalAPI,REMOTE=false;
 
 /* ---------- 共通 ---------- */
