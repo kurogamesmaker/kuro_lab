@@ -1201,7 +1201,7 @@ async function loadComms(){
 }
 function renderRail(){
   const r=$('#rail');r.innerHTML='';
-  C.list.forEach((c,i)=>{const b=h('button','srv c'+(i%5+1)+(c.id===C.cid?' on':''),[...c.name][0]);b.dataset.communityId=String(c.id);b.title=c.name;
+  C.list.forEach((c,i)=>{const b=h('button','srv c'+(i%5+1)+(c.id===C.cid?' on':''),c.icon||[...c.name][0]);b.dataset.communityId=String(c.id);b.title=c.name;if(c.iconImage){b.textContent='';const img=h('img');img.src=c.iconImage;img.alt='';img.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:inherit';b.appendChild(img)}
     if(c.unread&&c.id!==C.cid)b.appendChild(h('span','badge',c.unread>99?'99+':c.unread));
     b.onclick=()=>{C.cid=c.id;C.chid=null;$('#cq').value='';renderRail();loadChs()};r.appendChild(b)});
   r.appendChild(h('hr'));
