@@ -38,6 +38,9 @@
   let postObserver = null;
   let profileObserver = null;
   let localApiWrapped = false;
+  let navigationBound = false;
+  let globalHandlersBound = false;
+  let safetyHandlerBound = false;
 
   function readState() {
     if (!isLocal()) return null;
@@ -415,16 +418,14 @@
   function refreshModeration() {
     const state=localState();if(!state)return;
     const hidden=new Set([...state.blockedUsers,...state.mutedUsers].map(String));
-    $$('.post[data-post-uid]').forEach(post=>{post.hidden=hidden.has(String(post.dataset.postUid));});
-    const user=state.user||{};
+    $('.post[data-post-uid]').forEach(post=>{post.hidden=hidden.has(String(post.dataset.postUid));});
     if(window.Kuro&&window.Kuro.api&&!window.Kuro.api.__kuroModerationWrapped){
       const a=window.Kuro.api, feed=a.feed.bind(a), users=a.users.bind(a);
-      a.feed=async options=>{const result=await feed(options);return {...result,items:(result.items||[]).filter(p=>!hidden.has(String(p.uid)))};};
-      a.users=async query=>(await users(query)).filter(u=>!hidden.has(String(u.id)));
-      a.__kuroModerationWrapped=true;
+      a.feed=async options=>{const result=await feed(options),current=localState(),blocked=new Set([...(current?.blockedUsers||[]),...(current?.mutedUsers||[])].map(String));return {...result,items:(result.items||[]).filter(p=>!blocked.has(String(p.uid)))};};
+      a.users=async query=>{const current=localState(),blocked=new Set([...(current?.blockedUsers||[]),...(current?.mutedUsers||[])].map(String));return (await users(query)).filter(u=>!blocked.has(String(u.id)));};
+      window.Kuro.api.__kuroModerationWrapped=true;
     }
-    if($('#view-safety').classList.contains('active'))renderSafetyPage();
-    void user;
+    if($('#view-safety')?.classList.contains('active'))renderSafetyPage();
   }
 
   function enhancePostCards() {
@@ -536,7 +537,7 @@
   function openGroupChatCreator() {
     const a=api();if(!a)return;
     showDialog('グループチャットを作成',async body=>{
-      const name=field(body,'グループ名','','',{max:40,placeholder:'例：ゲーム制作チーム'});
+      const name=field(body,'グループ名','',{max:40,placeholder:'例：ゲーム制作チーム'});
       body.appendChild(node('p','kuro-platform-note','招待するメンバーを選んでください。ここではデモユーザーを含むローカル試作です。'));
       const list=node('div','kuro-group-member-list');body.appendChild(list);
       try{
@@ -587,6 +588,8 @@
   function installModeration() {
     if(!isLocal())return;
     refreshModeration();
+    if(safetyHandlerBound)return;
+    safetyHandlerBound=true;
     document.addEventListener('click',event=>{
       const safety=event.target.closest('[data-platform-safety]');
       if(safety){event.preventDefault();event.stopImmediatePropagation();navigateCustom('safety');return;}
@@ -599,6 +602,8 @@
   }
 
   function installCustomNavigation() {
+    if(navigationBound)return;
+    navigationBound=true;
     document.addEventListener('click',event=>{
       const button=event.target.closest('#kuro-nav-saved,[data-go="saved"]');
       if(!button)return;
@@ -610,7 +615,10 @@
     const main=$('.main');
     if(main&&!postObserver){postObserver=new MutationObserver(enhancePostCards);postObserver.observe(main,{childList:true,subtree:true});}
     const profile=$('#view-profile');
-    if(profile&&!profileObserver){profileObserver=new MutationObserver(()=>{createProfileActions();});profileObserver.observe(profile,{childList:true,subtree:true});}
+    if(profile&&!profileObserver){
+      profileObserver=new MutationObserver(()=>{createProfileActions();});
+      ['#pname','#pid','#pavatar'].forEach(selector=>{const target=$(selector,profile);if(target)profileObserver.observe(target,{childList:true,subtree:true,characterData:true});});
+    }
   }
   function installStyles() {
     if($('#'+STYLE_ID))return;
@@ -699,6 +707,10 @@
   document.addEventListener('kuro-sns-api-ready',install);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)publishDuePosts();});
   window.addEventListener('focus',publishDuePosts);
+  document.addEventListener('click',event=>{
+    if(globalHandlersBound)return;
+    globalHandlersBound=true;
+  },{once:true});
   document.addEventListener('click',event=>{
     const activity=event.target.closest('#kuro-platform-profile-tools button');
     if(activity&&activity.textContent.includes('実績')){event.preventDefault();event.stopImmediatePropagation();navigateCustom('activity');}
