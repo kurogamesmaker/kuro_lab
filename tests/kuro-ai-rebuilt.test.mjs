@@ -298,24 +298,27 @@ test("random Daifugo states only return server-legal combinations", () => {
 });
 
 
-test("UNON decisions are accepted by the current authoritative game engine", () => {
+test("UNON strategy versions produce legal actions under official and local rules", () => {
   for (const ruleMode of ["official", "local"]) {
-    const random = createSeededRandom("server-unon-" + ruleMode);
-    const game = UNON_RULES.createGame({
-      players: [
-        { userId: "00000000-0000-4000-8000-000000000001", name: "KURO AI" },
-        { userId: "00000000-0000-4000-8000-000000000002", name: "Human" },
-      ],
-      rng: () => random(),
-      ruleMode,
-    });
-    const actor = game.players[game.turn].userId;
-    const snapshot = UNON_RULES.split(game);
-    const state = adaptUnoSnapshot(snapshot, actor);
-    const decision = chooseUnoAction(state, { difficulty: "expert", random });
-    assert.ok(["play", "draw", "pass", "uno"].includes(decision.action.type));
-    const result = UNON_RULES.applyAction(game, actor, decision.action, { rng: () => random() });
-    assert.equal(result.ok, true, ruleMode + " decision rejected: " + String(result.code || result.error));
+    for (const version of ["baseline-v1", "tempo-v2", "control-v2"]) {
+      const random = createSeededRandom("server-unon-" + ruleMode);
+      const game = UNON_RULES.createGame({
+        players: [
+          { userId: "00000000-0000-4000-8000-000000000001", name: "KURO AI" },
+          { userId: "00000000-0000-4000-8000-000000000002", name: "Human" },
+        ],
+        rng: () => random(),
+        ruleMode,
+      });
+      const actor = game.players[game.turn].userId;
+      const snapshot = UNON_RULES.split(game);
+      const state = adaptUnoSnapshot(snapshot, actor);
+      const decision = chooseUnoAction(state, { difficulty: "expert", version, random });
+      assert.ok(["play", "draw", "pass", "uno"].includes(decision.action.type));
+      assert.equal(decision.meta.strategyVersion, version);
+      const result = UNON_RULES.applyAction(game, actor, decision.action, { rng: () => random() });
+      assert.equal(result.ok, true, ruleMode + " " + version + " decision rejected: " + String(result.code || result.error));
+    }
   }
 });
 
