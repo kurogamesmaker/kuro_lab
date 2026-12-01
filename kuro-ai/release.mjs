@@ -7,6 +7,43 @@ const SUPPORTED_QUEUE_GAMES = new Set([SEVENS_GAME_ID, DAIFUGO_GAME_ID]);
 const DIFFICULTIES = new Set(["easy", "normal", "hard", "expert"]);
 const ALLOWED_ORIGINS = new Set(["https://kurolab.cc.cd", "https://admin.kurolab.cc.cd"]);
 const MAX_RELEASE_COUNT = 1000;
+const RELEASE_PROFILE_TYPES = new Set(["test", "permanent"]);
+const RELEASE_PROFILE_DEFAULTS = Object.freeze({
+  test: Object.freeze({ profileType: "test", gameId: SEVENS_GAME_ID, count: 10, difficulty: "normal", allowAiOnly: false }),
+  permanent: Object.freeze({ profileType: "permanent", gameId: SEVENS_GAME_ID, count: 10, difficulty: "normal", allowAiOnly: false })
+});
+
+function normalizeReleaseProfile(profileType, input = {}) {
+  const type = RELEASE_PROFILE_TYPES.has(profileType) ? profileType : "test";
+  const fallback = RELEASE_PROFILE_DEFAULTS[type];
+  const gameId = SUPPORTED_QUEUE_GAMES.has(String(input.gameId || "")) ? String(input.gameId) : fallback.gameId;
+  const countValue = Math.floor(Number(input.count ?? fallback.count));
+  const count = Number.isSafeInteger(countValue) ? Math.max(1, Math.min(MAX_RELEASE_COUNT, countValue)) : fallback.count;
+  const difficulty = DIFFICULTIES.has(input.difficulty) ? input.difficulty : fallback.difficulty;
+  return { profileType: type, gameId, count, difficulty, allowAiOnly: input.allowAiOnly === true };
+}
+
+async function readReleaseProfiles(database) {
+  const defaults = Object.values(RELEASE_PROFILE_DEFAULTS).map(profile => ({ ...profile }));
+  const result = await database.prepare(
+    "SELECT profile_type,game_id,release_count,difficulty,allow_ai_only,updated_at,updated_by FROM kuro_ai_release_profiles"
+  ).all();
+  const rows = Array.isArray(result?.results) ? result.results : [];
+  return defaults.map(fallback => {
+    const row = rows.find(item => item.profile_type === fallback.profileType);
+    if (!row) return fallback;
+    return {
+      ...normalizeReleaseProfile(fallback.profileType, {
+        gameId: row.game_id,
+        count: row.release_count,
+        difficulty: row.difficulty,
+        allowAiOnly: Number(row.allow_ai_only) === 1
+      }),
+      updatedAt: row.updated_at || null,
+      updatedBy: row.updated_by || null
+    };
+  });
+}
 
 function reply(data, status = 200, origin = null) {
   const headers = {
@@ -55,6 +92,7 @@ async function readJobs(database) {
     requestedCount: Number(row.requested_count || 0),
     difficulty: String(row.difficulty || "normal"),
     testMode: Number(row.test_mode) === 1,
+    profileType: Number(row.test_mode) === 1 ? "test" : "permanent",
     allowAiOnly: Number(row.allow_ai_only) === 1,
     status: String(row.status || "unknown"),
     createdAt: row.created_at || null,
@@ -208,7 +246,8 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
       if (new URL(request.url).searchParams.get("view") === "matches") {
         return respond({ ok: true, matches: await readMatches(database), checkedAt: new Date().toISOString() });
       }
-      return respond({ ok: true, jobs: await readJobs(database), checkedAt: new Date().toISOString() });
+      const [jobs, profiles] = await Promise.all([readJobs(database), readReleaseProfiles(database)]);
+      return respond({ ok: true, jobs, profiles, checkedAt: new Date().toISOString() });
     } catch (error) {
       return respond({ error: "AI放出状況を読み込めません。", detail: String(error?.message || error).slice(0, 160) }, 503);
     }
@@ -227,6 +266,36 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
   const action = String(body.action || "create");
   const actor = String(authResult.auth.userId || authResult.auth.user?.id || "admin").slice(0, 128);
   const now = new Date().toISOString();
+
+  if (action === "save_profile") {
+    const profileType = String(body.profileType || "");
+    if (!RELEASE_PROFILE_TYPES.has(profileType)) {
+      return respond({ error: "profileTypeはtestまたはpermanentを指定してください。" }, 400);
+    }
+    const gameId = String(body.gameId || "");
+    if (!SUPPORTED_QUEUE_GAMES.has(gameId)) {
+      return respond({ error: "七ならべまたは大富豪を選択してください。" }, 400);
+    }
+    const count = Math.floor(Number(body.count));
+    if (!Number.isSafeInteger(count) || count < 1 || count > MAX_RELEASE_COUNT) {
+      return respond({ error: "放出数は1〜1000体で指定してください。" }, 400);
+    }
+    const profile = normalizeReleaseProfile(profileType, body);
+    try {
+      await database.prepare(
+        "INSERT INTO kuro_ai_release_profiles(profile_type,game_id,release_count,difficulty,allow_ai_only,updated_at,updated_by) " +
+        "VALUES(?,?,?,?,?,?,?) ON CONFLICT(profile_type) DO UPDATE SET " +
+        "game_id=excluded.game_id,release_count=excluded.release_count,difficulty=excluded.difficulty," +
+        "allow_ai_only=excluded.allow_ai_only,updated_at=excluded.updated_at,updated_by=excluded.updated_by"
+      ).bind(
+        profile.profileType, profile.gameId, profile.count, profile.difficulty,
+        profile.allowAiOnly ? 1 : 0, now, actor
+      ).run();
+      return respond({ ok: true, profile: { ...profile, updatedAt: now, updatedBy: actor } });
+    } catch (error) {
+      return respond({ error: "AI放出設定を保存できませんでした。", detail: String(error?.message || error).slice(0, 140) }, 503);
+    }
+  }
 
   if (action === "clear_completed_matches") {
     try {
@@ -277,7 +346,12 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
     return respond({ error: "放出数は1〜1000体で指定してください。" }, 400);
   }
   const difficulty = DIFFICULTIES.has(body.difficulty) ? body.difficulty : "normal";
-  const testMode = body.testMode !== false;
+  const requestedProfileType = String(body.profileType || "");
+  // Legacy callers keep their prior test-mode default. New Admin forms send an explicit profile type.
+  const profileType = RELEASE_PROFILE_TYPES.has(requestedProfileType)
+    ? requestedProfileType
+    : (body.testMode === false ? "permanent" : "test");
+  const testMode = profileType === "test";
   const allowAiOnly = body.allowAiOnly === true;
   let settings;
   try { settings = await readKuroAiRuntimeSettings(database, env); }
@@ -335,6 +409,7 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
       count: requestedCount,
       difficulty,
       testMode,
+      profileType,
       allowAiOnly,
       maxAiPerRoom: Math.min(seats, gameSettings.maxAiPerRoom),
       jobs: await readJobs(database)
