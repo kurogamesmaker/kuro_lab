@@ -1532,11 +1532,12 @@ $('#chimg').onclick=async()=>{
 async function loadNotifs(){
   const box=$('#nlist');box.innerHTML='';const list=await API.notifs();
   list.forEach(n=>{
-    const b=h('div','notif'+(n.read?'':' unread')+(n.kind==='follow'?' notif-follow':''));
-    const a=h('div','avatar c5');a.style.cssText='width:44px;height:44px';a.appendChild(ic(n.kind==='follow'?'user':'bell'));
+    const isFollow=n.kind==='follow'||n.type==='follow'||n.event==='follow';
+    const b=h('div','notif'+(n.read?'':' unread')+(isFollow?' notif-follow':''));
+    const a=h('div','avatar c5');a.style.cssText='width:44px;height:44px';a.appendChild(ic(isFollow?'user':'bell'));
     const t=h('div');t.style.flex='1';
     t.append(h('span',null,n.text),h('small',null,ago(n.ts)));
-    if(n.kind==='follow')t.appendChild(h('small','notif-kind-label','フォロー通知'));
+    if(isFollow)t.appendChild(h('small','notif-kind-label','フォロー通知'));
     b.append(a,t);b.style.cursor='pointer';
     b.onclick=()=>{if(n.postId)openThread(n.postId);else if(n.handle)openUser(n.handle)};
     box.appendChild(b);
