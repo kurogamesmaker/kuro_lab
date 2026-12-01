@@ -1026,6 +1026,154 @@ async function loadUsers(){
   if(!l.length)box.appendChild(h('div','hint','表示できるユーザーがいません'));
 }
 
+let discoverMode='recommended',discoverSnapshot=null;
+const DISCOVER_PREFS_KEY='kuro-sns-discover-interests-v1';
+function readDiscoverPrefs(){
+  try{return JSON.parse(localStorage.getItem(DISCOVER_PREFS_KEY+':'+(ME&&ME.id||'guest'))||'[]')}catch(_){return[]}
+}
+function writeDiscoverPrefs(tags){
+  try{localStorage.setItem(DISCOVER_PREFS_KEY+':'+(ME&&ME.id||'guest'),JSON.stringify(tags))}catch(_){}
+}
+async function getDiscoverData(){
+  if(typeof API.discoverUsers==='function')return API.discoverUsers();
+  const candidates=await API.users('');
+  const ownResult=await API.feed({author:ME.id,tab:'latest'});
+  const ownPosts=ownResult.items||[];
+  const tagsOf=text=>[...new Set([...String(text||'').matchAll(/#([^\s#@]+)/g)].map(m=>m[1].toLowerCase()))];
+  const ownTags=new Set([...ownPosts.flatMap(p=>tagsOf(p.text)),...readDiscoverPrefs()]);
+  const options={};
+  const rows=await Promise.all(candidates.slice(0,20).map(async user=>{
+    let posts=[];
+    try{const result=await API.feed({author:user.id,tab:'latest'});posts=result.items||[]}catch(_){}
+    posts.forEach(post=>tagsOf(post.text).forEach(tag=>options[tag]=(options[tag]||0)+1));
+    const tags=new Set(posts.flatMap(post=>tagsOf(post.text)));
+    const interestMatches=[...tags].filter(tag=>ownTags.has(tag));
+    const lastActiveAt=posts.reduce((max,p)=>Math.max(max,p.ts||0),0);
+    const hours=lastActiveAt?Math.max(0,(Date.now()-lastActiveAt)/36e5):Infinity;
+    const activityScore=hours<24?5:hours<168?3:hours<720?1:0;
+    return{...user,posts:posts.length,interestMatches,contentMatches:[],commonFollowing:[],commonFollowers:[],isMutual:user.isMutual===true,lastActiveAt,activityScore,score:interestMatches.length*6+activityScore,reasons:[...(interestMatches.length?['興味タグ一致: '+interestMatches.map(t=>'#'+t).join('・')]:[]),...(hours<24?['24時間以内に活動']:hours<168?['最近活動']:[])]};
+  }));
+  return{users:rows,interestOptions:Object.entries(options).sort((a,b)=>b[1]-a[1]).map(([tag,count])=>({tag,count})),selectedInterests:readDiscoverPrefs(),remoteLimited:true};
+}
+async function saveDiscoverInterests(tags){
+  const clean=[...new Set(tags)].slice(0,8);
+  if(typeof API.setInterests==='function')await API.setInterests(clean);
+  else writeDiscoverPrefs(clean);
+}
+function discoverCard(user){
+  const card=h('article','discover-card'),avatar=av(user.name,48,user.avatar),main=h('div','discover-card-main');
+  const head=h('div','discover-card-head'),identity=h('div'),name=h('button','discover-card-name',user.name);
+  name.type='button';name.onclick=()=>openUser(user.handle);
+  identity.append(name,h('span','discover-card-handle','@'+user.handle));
+  const badges=h('div','discover-card-badges');
+  if(user.isMutual)badges.appendChild(h('span','discover-badge mutual','相互フォロー'));
+  if(user.commonFollowing&&user.commonFollowing.length)badges.appendChild(h('span','discover-badge','共通フォロー '+user.commonFollowing.length+'人'));
+  if(user.commonFollowers&&user.commonFollowers.length)badges.appendChild(h('span','discover-badge','共通フォロワー '+user.commonFollowers.length+'人'));
+  if(user.interestMatches&&user.interestMatches.length)badges.appendChild(h('span','discover-badge','興味 '+user.interestMatches.length+'件一致'));
+  head.append(identity);
+  if(user.lastActiveAt)head.appendChild(h('small','discover-card-handle',ago(user.lastActiveAt)));
+  main.append(head,badges);
+  if(user.bio)main.appendChild(h('div','discover-card-bio',user.bio));
+  const why=(user.reasons||[]).slice(0,4);
+  if(why.length)main.appendChild(h('div','discover-card-reason',why.join(' ・ ')));
+  const common=(user.commonFollowing||[]).slice(0,3);
+  const commonFollowers=(user.commonFollowers||[]).slice(0,2);
+  if(common.length||commonFollowers.length){
+    const shared=h('div','discover-card-reason','共通のつながり: ');
+    [...common,...commonFollowers].forEach((person,index)=>{
+      if(index)shared.append(document.createTextNode('、'));
+      const link=h('button','profile-common-link',person.name);
+      link.type='button';link.onclick=()=>openUser(person.handle);shared.appendChild(link);
+    });
+    main.appendChild(shared);
+  }
+  const actions=h('div','discover-card-actions');
+  const profile=h('button','btn ghost','プロフィール');profile.type='button';profile.onclick=()=>openUser(user.handle);
+  const follow=h('button','btn'+(user.isFollowing?' ghost':''),user.isFollowing?'フォロー中':'フォロー');
+  follow.type='button';follow.onclick=async()=>{
+    follow.disabled=true;
+    try{
+      await API.follow(user.handle,!user.isFollowing);
+      toast(user.isFollowing?'フォローを解除しました':'フォローしました');
+      await loadDiscover();
+      await loadUsers();
+      await badges();
+    }catch(error){toast(error.message||'フォローを更新できませんでした')}
+    finally{follow.disabled=false}
+  };
+  actions.append(profile,follow);
+  main.appendChild(actions);
+  card.append(avatar,main);
+  return card;
+}
+function renderDiscover(data){
+  const chips=$('#discover-interests');chips.innerHTML='';
+  const options=data.interestOptions||[],selected=new Set(data.selectedInterests||[]);
+  options.forEach(item=>{
+    const tag=item.tag,button=h('button','discover-interest-chip'+(selected.has(tag)?' on':''),'#'+tag);
+    button.type='button';button.setAttribute('aria-pressed',String(selected.has(tag)));
+    button.onclick=async()=>{
+      const next=new Set(selected);
+      if(next.has(tag))next.delete(tag);else if(next.size<8)next.add(tag);else return toast('興味タグは8個まで選べます');
+      await saveDiscoverInterests([...next]);await loadDiscover();
+    };
+    chips.appendChild(button);
+  });
+  if(!options.length)chips.appendChild(h('span','discover-card-reason','投稿にハッシュタグが付くと、選べるテーマが増えます。'));
+  $('#discover-test-follow').hidden=typeof API.simulateIncomingFollow!=='function';
+  $('#discover-tabs button').forEach(button=>button.classList.toggle('on',button.dataset.discoverMode===discoverMode));
+  let users=(data.users||[]).slice();
+  if(discoverMode==='recommended'){
+    users=users.filter(user=>!user.isFollowing).sort((a,b)=>(b.score||0)-(a.score||0)||(b.lastActiveAt||0)-(a.lastActiveAt||0));
+  }else if(discoverMode==='active'){
+    users=users.filter(user=>user.lastActiveAt).sort((a,b)=>(b.lastActiveAt||0)-(a.lastActiveAt||0));
+  }else{
+    users=users.filter(user=>!user.isFollowing&&((user.commonFollowing||[]).length||(user.commonFollowers||[]).length)).sort((a,b)=>((b.commonFollowing||[]).length+(b.commonFollowers||[]).length)-((a.commonFollowing||[]).length+(a.commonFollowers||[]).length));
+  }
+  const summary=$('#discover-summary');
+  summary.textContent=discoverMode==='recommended'
+    ?'興味タグ '+(selected.size)+'件・投稿内容・共通フォロー・活動状況をもとに順位付けしています。'
+    :discoverMode==='active'?'最近投稿やストーリーを更新したユーザーです。':'あなたと共通のフォロー・フォロワーがいるユーザーです。';
+  const box=$('#discover-users');box.innerHTML='';
+  if(data.remoteLimited)box.appendChild(h('div','discover-summary','サーバー接続中：共通フォロー・相互フォローの詳細は、サーバーAPI対応後に表示されます。'));
+  if(!users.length){
+    const messages={
+      recommended:'おすすめできるユーザーがまだいません。興味タグを選ぶか、投稿にハッシュタグを付けると候補が増えます。',
+      active:'最近活動しているユーザーはまだいません。',
+      common:'共通のフォローが見つかりません。何人かフォローすると候補が表示されます。'
+    };
+    box.appendChild(h('div','discover-no-results',messages[discoverMode]));
+    return;
+  }
+  users.forEach(user=>box.appendChild(discoverCard(user)));
+}
+async function loadDiscover(){
+  if(!ME)return;
+  const box=$('#discover-users');
+  if(box&&!box.children.length)box.appendChild(h('div','discover-no-results','ユーザーを分析しています…'));
+  try{
+    discoverSnapshot=await getDiscoverData();
+    renderDiscover(discoverSnapshot);
+  }catch(error){
+    console.error('ユーザーのおすすめ取得に失敗しました',error);
+    $('#discover-users').replaceChildren(h('div','discover-no-results','おすすめユーザーを取得できませんでした。時間をおいて再度お試しください。'));
+  }
+}
+$('#discover-tabs').addEventListener('click',e=>{
+  const button=e.target.closest('button[data-discover-mode]');if(!button)return;
+  discoverMode=button.dataset.discoverMode;renderDiscover(discoverSnapshot||{users:[],interestOptions:[],selectedInterests:[]});
+});
+$('#discover-interest-reset').onclick=async()=>{await saveDiscoverInterests([]);await loadDiscover()};
+$('#discover-test-follow').onclick=async()=>{
+  try{
+    const notification=await API.simulateIncomingFollow();
+    if(!notification){toast('テスト用のフォロー候補はありません');return}
+    toast(notification.text);
+    await Promise.all([badges(),loadDiscover()]);
+    if($('.view.active')?.id==='view-notif')loadNotifs();
+  }catch(error){toast(error.message||'フォロー通知を作成できませんでした')}
+};
+
 /* ---------- ダイアログ部品 ---------- */
 const fld=(t,el)=>{const l=h('label');l.append(t,el);return l};
 const inp=(v,max,ph)=>{const i=h('input');i.value=v||'';i.maxLength=max;if(ph)i.placeholder=ph;return i};
