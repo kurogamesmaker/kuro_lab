@@ -2279,6 +2279,14 @@ async function handleKuroD1OnlineRoom(request, env) {
         "DELETE FROM kuro_d1_matchmaking_queue " +
         "WHERE game_id=? AND status='matched' AND matched_at<?"
       ).bind(gameId, new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).run();
+      // Release completed or abandoned reservations before reusing a user's unique queue ticket.
+      // A missing room gets a short grace period so a concurrent materialize request can finish.
+      await queue.prepare(
+        "DELETE FROM kuro_d1_matchmaking_queue q WHERE q.game_id=? AND q.status='matched' AND (" +
+        "EXISTS(SELECT 1 FROM game_online_rooms r WHERE r.id=q.room_id AND r.game_id=q.game_id AND r.status='closed') OR " +
+        "(q.matched_at<? AND NOT EXISTS(SELECT 1 FROM game_online_rooms r WHERE r.id=q.room_id AND r.game_id=q.game_id))" +
+        ")"
+      ).bind(gameId, new Date(Date.now() - 2 * 60 * 1000).toISOString()).run();
 
       if (queueAction === "join") {
         await queue.prepare(
@@ -2553,6 +2561,14 @@ async function handleKuroD1OnlineRoom(request, env) {
       await queue.prepare(
         "DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=? AND status='matched' AND matched_at<?"
       ).bind(gameId, new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).run();
+      // Release completed or abandoned reservations before reusing a user's unique queue ticket.
+      // A missing room gets a short grace period so a concurrent materialize request can finish.
+      await queue.prepare(
+        "DELETE FROM kuro_d1_matchmaking_queue q WHERE q.game_id=? AND q.status='matched' AND (" +
+        "EXISTS(SELECT 1 FROM game_online_rooms r WHERE r.id=q.room_id AND r.game_id=q.game_id AND r.status='closed') OR " +
+        "(q.matched_at<? AND NOT EXISTS(SELECT 1 FROM game_online_rooms r WHERE r.id=q.room_id AND r.game_id=q.game_id))" +
+        ")"
+      ).bind(gameId, new Date(Date.now() - 2 * 60 * 1000).toISOString()).run();
 
       if (queueAction === "join") {
         await queue.prepare(
