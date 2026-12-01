@@ -5059,7 +5059,7 @@ export default {
         let aiLab = { processed: 0, completed: 0, failed: 0 };
         const scheduledAiTasks = await Promise.allSettled([
           runKuroAiAutonomousMatches(env),
-          runKuroAiLabTick(env, { maxMatches: 2 })
+          runKuroAiLabTick(env, { maxMatches: 4 })
         ]);
         if (scheduledAiTasks[0].status === "fulfilled") aiAutonomous = scheduledAiTasks[0].value;
         else console.error("KURO AI autonomous scheduler failed", scheduledAiTasks[0].reason?.message || scheduledAiTasks[0].reason);
