@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   createKuroAiLabDatabase,
-  handleKuroAiLab
+  handleKuroAiLab,
+  simulateKuroAiLabUnonMatch
 } from "../kuro-ai/lab.mjs";
 
 const SEVENS = "4ccccb72-d5db-4098-a7d4-1c28a0755e7b";
@@ -175,6 +176,43 @@ test("AI Lab supports only pause, resume and stop commands for an existing exper
   assert.ok(database.queries.some(entry => entry.query.includes("SET status='paused'")));
 });
 
+test("UNON AI Lab runs official and local matches entirely in its sandbox with versioned agents", () => {
+  const agents = [
+    { name: "Standard", difficulty: "hard", version: "baseline-v1" },
+    { name: "Tempo", difficulty: "hard", version: "tempo-v2" },
+    { name: "Control", difficulty: "hard", version: "control-v2" }
+  ];
+  for (const ruleMode of ["official", "local"]) {
+    const match = simulateKuroAiLabUnonMatch({
+      agents, ruleMode, matchIndex: 2, seed: "ai-lab-version-comparison", maxActions: 8000
+    });
+    assert.equal(match.game.phase, "finished");
+    assert.ok(match.turns > 0 && match.turns <= 8000);
+    assert.equal(match.result.gameId, "faa155cb-2143-4361-9a96-dc759d334e46");
+    assert.equal(match.result.ruleMode, ruleMode);
+    assert.equal(match.result.ranking.length, 3);
+    assert.equal(match.result.ranking[0].placement, 1);
+    assert.deepEqual(
+      new Set(match.result.ranking.map(item => item.version)),
+      new Set(["baseline-v1", "tempo-v2", "control-v2"])
+    );
+    assert.ok(match.result.ranking.every(item =>
+      Number.isInteger(item.remainingCards) && Number.isFinite(item.remainingPoints)
+    ));
+  }
+});
+
+test("UNON AI Lab keeps deck, hands and simulation state server-side rather than adding a room", () => {
+  const match = simulateKuroAiLabUnonMatch({
+    agents: [{name:"A",version:"baseline-v1"},{name:"B",version:"tempo-v2"}],
+    ruleMode: "official", matchIndex: 1, seed: "private-state-test"
+  });
+  const split = (awaitable => awaitable)(match.game);
+  assert.ok(Array.isArray(split.deck));
+  assert.ok(split.players.every(player => Array.isArray(player.hand)));
+  assert.equal(match.result.ranking.some(item => item.agentId === "00000000-0000-4000-8000-000100000001"), true);
+});
+
 test("AI Lab deployment is wired into the Worker and its isolated migration", async () => {
   const { readFile } = await import("node:fs/promises");
   const worker = await readFile(new URL("../worker.js", import.meta.url), "utf8");
@@ -186,4 +224,8 @@ test("AI Lab deployment is wired into the Worker and its isolated migration", as
   assert.match(migration, /CREATE TABLE IF NOT EXISTS kuro_ai_lab_matches/);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS kuro_ai_lab_rooms/);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS kuro_ai_lab_daifugo_sessions/);
+  const unonMigration = await readFile(new URL("../migrations/20261201_kuro_ai_lab_unon_versions.sql", import.meta.url), "utf8");
+  assert.match(unonMigration, /faa155cb-2143-4361-9a96-dc759d334e46/);
+  assert.match(unonMigration, /CREATE TABLE IF NOT EXISTS kuro_ai_lab_match_states/);
+  assert.match(worker, /simulateKuroAiLabUnonMatch/);
 });
