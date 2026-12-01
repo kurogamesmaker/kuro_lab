@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KURO SNS">
 <meta charset="UTF-8">
-    <meta name="kuro-build-version" content="2026-11-16-tailwind-prod-02">
+    <meta name="kuro-build-version" content="2026-12-01-sns-d1-realtime-nullguard">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>KURO SNS｜KURO Lab公式</title>
     <meta name="description" content="KUROは、短い投稿やハッシュタグで話題を共有し、気になる人をフォローして交流できるSNSです。いいねや返信、チャットでつながれます。">
@@ -783,12 +783,13 @@
 function kuroRouteCloudflareRealtime(client) {
     const realtime = client && client.realtime;
     if (!realtime) return;
-    const websocketBase = new URL("/api/realtime/v1", window.location.href);
-    websocketBase.protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const httpBase = new URL("/api/realtime/v1", window.location.href);
-    // realtime-js appends /websocket itself, and uses httpEndpoint for REST broadcast APIs.
-    realtime.endPoint = websocketBase.toString().replace(/\/$/, "");
-    realtime.httpEndpoint = httpBase.toString().replace(/\/$/, "");
+    // Supabase RealtimeClient's endPoint is the complete WebSocket URL.
+    // Since this value is assigned after createClient(), include /websocket here.
+    const websocketEndpoint = new URL("/api/realtime/v1/websocket", window.location.href);
+    websocketEndpoint.protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const httpEndpoint = new URL("/api/realtime/v1", window.location.href);
+    realtime.endPoint = websocketEndpoint.toString();
+    realtime.httpEndpoint = httpEndpoint.toString().replace(/\/$/, "");
 }
 
         const supabaseClient = window.supabase.createClient(
@@ -2933,29 +2934,17 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
         }
         function setupChatRealtime(conversationId) {
             if (!conversationId || !supabaseClient) return;
-            if (kuroChatRealtimeChannel && kuroChatRealtimeConversationId === conversationId) return;
+            if (kuroD1DirectChatPollTimer && kuroChatRealtimeConversationId === conversationId) return;
             stopChatRealtime();
             kuroChatRealtimeConversationId = conversationId;
-            const channel = supabaseClient.channel('kuro-dm-' + conversationId)
-                .on('postgres_changes', {
-                    event: 'INSERT', schema: 'public', table: 'chat_messages',
-                    filter: 'conversation_id=eq.' + conversationId
-                }, payload => {
-                    if (activeChatType !== 'direct' || activeChatId !== conversationId) return;
-                    const modal = document.getElementById('chatModal');
-                    if (modal?.classList.contains('hidden')) return;
-                    if (payload?.new) appendDirectChatMessages(conversationId, activeChatPeer, [payload.new])
-                        .catch(error => console.warn('KURO direct chat event render failed:', error));
-                })
-                .subscribe(status => {
-                    if (status === 'SUBSCRIBED' && activeChatType === 'direct' && activeChatId === conversationId) {
-                        syncDirectChatNewMessages(conversationId, activeChatPeer).catch(error => console.warn('KURO direct chat reconnect sync failed:', error));
-                    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') console.warn('KURO direct chat Realtime status:', status);
-                });
-            kuroChatRealtimeChannel = channel;
+            // DM records are authoritative in Cloudflare D1. Do not subscribe to
+            // the legacy Supabase Postgres table; refresh directly from D1 instead.
+            syncDirectChatNewMessages(conversationId, activeChatPeer)
+                .catch(error => console.warn("KURO D1 direct chat initial sync failed:", error));
             kuroD1DirectChatPollTimer = window.setInterval(() => {
                 if (document.visibilityState !== "visible" || activeChatType !== "direct" || activeChatId !== conversationId) return;
-                syncDirectChatNewMessages(conversationId, activeChatPeer).catch(error => console.warn("KURO D1 direct chat poll failed:", error));
+                syncDirectChatNewMessages(conversationId, activeChatPeer)
+                    .catch(error => console.warn("KURO D1 direct chat poll failed:", error));
             }, 5000);
         }
         async function syncDirectChatNewMessages(conversationId, peerId) {
@@ -3137,6 +3126,18 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
                 const gc=document.getElementById('myProfileFollowingCount');if(gc)gc.textContent=String(followCache.following.size);
             }catch(error){console.warn('KURO D1 follow data:',error);}
         }
+        function reportKuroPushDelivery(label, result) {
+            if (!result || Number(result.sent) > 0) return;
+            const registered = Number(result.registered) || 0;
+            if (result.skipped === "no_subscription" || registered === 0) {
+                console.info(label + ": 受信側でプッシュ通知が有効になっていないため配信をスキップしました。");
+                return;
+            }
+            console.warn(label + ": プッシュ通知の配信に失敗しました。", {
+                registered,
+                failures: Array.isArray(result.failures) ? result.failures.slice(0, 3) : []
+            });
+        }
         async function toggleFollow(targetId) {
             if(!await requireSocialLogin())return;
             if(!targetId||targetId===currentUser.id){showToast('自分自身はフォローできません');return;}
@@ -3144,7 +3145,7 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
                 const result=await kuroSNSSocialRequest('toggle-follow',{targetId:String(targetId)},'POST');
                 if(result.following){
                     kuroD1PushRequest({action:"send",event:{type:"follow",targetUserId:String(targetId)}})
-                        .then(data=>{if(data?.sent===0)console.warn('KURO follow push not delivered:',data);})
+                        .then(data=>reportKuroPushDelivery('KURO follow push', data))
                         .catch(pushError=>console.warn('KURO follow push invoke failed:',pushError));
                 }
                 await refreshFollowCounts();await loadNotifications();
@@ -4217,25 +4218,17 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
         }
         function setupGroupChatRealtime(groupId, groupName) {
             if (!groupId || !supabaseClient) return;
-            if (kuroGroupRealtimeChannel && kuroGroupRealtimeId === groupId) return;
+            if (kuroD1GroupChatPollTimer && kuroGroupRealtimeId === groupId) return;
             stopGroupChatRealtime();
             kuroGroupRealtimeId = groupId;
-            const channel = supabaseClient.channel('kuro-group-chat-' + groupId)
-                .on('postgres_changes', {
-                    event:'INSERT', schema:'public', table:'group_chat_messages', filter:'group_id=eq.' + groupId
-                }, payload => {
-                    if (activeChatType !== 'group' || activeChatId !== groupId || !payload?.new) return;
-                    appendGroupChatMessages(groupId, [payload.new]).catch(error => console.warn('KURO group chat event render failed:', error));
-                })
-                .subscribe(status => {
-                    if (status === 'SUBSCRIBED' && activeChatType === 'group' && activeChatId === groupId) {
-                        syncGroupChatNewMessages(groupId).catch(error => console.warn('KURO group chat reconnect sync failed:', error));
-                    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') console.warn('KURO group chat Realtime status:', status);
-                });
-            kuroGroupRealtimeChannel = channel;
+            // Group-chat records are authoritative in Cloudflare D1 too.
+            // Poll D1 directly instead of subscribing to legacy Supabase tables.
+            syncGroupChatNewMessages(groupId)
+                .catch(error => console.warn("KURO D1 group chat initial sync failed:", error));
             kuroD1GroupChatPollTimer = window.setInterval(() => {
                 if (document.visibilityState !== "visible" || activeChatType !== "group" || activeChatId !== groupId) return;
-                syncGroupChatNewMessages(groupId).catch(error => console.warn("KURO D1 group chat poll failed:", error));
+                syncGroupChatNewMessages(groupId)
+                    .catch(error => console.warn("KURO D1 group chat poll failed:", error));
             }, 5000);
         }
         
@@ -4738,7 +4731,7 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
                     // Send group chat push asynchronously; never block the message UI on notification delivery.
                     kuroD1PushRequest({action:"send",event:{groupMessageId:sentGroupMessage.id}})
                         .then(data => {
-                            if (data?.sent === 0) console.warn('KURO group push not delivered:', data);
+                            reportKuroPushDelivery('KURO group push', data);
                         })
                         .catch(pushError => console.warn('KURO group push invoke failed:', pushError));
                     if (mentionTargets.length) {
@@ -4834,7 +4827,7 @@ async function handleAuthSubmit(e, mode = currentAuthMode) {
 
                 // 通知は送信成功後に非同期で実行し、画面表示を待たせない。
                 kuroD1PushRequest({action:"send",event:{messageId:sentMessage.id}})
-                    .then(result => { if (result?.sent === 0) console.warn('KURO push not delivered:', result); })
+                    .then(result => reportKuroPushDelivery('KURO direct message push', result))
                     .catch(pushError => console.warn('KURO push invoke failed:', pushError));
 
                 // 送信直後の全履歴再取得はせず、確定IDを既存の表示に結び付ける。

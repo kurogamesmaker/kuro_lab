@@ -200,7 +200,7 @@
     if (!document.getElementById("kuro-service-notification-box-script")) {
       var notificationScript = document.createElement("script");
       notificationScript.id = "kuro-service-notification-box-script";
-      notificationScript.src = "/service-notification-box.js?v=20261127targetnav4";
+      notificationScript.src = "/service-notification-box.js?v=20261201nullguard1";
       document.body.appendChild(notificationScript);
     }
     if (!document.getElementById("portal-toolbox-menu-wrap")) {

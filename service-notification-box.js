@@ -10,6 +10,9 @@
   const esc = (value) => String(value == null ? "" : value).replace(/[&<>"']/g, (ch) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[ch]);
+  const objectRows = (value) => Array.isArray(value)
+    ? value.filter((row) => row && typeof row === "object" && !Array.isArray(row))
+    : [];
 
   function currentService() {
     const path = location.pathname || "/";
@@ -438,27 +441,30 @@
       }
       const [messagesResult, socialResult, repliesResult, announcementsResult, preferencesResult] = await Promise.all([
         client.from("admin_messages").select("id,title,body,href,audience,recipient_id,created_at,service_scope,portal_announcement_id").eq("published", true).or("audience.eq.all,recipient_id.eq." + user.id).order("created_at", { ascending: false }).limit(200),
-        callEconomyNotifications(client).then((result) => ({ data: result.notifications || [], error: null })),
+        callEconomyNotifications(client).then((result) => ({
+          data: Array.isArray(result?.notifications) ? result.notifications : [],
+          error: null
+        })),
         client.from("portal_request_notifications").select("id,request_id,created_at,read_at,request:portal_requests(message,admin_reply,replied_at)").eq("user_id", user.id).order("created_at", { ascending: false }).limit(50),
         client.from("portal_announcements").select("id,title,body,href,created_at").eq("published", true).order("created_at", { ascending: false }).limit(100),
         client.from("portal_preferences").select("preferences").eq("user_id", user.id).maybeSingle()
       ]);
       for (const result of [messagesResult, socialResult, repliesResult, announcementsResult, preferencesResult]) { if (result?.error) throw result.error; if (!result) throw new Error("通知データの応答がありません。"); }
       prefs = preferencesResult.data && preferencesResult.data.preferences && typeof preferencesResult.data.preferences === "object" ? preferencesResult.data.preferences : {};
-      const messages = messagesResult.data || [];
+      const messages = objectRows(messagesResult.data).filter((row) => row.id != null && row.id !== "");
       const messageIds = messages.map((row) => row.id);
       const readsResult = messageIds.length
         ? await client.from("admin_message_reads").select("message_id,read_at").eq("user_id", user.id).in("message_id", messageIds)
         : { data: [], error: null };
       if (readsResult.error) throw readsResult.error;
-      const readMessageIds = new Set((readsResult.data || []).map((row) => row.message_id));
-      const social = socialResult.data || [];
+      const readMessageIds = new Set(objectRows(readsResult.data).map((row) => row.message_id).filter(Boolean));
+      const social = objectRows(socialResult.data).filter((row) => row.id != null && row.id !== "");
       const actorIds = Array.from(new Set(social.map((row) => row.actor_id).filter(Boolean)));
       const actorResult = actorIds.length
         ? await client.from("profiles").select("id,username,display_name").in("id", actorIds)
         : { data: [], error: null };
       if (actorResult.error) throw actorResult.error;
-      const actors = new Map((actorResult.data || []).map((row) => [row.id, row]));
+      const actors = new Map(objectRows(actorResult.data).filter((row) => row.id != null).map((row) => [row.id, row]));
       const mirrored = new Set(messages.map((row) => row.portal_announcement_id).filter(Boolean));
       const next = [];
       social.filter((row) => row.type === "coin_reward").forEach((row) => { const d = row.notification_details || {}; const amount = Number(d.amount || 0); const title = d.adminAdjustment ? "管理者によるポイント補正 " + (amount > 0 ? "+" : "") + amount + " P" : "ポイントを獲得しました！ +" + amount + " P"; next.push({ key: "points:" + row.id, kind: "points", id: row.id, type: row.type, title, body: (d.description || "報酬を獲得しました。") + (d.balanceAfter != null ? "\n補正後の残高: " + d.balanceAfter + " P" : ""), created_at: row.created_at, read: !!row.read_at, serviceLabel: "KURO GAMES", href: "/games/store/" }); });
@@ -496,7 +502,7 @@
           actor_id: row.actor_id, group_id: row.group_id, message_id: row.message_id, notification_details: details
         });
       });
-      (repliesResult.data || []).forEach((row) => {
+      objectRows(repliesResult.data).filter((row) => row.id != null && row.id !== "").forEach((row) => {
         const request = row.request || {};
         next.push({
           key: "reply:" + row.id, kind: "reply", id: row.id, title: "リクエストBOXに返信が届きました",
@@ -505,7 +511,7 @@
         });
       });
       const readAnnouncements = new Set(Array.isArray(prefs.readAnnouncements) ? prefs.readAnnouncements : []);
-      (announcementsResult.data || []).filter((row) => !mirrored.has(row.id)).forEach((row) => next.push({
+      objectRows(announcementsResult.data).filter((row) => row.id != null && row.id !== "" && !mirrored.has(row.id)).forEach((row) => next.push({
         key: "announcement:" + row.id, kind: "announcement", id: row.id, title: row.title, body: row.body, href: row.href,
         created_at: row.created_at, read: readAnnouncements.has(row.id), serviceLabel: "KURO Lab"
       }));
