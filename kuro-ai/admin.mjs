@@ -313,3 +313,174 @@ export async function handleKuroAiAdminSettings(request, env, deps = {}) {
   }
   return reply({ ok: true, settings, updatedAt: now, updatedBy: actor });
 }
+
+
+export async function handleKuroAiAdminMonitor(request, env, deps = {}) {
+  const origin = request.headers.get("Origin");
+  const reply = (data, status = 200) => json(data, status, origin);
+  if (request.method === "OPTIONS") {
+    if (origin && !ALLOWED_ORIGINS.has(origin)) return reply({ error: "Origin not allowed" }, 403);
+    return new Response(null, { status: 204, headers: {
+      ...(origin ? { "Access-Control-Allow-Origin": origin } : {}),
+      "Access-Control-Allow-Headers": "authorization, content-type",
+      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      "Vary": "Origin"
+    } });
+  }
+  if (origin && !ALLOWED_ORIGINS.has(origin)) return reply({ error: "Origin not allowed" }, 403);
+  if (request.method !== "GET") return reply({ error: "Method not allowed" }, 405);
+
+  const checkAdmin = deps.checkAdmin || handleKuroD1AdminCheck;
+  let checkResponse;
+  try {
+    const headers = new Headers(request.headers);
+    headers.delete("Origin");
+    checkResponse = await checkAdmin(new Request(request.url, { method: "GET", headers }), env);
+  } catch (error) {
+    return reply({ error: "管理者権限を確認できませんでした。", detail: String(error?.message || error).slice(0, 160) }, 503);
+  }
+  const auth = await checkResponse.json().catch(() => ({}));
+  if (!checkResponse.ok || auth?.isAdmin !== true) {
+    return reply({ error: auth?.error || "管理者権限が必要です。" }, checkResponse.status || 403);
+  }
+
+  const database = env?.KURO_GAME_ONLINE_DB;
+  if (!database) return reply({ error: "オンライン対戦D1に接続できません。" }, 503);
+
+  const ranges = {
+    "15m": { durationMs: 15 * 60_000, bucketMs: 60_000 },
+    "1h": { durationMs: 60 * 60_000, bucketMs: 60_000 },
+    "6h": { durationMs: 6 * 60 * 60_000, bucketMs: 5 * 60_000 },
+    "24h": { durationMs: 24 * 60 * 60_000, bucketMs: 15 * 60_000 },
+    "7d": { durationMs: 7 * 24 * 60 * 60_000, bucketMs: 60 * 60_000 }
+  };
+  const url = new URL(request.url);
+  const range = ranges[url.searchParams.get("range")] ? url.searchParams.get("range") : "1h";
+  const config = ranges[range];
+  const now = Date.now();
+  const startAt = Math.floor((now - config.durationMs) / config.bucketMs) * config.bucketMs;
+  const startIso = new Date(startAt).toISOString();
+
+  let rollups = [];
+  let seriesAvailable = true;
+  try {
+    const result = await database.prepare(
+      "SELECT bucket_start,game_id,run_count,success_count,error_count,total_duration_ms,max_duration_ms,total_actions " +
+      "FROM kuro_ai_runtime_minute_rollups WHERE bucket_start>=? ORDER BY bucket_start ASC LIMIT 25000"
+    ).bind(startIso).all();
+    rollups = Array.isArray(result?.results) ? result.results : [];
+  } catch (_) {
+    seriesAvailable = false;
+  }
+
+  const binCount = Math.max(1, Math.ceil((now - startAt) / config.bucketMs));
+  const buckets = Array.from({ length: binCount }, (_, index) => ({
+    at: new Date(startAt + index * config.bucketMs).toISOString(),
+    runs: 0, successes: 0, errors: 0, totalDurationMs: 0, maxDurationMs: 0, actions: 0
+  }));
+  const gameTotals = new Map();
+  for (const row of rollups) {
+    const time = Date.parse(row.bucket_start || "");
+    if (!Number.isFinite(time)) continue;
+    const index = Math.floor((time - startAt) / config.bucketMs);
+    if (index < 0 || index >= buckets.length) continue;
+    const runs = Math.max(0, Number(row.run_count || 0));
+    const success = Math.max(0, Number(row.success_count || 0));
+    const errors = Math.max(0, Number(row.error_count || 0));
+    const duration = Math.max(0, Number(row.total_duration_ms || 0));
+    const actions = Math.max(0, Number(row.total_actions || 0));
+    const bucket = buckets[index];
+    bucket.runs += runs;
+    bucket.successes += success;
+    bucket.errors += errors;
+    bucket.totalDurationMs += duration;
+    bucket.maxDurationMs = Math.max(bucket.maxDurationMs, Number(row.max_duration_ms || 0));
+    bucket.actions += actions;
+    const gameId = String(row.game_id || "");
+    const total = gameTotals.get(gameId) || { totalRuns: 0, successfulRuns: 0, errorRuns: 0, totalDurationMs: 0, lastAt: null };
+    total.totalRuns += runs;
+    total.successfulRuns += success;
+    total.errorRuns += errors;
+    total.totalDurationMs += duration;
+    if (!total.lastAt || String(row.bucket_start) > total.lastAt) total.lastAt = String(row.bucket_start);
+    gameTotals.set(gameId, total);
+  }
+  const series = buckets.map(bucket => ({
+    at: bucket.at,
+    runs: bucket.runs,
+    successes: bucket.successes,
+    errors: bucket.errors,
+    successRate: bucket.runs ? Math.round(bucket.successes / bucket.runs * 1000) / 10 : null,
+    averageDurationMs: bucket.runs ? Math.round(bucket.totalDurationMs / bucket.runs) : 0,
+    maxDurationMs: bucket.maxDurationMs,
+    actions: bucket.actions
+  }));
+  const totalRuns = buckets.reduce((sum, item) => sum + item.runs, 0);
+  const successfulRuns = buckets.reduce((sum, item) => sum + item.successes, 0);
+  const errorRuns = buckets.reduce((sum, item) => sum + item.errors, 0);
+  const totalDurationMs = buckets.reduce((sum, item) => sum + item.totalDurationMs, 0);
+  const games = GAME_LIST.map(game => {
+    const item = gameTotals.get(game.gameId) || {};
+    const runs = Number(item.totalRuns || 0);
+    return {
+      gameId: game.gameId, name: game.name, totalRuns: runs,
+      successfulRuns: Number(item.successfulRuns || 0),
+      errorRuns: Number(item.errorRuns || 0),
+      averageDurationMs: runs ? Math.round(Number(item.totalDurationMs || 0) / runs) : 0,
+      lastAt: item.lastAt || null
+    };
+  });
+
+  let events = [];
+  let eventsAvailable = true;
+  try {
+    const result = await database.prepare(
+      "SELECT event_id,game_id,event_type,status,duration_ms,action_count,error_code,created_at " +
+      "FROM kuro_ai_runtime_events WHERE created_at>=? ORDER BY created_at DESC LIMIT 100"
+    ).bind(new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString()).all();
+    const rows = Array.isArray(result?.results) ? result.results : [];
+    events = rows.map(row => {
+      const game = GAME_LIST.find(item => item.gameId === row.game_id);
+      return {
+        id: String(row.event_id || ""),
+        gameId: String(row.game_id || ""),
+        gameName: game?.name || "その他",
+        type: String(row.event_type || "ai_run"),
+        status: row.status === "error" ? "error" : "ok",
+        durationMs: Math.max(0, Number(row.duration_ms || 0)),
+        actionCount: Math.max(0, Number(row.action_count || 0)),
+        errorCode: String(row.error_code || ""),
+        createdAt: row.created_at || null
+      };
+    });
+  } catch (_) {
+    eventsAvailable = false;
+  }
+
+  let activeRooms = { available: true, waiting: 0, playing: 0, total: 0 };
+  try {
+    const result = await database.prepare(
+      "SELECT status,COUNT(DISTINCT room_id) AS room_count FROM kuro_ai_active_rooms GROUP BY status"
+    ).all();
+    for (const row of (Array.isArray(result?.results) ? result.results : [])) {
+      if (row.status === "waiting") activeRooms.waiting = Math.max(0, Number(row.room_count || 0));
+      if (row.status === "playing") activeRooms.playing = Math.max(0, Number(row.room_count || 0));
+    }
+    activeRooms.total = activeRooms.waiting + activeRooms.playing;
+  } catch (_) {
+    activeRooms = { available: false, waiting: null, playing: null, total: null };
+  }
+
+  return reply({
+    ok: true, checkedAt: new Date(now).toISOString(), range,
+    available: seriesAvailable,
+    eventsAvailable,
+    summary: {
+      totalRuns, successfulRuns, errorRuns,
+      successRate: totalRuns ? Math.round(successfulRuns / totalRuns * 1000) / 10 : null,
+      averageDurationMs: totalRuns ? Math.round(totalDurationMs / totalRuns) : null,
+      activeRooms
+    },
+    series, games, events
+  });
+}

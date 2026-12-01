@@ -1162,6 +1162,42 @@
    </div>
    <div class="ops-meta">監視データはルームID・ユーザーID・手札を保存しません。エラーは安全なコードのみ記録します。監視DBに一時的に書き込めなくてもゲームの進行は止めません。</div>
   </section>
+  <section class="panel ops-analytics-panel" id="opsAiLiveMonitorPanel">
+   <div class="toolbar">
+    <div><strong>KURO AI LIVE MONITOR</strong><div class="sns-muted">1分単位の集計と直近イベントを5秒ごとに更新します。記録がない期間はゼロ補完せず、未計測として表示します。</div></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+     <span class="ops-status" id="opsAiLiveState">LIVE</span>
+     <select id="opsAiMonitorRange" aria-label="グラフの表示期間" style="min-width:100px"><option value="15m">15分</option><option value="1h" selected>1時間</option><option value="6h">6時間</option><option value="24h">24時間</option><option value="7d">7日間</option></select>
+     <button class="btn" id="opsAiMonitorRefresh" type="button">今すぐ更新</button>
+    </div>
+   </div>
+   <div class="ops-analytics-grid">
+    <article class="ops-metric"><small>期間内 AI処理</small><strong id="opsAiLiveRuns">—</strong><span class="sns-muted">成功 + 失敗</span></article>
+    <article class="ops-metric"><small>成功率</small><strong id="opsAiLiveSuccessRate">—</strong><span class="sns-muted">期間内の実行結果</span></article>
+    <article class="ops-metric"><small>平均処理時間</small><strong id="opsAiLiveLatency">—</strong><span class="sns-muted">AI実行単位</span></article>
+    <article class="ops-metric"><small>AI参加中ルーム</small><strong id="opsAiLiveRooms">—</strong><span class="sns-muted" id="opsAiLiveRoomsNote">現在の待機 + 対戦中</span></article>
+   </div>
+   <div class="ops-analytics-grid">
+    <article class="panel" style="margin:0;min-width:0">
+     <div class="toolbar"><strong>AI処理数 / エラー数</strong><span class="sns-muted">回 / 集計区間</span></div>
+     <svg id="opsAiRunsChart" viewBox="0 0 720 190" role="img" aria-label="AI処理数とエラー数の時系列グラフ" style="width:100%;height:190px;display:block"></svg>
+     <div class="sns-muted">青：処理数　赤：エラー数</div>
+    </article>
+    <article class="panel" style="margin:0;min-width:0">
+     <div class="toolbar"><strong>AI成功率</strong><span class="sns-muted">%</span></div>
+     <svg id="opsAiSuccessChart" viewBox="0 0 720 190" role="img" aria-label="AI成功率の時系列グラフ" style="width:100%;height:190px;display:block"></svg>
+     <div class="sns-muted">実行があった区間のみ算出</div>
+    </article>
+    <article class="panel" style="margin:0;min-width:0">
+     <div class="toolbar"><strong>AI処理時間</strong><span class="sns-muted">ms / 平均</span></div>
+     <svg id="opsAiLatencyChart" viewBox="0 0 720 190" role="img" aria-label="AI平均処理時間の時系列グラフ" style="width:100%;height:190px;display:block"></svg>
+     <div class="sns-muted">実行単位の平均時間</div>
+    </article>
+   </div>
+   <div class="toolbar" style="margin-top:18px"><div><strong>LIVE EVENTS</strong><div class="sns-muted">AI実行の成功・失敗を新しい順に表示。ユーザーID・ルームID・手札は保存・表示しません。</div></div><span class="sns-muted" id="opsAiEventsStatus">イベントを取得しています…</span></div>
+   <div class="list" id="opsAiMonitorEvents"><div class="empty">イベントを取得しています…</div></div>
+   <div class="ops-meta" id="opsAiMonitorUpdated">ライブ監視を開始しています…</div>
+  </section>
   <section class="panel">
    <div class="toolbar"><div><strong>接続・運用メモ</strong><div class="sns-muted">未実装の機能や、管理画面から変更できない安全スイッチを明示します。</div></div></div>
    <div class="list" id="opsAiNotes">
@@ -3236,6 +3272,90 @@ async function opsAiReleaseAction(action,jobId,button){
   await loadOpsAiReleaseJobs(accessToken);
  }finally{button.disabled=false;}
 }
+let opsAiMonitorLoading = false;
+let opsAiMonitorRange = "1h";
+
+function renderOpsAiMonitorChart(elementId, rows, definitions, fixedMax) {
+ const svg=$("#"+elementId);
+ if(!svg)return;
+ const width=720,height=190,left=42,right=14,top=14,bottom=28;
+ const plotWidth=width-left-right,plotHeight=height-top-bottom;
+ const values=rows.flatMap(row=>definitions.map(def=>Number(row[def.key]??0))).filter(Number.isFinite);
+ const maxValue=Math.max(1,Number(fixedMax)||Math.max(...values,0));
+ const y=value=>top+plotHeight-(Math.max(0,Math.min(maxValue,value))/maxValue)*plotHeight;
+ const x=index=>left+(rows.length<=1?plotWidth/2:index/(rows.length-1)*plotWidth);
+ const grid=[0,0.5,1].map(fraction=>{
+  const yy=top+plotHeight-fraction*plotHeight;
+  return '<line x1="'+left+'" y1="'+yy+'" x2="'+(width-right)+'" y2="'+yy+'" stroke="currentColor" opacity=".12"/>'+
+   '<text x="'+(left-8)+'" y="'+(yy+4)+'" text-anchor="end" fill="currentColor" opacity=".55" font-size="11">'+Math.round(maxValue*fraction)+'</text>';
+ }).join("");
+ const paths=definitions.map(def=>{
+  const points=rows.map((row,index)=>[x(index),y(Number(row[def.key]??0))]);
+  if(!points.length)return "";
+  const d=points.map((point,index)=>(index?"L":"M")+point[0].toFixed(1)+" "+point[1].toFixed(1)).join(" ");
+  return '<path d="'+d+'" fill="none" stroke="'+def.color+'" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>';
+ }).join("");
+ const labelAt=index=>rows[index]?.at?new Date(rows[index].at).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"}):"";
+ const middle=Math.floor(Math.max(0,rows.length-1)/2);
+ const labels=rows.length?[
+  '<text x="'+left+'" y="'+(height-7)+'" fill="currentColor" opacity=".6" font-size="11">'+esc(labelAt(0))+'</text>',
+  '<text x="'+(width/2)+'" y="'+(height-7)+'" text-anchor="middle" fill="currentColor" opacity=".6" font-size="11">'+esc(labelAt(middle))+'</text>',
+  '<text x="'+(width-right)+'" y="'+(height-7)+'" text-anchor="end" fill="currentColor" opacity=".6" font-size="11">'+esc(labelAt(rows.length-1))+'</text>'
+ ].join(""):"";
+ const hasData=rows.some(row=>Number(row.runs||0)>0);
+ svg.innerHTML=grid+paths+labels+(!hasData?'<text x="360" y="92" text-anchor="middle" fill="currentColor" opacity=".55" font-size="14">この期間の監視データはまだありません</text>':"");
+}
+
+function renderOpsAiMonitor(data) {
+ const summary=data.summary||{},rooms=summary.activeRooms||{};
+ $("#opsAiLiveRuns").textContent=Number(summary.totalRuns||0).toLocaleString("ja-JP");
+ $("#opsAiLiveSuccessRate").textContent=summary.successRate==null?"—":Number(summary.successRate).toFixed(1)+"%";
+ $("#opsAiLiveLatency").textContent=summary.averageDurationMs==null?"—":Number(summary.averageDurationMs).toLocaleString("ja-JP")+" ms";
+ $("#opsAiLiveRooms").textContent=rooms.available===false?"—":Number(rooms.total||0).toLocaleString("ja-JP");
+ $("#opsAiLiveRoomsNote").textContent=rooms.available===false?"ルーム統計を取得できません":("待機 "+Number(rooms.waiting||0)+" · 対戦中 "+Number(rooms.playing||0));
+ const rows=Array.isArray(data.series)?data.series:[];
+ renderOpsAiMonitorChart("opsAiRunsChart",rows,[{key:"runs",color:"#39bdf8"},{key:"errors",color:"#fb7185"}]);
+ renderOpsAiMonitorChart("opsAiSuccessChart",rows,[{key:"successRate",color:"#34d399"}],100);
+ renderOpsAiMonitorChart("opsAiLatencyChart",rows,[{key:"averageDurationMs",color:"#a78bfa"}]);
+ const events=Array.isArray(data.events)?data.events:[];
+ $("#opsAiMonitorEvents").innerHTML=events.length?events.map(event=>{
+  const failed=event.status==="error";
+  const label=failed?"失敗":"成功";
+  const time=event.createdAt?new Date(event.createdAt).toLocaleString("ja-JP"):"時刻不明";
+  const message=failed?("AI処理失敗 · "+(event.errorCode||"エラーコードなし")):"AI処理完了";
+  return '<article class="ops-ann-item"><div class="ops-ann-copy"><div class="meta"><strong>'+esc(event.gameName||"AI")+'</strong><span class="ops-status '+(failed?"banned":"")+'">'+label+'</span><span>'+esc(time)+'</span></div><div class="sns-muted">'+esc(message)+' · '+Number(event.durationMs||0).toLocaleString("ja-JP")+' ms · '+Number(event.actionCount||0)+' actions</div></div></article>';
+ }).join(""):'<div class="empty">この期間のAIイベントはまだありません。</div>';
+ $("#opsAiEventsStatus").textContent=data.eventsAvailable===false?"イベントテーブルを取得できません":("直近 "+events.length+" 件");
+ $("#opsAiLiveState").textContent=data.available===false?"DATA UNAVAILABLE":"● LIVE";
+ $("#opsAiLiveState").classList.toggle("banned",data.available===false);
+ $("#opsAiMonitorUpdated").textContent="最終更新 "+new Date(data.checkedAt||Date.now()).toLocaleTimeString("ja-JP")+" · 5秒間隔で自動更新";
+}
+
+async function loadOpsAiMonitor(accessToken) {
+ if(opsAiMonitorLoading)return;
+ opsAiMonitorLoading=true;
+ try{
+  if(!accessToken){
+   const session=await db.auth.getSession();
+   if(session.error)throw session.error;
+   accessToken=session.data?.session?.access_token;
+  }
+  if(!accessToken)throw new Error("管理者セッションを確認できません。");
+  const response=await fetch("/api/kuro-d1/ai-admin-monitor?range="+encodeURIComponent(opsAiMonitorRange),{
+   method:"GET",headers:{Authorization:"Bearer "+accessToken,Accept:"application/json"},cache:"no-store"
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||data?.error)throw new Error(data?.error||"ライブ監視データを取得できませんでした。");
+  renderOpsAiMonitor(data);
+ }catch(error){
+  $("#opsAiLiveState").textContent="接続エラー";
+  $("#opsAiLiveState").classList.add("banned");
+  $("#opsAiMonitorUpdated").textContent="監視データを取得できませんでした："+(error.message||String(error));
+ }finally{
+  opsAiMonitorLoading=false;
+ }
+}
+
 async function loadOpsAi(){
  const updated=$("#opsAiUpdated"),status=$("#opsAiStatus");
  updated.textContent="取得中…";status.textContent="管理者APIからAIの実行状態を取得しています。";
@@ -3303,6 +3423,7 @@ async function loadOpsAi(){
   const totalPlaying=roomRows.filter(x=>x.status==="playing").reduce((n,x)=>n+Number(x.roomCount||0),0);
   status.textContent=(roomStatsAvailable?("待機 "+totalWaiting.toLocaleString("ja-JP")+" · 対戦中 "+totalPlaying.toLocaleString("ja-JP")):"ルーム統計: この環境では集計不可")+" · 試合結果保存: "+(data.results?.persisted===true?"有効":"未実装");
   updated.textContent="最終確認 "+new Date(data.checkedAt||Date.now()).toLocaleTimeString("ja-JP");
+  await loadOpsAiMonitor(accessToken);
  }catch(e){
   $("#opsAiD1Gate").textContent="取得失敗";$("#opsAiUnonGate").textContent="取得失敗";$("#opsAiActiveRooms").textContent="—";
   $("#opsAiAivenStatus").textContent="未確認";
@@ -3708,11 +3829,17 @@ $("#opsAiMatchesClearCompleted").addEventListener("click",()=>clearOpsAiComplete
 $("#opsAiReleaseStart").addEventListener("click",()=>createOpsAiRelease().catch(error=>alert("AI放出に失敗しました："+error.message)));
 $("#opsAiReleaseRefresh").addEventListener("click",()=>loadOpsAiReleaseJobs().catch(()=>{}));
 $("#opsAiMatchesRefresh").addEventListener("click",()=>loadOpsAiReleaseMatches().catch(()=>{}));
+$("#opsAiMonitorRefresh").addEventListener("click",()=>loadOpsAiMonitor().catch(()=>{}));
+$("#opsAiMonitorRange").addEventListener("change",event=>{opsAiMonitorRange=event.target.value;loadOpsAiMonitor().catch(()=>{});});
 setInterval(()=>{
  if(document.visibilityState!=="visible"||!$("#opsAiView")||$("#opsAiView").hidden)return;
  loadOpsAi().catch(()=>{});
  loadOpsAiReleaseMatches().catch(()=>{});
 },30000);
+setInterval(()=>{
+ if(document.visibilityState!=="visible"||!$("#opsAiView")||$("#opsAiView").hidden)return;
+ loadOpsAiMonitor().catch(()=>{});
+},5000);
 $("#opsAiReleaseJobs").addEventListener("click",e=>{const b=e.target.closest("[data-ai-release-action]");if(!b)return;opsAiReleaseAction(b.dataset.aiReleaseAction,b.dataset.aiReleaseJob,b).catch(error=>alert("AI放出ジョブを更新できません："+error.message));});
 $("#opsAnalyticsRefresh").addEventListener("click",loadOpsAnalytics);
 $("#opsOverviewRefresh").addEventListener("click",loadOpsOverview);
