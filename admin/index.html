@@ -3454,7 +3454,6 @@ function setOpsAiTab(tab, refresh = true) {
  else if(opsAiTab==="agents")loadOpsAiReleaseJobs().catch(()=>{});
  else if(opsAiTab==="monitor"){
   loadOpsAi().catch(()=>{});
-  loadOpsAiReleaseMatches().catch(()=>{});
   loadOpsAiMonitor().catch(()=>{});
  }else loadOpsAi().catch(()=>{});
 }
@@ -3990,7 +3989,7 @@ function startAdminPolling(){
    else if(opsView==="announcements")loadOpsAnnouncements();
    else if(opsView==="messages")loadOpsMessages();
    else if(opsView==="flags")loadOpsFlags();
-   else if(opsView==="ai")loadOpsAi();
+   else if(opsView==="ai"){ /* KURO AI has its own tab-aware polling. */ }
    else if(opsView==="realtime")loadOpsRealtime();
    else if(opsView==="logs")loadOpsLogs();
    else loadOpsAnalytics();
@@ -4119,7 +4118,21 @@ $("#opsAiAuditRefresh").addEventListener("click",()=>loadOpsAiSettingsAudit().ca
 $("#opsAiMatchesClearCompleted").addEventListener("click",()=>clearOpsAiCompletedMatches().catch(error=>alert("終了済み試合を削除できませんでした："+error.message)));
 $("#opsAiTestSave").addEventListener("click",()=>saveOpsAiReleaseProfile("test").catch(error=>alert("テスト用AI設定を保存できませんでした："+error.message)));
 $("#opsAiPermanentSave").addEventListener("click",()=>saveOpsAiReleaseProfile("permanent").catch(error=>alert("常備AI設定を保存できませんでした："+error.message)));
-$("#opsAiTestStart").addEventListener("click",()=>createOpsAiRelease("test").catch(error=>alert("テストAI放出に失敗しました："+error.message)));
+$("#opsAiNav").addEventListener("click",event=>{
+ const button=event.target.closest("[data-ai-tab]");
+ if(button)setOpsAiTab(button.dataset.aiTab);
+});
+setOpsAiTab("dashboard",false);
+$("#opsAiTestStart").addEventListener("click",()=>createOpsAiRelease("test").catch(error=>alert("テストAIの投入に失敗しました："+error.message)));
+$("#opsAiLabCreate").addEventListener("click",()=>createOpsAiLab().catch(error=>alert("AI LAB実験を開始できませんでした："+error.message)));
+$("#opsAiLabRefresh").addEventListener("click",()=>loadOpsAiLab().catch(()=>{}));
+$("#opsAiLabExperiments").addEventListener("click",event=>{
+ const button=event.target.closest("[data-ai-lab-action]");
+ if(button)updateOpsAiLabExperiment(button.dataset.aiLabAction,button.dataset.aiLabId,button).catch(error=>alert("実験を更新できません："+error.message));
+});
+$("#opsAiLabPlayerCount").addEventListener("change",updateOpsAiLabAgentSlots);
+$("#opsAiLabGame").addEventListener("change",updateOpsAiLabAgentSlots);
+updateOpsAiLabAgentSlots();
 
 ["opsAiTestGame","opsAiTestCount","opsAiTestDifficulty","opsAiTestAllowAiOnly"].forEach(id=>$("#"+id).addEventListener("change",()=>{opsAiReleaseProfileDirty.test=true;}));
 ["opsAiPermanentGame","opsAiPermanentCount","opsAiPermanentDifficulty","opsAiPermanentAllowAiOnly","opsAiPermanentPoolEnabled"].forEach(id=>$("#"+id).addEventListener("change",()=>{opsAiReleaseProfileDirty.permanent=true;}));
@@ -4130,12 +4143,17 @@ $("#opsAiMonitorRefresh").addEventListener("click",()=>loadOpsAiMonitor().catch(
 $("#opsAiMonitorRange").addEventListener("change",event=>{opsAiMonitorRange=event.target.value;loadOpsAiMonitor().catch(()=>{});});
 setInterval(()=>{
  if(document.visibilityState!=="visible"||!$("#opsAiView")||$("#opsAiView").hidden)return;
- loadOpsAi().catch(()=>{});
- loadOpsAiReleaseMatches().catch(()=>{});
+ if(opsAiTab==="dashboard"||opsAiTab==="settings")loadOpsAi().catch(()=>{});
+ else if(opsAiTab==="agents")loadOpsAiReleaseJobs().catch(()=>{});
+ else if(opsAiTab==="monitor"){
+  loadOpsAi().catch(()=>{});
+  loadOpsAiReleaseMatches().catch(()=>{});
+ }else if(opsAiTab==="lab")loadOpsAiLab().catch(()=>{});
 },30000);
 setInterval(()=>{
  if(document.visibilityState!=="visible"||!$("#opsAiView")||$("#opsAiView").hidden)return;
- loadOpsAiMonitor().catch(()=>{});
+ if(opsAiTab==="monitor")loadOpsAiMonitor().catch(()=>{});
+ else if(opsAiTab==="lab")loadOpsAiLab().catch(()=>{});
 },5000);
 $("#opsAiReleaseJobs").addEventListener("click",e=>{const b=e.target.closest("[data-ai-release-action]");if(!b)return;opsAiReleaseAction(b.dataset.aiReleaseAction,b.dataset.aiReleaseJob,b).catch(error=>alert("AI放出ジョブを更新できません："+error.message));});
 $("#opsAnalyticsRefresh").addEventListener("click",loadOpsAnalytics);
