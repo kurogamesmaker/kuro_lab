@@ -855,7 +855,7 @@ function sevensPreserveHumanReservation(){
   });
 }
 async function sevensTryAiFallback(){
-  if(M.state!=='search'||SEVENS_AI_MATCH_FALLBACK_PENDING||SEVENS_AI_MATCH_FALLBACK_BLOCKED)return;
+  if(M.state!=='search'||SEVENS_AI_MATCH_ENABLED===false||SEVENS_AI_MATCH_FALLBACK_PENDING||SEVENS_AI_MATCH_FALLBACK_BLOCKED)return;
   if(!SEVENS_AI_MATCH_STARTED_AT)SEVENS_AI_MATCH_STARTED_AT=Date.now();
   if(Date.now()-SEVENS_AI_MATCH_STARTED_AT<SEVENS_AI_MATCH_WAIT_MS)return;
   SEVENS_AI_MATCH_FALLBACK_PENDING=true;
@@ -961,12 +961,13 @@ function slotsHtml(members,votes){
   return cards.join('');
 }
 var hubTab='match',rankRequest=0,M={state:'idle',names:[],timers:[],iv:null,sec:0,isHost:false,room:null},rcode=null;
-var SEVENS_AI_MATCH_WAIT_MS=30000,SEVENS_AI_MATCH_DIFFICULTY='normal',SEVENS_AI_MATCH_STARTED_AT=0,SEVENS_AI_MATCH_FALLBACK_PENDING=false,SEVENS_AI_MATCH_FALLBACK_BLOCKED=false;
+var SEVENS_AI_MATCH_WAIT_MS=30000,SEVENS_AI_MATCH_DIFFICULTY='normal',SEVENS_AI_MATCH_ENABLED=null,SEVENS_AI_MATCH_STARTED_AT=0,SEVENS_AI_MATCH_FALLBACK_PENDING=false,SEVENS_AI_MATCH_FALLBACK_BLOCKED=false;
 function sevensLoadAiMatchConfig(){
   fetch('/api/kuro-d1/ai-matchmaking-config?gameId='+encodeURIComponent(SEVENS_GAME_ID),{method:'GET',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}})
     .then(function(response){if(!response.ok)throw new Error('AI設定を取得できません');return response.json();})
     .then(function(data){
       if(!data||data.ok!==true||M.state!=='search')return;
+      SEVENS_AI_MATCH_ENABLED=data.enabled===true;
       SEVENS_AI_MATCH_WAIT_MS=Math.max(0,Math.min(180,Number(data.humanWaitSeconds)||0))*1000;
       SEVENS_AI_MATCH_DIFFICULTY=['easy','normal','hard','expert'].indexOf(data.difficulty)>=0?data.difficulty:'normal';
     }).catch(function(error){console.warn('七ならべAI設定:',error);});
