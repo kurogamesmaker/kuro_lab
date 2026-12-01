@@ -1018,7 +1018,8 @@ async function loadTrends(){
   if(!l.length)box.appendChild(h('div','hint','#ハッシュタグを付けて投稿すると、ここに表示されます'));
 }
 async function loadUsers(){
-  const data=await getDiscoverData(),query=feed.q.replace(/^[#@]/,'').toLowerCase(),box=$('#sugg');box.innerHTML='';
+  const data=(!REMOTE||!discoverSnapshot)?await getDiscoverData():discoverSnapshot;discoverSnapshot=data;
+  const query=feed.q.replace(/^[#@]/,'').toLowerCase(),box=$('#sugg');box.innerHTML='';
   const users=(data.users||[]).filter(u=>!query||u.name.toLowerCase().includes(query)||u.handle.toLowerCase().includes(query))
     .sort((a,b)=>(b.score||0)-(a.score||0)).slice(0,4);
   users.forEach(u=>{
