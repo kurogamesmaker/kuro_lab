@@ -1,26 +1,149 @@
 <!doctype html>
 <html lang="ja">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex">
-<meta name="theme-color" content="#000000">
-<title>KURO SNS</title>
-<script>
-(function(){
-  var mobile = window.matchMedia('(max-width: 767px)').matches;
-  var destination = mobile ? '/sns/mobile/' : '/sns/pc/';
-  window.location.replace(destination + location.search + location.hash);
-})();
-</script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="index,follow">
+  <meta name="theme-color" content="#09090d">
+  <title>KURO SNS｜投稿・フォロー・チャットでつながるSNS</title>
+  <meta name="description" content="KURO SNSは、短い投稿やハッシュタグで話題を共有し、フォロー、いいね、返信、個別チャットやグループチャットで交流できるソーシャルネットワークです。">
+  <link rel="canonical" href="https://kurolab.cc.cd/sns/">
+  <link rel="icon" type="image/png" sizes="48x48" href="/assets/brand/logo/kurolab_icon_maru_48.png?v=20261122marufavicon2">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="KURO Lab">
+  <meta property="og:title" content="KURO SNS｜投稿・フォロー・チャットでつながるSNS">
+  <meta property="og:description" content="短い投稿やハッシュタグで話題を共有。フォロー、いいね、返信、チャットで人とつながるSNSです。">
+  <meta property="og:url" content="https://kurolab.cc.cd/sns/">
+  <meta name="twitter:card" content="summary">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "name": "KURO SNS",
+        "url": "https://kurolab.cc.cd/sns/",
+        "description": "短い投稿やハッシュタグで話題を共有し、フォロー、いいね、返信、チャットで交流できるソーシャルネットワークです。",
+        "inLanguage": "ja",
+        "isPartOf": {
+          "@type": "WebSite",
+          "name": "KURO Lab",
+          "url": "https://kurolab.cc.cd/"
+        }
+      },
+      {
+        "@type": "SoftwareApplication",
+        "name": "KURO SNS",
+        "applicationCategory": "SocialNetworkingApplication",
+        "operatingSystem": "Web browser",
+        "url": "https://kurolab.cc.cd/sns/",
+        "description": "短い投稿、ハッシュタグ検索、プロフィール、フォロー、いいね、返信、個別チャット、グループチャットを提供するソーシャルネットワークサービス。"
+      }
+    ]
+  }
+  </script>
+  <style>
+    :root{color-scheme:dark;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#09090d;color:#f4f4f5}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -20%,#25213b 0,transparent 55%),#09090d}
+    a{color:inherit}
+    .wrap{width:min(100% - 40px,980px);margin:auto}
+    header{height:76px;display:flex;align-items:center;border-bottom:1px solid #ffffff18}
+    .brand{display:inline-flex;align-items:center;gap:12px;text-decoration:none;font-weight:800;letter-spacing:.02em}
+    .brand img{width:40px;height:40px;object-fit:contain}
+    .brand small{display:block;color:#9292a1;font-size:10px;letter-spacing:.13em;font-weight:500;margin-top:3px}
+    .toplink{margin-left:auto;color:#c4c4d0;text-decoration:none;font-size:14px}
+    main{padding:76px 0 64px}
+    .eyebrow{color:#b5a8ff;font-size:12px;letter-spacing:.2em;font-weight:700;text-transform:uppercase}
+    h1{font-size:clamp(36px,7vw,64px);line-height:1.12;letter-spacing:-.045em;margin:18px 0}
+    .lead{max-width:690px;color:#c6c6d1;font-size:clamp(16px,2vw,19px);line-height:1.9}
+    .actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+    .button{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 21px;border-radius:13px;text-decoration:none;font-weight:700;font-size:14px;border:1px solid #ffffff2b}
+    .primary{background:#f4f4f5;color:#111;border-color:#f4f4f5}
+    .secondary{background:#ffffff0a;color:#f4f4f5}
+    .hint{margin-top:13px;color:#858594;font-size:12px}
+    .features{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:64px}
+    .feature{padding:23px;border:1px solid #ffffff1b;background:#ffffff08;border-radius:18px}
+    .feature h2{font-size:16px;margin:0 0 10px}
+    .feature p{font-size:13px;line-height:1.8;color:#a9a9b8;margin:0}
+    .about{margin-top:42px;padding:26px;border-left:2px solid #8c78ef;background:#ffffff06;border-radius:0 14px 14px 0}
+    .about h2{font-size:18px;margin:0 0 10px}
+    .about p{margin:0;color:#b7b7c3;font-size:14px;line-height:1.9}
+    footer{border-top:1px solid #ffffff18;padding:24px 0 36px;color:#858594;font-size:12px}
+    footer nav{display:flex;flex-wrap:wrap;gap:18px;margin-bottom:12px}
+    footer a{color:#bdbdca;text-decoration:none}
+    a:focus-visible{outline:3px solid #b5a8ff;outline-offset:3px}
+    @media(max-width:700px){main{padding:54px 0 48px}.features{grid-template-columns:1fr;margin-top:44px}.feature{padding:19px}.wrap{width:min(100% - 32px,980px)}.toplink{font-size:12px}}
+  </style>
 </head>
 <body>
-<main>
-  <p>KURO SNSを開いています…</p>
-  <nav aria-label="KURO SNSの表示を選択">
-    <a href="/sns/pc/">PC版</a>
-    <a href="/sns/mobile/">スマホ版</a>
-  </nav>
-</main>
+  <header>
+    <div class="wrap" style="display:flex;align-items:center;width:100%">
+      <a class="brand" href="/" aria-label="KURO Lab ホーム">
+        <img src="/assets/brand/logo/kurolab_icon_toumei_160.png?v=20261121brandfix" width="40" height="40" alt="">
+        <span>KURO Lab<small>IDEAS · TECHNOLOGY · CREATIVITY</small></span>
+      </a>
+      <a class="toplink" href="/games/">KURO GAMES →</a>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="eyebrow">KURO Lab / Social</div>
+    <h1>好きな話題で、<br>人とつながろう。</h1>
+    <p class="lead">KURO SNSは、日々のひとことや好きなことを共有できるソーシャルネットワークです。ポストやハッシュタグで話題を見つけ、フォローや返信、チャットを通じて交流できます。</p>
+    <div class="actions">
+      <a id="openSns" class="button primary" href="/sns/pc/">KURO SNSを開く</a>
+      <a class="button secondary" href="/sns/mobile/">スマホ版を開く</a>
+      <a class="button secondary" href="/sns/pc/">PC版を開く</a>
+    </div>
+    <p class="hint">アカウント登録・ログイン後に、投稿やチャットなどの機能を利用できます。</p>
+
+    <section class="features" aria-label="KURO SNSの主な機能">
+      <article class="feature">
+        <h2>ポストとハッシュタグ</h2>
+        <p>短い投稿で近況やアイデアを共有。ハッシュタグや検索から、気になる話題を見つけられます。</p>
+      </article>
+      <article class="feature">
+        <h2>フォロー・いいね・返信</h2>
+        <p>気になるユーザーをフォローし、いいねや返信で投稿にリアクションできます。</p>
+      </article>
+      <article class="feature">
+        <h2>個別・グループチャット</h2>
+        <p>ユーザー同士の個別チャットやグループチャットで、会話を続けられます。</p>
+      </article>
+    </section>
+
+    <section class="about">
+      <h2>KURO SNSについて</h2>
+      <p>KURO SNSはKURO Labが提供するウェブサービスです。初めて利用する場合は、使い方ガイドやコミュニティガイドをご確認ください。</p>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap">
+      <nav aria-label="関連ページ">
+        <a href="/about/">KURO SNSについて</a>
+        <a href="/features/">機能紹介</a>
+        <a href="/guide/">使い方ガイド</a>
+        <a href="/faq/">よくある質問</a>
+        <a href="/guidelines/">コミュニティガイド</a>
+        <a href="/privacy/">プライバシー</a>
+        <a href="/terms/">利用規約</a>
+        <a href="/contact/">お問い合わせ</a>
+      </nav>
+      <span>© KURO Lab</span>
+    </div>
+  </footer>
+  <script>
+    (function () {
+      var link = document.getElementById('openSns');
+      var mobile = window.matchMedia('(max-width: 767px)');
+      function updateTarget() {
+        if (!link) return;
+        link.href = mobile.matches ? '/sns/mobile/' : '/sns/pc/';
+      }
+      updateTarget();
+      if (mobile.addEventListener) mobile.addEventListener('change', updateTarget);
+      else if (mobile.addListener) mobile.addListener(updateTarget);
+    })();
+  </script>
 </body>
 </html>
