@@ -120,6 +120,14 @@ test("AI release auto-match respects the configured four-seat cap and separates 
   assert.match(worker, /JOIN kuro_ai_release_job_options o ON o\.job_id=j\.id AND o\.allow_ai_only=1/);
 });
 
+test("test-mode release bots stay out of autonomous and human matchmaking until explicitly enabled", async () => {
+  const worker = await read("../worker.js");
+  assert.match(worker, /const testJobFilter = runtime\.testReleaseEnabled === true \? "" : "AND j\.test_mode=0 "/);
+  assert.match(worker, /runtime\.testReleaseEnabled === true \? "" : "AND j\.test_mode=0 "/);
+  assert.equal((worker.match(/AND \(\?=1 OR j\.test_mode=0\)\)\)/g) || []).length, 2);
+  assert.match(worker, /AND b\.status IN \('waiting','matched'\) AND j\.status='active'/);
+});
+ 
 test("D1 matchmaking releases closed-room and timed-out materialization reservations before reuse", async () => {
   const worker = await read("../worker.js");
   assert.equal((worker.match(/Release completed or abandoned reservations/g) || []).length, 2);
