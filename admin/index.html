@@ -1113,6 +1113,13 @@
     <div><strong>KURO AI LAB</strong><div class="sns-muted">本番マッチング・本番ルーム・ランキングから独立した実験環境です。実験結果はLAB内だけに保存されます。</div></div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="sns-muted" id="opsAiLabStatus">実験データを読み込みます。</span><button class="btn" id="opsAiLabRefresh" type="button">更新</button></div>
    </div>
+   <div class="ops-form-actions" style="margin:10px 0 6px;gap:10px;align-items:center;flex-wrap:wrap">
+    <label class="ops-check"><input id="opsAiLabAutoRunEnabled" type="checkbox"> AI LABの自動実行を許可</label>
+    <button class="btn" id="opsAiLabAutoRunSave" type="button">自動実行設定を保存</button>
+    <button class="btn primary" id="opsAiLabRunOnce" type="button">手動で1回進める</button>
+    <span class="sns-muted" id="opsAiLabAutoRunStatus">初期状態：OFF</span>
+   </div>
+   <div class="sns-muted" style="margin-bottom:14px">自動実行は初期状態OFFです。OFFにすると実行中の実験を一時停止し、ONに戻しても停止中の実験は自動再開しません。手動進行はOFF中でも利用できます。</div>
    <div class="ops-ai-lab-grid">
     <section class="panel" style="margin:0">
      <div class="toolbar"><div><strong>新しい実験</strong><div class="sns-muted">UNON・七ならべ・大富豪のAIを2〜4体選び、難易度と戦略バージョンを組み合わせて試合数を指定します。</div></div><span class="ops-status">SANDBOX</span></div>
@@ -1190,7 +1197,7 @@
   </section>
   <section class="panel ops-analytics-panel" id="opsAiAuditPanel" data-ai-section="settings" hidden>
    <div class="toolbar"><div><strong>AI設定の変更履歴</strong><div class="sns-muted">テストAIの許可・緊急停止・待機秒数・稼働設定の変更を記録します。</div></div><button class="btn" id="opsAiAuditRefresh" type="button">履歴を更新</button></div>
-   <div class="ops-tablewrap"><table class="ops-table" style="min-width:700px"><thead><tr><th>日時</th><th>変更者</th><th>全体AI</th><th>テストAI</th><th>緊急停止</th><th>待機時間</th><th>自動調整</th></tr></thead><tbody id="opsAiAuditRows"><tr><td colspan="7">履歴を取得しています…</td></tr></tbody></table></div>
+   <div class="ops-tablewrap"><table class="ops-table" style="min-width:700px"><thead><tr><th>日時</th><th>変更者</th><th>全体AI</th><th>テストAI</th><th>AI LAB自動</th><th>緊急停止</th><th>待機時間</th><th>自動調整</th></tr></thead><tbody id="opsAiAuditRows"><tr><td colspan="8">履歴を取得しています…</td></tr></tbody></table></div>
    <div class="sns-muted" id="opsAiAuditStatus">変更履歴を読み込みます。</div>
   </section>
   <section class="panel ops-analytics-panel" id="opsAiReleasePanel" data-ai-section="agents" hidden>
@@ -3101,6 +3108,7 @@ function renderOpsAiSettings(){
  if(!opsAiSettings)return;
  $("#opsAiGlobalEnabled").checked=opsAiSettings.enabled===true;
  $("#opsAiTestReleaseEnabled").checked=opsAiSettings.testReleaseEnabled===true;
+ $("#opsAiLabAutoRunEnabled").checked=opsAiSettings.labAutoRunEnabled===true;
  $("#opsAiEmergencyStop").checked=opsAiSettings.emergencyStop===true;
  $("#opsAiMaxRooms").value=String(opsAiSettings.maxConcurrentRooms||30);
  $("#opsAiHumanWaitSeconds").value=String(opsAiSettings.humanWaitSeconds??30);
@@ -3156,9 +3164,9 @@ async function loadOpsAiSettingsAudit(accessToken){
   const data=await response.json().catch(()=>({}));
   if(!response.ok||data?.error)throw new Error(data?.error||"AI設定履歴を取得できません。");
   const rows=Array.isArray(data.audit)?data.audit:[];
-  body.innerHTML=rows.length?rows.map(row=>'<tr><td>'+esc(row.createdAt?new Date(row.createdAt).toLocaleString("ja-JP"):"—")+'</td><td>'+esc(row.changedBy||"admin")+'</td><td>'+(row.enabled?"ON":"OFF")+'</td><td>'+(row.testReleaseEnabled?"ON":"OFF")+'</td><td>'+(row.emergencyStop?"停止":"通常")+'</td><td>'+esc(String(row.humanWaitSeconds??30))+'秒</td><td>'+(row.adaptiveMatchmaking?"ON":"OFF")+'</td></tr>').join(""):'<tr><td colspan="7">変更履歴はありません。</td></tr>';
+  body.innerHTML=rows.length?rows.map(row=>'<tr><td>'+esc(row.createdAt?new Date(row.createdAt).toLocaleString("ja-JP"):"—")+'</td><td>'+esc(row.changedBy||"admin")+'</td><td>'+(row.enabled?"ON":"OFF")+'</td><td>'+(row.testReleaseEnabled?"ON":"OFF")+'</td><td>'+(row.labAutoRunEnabled?"ON":"OFF")+'</td><td>'+(row.emergencyStop?"停止":"通常")+'</td><td>'+esc(String(row.humanWaitSeconds??30))+'秒</td><td>'+(row.adaptiveMatchmaking?"ON":"OFF")+'</td></tr>').join(""):'<tr><td colspan="8">変更履歴はありません。</td></tr>';
   status.textContent=rows.length+"件の変更履歴を取得";
- }catch(error){body.innerHTML='<tr><td colspan="6" class="error">'+esc(error.message)+'</td></tr>';status.textContent="履歴を取得できませんでした。";}
+ }catch(error){body.innerHTML='<tr><td colspan="8" class="error">'+esc(error.message)+'</td></tr>';status.textContent="履歴を取得できませんでした。";}
 }
 async function saveOpsAiSettings(){
  const button=$("#opsAiSettingsSave"),status=$("#opsAiSettingsStatus");
@@ -3185,6 +3193,7 @@ async function saveOpsAiSettings(){
  const settings={
   enabled:$("#opsAiGlobalEnabled").checked===true,
   testReleaseEnabled:$("#opsAiTestReleaseEnabled").checked===true,
+  labAutoRunEnabled:$("#opsAiLabAutoRunEnabled").checked===true,
   emergencyStop:$("#opsAiEmergencyStop").checked===true,
   humanWaitSeconds:waitNumber("#opsAiHumanWaitSeconds",30),
   adaptiveMatchmaking:$("#opsAiAdaptiveMatchmaking").checked===true,
@@ -3505,6 +3514,68 @@ function setOpsAiTab(tab, refresh = true) {
  }else loadOpsAi().catch(()=>{});
 }
 
+let opsAiLabAutoRunLoaded=false;
+let opsAiLabAutoRunEnabled=false;
+async function opsAiLabSettingsRequest(method="GET",settings=null) {
+ const session=await db.auth.getSession();
+ if(session.error)throw session.error;
+ const accessToken=session.data?.session?.access_token;
+ if(!accessToken)throw new Error("管理者セッションを確認できません。");
+ const response=await fetch("/api/kuro-d1/ai-admin-settings",{
+  method,credentials:"same-origin",cache:"no-store",
+  headers:{Authorization:"Bearer "+accessToken,Accept:"application/json",...(settings?{"Content-Type":"application/json"}:{})},
+  body:settings?JSON.stringify({settings}):undefined
+ });
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok||data?.error)throw new Error(data?.error||"AI LAB設定を保存できませんでした。");
+ return data;
+}
+async function loadOpsAiLabAutoRunSetting() {
+ if(opsAiLabAutoRunLoaded)return;
+ const status=$("#opsAiLabAutoRunStatus");
+ try{
+  const data=await opsAiLabSettingsRequest("GET");
+  opsAiLabAutoRunEnabled=data.settings?.labAutoRunEnabled===true;
+  $("#opsAiLabAutoRunEnabled").checked=opsAiLabAutoRunEnabled;
+  status.textContent=opsAiLabAutoRunEnabled?"自動実行：ON":"自動実行：OFF";
+  opsAiLabAutoRunLoaded=true;
+ }catch(error){
+  status.textContent="自動実行設定を取得できません："+error.message;
+ }
+}
+async function saveOpsAiLabAutoRunSetting() {
+ const button=$("#opsAiLabAutoRunSave"),status=$("#opsAiLabAutoRunStatus");
+ const enabled=$("#opsAiLabAutoRunEnabled").checked===true;
+ button.disabled=true;status.textContent="保存中…";
+ try{
+  const current=await opsAiLabSettingsRequest("GET");
+  const settings={...(current.settings||{}),labAutoRunEnabled:enabled};
+  const saved=await opsAiLabSettingsRequest("PUT",settings);
+  opsAiLabAutoRunEnabled=saved.settings?.labAutoRunEnabled===true;
+  opsAiLabAutoRunLoaded=true;
+  $("#opsAiLabAutoRunEnabled").checked=opsAiLabAutoRunEnabled;
+  status.textContent=opsAiLabAutoRunEnabled
+   ?"自動実行：ON（新規・再開した実験が定期進行します）"
+   :"自動実行：OFF（実行中の実験を一時停止しました）";
+  await loadOpsAiLab();
+ }catch(error){
+  status.textContent="保存に失敗しました："+error.message;
+  throw error;
+ }finally{button.disabled=false;}
+}
+async function runOpsAiLabOnce() {
+ const button=$("#opsAiLabRunOnce"),status=$("#opsAiLabAutoRunStatus");
+ button.disabled=true;status.textContent="手動進行中…";
+ try{
+  const result=await opsAiLabRequest("POST",{action:"tick",maxMatches:4});
+  const summary=result.summary||{};
+  status.textContent="手動進行："+Number(summary.processed||0)+"試合を処理（完了 "+Number(summary.completed||0)+"）";
+  await loadOpsAiLab();
+ }catch(error){
+  status.textContent="手動進行に失敗："+error.message;
+  throw error;
+ }finally{button.disabled=false;}
+}
 async function opsAiLabRequest(method="GET", body=null) {
  const session=await db.auth.getSession();
  if(session.error)throw session.error;
@@ -3562,6 +3633,7 @@ async function loadOpsAiLab() {
  opsAiLabLoading=true;
  try{
   const data=await opsAiLabRequest("GET");
+  await loadOpsAiLabAutoRunSetting();
   opsAiLabLastData=data;
   opsAiLabLastLoadedAt=Date.now();
   renderOpsAiLab(data);
@@ -3595,7 +3667,9 @@ async function createOpsAiLab() {
  button.disabled=true;status.textContent="実験を作成しています…";
  try{
   const result=await opsAiLabRequest("POST",payload);
-  status.textContent="実験を作成しました。試合の進行を開始しています。";
+  status.textContent=opsAiLabAutoRunEnabled
+   ?"実験を作成しました。自動進行を開始しています。"
+   :"実験を作成しました。自動実行OFFです。手動進行ボタンで進めてください。";
   await loadOpsAiLab();
  }catch(error){status.textContent="作成に失敗しました。";throw error;}
  finally{button.disabled=false;}
@@ -4180,6 +4254,8 @@ setOpsAiTab("dashboard",false);
 $("#opsAiTestStart").addEventListener("click",()=>createOpsAiRelease("test").catch(error=>alert("テストAIの投入に失敗しました："+error.message)));
 $("#opsAiLabCreate").addEventListener("click",()=>createOpsAiLab().catch(error=>alert("AI LAB実験を開始できませんでした："+error.message)));
 $("#opsAiLabRefresh").addEventListener("click",()=>loadOpsAiLab().catch(()=>{}));
+$("#opsAiLabAutoRunSave").addEventListener("click",()=>saveOpsAiLabAutoRunSetting().catch(error=>alert("AI LAB自動実行設定を保存できません："+error.message)));
+$("#opsAiLabRunOnce").addEventListener("click",()=>runOpsAiLabOnce().catch(error=>alert("AI LABの手動進行に失敗しました："+error.message)));
 $("#opsAiLabVersionPreset").addEventListener("click",()=>{
  $("#opsAiLabPlayerCount").value="3";
  updateOpsAiLabAgentSlots();
