@@ -7,7 +7,8 @@ import {
   normalizeKuroAiSettings,
   getKuroAiGameSettings,
 } from "../kuro-ai/runtime-config.mjs";
-import { handleKuroAiMatchmakingConfig } from "../kuro-ai/admin.mjs";
+import { handleKuroAiAdminSettings, handleKuroAiMatchmakingConfig } from "../kuro-ai/admin.mjs";
+import { handleKuroAiLab } from "../kuro-ai/lab.mjs";
 import { handleKuroAiAdminRelease } from "../kuro-ai/release.mjs";
 
 const UNON = "faa155cb-2143-4361-9a96-dc759d334e46";
@@ -78,6 +79,69 @@ test("test-mode AI release creation is blocked unless the explicit test gate is 
   const data = await result.json();
   assert.equal(result.status, 409);
   assert.equal(data.code, "test_release_disabled");
+});
+
+test("AI LAB auto-run defaults off and disabling it pauses active experiments and queued matches", async () => {
+  const existing = { ...defaultKuroAiSettings(true), labAutoRunEnabled: true };
+  const batches = [];
+  const database = {
+    prepare(query) {
+      const statement = {
+        query: String(query),
+        values: [],
+        bind(...values) { this.values = values; return this; },
+        first: async () => String(query).includes("kuro_ai_runtime_settings")
+          ? { settings_json: JSON.stringify(existing) }
+          : null,
+      };
+      return statement;
+    },
+    async batch(statements) {
+      batches.push(...statements);
+      return statements.map(() => ({ meta: { changes: 1 } }));
+    },
+  };
+  const result = await handleKuroAiAdminSettings(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/ai-admin-settings", {
+      method: "PUT",
+      headers: { Authorization: "Bearer test", "Content-Type": "application/json" },
+      body: JSON.stringify({ settings: { ...existing, labAutoRunEnabled: false } }),
+    }),
+    { KURO_GAME_ONLINE_DB: database, KURO_AI_ENABLED: "true" },
+    { checkAdmin: async () => response({ isAdmin: true, userId: "admin-test" }) },
+  );
+  const data = await result.json();
+  assert.equal(result.status, 200);
+  assert.equal(data.settings.labAutoRunEnabled, false);
+  const sql = batches.map(statement => statement.query);
+  assert.ok(sql.some(query => query.includes("UPDATE kuro_ai_lab_experiments SET status='paused'")));
+  assert.ok(sql.some(query => query.includes("UPDATE kuro_ai_lab_matches SET status='paused'")));
+});
+
+test("AI LAB manual tick endpoint remains available when scheduled auto-run is off", async () => {
+  const database = {
+    prepare(query) {
+      return {
+        query: String(query),
+        bind() { return this; },
+        all: async () => ({ results: [] }),
+      };
+    },
+    async batch() { return []; },
+  };
+  const result = await handleKuroAiLab(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/ai-lab", {
+      method: "POST",
+      headers: { Authorization: "Bearer test", "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "tick", maxMatches: 1 }),
+    }),
+    { KURO_GAME_ONLINE_DB: database },
+    { checkAdmin: async () => response({ isAdmin: true, userId: "admin-test" }) },
+  );
+  const data = await result.json();
+  assert.equal(result.status, 200);
+  assert.equal(data.manual, true);
+  assert.equal(data.summary.processed, 0);
 });
 
 test("public matchmaking config returns only a game-specific wait and safe AI settings", async () => {
@@ -238,6 +302,9 @@ test("AI settings UI includes controls, monitor cleanup, and valid inline JavaSc
   for (const id of [
     "opsAiEmergencyStop",
     "opsAiTestReleaseEnabled",
+    "opsAiLabAutoRunEnabled",
+    "opsAiLabAutoRunSave",
+    "opsAiLabRunOnce",
     "opsAiHumanWaitSeconds",
     "opsAiAdaptiveMatchmaking",
     "opsAiAdaptiveMinWait",
@@ -252,6 +319,8 @@ test("AI settings UI includes controls, monitor cleanup, and valid inline JavaSc
 
   assert.match(html, /data-ai-game-wait=/);
   assert.match(html, /clear_completed_matches/);
+  assert.match(html, /labAutoRunEnabled/);
+  assert.match(html, /action:"tick"/);
   assert.match(html, /ランキング・正式な戦績は削除されません/);
   const start = html.lastIndexOf("<script>");
   const end = start >= 0 ? html.indexOf("</script>", start) : -1;
