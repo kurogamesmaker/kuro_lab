@@ -281,7 +281,7 @@ for (const m of ['PUT', 'DELETE']) R(m, /^\/users\/([^/]+)\/follow$/, ctx => {
 });
 
 /* ---------- コミュニティ(招待制・役割つき) ---------- */
-const ROLE = { owner: 3, admin: 2, member: 1 };
+const ROLE = { owner: 4, admin: 3, moderator: 2, member: 1 };
 const code = () => crypto.randomBytes(5).toString('hex');
 const mem = (cid, uid) => db.members.find(m => m.cid === cid && m.uid === uid);
 const memberIds = cid => db.members.filter(m => m.cid === cid).map(m => m.uid);
@@ -355,7 +355,7 @@ R('POST', /^\/communities\/join$/, async ctx => {
   return cmv(c, me);
 });
 R('PATCH', /^\/communities\/([^/]+)$/, async ctx => {
-  const me = auth(ctx), [c] = needRole(me, ctx.params[0], 'admin'), b = await json(ctx);
+  const me = auth(ctx), [c] = needRole(me, ctx.params[0], 'moderator'), b = await json(ctx);
   if (b.name !== undefined) { const n = str(b.name, 30, 'コミュニティ名'); if (!n) throw E(400, '名前を入力してください'); c.name = n; }
   if (b.desc !== undefined) c.desc = str(b.desc, 200, '説明');
   save(); emit(memberIds(c.id)); return cmv(c, me);
@@ -367,21 +367,30 @@ R('POST', /^\/communities\/([^/]+)\/leave$/, ctx => {
   if (c.open) throw E(400, 'このコミュニティからは抜けられません');
   db.members = db.members.filter(x => x !== m); save(); emit([...memberIds(c.id), me.id]); return null;
 });
-R('POST', /^\/communities\/([^/]+)\/invite$/, ctx => { const me = auth(ctx), [c] = needRole(me, ctx.params[0], 'admin'); c.invite = code(); save(); return cmv(c, me); });
+R('POST', /^\/communities\/([^/]+)\/invite$/, ctx => { const me = auth(ctx), [c] = needRole(me, ctx.params[0], 'moderator'); c.invite = code(); save(); return cmv(c, me); });
 R('GET', /^\/communities\/([^/]+)\/members$/, ctx => {
   const me = auth(ctx); needMember(me, ctx.params[0]);
   return db.members.filter(m => m.cid === ctx.params[0]).map(m => { const u = U(m.uid); return u && { id: u.id, name: u.name, handle: u.handle, avatar: u.avatar || '', role: m.role, online: clients.has(u.id) }; })
     .filter(Boolean).sort((a, b) => ROLE[b.role] - ROLE[a.role] || a.name.localeCompare(b.name, 'ja'));
 });
 R('PUT', /^\/communities\/([^/]+)\/members\/([^/]+)$/, async ctx => {
-  const me = auth(ctx), [c] = needRole(me, ctx.params[0], 'owner'), t = mem(c.id, ctx.params[1]), role = (await json(ctx)).role;
+  const me = auth(ctx), [c, actor] = needRole(me, ctx.params[0], 'moderator'), t = mem(c.id, ctx.params[1]), role = (await json(ctx)).role;
   if (!t || t.uid === me.id) throw E(404, 'メンバーが見つかりません');
-  if (!['admin', 'member', 'owner'].includes(role)) throw E(400, '役割が不正です');
-  if (role === 'owner') { mem(c.id, me.id).role = 'admin'; c.owner = t.uid; }
-  t.role = role; save(); emit(memberIds(c.id)); return null;
+  if (!['admin', 'moderator', 'member', 'owner'].includes(role)) throw E(400, '役割が不正です');
+  if (role === 'owner') {
+    if (actor.role !== 'owner') throw E(403, 'オーナーだけが所有権を譲渡できます');
+    actor.role = 'admin'; c.owner = t.uid; t.role = 'owner';
+  } else {
+    if (actor.role !== 'owner') {
+      if (ROLE[t.role] >= ROLE[actor.role] && t.role !== role) throw E(403, '自分と同じか上の役割の人は操作できません');
+      if (ROLE[role] > ROLE[actor.role]) throw E(403, '自分より上の役割には変更できません');
+    }
+    t.role = role;
+  }
+  save(); emit(memberIds(c.id)); return null;
 });
 R('DELETE', /^\/communities\/([^/]+)\/members\/([^/]+)$/, ctx => {
-  const me = auth(ctx), [c, mm] = needRole(me, ctx.params[0], 'admin'), t = mem(c.id, ctx.params[1]);
+  const me = auth(ctx), [c, mm] = needRole(me, ctx.params[0], 'moderator'), t = mem(c.id, ctx.params[1]);
   if (!t || t.uid === me.id) throw E(404, 'メンバーが見つかりません');
   if (ROLE[t.role] >= ROLE[mm.role]) throw E(403, '自分と同じか上の役割の人は操作できません');
   db.members = db.members.filter(x => x !== t);
@@ -389,7 +398,7 @@ R('DELETE', /^\/communities\/([^/]+)\/members\/([^/]+)$/, ctx => {
   save(); emit([...memberIds(c.id), t.uid]); return null;
 });
 R('GET', /^\/communities\/([^/]+)\/bans$/, ctx => {
-  const me = auth(ctx); needRole(me, ctx.params[0], 'admin');
+  const me = auth(ctx); needRole(me, ctx.params[0], 'moderator');
   return db.bans.filter(b => b.cid === ctx.params[0]).map(b => { const u = U(b.uid); return u && { id: u.id, name: u.name, handle: u.handle }; }).filter(Boolean);
 });
 R('DELETE', /^\/communities\/([^/]+)\/bans\/([^/]+)$/, ctx => {
@@ -411,19 +420,19 @@ R('GET', /^\/communities\/([^/]+)\/channels$/, ctx => {
   return db.channels.filter(c => c.cid === ctx.params[0]).map(c => ({ id: c.id, name: c.name, topic: c.topic || '', unread: chUnread(c, me.id) }));
 });
 R('POST', /^\/communities\/([^/]+)\/channels$/, async ctx => {
-  const me = auth(ctx), [c] = needRole(me, ctx.params[0], 'admin'); limit('chan:' + me.id, 30, 36e5);
+  const me = auth(ctx), [c] = needRole(me, ctx.params[0], 'moderator'); limit('chan:' + me.id, 30, 36e5);
   const b = await json(ctx), name = str(b.name, 30, 'チャンネル名'); if (!name) throw E(400, '名前を入力してください');
   if (cnt(db.channels, x => x.cid === c.id) >= 50) throw E(400, 'チャンネルは50個までです');
   const ch = { id: nid(), cid: c.id, name, topic: str(b.topic, 100, 'トピック') }; db.channels.push(ch); save(); emit(memberIds(c.id)); return { id: ch.id, name, topic: ch.topic, unread: 0 };
 });
 R('PATCH', /^\/channels\/([^/]+)$/, async ctx => {
-  const me = auth(ctx), ch = chOf(ctx.params[0]); needRole(me, ch.cid, 'admin'); const b = await json(ctx);
+  const me = auth(ctx), ch = chOf(ctx.params[0]); needRole(me, ch.cid, 'moderator'); const b = await json(ctx);
   if (b.name !== undefined) { const n = str(b.name, 30, 'チャンネル名'); if (!n) throw E(400, '名前を入力してください'); ch.name = n; }
   if (b.topic !== undefined) ch.topic = str(b.topic, 100, 'トピック');
   save(); emit(memberIds(ch.cid)); return null;
 });
 R('DELETE', /^\/channels\/([^/]+)$/, ctx => {
-  const me = auth(ctx), ch = chOf(ctx.params[0]); needRole(me, ch.cid, 'admin');
+  const me = auth(ctx), ch = chOf(ctx.params[0]); needRole(me, ch.cid, 'moderator');
   if (cnt(db.channels, x => x.cid === ch.cid) <= 1) throw E(400, '最後のチャンネルは削除できません');
   db.channels = db.channels.filter(x => x !== ch); db.chmsgs = db.chmsgs.filter(m => m.chid !== ch.id);
   for (const k of Object.keys(db.reads)) if (k.startsWith('ch:' + ch.id + ':')) delete db.reads[k];
