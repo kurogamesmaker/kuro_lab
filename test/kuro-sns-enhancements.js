@@ -40,6 +40,14 @@
       .map(user => String(user.handle));
   }
 
+  function effectiveSafetyHandles(kind) {
+    const database = readLocalDatabase();
+    const key = kind === 'block' ? 'blockedUsers' : 'mutedUsers';
+    if (database && Array.isArray(database[key])) return platformSafetyHandles(kind);
+    const values = kind === 'block' ? state.blocked : state.muted;
+    return Array.from(values.keys());
+  }
+
   function restorePersistentState() {
     const key = accountKey();
     if (loadedAccountKey === key) return;
@@ -66,8 +74,6 @@
         state.reports = Array.isArray(saved.reports) ? saved.reports.slice(-200) : [];
       }
     } catch (_) {}
-    platformSafetyHandles('block').forEach(handle => state.blocked.set(handle, { handle, ts: 0 }));
-    platformSafetyHandles('mute').forEach(handle => state.muted.set(handle, { handle, ts: 0 }));
   }
 
   function persistState() {
@@ -201,6 +207,7 @@
     const baseFeed = a.feed && a.feed.bind(a);
     const basePost = a.post && a.post.bind(a);
     const baseCreatePost = a.createPost && a.createPost.bind(a);
+    const baseDeletePost = a.deletePost && a.deletePost.bind(a);
 
     if (baseFeed) {
       a.feed = async options => {
@@ -209,10 +216,8 @@
         let items = result.items.map(decoratePost);
         restorePersistentState();
         const hidden = new Set([
-          ...state.blocked.keys(),
-          ...state.muted.keys(),
-          ...platformSafetyHandles('block'),
-          ...platformSafetyHandles('mute')
+          ...effectiveSafetyHandles('block'),
+          ...effectiveSafetyHandles('mute')
         ]);
         items = items.filter(post => !hidden.has(post.handle));
         if (options && options.tab === 'popular') {
@@ -269,6 +274,20 @@
       };
     }
 
+    if (baseDeletePost) {
+      a.deletePost = async id => {
+        const result = await baseDeletePost(id);
+        restorePersistentState();
+        const key = String(id);
+        state.extraByPost.delete(key);
+        state.textByPost.delete(key);
+        state.editHistoryByPost.delete(key);
+        state.votesByPost.delete(key);
+        persistState();
+        return result;
+      };
+    }
+
     a.updatePost = async (id, text) => {
       restorePersistentState();
       const key = String(id);
@@ -309,9 +328,7 @@
     a.safety = async () => {
       restorePersistentState();
       const collect = kind => {
-        const values = new Map(kind === 'block' ? state.blocked : state.muted);
-        platformSafetyHandles(kind).forEach(handle => values.set(handle, { handle, ts: 0 }));
-        return Array.from(values.values());
+        return effectiveSafetyHandles(kind).map(handle => ({ handle, ts: 0 }));
       };
       return { blocked: collect('block'), muted: collect('mute') };
     };
