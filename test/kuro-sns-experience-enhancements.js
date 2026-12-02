@@ -281,12 +281,23 @@
     }
     observeImpression(card,postId);
   }
+  function scanFeedPosts(root) {
+    if (!root) return;
+    const cards = [];
+    if (root.matches && root.matches('.post[data-post-id]')) cards.push(root);
+    if (root.querySelectorAll) root.querySelectorAll('.post[data-post-id]').forEach(card => cards.push(card));
+    cards.forEach(decoratePost);
+  }
   function watchFeed() {
     const target = $('#posts');
     if (!target || feedObserver) return;
-    feedObserver = new MutationObserver(() => $$('.post[data-post-id]',target).forEach(decoratePost));
+    feedObserver = new MutationObserver(records => {
+      records.forEach(record => record.addedNodes.forEach(added => {
+        if (added.nodeType === 1) scanFeedPosts(added);
+      }));
+    });
     feedObserver.observe(target,{childList:true,subtree:true});
-    $$('.post[data-post-id]',target).forEach(decoratePost);
+    scanFeedPosts(target);
   }
   function openSeriesComposer() {
     const a = api();
