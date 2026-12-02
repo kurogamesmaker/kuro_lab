@@ -549,15 +549,26 @@
       });
     } catch (_) { toast('グループ情報を読み込めませんでした'); }
   }
-  function decorateChat() {
-    const conversationId=activeConversationId();
-    if(!conversationId)return;
-    const state=readStore(),pins=state.chatPins[conversationId]||[];
+  function renderChatPins(conversationId, pins) {
+    const body=$('#chatbody');
+    if(!body)return;
     let bar=$('#kuro-exp-chat-pins');
-    if(!bar){bar=el('div','kuro-exp-chat-pins');bar.id='kuro-exp-chat-pins';const body=$('#chatbody');if(body)body.before(bar);}
-    bar.replaceChildren();
-    pins.slice(-3).forEach(pin=>bar.appendChild(el('div','kuro-exp-chat-pin','📌 '+String(pin.text||'').slice(0,90))));
-    $$('.msg[data-message-id]').forEach(row=>{
+    if(!bar){bar=el('div','kuro-exp-chat-pins');bar.id='kuro-exp-chat-pins';body.before(bar);}
+    const visible=pins.slice(-3);
+    const signature=visible.map(pin=>String(pin.id)+':'+String(pin.text||'').slice(0,90)).join('|');
+    if(bar.dataset.pinSignature===signature)return;
+    bar.dataset.pinSignature=signature;
+    bar.replaceChildren(...visible.map(pin=>el('div','kuro-exp-chat-pin','📌 '+String(pin.text||'').slice(0,90))));
+  }
+  function decorateChat(root=$('#chatbody'), refreshPins=false) {
+    const conversationId=activeConversationId();
+    if(!conversationId||!root)return;
+    const state=readStore(),pins=state.chatPins[conversationId]||[];
+    if(refreshPins)renderChatPins(conversationId,pins);
+    const rows=[];
+    if(root.matches&&root.matches('.msg[data-message-id]'))rows.push(root);
+    if(root.querySelectorAll)root.querySelectorAll('.msg[data-message-id]').forEach(row=>rows.push(row));
+    rows.forEach(row=>{
       if(row.dataset.kuroExpChatReady)return;
       const messageId=String(row.dataset.messageId),bubble=$('.bubble',row);
       if(!bubble)return;
@@ -566,8 +577,8 @@
       const pinned=pins.some(x=>String(x.id)===messageId);
       const refreshRow = () => {
         row.dataset.kuroExpChatReady = '';
-        $$('.kuro-exp-message-tools,.kuro-exp-reaction-summary',row).forEach(node=>node.remove());
-        decorateChat();
+        $('.kuro-exp-message-tools,.kuro-exp-reaction-summary',row).forEach(node=>node.remove());
+        decorateChat(row,true);
       };
       btn(tools,pinned?'固定解除':'固定',()=>{
         mutate(s=>{
@@ -588,7 +599,7 @@
         },'kuro-exp-chat-tool');
       });
       bubble.appendChild(tools);
-      const reactions=readStore().chatReactions[conversationId+':'+messageId]||[];
+      const reactions=state.chatReactions[conversationId+':'+messageId]||[];
       if(reactions.length)bubble.appendChild(el('small','kuro-exp-reaction-summary',reactions.join(' ')));
     });
   }
@@ -598,11 +609,16 @@
       const b=el('button','chat-head-action','グループ情報');
       b.id='kuro-exp-group-settings';b.type='button';b.onclick=groupSettings;head.appendChild(b);
     }
-    if($('#chatbody')&&!chatObserver){
-      chatObserver=new MutationObserver(decorateChat);
-      chatObserver.observe($('#chatbody'),{childList:true,subtree:true});
+    const body=$('#chatbody');
+    if(body&&!chatObserver){
+      chatObserver=new MutationObserver(records=>{
+        records.forEach(record=>record.addedNodes.forEach(added=>{
+          if(added.nodeType===1)decorateChat(added,false);
+        }));
+      });
+      chatObserver.observe(body,{childList:true,subtree:true});
     }
-    decorateChat();
+    if(body)decorateChat(body,true);
   }
 
   function injectStyles() {
@@ -642,11 +658,9 @@
       window.__kuroExpHomeWatch=true;
       new MutationObserver(() => { addFeedTools(); watchFeed(); }).observe(home,{childList:true,subtree:true});
     }
-    const chat=$('#view-chat');
-    if (chat && !window.__kuroExpChatWatch) {
-      window.__kuroExpChatWatch=true;
-      new MutationObserver(addChatTools).observe(chat,{childList:true,subtree:true});
-    }
+    // Chat messages are enhanced by the focused #chatbody observer above.
+    // Avoid watching the entire chat view: pin-bar updates used to retrigger
+    // addChatTools() and rebuild the same nodes repeatedly.
   }
   document.addEventListener('kuro-sns-ready',()=>{installed=false;install();});
   document.addEventListener('kuro-sns-api-ready',install);
