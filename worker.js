@@ -1360,7 +1360,7 @@ async function attachKuroAiReleaseParticipants(database, gameId, roomId, playerI
   const result = await database.prepare(
     "SELECT b.user_id,b.job_id,b.difficulty,b.test_mode,b.status FROM kuro_ai_release_bots b " +
     "JOIN kuro_ai_release_jobs j ON j.id=b.job_id " +
-    "WHERE b.game_id=? AND b.user_id IN (" + placeholders + ") AND b.status IN ('waiting','matched') AND j.status IN ('active','paused')"
+    "WHERE b.game_id=? AND b.user_id IN (" + placeholders + ") AND b.status IN ('waiting','matched') AND j.status='active'"
   ).bind(gameId, ...ids).all();
   const bots = Array.isArray(result?.results) ? result.results : [];
   if (!bots.length) return [];
@@ -1666,10 +1666,12 @@ export async function runKuroAiAutonomousMatches(env) {
     ).bind(gameId, humanFreshBefore).first();
     if (humanWaiting) continue;
 
+    const testJobFilter = runtime.testReleaseEnabled === true ? "" : "AND j.test_mode=0 ";
     const candidateResult = await database.prepare(
       "SELECT q.user_id,q.created_at FROM kuro_d1_matchmaking_queue q " +
       "JOIN kuro_ai_release_bots b ON b.game_id=q.game_id AND b.user_id=q.user_id AND b.status='waiting' " +
       "JOIN kuro_ai_release_jobs j ON j.id=b.job_id AND j.status='active' " +
+      testJobFilter +
       "JOIN kuro_ai_release_job_options o ON o.job_id=j.id AND o.allow_ai_only=1 " +
       "WHERE q.game_id=? AND q.status='waiting' AND q.match_rule='official' " +
       "ORDER BY q.created_at ASC,q.user_id ASC LIMIT ?"
@@ -1780,6 +1782,7 @@ export async function runKuroAiAutonomousMatches(env) {
     "JOIN kuro_ai_release_job_options o ON o.job_id=j.id AND o.allow_ai_only=1 " +
     "JOIN game_online_rooms r ON r.id=b.room_id AND r.game_id=b.game_id AND r.status='playing' " +
     "WHERE b.status='playing' AND b.room_id IS NOT NULL " +
+    (runtime.testReleaseEnabled === true ? "" : "AND j.test_mode=0 ") +
     "AND NOT EXISTS(SELECT 1 FROM game_online_room_members m WHERE m.room_id=r.id " +
       "AND NOT EXISTS(SELECT 1 FROM kuro_ai_release_bots rb WHERE rb.game_id=r.game_id AND rb.user_id=m.user_id)) " +
     "ORDER BY b.updated_at ASC LIMIT ?"
