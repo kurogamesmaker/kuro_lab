@@ -36,6 +36,8 @@ export function defaultKuroAiSettings(enabled = false) {
     emergencyStop: false,
     // Test-release bots stay dormant by default and never resume merely because D1 quota resets.
     testReleaseEnabled: false,
+    // AI LAB experiments run only when explicitly enabled in Admin.
+    labAutoRunEnabled: false,
     humanWaitSeconds: DEFAULT_HUMAN_WAIT_SECONDS,
     adaptiveMatchmaking: false,
     adaptiveMinWaitSeconds: DEFAULT_ADAPTIVE_MIN_WAIT_SECONDS,
@@ -98,6 +100,7 @@ export function normalizeKuroAiSettings(input, fallback = defaultKuroAiSettings(
     enabled: source.enabled === undefined ? base.enabled === true : source.enabled === true,
     emergencyStop: source.emergencyStop === undefined ? base.emergencyStop === true : source.emergencyStop === true,
     testReleaseEnabled: source.testReleaseEnabled === undefined ? base.testReleaseEnabled === true : source.testReleaseEnabled === true,
+    labAutoRunEnabled: source.labAutoRunEnabled === undefined ? base.labAutoRunEnabled === true : source.labAutoRunEnabled === true,
     humanWaitSeconds,
     adaptiveMatchmaking: source.adaptiveMatchmaking === undefined ? base.adaptiveMatchmaking === true : source.adaptiveMatchmaking === true,
     adaptiveMinWaitSeconds,
