@@ -72,6 +72,11 @@ test("runtime config reads a saved shared D1 setting and falls back to the deplo
   assert.equal(loaded.enabled, false);
   assert.equal(loaded.maxConcurrentRooms, 7);
   assert.equal(getKuroAiGameSettings(loaded, UNON).difficulty, "hard");
+  assert.equal(loaded.testReleaseEnabled, false);
+  const legacy = await readKuroAiRuntimeSettings({
+    prepare: () => ({ first: async () => ({ settings_json: JSON.stringify({ enabled: true }) }) })
+  }, { KURO_AI_ENABLED: "true" });
+  assert.equal(legacy.testReleaseEnabled, false);
   const empty = await readKuroAiRuntimeSettings({ prepare: () => ({ first: async () => null }) }, { KURO_AI_ENABLED: "true" });
   assert.equal(empty.enabled, true);
 });
