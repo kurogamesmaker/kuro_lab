@@ -424,7 +424,7 @@
   function refreshModeration() {
     const state=localState();if(!state)return;
     const hidden=new Set([...state.blockedUsers,...state.mutedUsers].map(String));
-    $$( '.post[data-post-uid]' ).forEach(post=>{post.hidden=hidden.has(String(post.dataset.postUid));});
+    $$('.post[data-post-uid]').forEach(post=>{post.hidden=hidden.has(String(post.dataset.postUid));});
     if(window.Kuro&&window.Kuro.api&&!window.Kuro.api.__kuroModerationWrapped){
       const a=window.Kuro.api, feed=a.feed.bind(a), users=a.users.bind(a);
       a.feed=async options=>{const result=await feed(options),current=localState(),blocked=new Set([...(current?.blockedUsers||[]),...(current?.mutedUsers||[])].map(String));return {...result,items:(result.items||[]).filter(p=>!blocked.has(String(p.uid)))};};
