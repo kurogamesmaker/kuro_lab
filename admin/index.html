@@ -3109,6 +3109,9 @@ function renderOpsAiSettings(){
  $("#opsAiGlobalEnabled").checked=opsAiSettings.enabled===true;
  $("#opsAiTestReleaseEnabled").checked=opsAiSettings.testReleaseEnabled===true;
  $("#opsAiLabAutoRunEnabled").checked=opsAiSettings.labAutoRunEnabled===true;
+ opsAiLabAutoRunEnabled=opsAiSettings.labAutoRunEnabled===true;
+ opsAiLabAutoRunLoaded=true;
+ if($("#opsAiLabAutoRunStatus"))$("#opsAiLabAutoRunStatus").textContent=opsAiLabAutoRunEnabled?"自動実行：ON":"自動実行：OFF";
  $("#opsAiEmergencyStop").checked=opsAiSettings.emergencyStop===true;
  $("#opsAiMaxRooms").value=String(opsAiSettings.maxConcurrentRooms||30);
  $("#opsAiHumanWaitSeconds").value=String(opsAiSettings.humanWaitSeconds??30);
