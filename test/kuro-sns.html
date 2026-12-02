@@ -898,12 +898,12 @@ function go(n,force=false){
   const target=$('#view-'+n);if(!target)return false;
   const cur=$('.view.active'),key=navigationRouteKey(n);
   if(cur===target&&activeNavigationKey===key&&!force){
-    $('.navitem[data-go]').forEach(x=>x.classList.toggle('active',x.dataset.go===n));
+    $$('.navitem[data-go]').forEach(x=>x.classList.toggle('active',x.dataset.go===n));
     return false;
   }
   if(cur&&cur.id!=='view-'+n&&cur.id!=='view-thread')lastView=cur.id.slice(5);
-  $('.view').forEach(v=>v.classList.toggle('active',v===target));
-  $('.navitem[data-go]').forEach(x=>x.classList.toggle('active',x.dataset.go===n));
+  $$('.view').forEach(v=>v.classList.toggle('active',v===target));
+  $$('.navitem[data-go]').forEach(x=>x.classList.toggle('active',x.dataset.go===n));
   activeNavigationKey=key;
   runNavigationLoad(n,key,force).catch(error=>{console.error('画面の読み込みに失敗しました:',n,error);});
   badges().catch(error=>console.warn('通知バッジの更新に失敗しました',error));
