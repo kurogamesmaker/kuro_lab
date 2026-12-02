@@ -402,7 +402,7 @@ R('GET', /^\/communities\/([^/]+)\/bans$/, ctx => {
   return db.bans.filter(b => b.cid === ctx.params[0]).map(b => { const u = U(b.uid); return u && { id: u.id, name: u.name, handle: u.handle }; }).filter(Boolean);
 });
 R('DELETE', /^\/communities\/([^/]+)\/bans\/([^/]+)$/, ctx => {
-  const me = auth(ctx); needRole(me, ctx.params[0], 'admin');
+  const me = auth(ctx); needRole(me, ctx.params[0], 'moderator');
   db.bans = db.bans.filter(b => !(b.cid === ctx.params[0] && b.uid === ctx.params[1])); save(); return null;
 });
 R('GET', /^\/communities\/([^/]+)\/search$/, ctx => {
