@@ -3,30 +3,21 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 const server = fs.readFileSync(new URL("../test/server.js", import.meta.url), "utf8");
-const routeContext = (marker) => {
-  const start = server.indexOf(marker);
-  assert.notEqual(start, -1, `route marker missing: ${marker}`);
-  return server.slice(start, start + 600);
-};
 
 test("test SNS server defines the four community roles in descending order", () => {
   assert.ok(server.includes("const ROLE = { owner: 4, admin: 3, moderator: 2, member: 1 };"));
 });
 
-test("moderator can use community settings, invites, member moderation and ban management", () => {
-  for (const marker of [
-    "R('PATCH', /^\\/communities",
-    "R('POST', /^\\/communities",
-    "R('DELETE', /^\\/communities",
-    "R('GET', /^\\/communities",
-  ]) {
-    const context = routeContext(marker);
-    if (marker.includes("PATCH") || marker.includes("POST") || marker.includes("DELETE") || marker.includes("GET")) {
-      assert.ok(context.includes("'moderator'"), `moderator permission missing near ${marker}`);
-    }
-  }
-  assert.ok(server.includes("needRole(me, c.id, 'moderator')"));
-  assert.ok(server.includes("needRole(me, ch.cid, 'moderator')"));
+test("moderator can use all management endpoints exposed by the test UI", () => {
+  const required = [
+    "const me = auth(ctx), [c] = needRole(me, ctx.params[0], 'moderator'), b = await json(ctx);",
+    "const me = auth(ctx), [c] = needRole(me, ctx.params[0], 'moderator'); c.invite = code();",
+    "const me = auth(ctx), [c, mm] = needRole(me, ctx.params[0], 'moderator'), t = mem(c.id, ctx.params[1]);",
+    "const me = auth(ctx); needRole(me, ctx.params[0], 'moderator');",
+    "const me = auth(ctx), [c] = needRole(me, ctx.params[0], 'moderator'); limit('chan:' + me.id, 30, 36e5);",
+    "const me = auth(ctx), ch = chOf(ctx.params[0]); needRole(me, ch.cid, 'moderator');",
+  ];
+  for (const fragment of required) assert.ok(server.includes(fragment), `missing permission contract: ${fragment}`);
 });
 
 test("moderator role assignment is supported and ownership transfer remains owner-only", () => {
