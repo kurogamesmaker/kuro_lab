@@ -465,48 +465,108 @@
     },true);
   }
 
+  async function createPostWithExtras(payload) {
+    const featureState=window.KuroFeatures&&window.KuroFeatures.state;
+    const previous=featureState?{images:featureState.images.slice(),pollDraft:featureState.pollDraft,quoteDraft:featureState.quoteDraft,visibilityDraft:featureState.visibilityDraft}:null;
+    if(featureState){
+      featureState.images=(payload.images||[]).slice(0,4);
+      featureState.pollDraft=payload.poll&&Array.isArray(payload.poll.options)?{options:payload.poll.options.slice(0,4)}:null;
+      featureState.quoteDraft=payload.quoteId?String(payload.quoteId):null;
+      featureState.visibilityDraft=payload.visibility||'public';
+    }
+    try{return await api().createPost({text:payload.text||'',img:(payload.images||[])[0]||'',visibility:payload.visibility||'public'});}
+    finally{
+      if(featureState&&previous){
+        featureState.images=previous.images;featureState.pollDraft=previous.pollDraft;featureState.quoteDraft=previous.quoteDraft;featureState.visibilityDraft=previous.visibilityDraft||'public';
+        window.KuroFeatures.renderComposerState?.();
+      }
+    }
+  }
+
   function makePlatformComposer(kind='post', existing=null) {
     const title=kind==='article'?'長文記事を作成':kind==='schedule'?'投稿を予約':kind==='draft'?'下書きを編集':'投稿ツール';
-    showDialog(title, (body, close)=>{
-      body.appendChild(node('p','kuro-platform-note','この投稿機能はブラウザ内の試作です。予約投稿はページを開いている間、または次回アクセス時に公開処理されます。'));
+    showDialog(title,(body,close)=>{
+      body.appendChild(node('p','kuro-platform-note','下書き・予約には画像、投票、引用、公開範囲も保存されます。予約投稿はページを開いている間、または次回アクセス時に公開処理されます。'));
       const articleTitle=kind==='article'?field(body,'記事タイトル',existing?.title,{max:100,placeholder:'記事のタイトル'}):null;
       const text=field(body,kind==='article'?'概要・フィードに表示する文章':'投稿本文',existing?.text,{max:kind==='article'?240:200,multiline:true,rows:3,placeholder:'伝えたいことを書く'});
       const articleBody=kind==='article'?field(body,'記事本文（最大8,000文字）',existing?.body,{max:8000,multiline:true,rows:12,placeholder:'記事本文を書く'}):null;
       const date=kind==='schedule'?field(body,'公開日時',existing?.scheduledAt?new Date(existing.scheduledAt).toISOString().slice(0,16):'',{type:'datetime-local'}):null;
+
+      const images=Array.isArray(existing?.images)?existing.images.slice(0,4):[];
+      const mediaInput=node('input');mediaInput.type='file';mediaInput.accept='image/png,image/jpeg,image/gif,image/webp';mediaInput.multiple=true;
+      const mediaPreview=node('div','kuro-advanced-media');
+      const renderMedia=()=>{mediaPreview.replaceChildren();images.forEach((url,index)=>{const item=node('span'),img=node('img'),remove=node('button','','削除');img.src=url;img.alt='添付画像 '+(index+1);remove.type='button';remove.onclick=()=>{images.splice(index,1);renderMedia();};item.append(img,remove);mediaPreview.appendChild(item);});};
+      mediaInput.addEventListener('change',async()=>{
+        const files=Array.from(mediaInput.files||[]);mediaInput.value='';if(!files.length)return;
+        if(images.length+files.length>4)return toast('画像は合計4枚までです');
+        if(files.some(file=>!/^image\/(png|jpeg|gif|webp)$/.test(file.type)||file.size>5*1024*1024))return toast('PNG・JPG・GIF・WebP、1枚5MB以下の画像を選んでください');
+        try{const uploaded=await Promise.all(files.map(file=>api().upload(file)));images.push(...uploaded.filter(url=>typeof url==='string'&&/^(https?:\/\/|data:image\/|blob:|\/)/.test(url)));renderMedia();}
+        catch(error){toast(error.message||'画像を追加できませんでした');}
+      });
+      body.append(node('div','kuro-platform-subhead','画像（最大4枚）'),mediaInput,mediaPreview);
+
+      const pollOptions=Array.isArray(existing?.poll?.options)?existing.poll.options.slice(0,4):[];
+      const pollWrap=node('div','kuro-platform-poll');pollWrap.appendChild(node('div','kuro-platform-subhead','投票の選択肢（任意・2〜4個）'));
+      const pollFields=node('div','kuro-platform-poll-fields');pollWrap.appendChild(pollFields);
+      const renderPollFields=()=>{
+        pollFields.replaceChildren();
+        for(let i=0;i<Math.max(2,pollOptions.length);i++){
+          const input=node('input');input.type='text';input.maxLength=40;input.placeholder='選択肢 '+(i+1);input.value=pollOptions[i]||'';
+          input.addEventListener('input',()=>{pollOptions[i]=input.value;});pollFields.appendChild(input);
+        }
+      };
+      renderPollFields();
+      action(pollWrap,'選択肢を追加',()=>{if(pollOptions.length>=4)return toast('選択肢は4つまでです');pollOptions.push('');renderPollFields();});
+      body.appendChild(pollWrap);
+
+      const visibility=node('select');
+      [['public','全体公開'],['followers','フォロワー限定'],['private','自分のみ']].forEach(([value,label])=>{const option=node('option','',label);option.value=value;visibility.appendChild(option);});
+      visibility.value=existing?.visibility||'public';
+      const visibilityField=node('label','kuro-platform-field');visibilityField.append(node('span','','公開範囲'),visibility);body.appendChild(visibilityField);
+
+      const quote=node('select');const noQuote=node('option','','引用なし');noQuote.value='';quote.appendChild(noQuote);quote.value=existing?.quoteId||'';
+      const quoteField=node('label','kuro-platform-field');quoteField.append(node('span','','引用する投稿（任意）'),quote);body.appendChild(quoteField);
+      try{api().feed({tab:'latest'}).then(result=>{(result.items||[]).slice(0,20).forEach(post=>{const option=node('option','',(post.name||post.handle||'ユーザー')+'：'+String(post.text||'（画像投稿）').slice(0,48));option.value=String(post.id);quote.appendChild(option);});if(existing?.quoteId)quote.value=String(existing.quoteId);}).catch(()=>{});}catch(_){}
+
+      function readExtras(){
+        const values=Array.from(pollFields.querySelectorAll('input')).map(input=>input.value.trim()).filter(Boolean);
+        if(values.length===1)throw new Error('投票を作る場合は選択肢を2つ以上入力してください');
+        return{images:images.slice(0,4),poll:values.length>=2?{options:values.slice(0,4)}:null,quoteId:quote.value||null,visibility:visibility.value};
+      }
       const saveAsDraft=action(body,'下書きとして保存',()=>{
-        const item={id:existing?.id||uid(),kind:kind==='article'?'article':'post',title:articleTitle?articleTitle.value.trim():'',text:text.value.trim(),body:articleBody?articleBody.value.trim():'',updatedAt:Date.now()};
-        if(!item.text&&(!item.body||!item.title))return toast('本文を入力してください');
+        let extras;try{extras=readExtras();}catch(error){return toast(error.message);}
+        const item={id:existing?.id||uid(),kind:kind==='article'?'article':'post',title:articleTitle?articleTitle.value.trim():'',text:text.value.trim(),body:articleBody?articleBody.value.trim():'',...extras,updatedAt:Date.now()};
+        if(!item.text&&!item.images.length&&(!item.body||!item.title))return toast('本文または記事情報を入力してください');
         mutateState(state=>{state.drafts=state.drafts.filter(d=>d.id!==item.id);state.drafts.push(item);});
         close();toast('下書きを保存しました');renderDraftManager();
       },'btn ghost');
       if(kind==='schedule'){
         action(body,'予約する',()=>{
+          let extras;try{extras=readExtras();}catch(error){return toast(error.message);}
           const when=new Date(date.value).getTime();
-          if(!text.value.trim())return toast('投稿本文を入力してください');
+          if(!text.value.trim()&&!extras.images.length)return toast('本文または画像を追加してください');
           if(!Number.isFinite(when)||when<Date.now()+60000||when>Date.now()+30*86400000)return toast('公開日時は1分後から30日以内に設定してください');
-          mutateState(state=>state.scheduledPosts.push({id:uid(),text:text.value.trim(),scheduledAt:when,createdAt:Date.now()}));
+          mutateState(state=>state.scheduledPosts.push({id:uid(),text:text.value.trim(),...extras,scheduledAt:when,createdAt:Date.now()}));
           close();toast('投稿を予約しました');
         },'btn');
-      } else {
+      }else{
         action(body,kind==='article'?'記事を公開':'投稿する',async()=>{
-          const value=text.value.trim();if(!value)return toast('本文を入力してください');
+          const value=text.value.trim();let extras;try{extras=readExtras();}catch(error){return toast(error.message);}
+          if(!value&&!extras.images.length)return toast('本文または画像を追加してください');
           if(kind==='article'&&(!articleTitle.value.trim()||!articleBody.value.trim()))return toast('記事タイトルと本文を入力してください');
           try{
-            const a=api();await a.createPost({text:value,img:''});
-            if(kind==='article'){
-              mutateState(state=>{
-                const own=state.posts.filter(p=>String(p.uid)===String(state.user.id)).sort((x,y)=>(y.ts||0)-(x.ts||0))[0];
-                if(own)own.article={title:articleTitle.value.trim(),body:articleBody.value.trim(),updatedAt:Date.now()};
-              });
-            }
-            if(existing&&existing.id)mutateState(state=>{state.drafts=state.drafts.filter(d=>d.id!==existing.id);});
+            await createPostWithExtras({text:value,...extras});
+            if(kind==='article')mutateState(state=>{const own=state.posts.filter(p=>String(p.uid)===String(state.user.id)).sort((x,y)=>(y.ts||0)-(x.ts||0))[0];if(own)own.article={title:articleTitle.value.trim(),body:articleBody.value.trim(),updatedAt:Date.now()};});
+            if(existing?.id)mutateState(state=>{state.drafts=state.drafts.filter(d=>d.id!==existing.id);});
             close();toast(kind==='article'?'記事を公開しました':'投稿しました');refreshHome();
           }catch(error){toast(error.message||'投稿できませんでした');}
         },'btn');
       }
       if(kind==='draft'||kind==='post')saveAsDraft.textContent='下書きに保存';
+      renderMedia();
     },kind==='article');
   }
+
   function refreshHome() {
     if(typeof window.loadFeed==='function')window.loadFeed();
     if(typeof window.loadTrends==='function')window.loadTrends();
@@ -516,9 +576,9 @@
     if(!isLocal()||!currentUser())return;
     const state=localState();if(!state||!state.scheduledPosts.length)return;
     const due=state.scheduledPosts.filter(p=>p.scheduledAt<=Date.now());if(!due.length)return;
-    mutateState(data=>{data.scheduledPosts=data.scheduledPosts.filter(p=>p.scheduledAt>Date.now());});
-    for(const post of due){try{await api().createPost({text:post.text,img:''});}catch(error){toast('予約投稿の公開に失敗しました: '+(error.message||''));}}
-    toast(due.length+'件の予約投稿を公開しました');refreshHome();
+    const published=new Set();
+    for(const post of due){try{await createPostWithExtras(post);published.add(String(post.id));}catch(error){toast('予約投稿の公開に失敗しました。再試行します: '+(error.message||''));}}
+    if(published.size){mutateState(data=>{data.scheduledPosts=data.scheduledPosts.filter(post=>!published.has(String(post.id)));});toast(published.size+'件の予約投稿を公開しました');refreshHome();}
   }
   function renderDraftManager() {
     const state=localState();if(!state)return;
@@ -527,14 +587,14 @@
       body.appendChild(node('h3','kuro-platform-subhead','下書き'));
       if(!state.drafts.length)body.appendChild(node('div','kuro-platform-empty','下書きはありません'));
       state.drafts.forEach(draft=>{
-        const row=node('div','kuro-draft-row');row.append(node('b','',draft.title||draft.text.slice(0,45)),node('small','',draft.kind==='article'?'長文記事':'投稿'));
+        const row=node('div','kuro-draft-row');row.append(node('b','',draft.title||draft.text.slice(0,45)||'画像・投票投稿'),node('small','',(draft.kind==='article'?'長文記事':'投稿')+' ・ '+(draft.images?.length||0)+'枚'+(draft.poll?' ・ 投票':'')));
         action(row,'編集',()=>{makePlatformComposer(draft.kind==='article'?'article':'draft',draft);});
         action(row,'削除',()=>{mutateState(data=>{data.drafts=data.drafts.filter(x=>x.id!==draft.id);});renderDraftManager();},'btn ghost');body.appendChild(row);
       });
       body.appendChild(node('h3','kuro-platform-subhead','予約投稿'));
       if(!state.scheduledPosts.length)body.appendChild(node('div','kuro-platform-empty','予約投稿はありません'));
       state.scheduledPosts.slice().sort((a,b)=>a.scheduledAt-b.scheduledAt).forEach(post=>{
-        const row=node('div','kuro-draft-row');row.append(node('b','',post.text.slice(0,60)),node('small','',new Date(post.scheduledAt).toLocaleString('ja-JP')));
+        const row=node('div','kuro-draft-row');row.append(node('b','',post.text.slice(0,60)||'画像・投票投稿'),node('small','',new Date(post.scheduledAt).toLocaleString('ja-JP')+' ・ '+(post.images?.length||0)+'枚'+(post.poll?' ・ 投票':'')));
         action(row,'取消',()=>{mutateState(data=>{data.scheduledPosts=data.scheduledPosts.filter(x=>x.id!==post.id);});renderDraftManager();},'btn ghost');body.appendChild(row);
       });
     },true);
@@ -686,6 +746,17 @@
       '.kuro-save-collection{margin-left:auto;color:#4f46e5}',
       '.kuro-article-open{margin-top:10px;border:1px solid #e6e6ef;border-radius:10px;padding:10px 13px;color:#4f46e5;font-size:12px;font-weight:800}',
       '.kuro-article-content{font-size:14px;line-height:1.9;white-space:pre-wrap;overflow-wrap:anywhere}',
+      '.kuro-post-visibility{max-width:155px;height:32px;border:1px solid var(--line);border-radius:16px;padding:0 9px;background:#fff;color:var(--ink);font-size:11px;font-weight:700}',
+      '.kuro-edit-visibility{display:flex;align-items:center;gap:10px;margin:12px 0;font-size:12px;color:var(--muted)}',
+      '.kuro-edit-visibility .kuro-post-visibility{margin-left:auto}',
+      '.kuro-edit-media,.kuro-advanced-media{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}',
+      '.kuro-edit-media>span,.kuro-advanced-media>span{display:flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:10px;padding:5px}',
+      '.kuro-edit-media img,.kuro-advanced-media img{width:76px;height:76px;object-fit:cover;border-radius:7px}',
+      '.kuro-edit-media button,.kuro-advanced-media button{font-size:11px;color:#c33;padding:5px}',
+      '.kuro-platform-poll{border:1px solid var(--line);border-radius:12px;padding:10px;margin:10px 0}',
+      '.kuro-platform-poll-fields{display:grid;gap:7px}',
+      '.kuro-platform-poll-fields input{width:100%;height:38px;border:1px solid var(--line);border-radius:9px;padding:0 10px;font:inherit}',
+      '.kuro-platform-poll>button{margin-top:8px;color:var(--accent);font-size:12px;font-weight:700}',
       '.kuro-composer-tools{display:flex;gap:7px;flex-wrap:wrap;align-items:center}',
       '.kuro-composer-tools .btn{height:34px;padding:0 11px;font-size:11px}',
       '.kuro-group-chat-button{border:1px solid #e6e6ef;border-radius:17px;padding:7px 10px;font-size:11px;font-weight:700;color:#4f46e5;white-space:nowrap}',
