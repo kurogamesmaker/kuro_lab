@@ -1546,7 +1546,7 @@ async function loadMsgs(){
   });
   if(!query)bottom(body);else body.scrollTop=0;
 }
-$('#convq').addEventListener('input',loadConvs);
+let conversationSearchTimer=null;$('#convq').addEventListener('input',()=>{clearTimeout(conversationSearchTimer);conversationSearchTimer=setTimeout(loadConvs,180)});
 $('#chatsearchtoggle').onclick=()=>{
   const bar=$('#chatsearchbar'),open=bar.hidden;
   bar.hidden=!open;
@@ -1554,7 +1554,7 @@ $('#chatsearchtoggle').onclick=()=>{
   if(open)$('#msgsearch').focus();
   else{$('#msgsearch').value='';loadMsgs()}
 };
-$('#msgsearch').addEventListener('input',loadMsgs);
+let messageSearchTimer=null;$('#msgsearch').addEventListener('input',()=>{clearTimeout(messageSearchTimer);messageSearchTimer=setTimeout(loadMsgs,180)});
 $('#msgsearchclear').onclick=()=>{$('#msgsearch').value='';loadMsgs();$('#msgsearch').focus()};
 $('#chatmutebtn').onclick=async()=>{
   if(!conv)return;
