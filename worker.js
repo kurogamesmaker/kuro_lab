@@ -1629,7 +1629,7 @@ async function maintainKuroAiPermanentPools(database, runtime) {
   return summary;
 }
 
-export async function runKuroAiAutonomousMatches(env) {
+export async function runKuroAiAutonomousMatches(env, runtimeOverride = undefined) {
   const database = env?.KURO_GAME_ONLINE_DB;
   if (!database) return { created: 0, advanced: 0, staleReservationsReleased: 0 };
   let staleReservationsReleased = 0;
@@ -1646,8 +1646,10 @@ export async function runKuroAiAutonomousMatches(env) {
   const humanFreshBefore = new Date(Date.now() - 20000).toISOString();
   let created = 0, advanced = 0;
   let runtime;
-  try { runtime = await readKuroAiRuntimeSettings(database, env); }
-  catch (_) { return { created, advanced, staleReservationsReleased, unavailable: true }; }
+  try {
+    runtime = runtimeOverride === undefined ? await readKuroAiRuntimeSettings(database, env) : runtimeOverride;
+  } catch (_) { return { created, advanced, staleReservationsReleased, unavailable: true }; }
+  if (!runtime) return { created, advanced, staleReservationsReleased, unavailable: true };
   if (runtime.emergencyStop === true || runtime.enabled !== true) {
     return { created, advanced, staleReservationsReleased, emergencyStop: runtime.emergencyStop === true, disabled: true };
   }
@@ -5189,12 +5191,28 @@ export default {
           }
         }
 
-        // AI matchmaking and lab progression remain on the existing per-minute schedule.
+        // Load shared AI settings once. Live matchmaking remains independent;
+        // AI LAB progression is opt-in and fails closed if settings cannot be read.
+        let aiRuntimeSettings = null;
+        try {
+          aiRuntimeSettings = await readKuroAiRuntimeSettings(env?.KURO_GAME_ONLINE_DB, env);
+        } catch (settingsError) {
+          console.error("KURO AI runtime settings unavailable for scheduled tasks", settingsError?.message || settingsError);
+        }
         let aiAutonomous = { created: 0, advanced: 0 };
-        let aiLab = { processed: 0, completed: 0, failed: 0 };
+        let aiLab = { processed: 0, completed: 0, failed: 0, skipped: true };
+        const labTask = aiRuntimeSettings?.labAutoRunEnabled === true
+          ? runKuroAiLabTick(env, { maxMatches: 4 })
+          : Promise.resolve({
+              available: !!env?.KURO_GAME_ONLINE_DB,
+              enabled: false,
+              skipped: true,
+              reason: aiRuntimeSettings ? "auto_run_disabled" : "settings_unavailable",
+              processed: 0, completed: 0, failed: 0
+            });
         const scheduledAiTasks = await Promise.allSettled([
-          runKuroAiAutonomousMatches(env),
-          runKuroAiLabTick(env, { maxMatches: 4 })
+          runKuroAiAutonomousMatches(env, aiRuntimeSettings),
+          labTask
         ]);
         if (scheduledAiTasks[0].status === "fulfilled") aiAutonomous = scheduledAiTasks[0].value;
         else console.error("KURO AI autonomous scheduler failed", scheduledAiTasks[0].reason?.message || scheduledAiTasks[0].reason);
