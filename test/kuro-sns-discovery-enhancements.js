@@ -228,10 +228,9 @@
     if(window.loadNotifs&&!window.loadNotifs.__kuroEnhanced){renderNotifications.__kuroEnhanced=true;window.loadNotifs=renderNotifications;}
     if(window.badges&&!window.badges.__kuroEnhanced){
       const original=window.badges;
-      const wrapped=async()=>{await original();const a=api();if(a)updateBadge(await a.notifs());};
+      const wrapped=async(force=false)=>{const items=await original(force);if(items)updateBadge(items);return items;};
       wrapped.__kuroEnhanced=true;window.badges=wrapped;
     }
-    const a=api();if(a)a.notifs().then(updateBadge).catch(()=>{});
   }
   function installStyles(){
     if($('#kuro-sns-discovery-style'))return;
