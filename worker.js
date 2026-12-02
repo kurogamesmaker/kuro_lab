@@ -4622,11 +4622,8 @@ export default {
           ? await request.clone().json().catch(() => ({}))
           : {};
         const result = await handleKuroAiLab(request, env);
-        if (result.ok && request.method === "POST" && ["create", "resume"].includes(String(actionBody?.action || "")) && ctx?.waitUntil) {
-          ctx.waitUntil(runKuroAiLabTick(env, { maxMatches: 4 }).catch(error => {
-            console.error("KURO AI LAB immediate runner failed", error?.message || error);
-          }));
-        }
+        // Emergency stop: creating/resuming an experiment must not start background work.
+        // Use the explicit manual "tick" action only when an administrator intentionally requests progress.
         return result;
       } catch (error) {
         console.error("KURO AI LAB API failed", error?.message || error);
@@ -5201,15 +5198,15 @@ export default {
         }
         let aiAutonomous = { created: 0, advanced: 0 };
         let aiLab = { processed: 0, completed: 0, failed: 0, skipped: true };
-        const labTask = aiRuntimeSettings?.labAutoRunEnabled === true
-          ? runKuroAiLabTick(env, { maxMatches: 4 })
-          : Promise.resolve({
-              available: !!env?.KURO_GAME_ONLINE_DB,
-              enabled: false,
-              skipped: true,
-              reason: aiRuntimeSettings ? "auto_run_disabled" : "settings_unavailable",
-              processed: 0, completed: 0, failed: 0
-            });
+        // Emergency stop: keep the independent AI LAB experiment scheduler disabled
+        // regardless of stored D1 settings, so an old "enabled" value cannot restart jobs.
+        const labTask = Promise.resolve({
+          available: !!env?.KURO_GAME_ONLINE_DB,
+          enabled: false,
+          skipped: true,
+          reason: "emergency_kill_switch",
+          processed: 0, completed: 0, failed: 0
+        });
         const scheduledAiTasks = await Promise.allSettled([
           runKuroAiAutonomousMatches(env, aiRuntimeSettings),
           labTask
