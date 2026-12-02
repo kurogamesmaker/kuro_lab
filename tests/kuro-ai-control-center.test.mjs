@@ -54,6 +54,32 @@ test("AI Control Center defaults to 30 seconds and validates global and per-game
   assert.equal(settings.emergencyStop, true);
 });
 
+test("test-mode AI release creation is blocked unless the explicit test gate is enabled", async () => {
+  const database = {
+    prepare(query) {
+      return {
+        bind() { return this; },
+        first: async () => String(query).includes("kuro_ai_runtime_settings")
+          ? { settings_json: JSON.stringify(defaultKuroAiSettings(true)) }
+          : null,
+      };
+    },
+    async batch() { throw new Error("must not create a test release while the gate is off"); },
+  };
+  const result = await handleKuroAiAdminRelease(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/ai-admin-release", {
+      method: "POST",
+      headers: { Authorization: "Bearer test", "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "create", gameId: SEVENS, count: 4, profileType: "test" }),
+    }),
+    { KURO_GAME_ONLINE_DB: database, KURO_AI_ENABLED: "true" },
+    { checkAdmin: async () => response({ isAdmin: true, userId: "admin-test" }) },
+  );
+  const data = await result.json();
+  assert.equal(result.status, 409);
+  assert.equal(data.code, "test_release_disabled");
+});
+
 test("public matchmaking config returns only a game-specific wait and safe AI settings", async () => {
   const saved = {
     enabled: true,
@@ -211,6 +237,7 @@ test("AI settings UI includes controls, monitor cleanup, and valid inline JavaSc
   const html = await readFile(new URL("../admin/index.html", import.meta.url), "utf8");
   for (const id of [
     "opsAiEmergencyStop",
+    "opsAiTestReleaseEnabled",
     "opsAiHumanWaitSeconds",
     "opsAiAdaptiveMatchmaking",
     "opsAiAdaptiveMinWait",
