@@ -13,6 +13,7 @@ const SEVENS = "4ccccb72-d5db-4098-a7d4-1c28a0755e7b";
 test("KURO AI defaults are derived from the existing master environment gate", () => {
   assert.equal(defaultKuroAiSettings(true).enabled, true);
   assert.equal(defaultKuroAiSettings(false).enabled, false);
+  assert.equal(defaultKuroAiSettings(true).testReleaseEnabled, false);
   assert.equal(defaultKuroAiSettings(true).games.length, 3);
   assert.equal(defaultKuroAiSettings(true).games.find(item => item.gameId === SEVENS).maxAiPerRoom, 4);
   assert.equal(defaultKuroAiSettings(true).games.find(item => item.gameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4").maxAiPerRoom, 4);
@@ -21,6 +22,7 @@ test("KURO AI defaults are derived from the existing master environment gate", (
 test("settings normalization clamps capacity and only accepts supported game IDs and difficulties", () => {
   const settings = normalizeKuroAiSettings({
     enabled: true,
+    testReleaseEnabled: true,
     maxConcurrentRooms: 900,
     games: [
       { gameId: UNON, enabled: false, difficulty: "expert", maxConcurrentRooms: 0, maxAiPerRoom: 99 },
@@ -28,6 +30,7 @@ test("settings normalization clamps capacity and only accepts supported game IDs
     ],
   }, defaultKuroAiSettings(false));
   assert.equal(settings.maxConcurrentRooms, 500);
+  assert.equal(settings.testReleaseEnabled, true);
   const unon = settings.games.find(item => item.gameId === UNON);
   assert.equal(unon.enabled, false);
   assert.equal(unon.difficulty, "expert");
