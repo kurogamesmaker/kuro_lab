@@ -4337,6 +4337,54 @@ async function handleOnlineRoom(request) {
 }
 
 
+async function ensureKuroD1UsageIndexes(env) {
+  const targets = [
+    {
+      name: "kuro-game-online",
+      database: env?.KURO_GAME_ONLINE_DB,
+      statements: [
+        "CREATE INDEX IF NOT EXISTS idx_kuro_ai_release_bots_game_user_status ON kuro_ai_release_bots(game_id,user_id,status,difficulty,test_mode)",
+        "CREATE INDEX IF NOT EXISTS idx_kuro_d1_matchmaking_game_status_rule_created ON kuro_d1_matchmaking_queue(game_id,status,match_rule,created_at,user_id)"
+      ]
+    },
+    {
+      name: "kuro-admin-data",
+      database: env?.KURO_ADMIN_DB,
+      statements: [
+        "CREATE INDEX IF NOT EXISTS idx_kuro_security_events_user_tool_created ON kuro_security_events(user_id,tool,created_at DESC,decision)",
+        "CREATE INDEX IF NOT EXISTS idx_kuro_security_events_created ON kuro_security_events(created_at DESC)"
+      ]
+    },
+    {
+      name: "kuro-sns-data",
+      database: env?.KURO_SNS_DB,
+      statements: [
+        "CREATE INDEX IF NOT EXISTS idx_kuro_sns_notifications_message_id ON notifications(message_id)"
+      ]
+    }
+  ];
+
+  const results = [];
+  for (const target of targets) {
+    if (!target.database) {
+      results.push({ database: target.name, applied: 0, errors: ["database_binding_missing"] });
+      continue;
+    }
+    let applied = 0;
+    const errors = [];
+    for (const sql of target.statements) {
+      try {
+        await target.database.prepare(sql).run();
+        applied++;
+      } catch (error) {
+        errors.push(String(error?.message || error).slice(0, 180));
+      }
+    }
+    results.push({ database: target.name, applied, errors });
+  }
+  return results;
+}
+
 async function cleanupExpiredReadDmMessages(env) {
   const db = env?.KURO_SNS_DB;
   if (!db) throw new Error("KURO_SNS_DB is not configured for scheduled cleanup.");
@@ -5115,11 +5163,27 @@ export default {
   async scheduled(controller, env, ctx) {
     ctx.waitUntil((async () => {
       try {
-        const [deletedReadDmRows, telemetryRetention, aiMonitorRetention] = await Promise.all([
-          cleanupExpiredReadDmMessages(env),
-          cleanupExpiredAdminTelemetry(env),
-          cleanupKuroAiMonitorTelemetry(env.KURO_GAME_ONLINE_DB)
-        ]);
+        const isHourlyMaintenance = controller?.cron === "0 * * * *";
+        let maintenance = { skipped: !isHourlyMaintenance };
+
+        // Keep expiry/retention sweeps out of the per-minute AI scheduler.
+        // Hourly maintenance preserves cleanup while avoiding repeated full-table scans.
+        if (isHourlyMaintenance) {
+          try {
+            const indexes = await ensureKuroD1UsageIndexes(env);
+            const [deletedReadDmRows, telemetryRetention, aiMonitorRetention] = await Promise.all([
+              cleanupExpiredReadDmMessages(env),
+              cleanupExpiredAdminTelemetry(env),
+              cleanupKuroAiMonitorTelemetry(env.KURO_GAME_ONLINE_DB)
+            ]);
+            maintenance = { indexes, deletedReadDmRows, telemetryRetention, aiMonitorRetention };
+          } catch (maintenanceError) {
+            maintenance = { error: String(maintenanceError?.message || maintenanceError).slice(0, 180) };
+            console.error("KURO D1 hourly maintenance failed", maintenanceError?.message || maintenanceError);
+          }
+        }
+
+        // AI matchmaking and lab progression remain on the existing per-minute schedule.
         let aiAutonomous = { created: 0, advanced: 0 };
         let aiLab = { processed: 0, completed: 0, failed: 0 };
         const scheduledAiTasks = await Promise.allSettled([
@@ -5130,16 +5194,15 @@ export default {
         else console.error("KURO AI autonomous scheduler failed", scheduledAiTasks[0].reason?.message || scheduledAiTasks[0].reason);
         if (scheduledAiTasks[1].status === "fulfilled") aiLab = scheduledAiTasks[1].value;
         else console.error("KURO AI LAB scheduled runner failed", scheduledAiTasks[1].reason?.message || scheduledAiTasks[1].reason);
-        console.log("KURO D1 scheduled cleanup completed", {
+        console.log("KURO D1 scheduled tasks completed", {
           scheduledTime: controller?.scheduledTime || null,
-          deletedReadDmRows,
-          telemetryRetention,
-          aiMonitorRetention,
+          cron: controller?.cron || null,
+          maintenance,
           aiAutonomous,
           aiLab
         });
       } catch (error) {
-        console.error("KURO D1 scheduled cleanup failed", error?.message || error);
+        console.error("KURO D1 scheduled tasks failed", error?.message || error);
         throw error;
       }
     })());
