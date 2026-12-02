@@ -84,6 +84,12 @@
   const currentMember = c => c && me() && c.members.find(m => String(m.id) === String(me().id));
   const roleIn = c => (currentMember(c) || {}).role || 'member';
   const joined = () => store ? store.communities.filter(c => currentMember(c)) : [];
+  const ROLE_RANK = Object.freeze({ owner: 4, admin: 3, moderator: 2, member: 1 });
+  function requireManager(c) {
+    const actor = currentMember(c);
+    if (!c || !actor || !manager(actor.role)) throw new Error('この操作の権限がありません');
+    return actor;
+  }
   const refresh = () => { save(); if (window.Kuro && window.Kuro.refresh) window.Kuro.refresh(); renderMeta(); };
 
   function patchApi() {
@@ -119,11 +125,11 @@
       store.communities = store.communities.filter(x => x.id !== c.id); refresh();
     };
     a.joinCommunity = async code => {
-      const c = store.communities.find(x => x.id === String(code) || x.invite.toLowerCase() === String(code).toLowerCase());
+      const c = store.communities.find(x => x.id === String(code) || (x.invite || '').toLowerCase() === String(code).toLowerCase());
       if (!c) throw new Error('コミュニティが見つかりません');
-      if (!currentMember(c)) {
-        const u = me(); c.members.push({ id: String(u.id), name: u.name, handle: u.handle, avatar: u.avatar || '', role: 'member', online: true });
-      }
+      const u = me(), userId = String(u.id);
+      if ((c.bans || []).includes(userId)) throw new Error('このコミュニティには参加できません');
+      if (!currentMember(c)) c.members.push({ id: userId, name: u.name, handle: u.handle, avatar: u.avatar || '', role: 'member', online: true });
       refresh(); return { id: c.id, name: c.name };
     };
     a.leaveCommunity = async cid => {
@@ -136,22 +142,50 @@
       c.invite = uid('KURO').replace(/[^a-z0-9]/gi, '').slice(-8).toUpperCase(); save(); return { invite: c.invite };
     };
     a.setRole = async (cid, memberId, nextRole) => {
-      const c = community(cid); if (!c || !manager(roleIn(c))) throw new Error('権限がありません');
-      const target = c.members.find(m => String(m.id) === String(memberId)); if (!target) throw new Error('メンバーが見つかりません');
+      const c = community(cid), actor = requireManager(c);
+      const target = c.members.find(m => String(m.id) === String(memberId));
+      if (!target) throw new Error('メンバーが見つかりません');
+      if (String(target.id) === String(actor.id)) throw new Error('自分の役割はここから変更できません');
+      if (!Object.prototype.hasOwnProperty.call(ROLE_RANK, nextRole)) throw new Error('役割が不正です');
+      if (actor.role !== 'owner') {
+        if (ROLE_RANK[target.role] >= ROLE_RANK[actor.role]) throw new Error('自分と同じか上の役割のメンバーは変更できません');
+        if (!['member', 'moderator'].includes(nextRole) || ROLE_RANK[nextRole] > ROLE_RANK[actor.role]) throw new Error('自分より上の役割には変更できません');
+      }
       if (nextRole === 'owner') {
-        if (roleIn(c) !== 'owner') throw new Error('オーナーだけが譲渡できます');
-        const old = c.members.find(m => m.role === 'owner'); if (old) old.role = 'admin';
-      } else if (roleIn(c) !== 'owner' && nextRole === 'admin') throw new Error('管理者の追加はオーナーのみ可能です');
-      target.role = ['owner', 'admin', 'moderator', 'member'].includes(nextRole) ? nextRole : 'member'; refresh();
+        if (actor.role !== 'owner') throw new Error('オーナーだけが譲渡できます');
+        const old = c.members.find(m => m.role === 'owner');
+        if (!old) throw new Error('現在のオーナーが見つかりません');
+        old.role = 'admin';
+      }
+      target.role = nextRole;
+      refresh();
     };
     a.kick = async (cid, memberId, ban) => {
-      const c = community(cid); if (!c || !manager(roleIn(c))) throw new Error('権限がありません');
-      c.members = c.members.filter(m => String(m.id) !== String(memberId));
-      c.bans = c.bans || []; if (ban) c.bans.push(String(memberId)); refresh();
+      const c = community(cid), actor = requireManager(c);
+      const target = c.members.find(m => String(m.id) === String(memberId));
+      if (!target) throw new Error('メンバーが見つかりません');
+      if (String(target.id) === String(actor.id) || target.role === 'owner' || (actor.role !== 'owner' && ROLE_RANK[target.role] >= ROLE_RANK[actor.role])) {
+        throw new Error('自分と同じか上の役割のメンバーは退出させられません');
+      }
+      c.members = c.members.filter(m => m !== target);
+      c.bans = c.bans || [];
+      if (ban && !c.bans.includes(String(memberId))) c.bans.push(String(memberId));
+      refresh();
     };
-    a.unban = async (cid, memberId) => { const c = community(cid); if (c) c.bans = (c.bans || []).filter(x => x !== String(memberId)); save(); };
-    a.bans = async cid => (community(cid)?.bans || []).map(memberId => ({ id: memberId, name: 'ブロック中ユーザー', handle: memberId }));
-    a.members = async cid => community(cid) ? community(cid).members.map(m => ({ ...m })) : [];
+    a.unban = async (cid, memberId) => {
+      const c = community(cid); requireManager(c);
+      c.bans = (c.bans || []).filter(x => x !== String(memberId));
+      refresh();
+    };
+    a.bans = async cid => {
+      const c = community(cid); requireManager(c);
+      return (c.bans || []).map(memberId => ({ id: memberId, name: 'ブロック中ユーザー', handle: memberId }));
+    };
+    a.members = async cid => {
+      const c = community(cid);
+      if (!c || !currentMember(c)) throw new Error('メンバーではありません');
+      return c.members.map(m => ({ ...m }));
+    };
     a.channels = async cid => {
       const c = community(cid); return c && currentMember(c) ? c.channels.map(ch => ({ ...ch, messages: undefined, unread: 0 })) : [];
     };
@@ -172,7 +206,13 @@
       }
     };
     a.chMessages = async channelId => {
-      for (const c of store.communities) { const ch = c.channels.find(x => x.id === String(channelId)); if (ch) return ch.messages.map(m => ({ ...m, canDelete: !!m.mine })); }
+      for (const c of store.communities) {
+        const ch = c.channels.find(x => x.id === String(channelId));
+        if (ch) {
+          if (!currentMember(c)) throw new Error('メンバーではありません');
+          return ch.messages.map(m => ({ ...m, canDelete: !!m.mine || manager(roleIn(c)) }));
+        }
+      }
       return [];
     };
     a.sendChMessage = async (channelId, payload) => {
@@ -186,14 +226,36 @@
       }
     };
     a.editChMessage = async (cid, mid, text) => {
-      for (const c of store.communities) { const ch = c.channels.find(x => x.id === String(cid)); if (ch) { const m = ch.messages.find(x => String(x.id) === String(mid)); if (!m || !m.mine) throw new Error('自分の投稿だけ編集できます'); m.text = text; m.edited = true; save(); return; } }
+      for (const c of store.communities) {
+        const ch = c.channels.find(x => x.id === String(cid));
+        if (ch) {
+          if (!currentMember(c)) throw new Error('メンバーではありません');
+          const m = ch.messages.find(x => String(x.id) === String(mid));
+          if (!m || !m.mine) throw new Error('自分の投稿だけ編集できます');
+          m.text = text; m.edited = true; save(); return;
+        }
+      }
     };
     a.deleteChMessage = async (cid, mid) => {
-      for (const c of store.communities) { const ch = c.channels.find(x => x.id === String(cid)); if (ch) { ch.messages = ch.messages.filter(m => String(m.id) !== String(mid) || !m.mine); if (ch.pinnedMessageId === String(mid)) ch.pinnedMessageId = null; save(); return; } }
+      for (const c of store.communities) {
+        const ch = c.channels.find(x => x.id === String(cid));
+        if (ch) {
+          if (!currentMember(c)) throw new Error('メンバーではありません');
+          const message = ch.messages.find(m => String(m.id) === String(mid));
+          if (!message) throw new Error('メッセージが見つかりません');
+          if (!message.mine && !manager(roleIn(c))) throw new Error('削除する権限がありません');
+          ch.messages = ch.messages.filter(m => String(m.id) !== String(mid));
+          if (ch.pinnedMessageId === String(mid)) ch.pinnedMessageId = null;
+          save(); return;
+        }
+      }
+      throw new Error('メッセージが見つかりません');
     };
     a.searchComm = async (cid, query) => {
-      const c = community(cid), q = txt(query).toLocaleLowerCase(), out = [];
-      if (c) c.channels.forEach(ch => ch.messages.forEach(m => { if ((m.text || '').toLocaleLowerCase().includes(q)) out.push({ ...m, chid: ch.id, channel: ch.name }); }));
+      const c = community(cid);
+      if (!c || !currentMember(c)) throw new Error('メンバーではありません');
+      const q = txt(query).toLocaleLowerCase(), out = [];
+      c.channels.forEach(ch => ch.messages.forEach(m => { if ((m.text || '').toLocaleLowerCase().includes(q)) out.push({ ...m, chid: ch.id, channel: ch.name }); }));
       return out.sort((x, y) => y.ts - x.ts).slice(0, 50);
     };
     return true;
