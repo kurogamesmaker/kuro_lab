@@ -577,7 +577,7 @@
       const pinned=pins.some(x=>String(x.id)===messageId);
       const refreshRow = () => {
         row.dataset.kuroExpChatReady = '';
-        $('.kuro-exp-message-tools,.kuro-exp-reaction-summary',row).forEach(node=>node.remove());
+        $$('.kuro-exp-message-tools,.kuro-exp-reaction-summary',row).forEach(node=>node.remove());
         decorateChat(row,true);
       };
       btn(tools,pinned?'固定解除':'固定',()=>{
