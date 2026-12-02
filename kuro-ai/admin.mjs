@@ -269,6 +269,7 @@ export async function handleKuroAiAdminSettings(request, env, deps = {}) {
             createdAt: item.created_at || null,
             enabled: saved.enabled === true,
             emergencyStop: saved.emergencyStop === true,
+            testReleaseEnabled: saved.testReleaseEnabled === true,
             humanWaitSeconds: Number(saved.humanWaitSeconds ?? 30),
             adaptiveMatchmaking: saved.adaptiveMatchmaking === true
           };
@@ -295,7 +296,7 @@ export async function handleKuroAiAdminSettings(request, env, deps = {}) {
   const actor = String(auth.userId || auth.user?.id || "admin").slice(0, 128);
   const auditId = crypto.randomUUID();
   try {
-    await database.batch([
+    const statements = [
       database.prepare(
         "INSERT INTO kuro_ai_runtime_settings(config_id,settings_json,updated_at,updated_by) VALUES('global',?,?,?) " +
         "ON CONFLICT(config_id) DO UPDATE SET settings_json=excluded.settings_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by"
@@ -307,7 +308,15 @@ export async function handleKuroAiAdminSettings(request, env, deps = {}) {
         "DELETE FROM kuro_ai_settings_audit WHERE id NOT IN " +
         "(SELECT id FROM kuro_ai_settings_audit ORDER BY created_at DESC LIMIT 100)"
       ),
-    ]);
+    ];
+    // Turning the gate off pauses all active test-release jobs.
+    // Re-enabling it never auto-resumes them; an administrator must resume each job.
+    if (settings.testReleaseEnabled !== true) {
+      statements.push(database.prepare(
+        "UPDATE kuro_ai_release_jobs SET status='paused',updated_at=? WHERE test_mode=1 AND status='active'"
+      ).bind(now));
+    }
+    await database.batch(statements);
   } catch (error) {
     return reply({ error: "AI運用設定を保存できませんでした。", detail: String(error?.message || error).slice(0, 160) }, 503);
   }
