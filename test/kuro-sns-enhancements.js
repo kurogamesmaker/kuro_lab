@@ -277,7 +277,8 @@
         const images = state.images.slice(0, 4);
         const poll = state.pollDraft ? { options: state.pollDraft.options.slice(0, 4) } : null;
         const quoteId = state.quoteDraft;
-        const visibility = state.visibilityDraft || payload.visibility || 'public';
+        const explicitVisibility = payload && ['public', 'followers', 'private'].includes(payload.visibility) ? payload.visibility : null;
+        const visibility = explicitVisibility || (payload && payload.parent ? 'public' : state.visibilityDraft || 'public');
         const result = await baseCreatePost({
           ...payload,
           img: images[0] || payload.img || '',
