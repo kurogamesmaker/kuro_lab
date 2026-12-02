@@ -415,10 +415,14 @@
     box.replaceChildren(node('strong','📌 固定投稿'),node('span',m.name+'：'+(m.text||'[画像]')));
     if(manager(roleIn(c)))box.appendChild(btn('解除',()=>{ch.pinnedMessageId=null;save();renderPinned(c);decorateMessages();toast('固定を解除しました');}));
   }
-  function decorateMessages() {
-    const box=$('#cmsgs'),c=activeCommunity();if(!box||!c)return;
+  function decorateMessages(root = $('#cmsgs')) {
+    const box=$('#cmsgs'),c=activeCommunity();if(!box||!c||!root)return;
     const selected=$('#chlist .ch.sel'),chid=selected&&selected.dataset.channelId,ch=c.channels.find(x=>x.id===chid);if(!ch)return;
-    box.querySelectorAll('.cm[data-community-message-id]').forEach(row=>{
+    const rows=[];
+    if(root.matches&&root.matches('.cm[data-community-message-id]'))rows.push(root);
+    if(root.querySelectorAll)root.querySelectorAll('.cm[data-community-message-id]').forEach(row=>rows.push(row));
+    if(!rows.length)return;
+    rows.forEach(row=>{
       const mid=row.dataset.communityMessageId;if(row.querySelector('.kuro-community-message-pin'))return;
       const m=ch.messages.find(x=>String(x.id)===String(mid));if(!m)return;
       if(!manager(roleIn(c))&&!m.mine)return;
@@ -453,7 +457,9 @@
     renderMeta();decorateMessages();
     const rail=$('#rail');if(rail&&!rail.__kuroCommunityObserver){rail.__kuroCommunityObserver=true;new MutationObserver(renderMeta).observe(rail,{childList:true,subtree:true});}
     const channels=$('#chlist');if(channels&&!channels.__kuroCommunityObserver){channels.__kuroCommunityObserver=true;new MutationObserver(renderMeta).observe(channels,{childList:true,subtree:true});}
-    const messages=$('#cmsgs');if(messages&&!messages.__kuroCommunityObserver){messages.__kuroCommunityObserver=true;new MutationObserver(decorateMessages).observe(messages,{childList:true,subtree:true});}
+    const messages=$('#cmsgs');if(messages&&!messages.__kuroCommunityObserver){messages.__kuroCommunityObserver=true;new MutationObserver(records=>records.forEach(record=>record.addedNodes.forEach(added=>{
+      if(added.nodeType===1)decorateMessages(added);
+    }))).observe(messages,{childList:true,subtree:true});}
   }
   window.addEventListener('kuro-sns-api-ready',boot);
   window.addEventListener('kuro-sns-ready',boot);
