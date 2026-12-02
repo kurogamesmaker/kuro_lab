@@ -795,8 +795,8 @@
     installObservers();installProfile();enhancePostCards();publishDuePosts();
     if(!scheduledTimer)scheduledTimer=setInterval(publishDuePosts,30000);
   }
-  document.addEventListener('kuro-sns-ready',install);
-  document.addEventListener('kuro-sns-api-ready',install);
+  window.addEventListener('kuro-sns-ready',install);
+  window.addEventListener('kuro-sns-api-ready',install);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)publishDuePosts();});
   window.addEventListener('focus',publishDuePosts);
   document.addEventListener('click',event=>{
