@@ -424,7 +424,7 @@
   function refreshModeration() {
     const state=localState();if(!state)return;
     const hidden=new Set([...state.blockedUsers,...state.mutedUsers].map(String));
-    $('.post[data-post-uid]').forEach(post=>{post.hidden=hidden.has(String(post.dataset.postUid));});
+    $$( '.post[data-post-uid]' ).forEach(post=>{post.hidden=hidden.has(String(post.dataset.postUid));});
     if(window.Kuro&&window.Kuro.api&&!window.Kuro.api.__kuroModerationWrapped){
       const a=window.Kuro.api, feed=a.feed.bind(a), users=a.users.bind(a);
       a.feed=async options=>{const result=await feed(options),current=localState(),blocked=new Set([...(current?.blockedUsers||[]),...(current?.mutedUsers||[])].map(String));return {...result,items:(result.items||[]).filter(p=>!blocked.has(String(p.uid)))};};
@@ -434,11 +434,19 @@
     if($('#view-safety')?.classList.contains('active'))renderSafetyPage();
   }
 
-  function enhancePostCards() {
-    const state=localState();if(!state)return;
-    $$('.post[data-post-id]').forEach(post=>{
+  function enhancePostCards(root = document) {
+    const cards = [];
+    if (root && typeof root.matches === 'function' && root.matches('.post[data-post-id]')) cards.push(root);
+    if (root && typeof root.querySelectorAll === 'function') {
+      root.querySelectorAll('.post[data-post-id]').forEach(card => cards.push(card));
+    }
+    if (!cards.length) return;
+    const state = localState();
+    if (!state) return;
+    const postsById = new Map((state.posts || []).map(item => [String(item.id), item]));
+    cards.forEach(post=>{
       const id=String(post.dataset.postId),userId=String(post.dataset.postUid||'');
-      const data=state.posts.find(p=>String(p.id)===id);
+      const data=postsById.get(id);
       if(data&&data.article&&!post.querySelector('.kuro-article-open')){
         const button=node('button','kuro-article-open','記事を読む ・ '+data.article.title);button.type='button';
         button.addEventListener('click',()=>openArticle(data.article));const body=$('.body',post);if(body)body.after(button);
@@ -679,7 +687,14 @@
 
   function installObservers() {
     const main=$('.main');
-    if(main&&!postObserver){postObserver=new MutationObserver(enhancePostCards);postObserver.observe(main,{childList:true,subtree:true});}
+    if (main && !postObserver) {
+      postObserver = new MutationObserver(records => {
+        records.forEach(record => record.addedNodes.forEach(added => {
+          if (added.nodeType === 1) enhancePostCards(added);
+        }));
+      });
+      postObserver.observe(main, {childList:true, subtree:true});
+    }
     const profile=$('#view-profile');
     if(profile&&!profileObserver){
       profileObserver=new MutationObserver(()=>{createProfileActions();});
