@@ -9,6 +9,7 @@
     images: [],
     pollDraft: null,
     quoteDraft: null,
+    visibilityDraft: 'public',
     extraByPost: new Map(),
     textByPost: new Map(),
     editHistoryByPost: new Map(),
@@ -54,6 +55,7 @@
     state.images = [];
     state.pollDraft = null;
     state.quoteDraft = null;
+    state.visibilityDraft = 'public';
     state.extraByPost = new Map();
     state.textByPost = new Map();
     state.editHistoryByPost = new Map();
@@ -169,6 +171,21 @@
     return state.extraByPost.get(String(postId)) || {};
   }
 
+  function canViewPost(post) {
+    if (!post) return false;
+    const visibility = getExtra(post.id).visibility || post.visibility || 'public';
+    if (visibility === 'public') return true;
+    const database = readLocalDatabase();
+    const viewer = currentUser() || (database && database.user);
+    if (!database || !viewer || !database.user) return false;
+    if (String(post.uid) === String(viewer.id)) return true;
+    if (visibility === 'followers') {
+      const followers = database.followedByUser && database.followedByUser[String(post.uid)];
+      return Array.isArray(followers) && followers.map(String).includes(String(viewer.id));
+    }
+    return false;
+  }
+
   function decoratePost(post) {
     restorePersistentState();
     if (!post) return post;
@@ -193,6 +210,7 @@
       text: state.textByPost.has(id) ? state.textByPost.get(id) : post.text,
       imgs: images,
       quoteId: extra.quoteId || post.quoteId || null,
+      visibility: extra.visibility || post.visibility || 'public',
       poll,
       editHistory: (state.editHistoryByPost.get(id) || []).slice(),
       edited: state.textByPost.has(id) || !!post.edited || (state.editHistoryByPost.get(id) || []).length > 0
@@ -213,7 +231,7 @@
       a.feed = async options => {
         const result = await baseFeed(options || {});
         if (!result || !Array.isArray(result.items)) return result;
-        let items = result.items.map(decoratePost);
+        let items = result.items.map(decoratePost).filter(canViewPost);
         restorePersistentState();
         const hidden = new Set([
           ...effectiveSafetyHandles('block'),
@@ -235,10 +253,21 @@
       a.post = async id => {
         const result = await basePost(id);
         if (!result) return result;
+        if (result.post && !canViewPost(result.post)) {
+          return {
+            ...result,
+            post: {
+              id: result.post.id, uid: '', name: '非公開の投稿', handle: '',
+              text: 'この投稿は閲覧できません', img: '', imgs: [], poll: null,
+              quoteId: null, visibility: 'private', mine: false, ts: 0
+            },
+            replies: []
+          };
+        }
         return {
           ...result,
           post: decoratePost(result.post),
-          replies: Array.isArray(result.replies) ? result.replies.map(decoratePost) : []
+          replies: Array.isArray(result.replies) ? result.replies.filter(canViewPost).map(decoratePost) : []
         };
       };
     }
@@ -248,9 +277,11 @@
         const images = state.images.slice(0, 4);
         const poll = state.pollDraft ? { options: state.pollDraft.options.slice(0, 4) } : null;
         const quoteId = state.quoteDraft;
+        const visibility = state.visibilityDraft || payload.visibility || 'public';
         const result = await baseCreatePost({
           ...payload,
-          img: images[0] || payload.img || ''
+          img: images[0] || payload.img || '',
+          visibility
         });
         let id = result && result.id;
         if (!id && a.feed) {
@@ -262,13 +293,14 @@
           id = candidate && candidate.id;
         }
         restorePersistentState();
-        if (id && (images.length || poll || quoteId)) {
-          state.extraByPost.set(String(id), { images, poll, quoteId });
+        if (id && (images.length || poll || quoteId || visibility !== 'public')) {
+          state.extraByPost.set(String(id), { images, poll, quoteId, visibility });
         }
         if (id) persistState();
         state.images = [];
         state.pollDraft = null;
         state.quoteDraft = null;
+        state.visibilityDraft = 'public';
         renderComposerState();
         return result;
       };
@@ -288,7 +320,7 @@
       };
     }
 
-    a.updatePost = async (id, text) => {
+    a.updatePost = async (id, text, updates = {}) => {
       restorePersistentState();
       const key = String(id);
       let previous = state.textByPost.has(key) ? state.textByPost.get(key) : '';
@@ -299,9 +331,13 @@
       if (previous !== text) {
         const history = state.editHistoryByPost.get(key) || [];
         history.push({ text: previous, editedAt: Date.now() });
-        state.editHistoryByPost.set(key, history);
+        state.editHistoryByPost.set(key, history.slice(-50));
       }
       state.textByPost.set(key, text);
+      const extra = { ...getExtra(key) };
+      if (Array.isArray(updates.images)) extra.images = updates.images.slice(0, 4);
+      if (['public', 'followers', 'private'].includes(updates.visibility)) extra.visibility = updates.visibility;
+      state.extraByPost.set(key, extra);
       persistState();
       return true;
     };
@@ -410,6 +446,7 @@
 
     const text = $('#composer');
     const button = $('#postbtn');
+    if (visibilitySelect) visibilitySelect.value = state.visibilityDraft || 'public';
     if (text && button) button.disabled = !(text.value.trim() || state.images.length || state.quoteDraft);
   }
 
@@ -490,6 +527,15 @@
     };
   }
 
+  const visibilitySelect = make('select', 'kuro-post-visibility');
+  visibilitySelect.setAttribute('aria-label', '投稿の公開範囲');
+  [['public', '全体公開'], ['followers', 'フォロワー限定'], ['private', '自分のみ']].forEach(([value, label]) => {
+    const option = make('option', '', label); option.value = value; visibilitySelect.appendChild(option);
+  });
+  visibilitySelect.value = state.visibilityDraft || 'public';
+  visibilitySelect.addEventListener('change', () => { state.visibilityDraft = visibilitySelect.value; });
+  if (tools) tools.appendChild(visibilitySelect);
+
   const composer = $('#composer');
   if (composer) composer.addEventListener('input', renderComposerState);
 
@@ -528,19 +574,33 @@
   }
 
   async function editPost(id, text) {
+    let post = null;
+    try { const response = await api().post(id); post = response && response.post; } catch (_) {}
+    if (!post) return toast('投稿を読み込めませんでした');
+    const images = (post.imgs || (post.img ? [post.img] : [])).filter(safeImage).slice(0, 4);
     showModal('投稿を編集', (panel, close) => {
-      const input = make('textarea');
-      input.maxLength = 200;
-      input.value = text || '';
-      panel.appendChild(input);
-      actionRow(panel, close, async () => {
-        const value = input.value.trim();
-        if (!value) return toast('投稿本文を入力してください');
-        await api().updatePost(id, value);
-        close();
-        toast('投稿を編集しました。変更履歴もこのブラウザに保存しました');
-        app().refresh();
-      }, '更新');
+      const input = make('textarea'); input.maxLength = 200; input.value = text || ''; panel.appendChild(input);
+      const visibility = make('select', 'kuro-post-visibility');
+      [['public','全体公開'],['followers','フォロワー限定'],['private','自分のみ']].forEach(([value,label])=>{const option=make('option','',label);option.value=value;visibility.appendChild(option);});
+      visibility.value=post.visibility||'public';
+      const label=make('label','kuro-edit-visibility');label.append(make('span','','公開範囲'),visibility);panel.appendChild(label);
+      const preview=make('div','kuro-edit-media');
+      const renderImages=()=>{preview.replaceChildren();images.forEach((url,index)=>{const item=make('span'),image=make('img'),remove=make('button','','削除');image.src=url;image.alt='添付画像 '+(index+1);remove.type='button';remove.onclick=()=>{images.splice(index,1);renderImages();};item.append(image,remove);preview.appendChild(item);});};
+      renderImages();
+      const picker=make('input');picker.type='file';picker.accept='image/png,image/jpeg,image/gif,image/webp';picker.multiple=true;
+      picker.addEventListener('change',async()=>{
+        const files=Array.from(picker.files||[]);picker.value='';if(!files.length)return;
+        if(images.length+files.length>4)return toast('画像は合計4枚までです');
+        if(files.some(file=>!/^image\/(png|jpeg|gif|webp)$/.test(file.type)||file.size>5*1024*1024))return toast('PNG・JPG・GIF・WebP、1枚5MB以下の画像を選んでください');
+        try{const uploaded=await Promise.all(files.map(file=>api().upload(file)));images.push(...uploaded.filter(safeImage));renderImages();}
+        catch(error){toast(error.message||'画像を追加できませんでした');}
+      });
+      panel.append(preview,picker);
+      actionRow(panel,close,async()=>{
+        const value=input.value.trim();if(!value)return toast('投稿本文を入力してください');
+        try{await api().updatePost(id,value,{images,visibility:visibility.value});close();toast('投稿を編集しました。変更履歴もこのブラウザに保存しました');app().refresh();}
+        catch(error){toast(error.message||'投稿を更新できませんでした');}
+      },'更新');
       input.focus();
     });
   }
@@ -839,6 +899,7 @@
   window.KuroFeatures = {
     renderSafetySettings: safetySettingsButton,
     showRelationships,
+    renderComposerState,
     state
   };
 
