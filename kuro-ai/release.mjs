@@ -366,6 +366,16 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
     const job = await database.prepare("SELECT id,status,test_mode,created_by FROM kuro_ai_release_jobs WHERE id=? LIMIT 1").bind(jobId).first();
     if (!job) return respond({ error: "release_job_not_found" }, 404);
     if (Number(job.test_mode) !== 1) return respond({ error: "常備AIはプール設定から一括管理してください。個別ジョブ操作はできません。" }, 409);
+    if (action === "resume" && Number(job.test_mode) === 1) {
+      try {
+        const runtime = await readKuroAiRuntimeSettings(database, env);
+        if (runtime.testReleaseEnabled !== true) {
+          return respond({ error: "テストAIボットは停止中です。AI運用設定でテストAIの再開を許可してください。", code: "test_release_disabled" }, 409);
+        }
+      } catch (error) {
+        return respond({ error: "テストAIの稼働設定を確認できません。", detail: String(error?.message || error).slice(0, 120) }, 503);
+      }
+    }
     const nextStatus = action === "stop" ? "stopped" : action === "pause" ? "paused" : "active";
     try {
       if (action === "stop") {
@@ -416,6 +426,12 @@ export async function handleKuroAiAdminRelease(request, env, deps = {}) {
   catch (error) { return respond({ error: "AI運用設定を読み込めません。", detail: String(error?.message || error).slice(0, 120) }, 503); }
   const gameSettings = getKuroAiGameSettings(settings, gameId);
   if (gameSettings.enabled !== true) return respond({ error: "AI全体または対象ゲームの稼働がOFFです。" }, 409);
+  if (testMode && settings.testReleaseEnabled !== true) {
+    return respond({
+      error: "テストAIボットの放出は停止中です。AI運用設定でテストAIの稼働を明示的にONにしてください。",
+      code: "test_release_disabled"
+    }, 409);
+  }
   const seats = [SEVENS_GAME_ID, DAIFUGO_GAME_ID].includes(gameId) ? 4 : 1;
   if (gameSettings.maxAiPerRoom < 1) return respond({ error: "このゲームの1試合AI上限が0です。" }, 409);
   if (allowAiOnly && gameSettings.maxAiPerRoom < 2) return respond({ error: "AI同士の試合には、1試合のAI上限を2体以上に設定してください。" }, 409);
