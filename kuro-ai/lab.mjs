@@ -711,6 +711,16 @@ export async function handleKuroAiLab(request, env, deps = {}) {
   const actor = String(authResult.auth.userId || authResult.auth.user?.id || "admin").slice(0, 128);
   const now = new Date().toISOString();
 
+  if (action === "tick") {
+    const maxMatches = Math.max(1, Math.min(4, Math.floor(Number(body.maxMatches) || 2)));
+    try {
+      const summary = await runKuroAiLabTick(env, { maxMatches, manual: true });
+      return respond({ ok: true, manual: true, summary });
+    } catch (error) {
+      return respond({ error: "AI LABを手動で進行できませんでした。", detail: String(error?.message || error).slice(0, 140) }, 503);
+    }
+  }
+
   if (action === "create") {
     const gameId = String(body.gameId || "");
     if (!Object.hasOwn(GAME_NAMES, gameId)) return respond({ error: "UNON・七ならべ・大富豪から選択してください。" }, 400);
