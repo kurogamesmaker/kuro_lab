@@ -1,8 +1,10 @@
 (() => {
   'use strict';
 
-  // New SNS interactions are prototypes held only in this page session.
-  // They intentionally do not create a new database schema or persistent store.
+  // Content tools remain browser-local, but their data now survives page reloads.
+  // The account ID scopes private interaction data when demo accounts are switched.
+  const CONTENT_STATE_PREFIX = 'kuro-sns-content-v2:';
+  const LOCAL_DATABASE_KEY = 'kuro-sns-v1';
   const state = {
     images: [],
     pollDraft: null,
@@ -15,6 +17,101 @@
     muted: new Map(),
     reports: []
   };
+  let loadedAccountKey = '';
+
+  function accountKey() {
+    const user = currentUser();
+    return CONTENT_STATE_PREFIX + String(user && user.id || 'guest');
+  }
+
+  function readLocalDatabase() {
+    try {
+      const value = JSON.parse(localStorage.getItem(LOCAL_DATABASE_KEY) || 'null');
+      return value && typeof value === 'object' ? value : null;
+    } catch (_) { return null; }
+  }
+
+  function platformSafetyHandles(kind) {
+    const database = readLocalDatabase();
+    if (!database) return [];
+    const ids = new Set((database[kind === 'block' ? 'blockedUsers' : 'mutedUsers'] || []).map(String));
+    return [database.user, ...(database.users || [])]
+      .filter(user => user && ids.has(String(user.id)) && user.handle)
+      .map(user => String(user.handle));
+  }
+
+  function effectiveSafetyHandles(kind) {
+    const database = readLocalDatabase();
+    const key = kind === 'block' ? 'blockedUsers' : 'mutedUsers';
+    if (database && Array.isArray(database[key])) return platformSafetyHandles(kind);
+    const values = kind === 'block' ? state.blocked : state.muted;
+    return Array.from(values.keys());
+  }
+
+  function restorePersistentState() {
+    const key = accountKey();
+    if (loadedAccountKey === key) return;
+    state.images = [];
+    state.pollDraft = null;
+    state.quoteDraft = null;
+    state.extraByPost = new Map();
+    state.textByPost = new Map();
+    state.editHistoryByPost = new Map();
+    state.votesByPost = new Map();
+    state.blocked = new Map();
+    state.muted = new Map();
+    state.reports = [];
+    loadedAccountKey = key;
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) || 'null');
+      if (saved && saved.version === 2) {
+        state.extraByPost = new Map(Array.isArray(saved.extraByPost) ? saved.extraByPost : []);
+        state.textByPost = new Map(Array.isArray(saved.textByPost) ? saved.textByPost : []);
+        state.editHistoryByPost = new Map(Array.isArray(saved.editHistoryByPost) ? saved.editHistoryByPost : []);
+        state.votesByPost = new Map(Array.isArray(saved.votesByPost) ? saved.votesByPost : []);
+        state.blocked = new Map(Array.isArray(saved.blocked) ? saved.blocked : []);
+        state.muted = new Map(Array.isArray(saved.muted) ? saved.muted : []);
+        state.reports = Array.isArray(saved.reports) ? saved.reports.slice(-200) : [];
+      }
+    } catch (_) {}
+  }
+
+  function persistState() {
+    restorePersistentState();
+    try {
+      localStorage.setItem(accountKey(), JSON.stringify({
+        version: 2,
+        extraByPost: Array.from(state.extraByPost.entries()),
+        textByPost: Array.from(state.textByPost.entries()),
+        editHistoryByPost: Array.from(state.editHistoryByPost.entries()),
+        votesByPost: Array.from(state.votesByPost.entries()),
+        blocked: Array.from(state.blocked.entries()),
+        muted: Array.from(state.muted.entries()),
+        reports: state.reports.slice(-200)
+      }));
+      return true;
+    } catch (error) {
+      console.warn('[KURO SNS] browser-local content save failed', error);
+      toast('保存できませんでした。ブラウザの保存容量を確認してください');
+      return false;
+    }
+  }
+
+  function updatePlatformSafety(kind, handle, enabled) {
+    const database = readLocalDatabase();
+    if (!database) return;
+    const person = [database.user, ...(database.users || [])]
+      .find(user => user && String(user.handle || '').toLowerCase() === String(handle).toLowerCase());
+    if (!person) return;
+    const key = kind === 'block' ? 'blockedUsers' : 'mutedUsers';
+    const id = String(person.id);
+    const current = Array.isArray(database[key]) ? database[key].map(String) : [];
+    database[key] = enabled
+      ? Array.from(new Set([...current, id]))
+      : current.filter(value => value !== id);
+    try { localStorage.setItem(LOCAL_DATABASE_KEY, JSON.stringify(database)); }
+    catch (_) {}
+  }
 
   const $ = (selector, root = document) => root.querySelector(selector);
   const make = (tag, className, text) => {
@@ -68,10 +165,12 @@
   }
 
   function getExtra(postId) {
+    restorePersistentState();
     return state.extraByPost.get(String(postId)) || {};
   }
 
   function decoratePost(post) {
+    restorePersistentState();
     if (!post) return post;
     const id = String(post.id);
     const extra = getExtra(id);
@@ -108,13 +207,18 @@
     const baseFeed = a.feed && a.feed.bind(a);
     const basePost = a.post && a.post.bind(a);
     const baseCreatePost = a.createPost && a.createPost.bind(a);
+    const baseDeletePost = a.deletePost && a.deletePost.bind(a);
 
     if (baseFeed) {
       a.feed = async options => {
         const result = await baseFeed(options || {});
         if (!result || !Array.isArray(result.items)) return result;
         let items = result.items.map(decoratePost);
-        const hidden = new Set([...state.blocked.keys(), ...state.muted.keys()]);
+        restorePersistentState();
+        const hidden = new Set([
+          ...effectiveSafetyHandles('block'),
+          ...effectiveSafetyHandles('mute')
+        ]);
         items = items.filter(post => !hidden.has(post.handle));
         if (options && options.tab === 'popular') {
           items.sort((left, right) =>
@@ -157,9 +261,11 @@
           );
           id = candidate && candidate.id;
         }
+        restorePersistentState();
         if (id && (images.length || poll || quoteId)) {
           state.extraByPost.set(String(id), { images, poll, quoteId });
         }
+        if (id) persistState();
         state.images = [];
         state.pollDraft = null;
         state.quoteDraft = null;
@@ -168,7 +274,22 @@
       };
     }
 
+    if (baseDeletePost) {
+      a.deletePost = async id => {
+        const result = await baseDeletePost(id);
+        restorePersistentState();
+        const key = String(id);
+        state.extraByPost.delete(key);
+        state.textByPost.delete(key);
+        state.editHistoryByPost.delete(key);
+        state.votesByPost.delete(key);
+        persistState();
+        return result;
+      };
+    }
+
     a.updatePost = async (id, text) => {
+      restorePersistentState();
       const key = String(id);
       let previous = state.textByPost.has(key) ? state.textByPost.get(key) : '';
       try {
@@ -181,27 +302,56 @@
         state.editHistoryByPost.set(key, history);
       }
       state.textByPost.set(key, text);
+      persistState();
       return true;
     };
     a.votePoll = async (id, option) => {
+      restorePersistentState();
       const post = await a.post(id);
       const poll = post && post.post && post.post.poll;
       if (!poll || option < 0 || option >= poll.options.length) throw new Error('投票を確認できません');
       state.votesByPost.set(String(id), { option, ts: Date.now() });
+      persistState();
       return true;
     };
     a.setSafety = async (kind, handle, enabled) => {
+      restorePersistentState();
       const target = kind === 'block' ? state.blocked : state.muted;
-      if (enabled) target.set(handle, { handle, ts: Date.now() });
-      else target.delete(handle);
+      const normalized = String(handle || '').replace(/^@/, '').trim();
+      if (!normalized) throw new Error('ユーザーを確認できません');
+      if (enabled) target.set(normalized, { handle: normalized, ts: Date.now() });
+      else target.delete(normalized);
+      updatePlatformSafety(kind, normalized, !!enabled);
+      persistState();
       return true;
     };
-    a.safety = async () => ({
-      blocked: Array.from(state.blocked.values()),
-      muted: Array.from(state.muted.values())
-    });
+    a.safety = async () => {
+      restorePersistentState();
+      const collect = kind => {
+        return effectiveSafetyHandles(kind).map(handle => ({ handle, ts: 0 }));
+      };
+      return { blocked: collect('block'), muted: collect('mute') };
+    };
     a.reportPost = async (postId, reason) => {
-      state.reports.push({ postId, reason, ts: Date.now() });
+      restorePersistentState();
+      const timestamp = Date.now();
+      const database = readLocalDatabase();
+      const post = database && (database.posts || []).find(item => String(item.id) === String(postId));
+      const report = { postId: String(postId), reason: String(reason || 'other'), ts: timestamp };
+      state.reports.push(report);
+      state.reports = state.reports.slice(-200);
+      if (database && post) {
+        database.safetyReports = Array.isArray(database.safetyReports) ? database.safetyReports : [];
+        database.safetyReports.push({
+          id: 'post-report-' + timestamp.toString(36) + '-' + Math.random().toString(36).slice(2, 7),
+          targetId: String(post.uid),
+          postId: String(postId),
+          reason: report.reason,
+          ts: timestamp
+        });
+        try { localStorage.setItem(LOCAL_DATABASE_KEY, JSON.stringify(database)); } catch (_) {}
+      }
+      persistState();
       return { accepted: true };
     };
   }
@@ -388,7 +538,7 @@
         if (!value) return toast('投稿本文を入力してください');
         await api().updatePost(id, value);
         close();
-        toast('投稿を編集しました（この画面を開いている間のみ反映）');
+        toast('投稿を編集しました。変更履歴もこのブラウザに保存しました');
         app().refresh();
       }, '更新');
       input.focus();
@@ -454,7 +604,7 @@
         const data = await api().safety();
         showModal('ブロック・ミュート管理', (panel, close) => {
           panel.appendChild(make('div', 'kuro-prototype-note',
-            '試作機能です。設定はこのページを開いている間だけ保持され、再読み込みするとリセットされます。'));
+            'ブロック・ミュート設定はこのブラウザ内に保存されます。'));
           const addList = (title, kind, items) => {
             panel.appendChild(make('h3', '', title));
             if (!items.length) {
@@ -613,6 +763,14 @@
             };
             menu.appendChild(button);
           };
+          if (me && String(post.uid) === String(me.id)) {
+            add('投稿を削除', async () => {
+              if (!confirm('この投稿を削除しますか？返信も一緒に削除されます。')) return;
+              await api().deletePost(id);
+              toast('投稿を削除しました');
+              app().refresh();
+            });
+          }
           if (!me || String(post.uid) !== String(me.id)) {
             add('このユーザーをミュート', () => changeSafety('mute', post.handle, true));
             add('このユーザーをブロック', () => changeSafety('block', post.handle, true));
@@ -638,7 +796,7 @@
           } else {
             add('編集履歴を見る', () => showModal('投稿の編集履歴', (panel, close) => {
               const history = post.editHistory || [];
-              panel.appendChild(make('p', 'kuro-poll-meta', 'このページのセッション内で記録した過去の本文です。'));
+              panel.appendChild(make('p', 'kuro-poll-meta', 'このブラウザに保存された過去の本文です。'));
               if (!history.length) panel.appendChild(make('p', 'kuro-poll-meta', '編集履歴はありません。'));
               history.forEach((entry, index) => {
                 const item = make('section', 'kuro-history-item');
@@ -684,8 +842,12 @@
     state
   };
 
-  window.addEventListener('kuro-sns-api-ready', enhanceApi);
+  window.addEventListener('kuro-sns-api-ready', () => {
+    restorePersistentState();
+    enhanceApi();
+  });
   window.addEventListener('kuro-sns-ready', () => {
+    restorePersistentState();
     enhanceApi();
     scanCards(document);
     renderComposerState();
