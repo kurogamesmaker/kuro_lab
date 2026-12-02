@@ -7,7 +7,7 @@
     "KURO_AI_ENABLED": "true"
   },
   "triggers": {
-    "crons": ["* * * * *"]
+    "crons": ["* * * * *", "0 * * * *"]
   },
   "assets": {
     "directory": ".",
