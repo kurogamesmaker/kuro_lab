@@ -270,6 +270,7 @@ export async function handleKuroAiAdminSettings(request, env, deps = {}) {
             enabled: saved.enabled === true,
             emergencyStop: saved.emergencyStop === true,
             testReleaseEnabled: saved.testReleaseEnabled === true,
+            labAutoRunEnabled: saved.labAutoRunEnabled === true,
             humanWaitSeconds: Number(saved.humanWaitSeconds ?? 30),
             adaptiveMatchmaking: saved.adaptiveMatchmaking === true
           };
@@ -315,6 +316,18 @@ export async function handleKuroAiAdminSettings(request, env, deps = {}) {
       statements.push(database.prepare(
         "UPDATE kuro_ai_release_jobs SET status='paused',updated_at=? WHERE test_mode=1 AND status='active'"
       ).bind(now));
+    }
+    // AI LAB is independent from live matchmaking. Turning its scheduler off
+    // persists a pause so enabling it later cannot silently resume old runs.
+    if (settings.labAutoRunEnabled !== true) {
+      statements.push(
+        database.prepare("UPDATE kuro_ai_lab_experiments SET status='paused',updated_at=? WHERE status='running'").bind(now),
+        database.prepare(
+          "UPDATE kuro_ai_lab_matches SET status='paused',lease_owner=NULL,lease_until=NULL,updated_at=? " +
+          "WHERE status IN ('queued','running') AND experiment_id IN " +
+          "(SELECT id FROM kuro_ai_lab_experiments WHERE status='paused')"
+        ).bind(now)
+      );
     }
     await database.batch(statements);
   } catch (error) {
