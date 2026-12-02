@@ -1166,6 +1166,7 @@
    </div>
    <div class="ops-form-grid">
     <label class="ops-check"><input id="opsAiGlobalEnabled" type="checkbox"> KURO AIを全体で稼働</label>
+    <label class="ops-check"><input id="opsAiTestReleaseEnabled" type="checkbox"> 実験用テストAIボットの活動を許可（初期状態：OFF）</label>
     <label class="ops-check"><input id="opsAiEmergencyStop" type="checkbox"> 緊急停止（新規AI参加・AI自動進行を停止）</label>
     <label>全ゲーム合計・同時AI参加試合数<input id="opsAiMaxRooms" type="number" min="1" max="500" step="1" value="30"></label>
     <label>人間プレイヤーの基本待機時間（秒）<input id="opsAiHumanWaitSeconds" type="number" min="0" max="180" step="1" value="30"></label>
@@ -1175,7 +1176,7 @@
     <label class="ops-check"><input id="opsAiAutoThrottle" type="checkbox" checked> 高負荷時にAI処理を自動抑制</label>
     <label>1回のスケジュールで進めるAI試合数<input id="opsAiMaxAdvances" type="number" min="1" max="12" step="1" value="12"></label>
    </div>
-   <div class="sns-muted" style="margin:8px 0 12px">ゲーム別の待機時間を指定できます。空欄なら全体設定を使用します。0秒なら即時AIへ切り替えます。自動調整では待機キューの人数に応じて最短〜最長の間で切り替えます。</div>
+   <div class="sns-muted" style="margin:8px 0 12px">テストAIは初期状態で停止しています。OFFにすると未開始のテストAI放出ジョブを一時停止し、ONにしても自動再開しません。再開するジョブはAI放出画面から個別に指定してください。ゲーム別の待機時間は空欄なら全体設定を使用します。</div>
    <div class="ops-tablewrap">
     <table class="ops-table" style="min-width:900px">
      <thead><tr><th>ゲーム</th><th>稼働</th><th>AIの強さ</th><th>人間待ち（秒・空欄=全体）</th><th>同時AI試合数</th><th>1試合のAI上限</th></tr></thead>
@@ -1188,8 +1189,8 @@
    </div>
   </section>
   <section class="panel ops-analytics-panel" id="opsAiAuditPanel" data-ai-section="settings" hidden>
-   <div class="toolbar"><div><strong>AI設定の変更履歴</strong><div class="sns-muted">緊急停止・待機秒数・稼働設定の変更を記録します。</div></div><button class="btn" id="opsAiAuditRefresh" type="button">履歴を更新</button></div>
-   <div class="ops-tablewrap"><table class="ops-table" style="min-width:620px"><thead><tr><th>日時</th><th>変更者</th><th>全体AI</th><th>緊急停止</th><th>待機時間</th><th>自動調整</th></tr></thead><tbody id="opsAiAuditRows"><tr><td colspan="6">履歴を取得しています…</td></tr></tbody></table></div>
+   <div class="toolbar"><div><strong>AI設定の変更履歴</strong><div class="sns-muted">テストAIの許可・緊急停止・待機秒数・稼働設定の変更を記録します。</div></div><button class="btn" id="opsAiAuditRefresh" type="button">履歴を更新</button></div>
+   <div class="ops-tablewrap"><table class="ops-table" style="min-width:700px"><thead><tr><th>日時</th><th>変更者</th><th>全体AI</th><th>テストAI</th><th>緊急停止</th><th>待機時間</th><th>自動調整</th></tr></thead><tbody id="opsAiAuditRows"><tr><td colspan="7">履歴を取得しています…</td></tr></tbody></table></div>
    <div class="sns-muted" id="opsAiAuditStatus">変更履歴を読み込みます。</div>
   </section>
   <section class="panel ops-analytics-panel" id="opsAiReleasePanel" data-ai-section="agents" hidden>
@@ -3099,6 +3100,7 @@ let opsAiSettings = null;
 function renderOpsAiSettings(){
  if(!opsAiSettings)return;
  $("#opsAiGlobalEnabled").checked=opsAiSettings.enabled===true;
+ $("#opsAiTestReleaseEnabled").checked=opsAiSettings.testReleaseEnabled===true;
  $("#opsAiEmergencyStop").checked=opsAiSettings.emergencyStop===true;
  $("#opsAiMaxRooms").value=String(opsAiSettings.maxConcurrentRooms||30);
  $("#opsAiHumanWaitSeconds").value=String(opsAiSettings.humanWaitSeconds??30);
@@ -3154,7 +3156,7 @@ async function loadOpsAiSettingsAudit(accessToken){
   const data=await response.json().catch(()=>({}));
   if(!response.ok||data?.error)throw new Error(data?.error||"AI設定履歴を取得できません。");
   const rows=Array.isArray(data.audit)?data.audit:[];
-  body.innerHTML=rows.length?rows.map(row=>'<tr><td>'+esc(row.createdAt?new Date(row.createdAt).toLocaleString("ja-JP"):"—")+'</td><td>'+esc(row.changedBy||"admin")+'</td><td>'+(row.enabled?"ON":"OFF")+'</td><td>'+(row.emergencyStop?"停止":"通常")+'</td><td>'+esc(String(row.humanWaitSeconds??30))+'秒</td><td>'+(row.adaptiveMatchmaking?"ON":"OFF")+'</td></tr>').join(""):'<tr><td colspan="6">変更履歴はありません。</td></tr>';
+  body.innerHTML=rows.length?rows.map(row=>'<tr><td>'+esc(row.createdAt?new Date(row.createdAt).toLocaleString("ja-JP"):"—")+'</td><td>'+esc(row.changedBy||"admin")+'</td><td>'+(row.enabled?"ON":"OFF")+'</td><td>'+(row.testReleaseEnabled?"ON":"OFF")+'</td><td>'+(row.emergencyStop?"停止":"通常")+'</td><td>'+esc(String(row.humanWaitSeconds??30))+'秒</td><td>'+(row.adaptiveMatchmaking?"ON":"OFF")+'</td></tr>').join(""):'<tr><td colspan="7">変更履歴はありません。</td></tr>';
   status.textContent=rows.length+"件の変更履歴を取得";
  }catch(error){body.innerHTML='<tr><td colspan="6" class="error">'+esc(error.message)+'</td></tr>';status.textContent="履歴を取得できませんでした。";}
 }
@@ -3182,6 +3184,7 @@ async function saveOpsAiSettings(){
  const waitNumber=(selector,fallback)=>Math.max(0,Math.min(180,Math.floor(Number($(selector).value??fallback)||0)));
  const settings={
   enabled:$("#opsAiGlobalEnabled").checked===true,
+  testReleaseEnabled:$("#opsAiTestReleaseEnabled").checked===true,
   emergencyStop:$("#opsAiEmergencyStop").checked===true,
   humanWaitSeconds:waitNumber("#opsAiHumanWaitSeconds",30),
   adaptiveMatchmaking:$("#opsAiAdaptiveMatchmaking").checked===true,
