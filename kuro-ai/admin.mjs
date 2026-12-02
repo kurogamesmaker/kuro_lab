@@ -292,7 +292,8 @@ export async function handleKuroAiAdminSettings(request, env, deps = {}) {
   }
   let body;
   try { body = JSON.parse(raw || "null"); } catch (_) { return reply({ error: "invalid_json" }, 400); }
-  const settings = normalizeKuroAiSettings(body?.settings, await readKuroAiRuntimeSettings(database, env));
+  const currentSettings = await readKuroAiRuntimeSettings(database, env);
+  const settings = normalizeKuroAiSettings(body?.settings, currentSettings);
   const now = new Date().toISOString();
   const actor = String(auth.userId || auth.user?.id || "admin").slice(0, 128);
   const auditId = crypto.randomUUID();
@@ -317,9 +318,9 @@ export async function handleKuroAiAdminSettings(request, env, deps = {}) {
         "UPDATE kuro_ai_release_jobs SET status='paused',updated_at=? WHERE test_mode=1 AND status='active'"
       ).bind(now));
     }
-    // AI LAB is independent from live matchmaking. Turning its scheduler off
-    // persists a pause so enabling it later cannot silently resume old runs.
-    if (settings.labAutoRunEnabled !== true) {
+    // Pause current runs both when turning the scheduler off and when first
+    // enabling it from the default-off state. Previously paused runs never resume implicitly.
+    if (settings.labAutoRunEnabled !== true || currentSettings.labAutoRunEnabled !== true) {
       statements.push(
         database.prepare("UPDATE kuro_ai_lab_experiments SET status='paused',updated_at=? WHERE status='running'").bind(now),
         database.prepare(
