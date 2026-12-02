@@ -14,6 +14,7 @@ test("KURO AI defaults are derived from the existing master environment gate", (
   assert.equal(defaultKuroAiSettings(true).enabled, true);
   assert.equal(defaultKuroAiSettings(false).enabled, false);
   assert.equal(defaultKuroAiSettings(true).testReleaseEnabled, false);
+  assert.equal(defaultKuroAiSettings(true).labAutoRunEnabled, false);
   assert.equal(defaultKuroAiSettings(true).games.length, 3);
   assert.equal(defaultKuroAiSettings(true).games.find(item => item.gameId === SEVENS).maxAiPerRoom, 4);
   assert.equal(defaultKuroAiSettings(true).games.find(item => item.gameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4").maxAiPerRoom, 4);
@@ -23,6 +24,7 @@ test("settings normalization clamps capacity and only accepts supported game IDs
   const settings = normalizeKuroAiSettings({
     enabled: true,
     testReleaseEnabled: true,
+    labAutoRunEnabled: true,
     maxConcurrentRooms: 900,
     games: [
       { gameId: UNON, enabled: false, difficulty: "expert", maxConcurrentRooms: 0, maxAiPerRoom: 99 },
@@ -31,6 +33,7 @@ test("settings normalization clamps capacity and only accepts supported game IDs
   }, defaultKuroAiSettings(false));
   assert.equal(settings.maxConcurrentRooms, 500);
   assert.equal(settings.testReleaseEnabled, true);
+  assert.equal(settings.labAutoRunEnabled, true);
   const unon = settings.games.find(item => item.gameId === UNON);
   assert.equal(unon.enabled, false);
   assert.equal(unon.difficulty, "expert");
@@ -77,6 +80,7 @@ test("runtime config reads a saved shared D1 setting and falls back to the deplo
     prepare: () => ({ first: async () => ({ settings_json: JSON.stringify({ enabled: true }) }) })
   }, { KURO_AI_ENABLED: "true" });
   assert.equal(legacy.testReleaseEnabled, false);
+  assert.equal(legacy.labAutoRunEnabled, false);
   const empty = await readKuroAiRuntimeSettings({ prepare: () => ({ first: async () => null }) }, { KURO_AI_ENABLED: "true" });
   assert.equal(empty.enabled, true);
 });
