@@ -1129,7 +1129,7 @@ function renderDiscover(data){
   });
   if(!options.length)chips.appendChild(h('span','discover-card-reason','投稿にハッシュタグが付くと、選べるテーマが増えます。'));
   $('#discover-test-follow').hidden=typeof API.simulateIncomingFollow!=='function';
-  $('#discover-tabs button').forEach(button=>button.classList.toggle('on',button.dataset.discoverMode===discoverMode));
+  $$('#discover-tabs button').forEach(button=>button.classList.toggle('on',button.dataset.discoverMode===discoverMode));
   let users=(data.users||[]).slice();
   if(discoverMode==='recommended'){
     users=users.filter(user=>!user.isFollowing).sort((a,b)=>(b.score||0)-(a.score||0)||(b.lastActiveAt||0)-(a.lastActiveAt||0));
