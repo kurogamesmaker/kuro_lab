@@ -590,6 +590,17 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .community-settings-permission input{width:16px;height:16px;accent-color:var(--accent);flex:none}
 .community-settings-note{padding:11px 12px;border-radius:10px;background:var(--bg);color:var(--muted);font-size:12px;line-height:1.7}
 .community-settings-danger{border-color:#F2CACA}
+.community-audit-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.community-audit-tools input,.community-audit-tools select{min-width:160px;min-height:40px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink);font:inherit;font-size:12px}
+.community-audit-entry-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;color:var(--muted);font-size:11px;line-height:1.6}
+.community-audit-tag{display:inline-flex;padding:2px 7px;border-radius:10px;background:var(--accent-soft);color:var(--accent);font-size:10px;font-weight:800}
+.community-backup-drop{padding:16px;border:1px dashed var(--line);border-radius:12px;background:var(--bg);display:flex;flex-direction:column;gap:9px}
+.community-notification-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--line)}
+.community-notification-row:last-child{border-bottom:0}
+.community-notification-row>span{display:flex;flex-direction:column;gap:3px;min-width:0}
+.community-notification-row small{color:var(--muted);font-size:11px;line-height:1.5}
+.community-notification-row select{max-width:210px;min-width:150px;min-height:38px;padding:7px 9px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink);font:inherit;font-size:12px}
+@media(max-width:760px){.community-audit-tools>*{flex:1;min-width:0}.community-notification-row{align-items:flex-start;flex-direction:column}.community-notification-row select{max-width:none;width:100%}}
 .community-settings-danger h2{color:var(--danger)}
 .community-settings-member{display:flex;align-items:center;gap:10px;min-width:0}
 .community-settings-member .avatar{flex:none}
@@ -2385,12 +2396,30 @@ function msgEl(m,ch){
   nm.append(n,h('span',null,tm(m.ts)+(m.edited?'(編集済み)':'')));
   const acts=h('span','macts'),ib=(icon,label,fn)=>{const b=h('button','iconbtn');b.type='button';b.title=label;b.setAttribute('aria-label',label);b.appendChild(ic(icon));b.onclick=fn;return b};
   if(m.mine&&m.text)acts.appendChild(ib('edit','編集',async()=>{const t=await ask('メッセージを編集',true,m.text,1000);if(t){await API.editChMessage(ch.id,m.id,t);loadChMsgs()}}));
-  if(m.canDelete)acts.appendChild(ib('trash','削除',async()=>{if(!await ask('このメッセージを削除しますか?',false))return;await API.deleteChMessage(ch.id,m.id);loadChMsgs()}));
+  if(m.canDelete)acts.appendChild(ib('trash','削除',async()=>{if(!await ask('このメッセージを削除しますか?',false))return;await API.deleteChMessage(ch.id,m.id);if(!m.mine){const community=cur();if(community)recordCommunityAudit(community,'メッセージを削除','#'+ch.name+' / '+(m.name||'ユーザー'),'moderation')}loadChMsgs()}));
   if(acts.children.length)nm.appendChild(acts);
   const tx=h('div','tx');rich(tx,m.text||'');w.append(nm,tx);
   const u=safeImg(m.img);if(u){const i=h('img','pimg');i.src=u;w.appendChild(i)}
   d.append(av(m.name,40,m.avatar),w);return d;
 }
+const communityMessageSeenIds=new Map();
+function notifyCommunityMessageUpdates(messages,community,channel){
+  if(!community||!channel||!Array.isArray(messages))return;
+  const key=String(community.id)+':'+String(channel.id),seen=communityMessageSeenIds.get(key),current=new Set(messages.map(message=>String(message.id)));
+  if(!seen){communityMessageSeenIds.set(key,current);return}
+  const settings=readCommunitySettings(community),mode=settings.channelNotifications[String(channel.id)]||settings.notificationMode||'all';
+  if(settings.desktopNotifications&&mode!=='none'&&typeof window.Notification==='function'&&window.Notification.permission==='granted'&&document.visibilityState==='hidden'){
+    messages.forEach(message=>{
+      const id=String(message.id);if(seen.has(id)||message.mine===true)return;
+      const mentionsMe=!!(ME&&ME.handle&&String(message.text||'').toLowerCase().includes('@'+String(ME.handle).toLowerCase()));
+      if(mode==='mentions'&&!mentionsMe)return;
+      const notification=new window.Notification('#'+channel.name+' · '+(message.name||'新しいメッセージ'),{body:String(message.text||'[画像]').slice(0,160),tag:'kuro-community-'+community.id+'-'+channel.id});
+      notification.onclick=()=>{window.focus();C.cid=community.id;C.chid=channel.id;go('community');loadChs().catch(error=>console.warn(error))};
+    });
+  }
+  communityMessageSeenIds.set(key,current);
+}
+
 async function loadChMsgs(){
   const requestId=++communityMessageRequestId,communityId=C.cid,channelId=C.chid,searchQuery=$('#cq').value.trim(),ch=C.chs.find(x=>String(x.id)===String(channelId)),box=$('#cmsgs');box.innerHTML='';
   $('#chtitle').textContent=ch?ch.name:'';const topic=$('#chtopic');topic.textContent=ch&&ch.topic?ch.topic:'';topic.style.display=ch&&ch.topic?'':'none';updateCommunityComposer(ch||null);
@@ -2398,7 +2427,7 @@ async function loadChMsgs(){
   if(!ch){box.appendChild(h('div','community-empty','チャンネルを選択してください'));return}
   if($('#cq').value.trim())return runSearch();
   box.appendChild(h('div','hint','メッセージを読み込み中…'));
-  try{const messages=await API.chMessages(channelId);if(requestId!==communityMessageRequestId||String(C.cid)!==String(communityId)||String(C.chid)!==String(channelId)||$('#cq').value.trim()!==searchQuery)return;box.innerHTML='';if(!messages.length)box.appendChild(h('div','community-empty','#'+ch.name+' の最初のメッセージを送ってみましょう。'));const visibleMessages=messages.slice(-100);if(messages.length>visibleMessages.length)box.appendChild(h('div','hint','表示負荷を抑えるため、最新100件を表示しています（全 '+messages.length+' 件）'));visibleMessages.forEach(message=>box.appendChild(msgEl(message,ch)));bottom(box)}
+  try{const messages=await API.chMessages(channelId);if(requestId!==communityMessageRequestId||String(C.cid)!==String(communityId)||String(C.chid)!==String(channelId)||$('#cq').value.trim()!==searchQuery)return;notifyCommunityMessageUpdates(messages,cur(),ch);box.innerHTML='';if(!messages.length)box.appendChild(h('div','community-empty','#'+ch.name+' の最初のメッセージを送ってみましょう。'));const visibleMessages=messages.slice(-100);if(messages.length>visibleMessages.length)box.appendChild(h('div','hint','表示負荷を抑えるため、最新100件を表示しています（全 '+messages.length+' 件）'));visibleMessages.forEach(message=>box.appendChild(msgEl(message,ch)));bottom(box)}
   catch(error){if(requestId===communityMessageRequestId&&String(C.cid)===String(communityId)&&String(C.chid)===String(channelId)){box.innerHTML='';box.appendChild(h('div','community-empty','メッセージを読み込めませんでした。'));toast(error.message||'メッセージを読み込めませんでした')}}
 }
 let cqt;$('#cq').addEventListener('input',()=>{clearTimeout(cqt);cqt=setTimeout(runSearch,300)});
@@ -2474,7 +2503,7 @@ const COMMUNITY_ROLE_DEFAULTS={
 };
 function readCommunitySettings(community){
   const id=String(community&&community.id||'');
-  const defaults={categories:['一般'],rolePermissions:{},bannedWords:[],slowModeSeconds:0,blockLinks:false,mentionLimit:5,welcome:'',rules:'',auditLog:[],lastSentAt:0};
+  const defaults={categories:['一般'],rolePermissions:{},bannedWords:[],slowModeSeconds:0,blockLinks:false,mentionLimit:5,welcome:'',rules:'',auditLog:[],lastSentAt:0,notificationMode:'all',channelNotifications:{},desktopNotifications:false};
   if(!id)return defaults;
   let stored=null;
   try{stored=JSON.parse(localStorage.getItem(COMMUNITY_SETTINGS_KEY+':'+id)||'null')}catch(_){}
@@ -2484,6 +2513,9 @@ function readCommunitySettings(community){
   settings.bannedWords=Array.isArray(settings.bannedWords)?settings.bannedWords:[];
   settings.auditLog=Array.isArray(settings.auditLog)?settings.auditLog:[];
   settings.rolePermissions=settings.rolePermissions&&typeof settings.rolePermissions==='object'?settings.rolePermissions:{};
+  settings.notificationMode=['all','mentions','none'].includes(settings.notificationMode)?settings.notificationMode:'all';
+  settings.channelNotifications=settings.channelNotifications&&typeof settings.channelNotifications==='object'?settings.channelNotifications:{};
+  settings.desktopNotifications=settings.desktopNotifications===true;
   return settings;
 }
 function writeCommunitySettings(community,settings){
@@ -2491,11 +2523,75 @@ function writeCommunitySettings(community,settings){
   communitySettingsMemory[id]=settings;
   try{localStorage.setItem(COMMUNITY_SETTINGS_KEY+':'+id,JSON.stringify(settings))}catch(_){toast('ブラウザの保存容量を確認してください')}
 }
-function recordCommunityAudit(community,action,detail){
+function communityAuditCategory(action){
+  const value=String(action||'');
+  if(/BAN|キック|禁止|モデレーション|投稿制限/.test(value))return 'moderation';
+  if(/メンバー|役職|オーナー|招待/.test(value))return 'members';
+  if(/チャンネル|カテゴリ/.test(value))return 'channels';
+  return 'settings';
+}
+function recordCommunityAudit(community,action,detail,category){
   const settings=readCommunitySettings(community);
-  settings.auditLog.unshift({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),action,detail:detail||'',actor:ME&&ME.name||'自分',ts:Date.now()});
-  settings.auditLog=settings.auditLog.slice(0,100);
+  settings.auditLog.unshift({
+    id:uid(),action:String(action||'操作'),detail:String(detail||'').slice(0,500),
+    actor:ME&&ME.name||'自分',actorId:ME&&ME.id!=null?String(ME.id):'',
+    actorHandle:ME&&ME.handle||'',category:category||communityAuditCategory(action),
+    source:'community-settings',ts:Date.now()
+  });
+  settings.auditLog=settings.auditLog.slice(0,1000);
   writeCommunitySettings(community,settings);
+}
+function createCommunityBackupData(community){
+  if(REMOTE)throw new Error('現在はローカル版のみバックアップに対応しています');
+  const source=db(),stored=(source&&source.comms||[]).find(item=>String(item.id)===String(community&&community.id));
+  if(!stored)throw new Error('バックアップ対象のコミュニティが見つかりません');
+  const channels=JSON.parse(JSON.stringify(Array.isArray(stored.channels)?stored.channels:[])),messages={};
+  channels.forEach(channel=>{messages[String(channel.id)]=JSON.parse(JSON.stringify(Array.isArray(source.chm&&source.chm[channel.id])?source.chm[channel.id]:[]))});
+  return {format:'kuro-community-backup',version:1,exportedAt:Date.now(),community:{id:String(stored.id),name:String(stored.name||''),desc:String(stored.desc||'')},channels,messages,settings:readCommunitySettings(community)};
+}
+function restoreCommunityBackupData(community,backup){
+  if(REMOTE)throw new Error('現在はローカル版のみバックアップを復元できます');
+  if(!backup||backup.format!=='kuro-community-backup'||backup.version!==1||!backup.community||String(backup.community.id)!==String(community&&community.id))throw new Error('このコミュニティ用のバックアップではありません');
+  if(!Array.isArray(backup.channels)||backup.channels.length<1||backup.channels.length>200)throw new Error('チャンネルデータが不正です');
+  const ids=new Set(),channels=backup.channels.map(channel=>{
+    if(!channel||channel.id==null||!String(channel.name||'').trim())throw new Error('チャンネル情報が不正です');
+    const id=String(channel.id);if(ids.has(id))throw new Error('重複したチャンネルIDがあります');ids.add(id);
+    return {...JSON.parse(JSON.stringify(channel)),id,name:String(channel.name).trim().slice(0,30),topic:String(channel.topic||'').slice(0,100)};
+  });
+  const messageMap={};let totalMessages=0;
+  channels.forEach(channel=>{
+    const rows=backup.messages&&backup.messages[String(channel.id)];
+    if(rows!=null&&!Array.isArray(rows))throw new Error('メッセージデータが不正です');
+    const list=rows||[];if(list.length>10000)throw new Error('1チャンネルのメッセージが多すぎます');
+    totalMessages+=list.length;if(totalMessages>50000)throw new Error('バックアップのメッセージ件数が上限を超えています');
+    messageMap[String(channel.id)]=list.map(message=>{
+      if(!message||typeof message!=='object')throw new Error('メッセージ情報が不正です');
+      const safe={};['id','name','handle','text','img','ts','avatar','edited'].forEach(key=>{if(message[key]!=null)safe[key]=message[key]});
+      safe.id=String(safe.id||uid());safe.name=String(safe.name||'ユーザー');safe.text=String(safe.text||'');safe.ts=Number(safe.ts)||Date.now();
+      return safe;
+    });
+  });
+  const source=db();if(!source||!Array.isArray(source.comms))throw new Error('復元先のローカルデータがありません');
+  const index=source.comms.findIndex(item=>String(item.id)===String(community.id));if(index<0)throw new Error('復元先のコミュニティが見つかりません');
+  const next=JSON.parse(JSON.stringify(source)),target=next.comms[index],oldIds=(target.channels||[]).map(channel=>String(channel.id));
+  oldIds.forEach(id=>{delete next.chm[id]});target.channels=channels;
+  target.name=String(backup.community.name||target.name).slice(0,30);target.desc=String(backup.community.desc||'').slice(0,200);
+  Object.keys(messageMap).forEach(id=>{next.chm[id]=messageMap[id]});put(next);
+  community.name=target.name;community.desc=target.desc;
+  const incoming=backup.settings&&typeof backup.settings==='object'?backup.settings:{},settings=readCommunitySettings(community);
+  settings.categories=Array.isArray(incoming.categories)&&incoming.categories.length?incoming.categories.map(value=>String(value).slice(0,24)).filter(Boolean).slice(0,50):['一般'];
+  settings.rolePermissions=incoming.rolePermissions&&typeof incoming.rolePermissions==='object'?incoming.rolePermissions:{};
+  settings.bannedWords=Array.isArray(incoming.bannedWords)?incoming.bannedWords.map(String).slice(0,100):[];
+  settings.slowModeSeconds=[0,5,10,30,60].includes(Number(incoming.slowModeSeconds))?Number(incoming.slowModeSeconds):0;
+  settings.blockLinks=incoming.blockLinks===true;settings.mentionLimit=Number.isInteger(Number(incoming.mentionLimit))?Math.max(0,Math.min(20,Number(incoming.mentionLimit))):5;
+  settings.welcome=String(incoming.welcome||'').slice(0,1000);settings.rules=String(incoming.rules||'').slice(0,2000);
+  settings.notificationMode=['all','mentions','none'].includes(incoming.notificationMode)?incoming.notificationMode:'all';
+  settings.channelNotifications=incoming.channelNotifications&&typeof incoming.channelNotifications==='object'?incoming.channelNotifications:{};
+  settings.desktopNotifications=incoming.desktopNotifications===true;
+  settings.auditLog=Array.isArray(incoming.auditLog)?incoming.auditLog.filter(entry=>entry&&typeof entry==='object').slice(0,1000):[];
+  writeCommunitySettings(community,settings);
+  recordCommunityAudit(community,'バックアップを復元','チャンネル・メッセージ・コミュニティ設定');
+  return {channels:channels.length,messages:totalMessages};
 }
 function hasCommunityPermission(community,permission){
   if(!community)return false;
@@ -2518,10 +2614,12 @@ function openCommSettings(){
       ['members','メンバー','参加者と役職'],
       ['invites','招待','招待コードの管理'],
       ['moderation','モデレーション','禁止ワード・投稿制限'],
-      ['audit','監査ログ','この端末での操作履歴'],
+      ['notifications','通知','チャンネルごとの通知方法'],
+      ['audit','監査ログ','検索・分類・書き出し'],
+      ['backup','バックアップ','コミュニティデータの保存・復元'],
       ['danger','危険な操作','退出・削除']
     ];
-    const icons={overview:'◎',channels:'#',roles:'◇',members:'♙',invites:'↗',moderation:'⚑',audit:'≡',danger:'!'};
+    const icons={overview:'◎',channels:'#',roles:'◇',members:'♙',invites:'↗',moderation:'⚑',notifications:'♧',audit:'≡',backup:'▣',danger:'!'};
     let activeSection='overview';
     const navButtons={};
     sections.forEach(([key,label,sub])=>{
@@ -2728,23 +2826,107 @@ function openCommSettings(){
       }).catch(()=>banList.replaceChildren(h('div','community-settings-empty','BANリストを読み込めませんでした。')));
       main.append(box,bans);
     }
-    function renderAudit(){
-      const settings=readCommunitySettings(c),box=card('操作履歴','この設定画面から記録した、このブラウザ内の直近100件の操作履歴です。');
-      if(!settings.auditLog.length)box.append(h('div','community-settings-empty','まだ操作履歴はありません。'));
-      else{
-        const list=h('div','community-settings-list');
-        settings.auditLog.forEach(entry=>{
-          const item=h('div','community-settings-listrow'),info=h('div','community-settings-rowmain');
-          const date=new Date(entry.ts).toLocaleString('ja-JP');
-          info.append(h('strong',null,entry.action),h('small',null,(entry.detail||'')+' ・ '+entry.actor+' ・ '+date));list.appendChild(item);item.appendChild(info);
-        });
-        box.appendChild(list);
-      }
-      const clear=settingButton('履歴を消去','ghost',async()=>{
-        if(!await ask('このブラウザに保存された操作履歴を消去しますか？',false))return;
-        settings.auditLog=[];writeCommunitySettings(c,settings);renderSection('audit');toast('操作履歴を消去しました');
+    async function renderNotifications(){
+      const settings=readCommunitySettings(c),box=card('コミュニティ通知','通知方法はこのブラウザとこのコミュニティに保存されます。サーバー側のプッシュ配信は含みません。');
+      const mode=h('select','community-settings-select');
+      [['all','すべてのメッセージ'],['mentions','メンションのみ'],['none','通知しない']].forEach(([value,label])=>{const option=h('option',null,label);option.value=value;mode.appendChild(option)});
+      mode.value=settings.notificationMode||'all';box.append(field('既定の通知方法',mode));
+      let channels=[];try{channels=await API.channels(c.id)}catch(error){box.append(h('div','community-settings-note','チャンネル一覧を読み込めませんでした。'))}
+      const overrides=h('div','community-settings-list'),selectors=[];
+      channels.forEach(channel=>{
+        const line=h('div','community-notification-row'),copy=h('span'),select=h('select');
+        copy.append(h('strong',null,'# '+channel.name),h('small',null,'このチャンネルだけ通知方法を上書き'));
+        [['','コミュニティの既定値'],['all','すべて'],['mentions','メンションのみ'],['none','通知しない']].forEach(([value,label])=>{const option=h('option',null,label);option.value=value;select.appendChild(option)});
+        select.value=settings.channelNotifications[String(channel.id)]||'';selectors.push([String(channel.id),select]);line.append(copy,select);overrides.appendChild(line);
       });
-      box.appendChild(row(clear));main.appendChild(box);
+      if(!channels.length)overrides.appendChild(h('div','community-settings-empty','チャンネルがありません。'));
+      const desktopLine=h('label','community-settings-permission'),desktop=h('input');desktop.type='checkbox';desktop.checked=!!settings.desktopNotifications;
+      desktopLine.append(desktop,h('span',null,'ブラウザのデスクトップ通知を有効にする'));
+      const permission=typeof window.Notification==='function'?window.Notification.permission:'unsupported';
+      const permissionText=h('div','community-settings-note',permission==='granted'?'このブラウザで通知が許可されています。':permission==='denied'?'通知はブラウザ側で拒否されています。ブラウザ設定から変更してください。':permission==='unsupported'?'この環境はデスクトップ通知に対応していません。':'通知を有効にするには許可が必要です。');
+      const request=settingButton('ブラウザ通知を許可','ghost',async()=>{
+        if(typeof window.Notification!=='function'){toast('このブラウザは通知に対応していません');return}
+        try{const result=await window.Notification.requestPermission();permissionText.textContent=result==='granted'?'このブラウザで通知が許可されています。':result==='denied'?'通知はブラウザ側で拒否されています。':'通知は許可されませんでした。';toast(result==='granted'?'通知を許可しました':'通知の許可が得られませんでした')}
+        catch(error){toast('通知の許可を取得できませんでした')}
+      });
+      const save=settingButton('通知設定を保存','',()=>{
+        settings.notificationMode=mode.value;settings.channelNotifications=Object.fromEntries(selectors.filter(([,select])=>select.value).map(([id,select])=>[id,select.value]));
+        settings.desktopNotifications=desktop.checked;writeCommunitySettings(c,settings);
+        recordCommunityAudit(c,'通知設定を更新','既定値・チャンネル別通知・デスクトップ通知','notifications');toast('通知設定を保存しました');
+      });
+      box.append(h('h3',null,'チャンネル別の通知'),overrides,desktopLine,permissionText,row(request,save));
+      box.append(h('div','community-settings-note','デスクトップ通知はページが開いている間に、そのチャンネルの新着メッセージを受信した場合に表示します。ページを閉じた状態でのプッシュ通知や、サーバーを介した通知配信は未対応です。'));
+      main.appendChild(box);
+    }
+    function renderAudit(){
+      const settings=readCommunitySettings(c),box=card('監査ログ','このブラウザで記録した管理操作を最大1,000件保存します。検索・分類・JSON/CSV書き出しに対応します。');
+      const categoryLabels={all:'すべて',settings:'設定',channels:'チャンネル',members:'メンバー・招待',moderation:'モデレーション',notifications:'通知'};
+      const tools=h('div','community-audit-tools'),search=inp('',80,'操作・内容・実行者を検索'),filter=h('select');
+      Object.entries(categoryLabels).forEach(([value,label])=>{const option=h('option',null,label);option.value=value;filter.appendChild(option)});
+      const count=h('div','community-settings-note'),list=h('div','community-settings-list');
+      const exportData=(format)=>{
+        const entries=settings.auditLog.slice().sort((a,b)=>(Number(b.ts)||0)-(Number(a.ts)||0));let content,type,extension;
+        if(format==='csv'){
+          const quote=value=>'"'+String(value==null?'':value).replace(/"/g,'""')+'"';
+          content='\uFEFF'+[['日時','操作','分類','内容','実行者','ユーザーID'],...entries.map(entry=>[new Date(Number(entry.ts)||0).toLocaleString('ja-JP'),entry.action,categoryLabels[entry.category]||entry.category,entry.detail,entry.actor,entry.actorId])].map(row=>row.map(quote).join(',')).join('\r\n');
+          type='text/csv;charset=utf-8';extension='csv';
+        }else{content=JSON.stringify({format:'kuro-community-audit',version:1,communityId:c.id,exportedAt:Date.now(),entries},null,2);type='application/json';extension='json'}
+        const url=URL.createObjectURL(new Blob([content],{type})),anchor=h('a');anchor.href=url;anchor.download='kuro-community-audit-'+new Date().toISOString().slice(0,10)+'.'+extension;anchor.click();URL.revokeObjectURL(url);
+      };
+      const paint=()=>{
+        list.replaceChildren();const q=search.value.trim().toLocaleLowerCase(),kind=filter.value;
+        const entries=settings.auditLog.slice().sort((a,b)=>(Number(b.ts)||0)-(Number(a.ts)||0)).filter(entry=>{
+          const category=entry.category||communityAuditCategory(entry.action),text=[entry.action,entry.detail,entry.actor,entry.actorHandle,entry.actorId].join(' ').toLocaleLowerCase();
+          return (kind==='all'||category===kind)&&(!q||text.includes(q));
+        });
+        count.textContent=entries.length+'件を表示 / 全'+settings.auditLog.length+'件（最大1,000件）';
+        if(!entries.length){list.appendChild(h('div','community-settings-empty',settings.auditLog.length?'条件に一致する履歴はありません。':'まだ操作履歴はありません。'));return}
+        entries.forEach(entry=>{
+          const item=h('div','community-settings-listrow'),info=h('div','community-settings-rowmain'),category=entry.category||communityAuditCategory(entry.action),meta=h('div','community-audit-entry-meta');
+          meta.append(h('span','community-audit-tag',categoryLabels[category]||'その他'),h('span',null,(entry.actor||'不明')+(entry.actorHandle?' · @'+entry.actorHandle:'')),h('span',null,new Date(Number(entry.ts)||0).toLocaleString('ja-JP')));
+          info.append(h('strong',null,entry.action||'操作'),h('small',null,entry.detail||'詳細なし'),meta);item.appendChild(info);list.appendChild(item);
+        });
+      };
+      search.addEventListener('input',paint);filter.addEventListener('change',paint);
+      tools.append(search,filter,settingButton('JSONを書き出す','ghost',()=>exportData('json')),settingButton('CSVを書き出す','ghost',()=>exportData('csv')));
+      if(isOwner)tools.appendChild(settingButton('履歴を消去','danger',async()=>{
+        if(!await ask('このブラウザに保存された操作履歴をすべて消去しますか？',false))return;
+        settings.auditLog=[];writeCommunitySettings(c,settings);paint();toast('監査ログを消去しました');
+      }));
+      box.append(tools,count,list);main.appendChild(box);paint();
+    }
+    function renderBackup(){
+      const box=card('コミュニティのバックアップ','チャンネル・メッセージ・コミュニティ設定をJSONファイルに保存します。分析データや集計データは作成しません。');
+      if(REMOTE){box.append(h('div','community-settings-note','現在のテストページはローカルモード専用です。サーバー接続後のバックアップAPIは未対応です。'));main.appendChild(box);return}
+      const info=h('div','community-backup-drop');
+      info.append(h('strong',null,'バックアップに含まれるもの'),h('small',null,'コミュニティ名・説明、チャンネル、チャンネルメッセージ、カテゴリ・役職権限・モデレーション・通知設定・監査ログ。画像は保存済みURLを記録します。'));
+      info.append(h('small',null,'メンバー一覧・BAN一覧・招待コード・アカウント情報は復元対象に含めません。復元時は現在の参加メンバーと招待コードを維持します。'));
+      const exportButton=settingButton('バックアップをダウンロード','',()=>{
+        try{
+          recordCommunityAudit(c,'バックアップを書き出し','コミュニティデータ');
+          const data=createCommunityBackupData(c),blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),anchor=h('a');
+          anchor.href=url;anchor.download='kuro-community-backup-'+String(c.id).replace(/[^a-zA-Z0-9_-]/g,'_')+'.json';anchor.click();URL.revokeObjectURL(url);toast('バックアップを書き出しました');
+        }catch(error){toast(error.message||'バックアップを作成できませんでした')}
+      });
+      box.append(info,row(exportButton));
+      if(isOwner){
+        const importInfo=h('div','community-backup-drop'),file=h('input');file.type='file';file.accept='.json,application/json';
+        importInfo.append(h('strong',null,'バックアップを復元'),h('small',null,'同じコミュニティIDのバックアップのみ復元できます。現在のチャンネル・メッセージ・コミュニティ設定は置き換わります。復元前に現状のバックアップを保存してください。'),file);
+        const restore=settingButton('選択したバックアップを復元','danger',()=>file.click());
+        file.addEventListener('change',async()=>{
+          const selected=file.files&&file.files[0];if(!selected)return;
+          try{
+            if(selected.size>50*1024*1024)throw new Error('バックアップファイルは50MB以下にしてください');
+            const backup=JSON.parse(await selected.text());
+            if(!await ask('このコミュニティのチャンネル・メッセージ・設定をバックアップ内容で置き換えますか？',false))return;
+            const result=restoreCommunityBackupData(c,backup);await loadComms();await loadChs();renderSection('backup');
+            toast('バックアップを復元しました（'+result.channels+'チャンネル・'+result.messages+'メッセージ）');
+          }catch(error){toast(error.message||'バックアップを復元できませんでした')}
+          finally{file.value=''}
+        });
+        importInfo.appendChild(row(restore));box.appendChild(importInfo);
+      }else box.append(h('div','community-settings-note','バックアップの復元はオーナーのみ実行できます。'));
+      box.append(h('div','community-settings-note','バックアップファイルは端末にダウンロードされます。安全な場所に保管し、他人と共有する場合は内容を確認してください。'));main.appendChild(box);
     }
     function renderDanger(){
       const box=card('コミュニティの退出','退出すると、このコミュニティのチャンネルが一覧から表示されなくなります。');
@@ -2769,7 +2951,7 @@ function openCommSettings(){
     function renderSection(key){
       activeSection=key;main.replaceChildren();
       Object.entries(navButtons).forEach(([section,button])=>button.setAttribute('aria-current',String(section===key?'page':'false')));
-      const renderer={overview:renderOverview,channels:renderChannels,roles:renderRoles,members:renderMembers,invites:renderInvites,moderation:renderModeration,audit:renderAudit,danger:renderDanger}[key]||renderOverview;
+      const renderer={overview:renderOverview,channels:renderChannels,roles:renderRoles,members:renderMembers,invites:renderInvites,moderation:renderModeration,notifications:renderNotifications,audit:renderAudit,backup:renderBackup,danger:renderDanger}[key]||renderOverview;
       Promise.resolve(renderer()).catch(error=>{console.error('コミュニティ設定の表示に失敗しました',error);main.replaceChildren(h('div','community-settings-note','設定を表示できませんでした。画面を開き直してください。'))});
     }
     renderSection(activeSection);
