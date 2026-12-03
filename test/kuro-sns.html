@@ -3584,6 +3584,9 @@ async function loadMsgs(options={}){
   const messages=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
   const chatMessageKey=String(selectedConversationId),chatSignature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.read]));
   if(silent&&chatMessageKey===lastChatMessageKey&&chatSignature===lastChatMessageSignature)return;
+  if(silent&&typeof API.markRead==='function'){
+    try{await API.markRead(selectedConversationId)}catch(error){console.warn('受信メッセージの既読更新に失敗しました',error)}
+  }
   if(chatMessageKey!==lastChatMessageKey)chatMessageDisplayCount=100;
   lastChatMessageKey=chatMessageKey;lastChatMessageSignature=chatSignature;
   messages.forEach(message=>{
