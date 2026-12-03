@@ -400,7 +400,7 @@ test("server-only D1 runner acts only when the AI itself owns the turn", async (
       return { ok: true, version: 6 };
     },
   });
-  assert.equal(result.status, "action_limit");
+  assert.equal(result.status, "finished");
   assert.deepEqual(submitted.action, { type: "play", suit: 1, rank: 9 });
 
   const waiting = await runKuroAiD1TurnLoop({
