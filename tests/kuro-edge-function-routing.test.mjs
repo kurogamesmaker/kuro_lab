@@ -60,8 +60,8 @@ test("Shop Studio membership uses D1 as the sole authority after Supabase cleanu
   assert.match(studio, /FROM account_suspensions/);
   assert.match(edge, /D1 is the sole permission source of truth/);
   assert.match(edge, /action === "studio_set_member"[\s\S]*?callD1Store\(req, body, true\)/);
-  assert.doesNotMatch(edge, /admin\\.from\\("kuro_store_studio_members"\\)/);
-  assert.doesNotMatch(edge, /admin\\.rpc\\("kuro_store_studio_set_member"/);
+  assert.doesNotMatch(edge, /admin\.from\("kuro_store_studio_members"\)/);
+  assert.doesNotMatch(edge, /admin\.rpc\("kuro_store_studio_set_member"/);
 });
 test("Admin home banner management writes Backend D1 through the authenticated Worker API", () => {
   const worker = read("worker.js");
