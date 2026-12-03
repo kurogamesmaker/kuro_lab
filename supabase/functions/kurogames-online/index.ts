@@ -1504,46 +1504,16 @@ async function handle(req: Request) {
         ? { opponentMode: "bot" }
         : {}),
     };
-    const { data: recorded, error } = await admin.rpc("kuro_record_user_game_event", {
-      p_submission_id: submissionId,
-      p_user_id: user.id,
-      p_game_id: game.id,
-      p_mode: mode,
-      p_result: "loss",
-      p_score: null,
-      p_duration_ms: null,
-      p_metadata: safeMetadata,
+    const recorded = await requestD1GameResult("record_event", {
+      game_id: game.id,
+      user_id: user.id,
+      mode,
+      submission_id: submissionId,
+      game_type: game.id === UNON_GAME_ID ? "unon" : "generic",
+      result: "loss",
+      metadata: safeMetadata
     });
-    if (error) {
-      console.error("[kurogames-online] result aggregate write failed", error);
-      throw new HttpError(500, "敗北回数を保存できませんでした。");
-    }
-
-    // Mirror Hard-only UNON solo losses into the hidden mode used for its private aggregate.
-    if (game.id === UNON_GAME_ID && mode === "wins-solo") {
-      const { error: hardStatsError } = await admin.rpc("kuro_record_user_game_event", {
-        p_submission_id: submissionId,
-        p_user_id: user.id,
-        p_game_id: game.id,
-        p_mode: "wins-solo-hard",
-        p_result: "loss",
-        p_score: null,
-        p_duration_ms: null,
-        p_metadata: {
-          metric: "wins",
-          source: "unon-solo",
-          cpuDifficulty: "hard",
-          difficulty: "hard",
-          players: Number(metadata.players),
-          internalRankingMode: true,
-        },
-      });
-      if (hardStatsError) {
-        console.error("[kurogames-online] UNON hard CPU loss aggregate save failed", hardStatsError);
-        throw new HttpError(500, "UNON最強CPUの敗北記録を保存できませんでした。");
-      }
-    }
-    return reply(200, { ok: true, recorded: recorded === true, duplicate: recorded === false });
+    return reply(200, { ok: true, recorded: recorded.duplicate !== true, duplicate: recorded.duplicate === true, source: "cloudflare-d1" });
   }
 
   if (action === "stats_get" || action === "stats_history") {
@@ -2366,110 +2336,6 @@ async function handle(req: Request) {
         d1Result?.error || "スコアを登録できませんでした。");
     }
     return reply(200, { ...d1Result, source: "cloudflare-d1" });
-
-    const { data: submittedRows, error } = await admin.rpc("kuro_submit_game_score", {
-      p_game_id: game.id,
-      p_user_id: user.id,
-      p_mode: mode,
-      p_score: score,
-      p_submission_id: submissionId,
-      p_metadata: metadata,
-      p_level: metadata.level !== null && metadata.level !== undefined &&
-        Number.isSafeInteger(Number(metadata.level)) && Number(metadata.level) >= 0
-        ? Number(metadata.level)
-        : null,
-      p_cpu_difficulty: ["EASY", "NORMAL", "HARD", "EXPERT"].includes(String(metadata.cpuDifficulty || metadata.cpu_difficulty || "").toUpperCase())
-        ? String(metadata.cpuDifficulty || metadata.cpu_difficulty).toUpperCase()
-        : null,
-    });
-    if (error) {
-      console.error("[kurogames-online] score_submit RPC failed", error);
-      throw new HttpError(500, "スコアを登録できませんでした。");
-    }
-    const submitted = Array.isArray(submittedRows) ? submittedRows[0] : submittedRows;
-    if (!submitted) throw new HttpError(500, "スコア登録結果を取得できませんでした。");
-
-    // UNON wins are accepted only after the independent online-room worker has
-    // verified a signed win proof bound to this user, game, match and room above.
-    // Persist that verified victory in the authoritative win-event table so its
-    // AFTER INSERT trigger awards KURO COIN and synchronizes unified game records.
-    // The unique dimensions index makes retries/parallel duplicate submissions safe.
-    if (game.id === UNON_GAME_ID && mode === "wins-online") {
-      const { error: winEventError } = await admin.from("kuro_game_win_events").insert({
-        game_id: game.id,
-        user_id: user.id,
-        mode,
-        submission_id: submissionId,
-        level: null,
-        cpu_difficulty: null,
-      });
-      if (winEventError && winEventError.code !== "23505") {
-        console.error("[kurogames-online] verified UNON win event insert failed", winEventError);
-        throw new HttpError(500, "UNONの勝利報酬を確定できませんでした。再度お試しください。");
-      }
-      console.info("[kurogames-online] verified UNON win event persisted", {
-        userId: user.id, submissionId, duplicate: winEventError?.code === "23505",
-      });
-    }
-
-    // Every accepted ranking submission also enters the user-centred event ledger.
-    // Win-event triggers may already have inserted the same submission; the RPC is idempotent.
-    const rawDuration = Number(metadata.durationMs ?? metadata.duration_ms);
-    const durationMs = Number.isSafeInteger(rawDuration) && rawDuration >= 0 ? rawDuration : null;
-    const { error: unifiedRecordError } = await admin.rpc("kuro_record_user_game_event", {
-      p_submission_id: submissionId,
-      p_user_id: user.id,
-      p_game_id: game.id,
-      p_mode: mode,
-      p_result: metadata.metric === "wins" ? "win" : "played",
-      p_score: score,
-      p_duration_ms: durationMs,
-      p_metadata: metadata,
-    });
-    if (unifiedRecordError) {
-      console.error("[kurogames-online] unified score event save failed", unifiedRecordError);
-      throw new HttpError(500, "統合ゲーム記録を保存できませんでした。再度お試しください。");
-    }
-
-    // Keep a dedicated compact aggregate for the Hard-only UNON solo leaderboard.
-    // The regular wins-solo row remains the user's overall solo record.
-    if (game.id === UNON_GAME_ID && mode === "wins-solo") {
-      const { error: hardStatsError } = await admin.rpc("kuro_record_user_game_event", {
-        p_submission_id: submissionId,
-        p_user_id: user.id,
-        p_game_id: game.id,
-        p_mode: "wins-solo-hard",
-        p_result: "win",
-        p_score: 1,
-        p_duration_ms: null,
-        p_metadata: {
-          metric: "wins",
-          source: "unon-solo",
-          cpuDifficulty: "hard",
-          difficulty: "hard",
-          players: Number(metadata.players),
-          internalRankingMode: true,
-        },
-      });
-      if (hardStatsError) {
-        console.error("[kurogames-online] UNON hard CPU aggregate save failed", hardStatsError);
-        throw new HttpError(500, "UNONの最強CPUランキング記録を保存できませんでした。");
-      }
-    }
-
-    if (game.id === UNON_GAME_ID && mode === "wins-online") {
-      console.info("[kurogames-online] UNON online win recorded", {
-        userId: user.id, submissionId, totalWins: Number(submitted.score) || 0,
-      });
-    }
-    return reply(200, {
-      ok: true,
-      score: Number(submitted.score) || 0,
-      mode: submitted.score_mode || mode,
-      createdAt: submitted.created_at,
-      improved: submitted.improved !== false,
-    });
-  }
 
   if (action === "save_get" || action === "save_set" || action === "save_delete" || action === "save_list") {
     await getUser(req);
