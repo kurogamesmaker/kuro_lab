@@ -4,7 +4,9 @@ const parse=async r=>{try{return await r.json()}catch{return{}}};
 const payload=row=>({...row,...(row.payload?JSON.parse(row.payload):{})});
 function cors(response,origin="*"){const h=new Headers(response.headers);h.set("access-control-allow-origin",origin);h.set("access-control-allow-methods","GET,POST,PATCH,PUT,DELETE,OPTIONS");h.set("access-control-allow-headers","authorization,content-type");h.set("access-control-max-age","86400");return new Response(response.body,{status:response.status,headers:h});}
 async function auth(request,env){
- const token=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
+ const authorization=request.headers.get("authorization")||"";
+ const protocolToken=(request.headers.get("sec-websocket-protocol")||"").split(",").map(v=>v.trim()).find(v=>v.startsWith("bearer."));
+ const token=authorization.replace(/^Bearer\s+/i,"")||(protocolToken?protocolToken.slice(7):"");
  if(!token)throw Object.assign(new Error("認証が必要です"),{status:401});
  if(!env.SUPABASE_URL||!env.SUPABASE_ANON_KEY)throw Object.assign(new Error("Supabase環境変数が未設定です"),{status:503});
  const r=await fetch(env.SUPABASE_URL.replace(/\/$/,"")+"/auth/v1/user",{headers:{apikey:env.SUPABASE_ANON_KEY,authorization:"Bearer "+token}});
