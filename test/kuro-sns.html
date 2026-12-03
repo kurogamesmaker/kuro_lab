@@ -240,6 +240,11 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .community-reply-quote{display:block;width:100%;text-align:left;border-left:3px solid var(--accent);padding:6px 9px;margin:0 0 7px;background:var(--bg);border-radius:0 7px 7px 0;color:var(--muted);font-size:12px;cursor:pointer}
 .community-reply-quote:hover{background:var(--line)}
 .community-message-highlight{outline:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 9%,transparent)!important}
+.community-history-more{display:block;width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--accent);font-size:12px;font-weight:700}
+.community-reaction-item{display:inline-flex;align-items:center;gap:3px;flex-wrap:wrap}
+.community-reaction-people{font-size:10px;color:var(--muted);padding:2px 4px;border-radius:8px}
+.community-reaction-users{flex-basis:100%;font-size:11px;line-height:1.55;color:var(--muted);padding:4px 8px;margin:0 0 4px 3px;background:var(--bg);border-radius:7px;white-space:normal}
+.community-reaction-users[hidden]{display:none}
 .community-reply-preview{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px;border-top:1px solid var(--line);background:var(--card);font-size:12px}
 .community-reply-preview[hidden]{display:none}
 .community-reply-preview span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
@@ -2526,15 +2531,36 @@ function highlightCommunityMentions(container,text){
   let cursor=0,match;while((match=pattern.exec(value))){if(match.index>cursor)container.appendChild(document.createTextNode(value.slice(cursor,match.index)));container.appendChild(h('span','community-mention',match[0]));cursor=pattern.lastIndex}
   if(cursor<value.length)container.appendChild(document.createTextNode(value.slice(cursor)));
 }
-function jumpToCommunityMessage(messageId){
-  const target=$('#cmsgs').querySelector('[data-community-message-id="'+CSS.escape(String(messageId))+'"]');
-  if(!target){toast('返信元は現在の表示範囲にありません');return}
+async function jumpToCommunityMessage(messageId){
+  let target=$('#cmsgs').querySelector('[data-community-message-id="'+CSS.escape(String(messageId))+'"]');
+  if(!target){
+    const index=communityMessagesCache.findIndex(message=>String(message.id)===String(messageId));
+    if(index<0){toast('返信元メッセージが見つかりません');return}
+    communityMessageDisplayCount=Math.max(communityMessageDisplayCount,communityMessagesCache.length-index);
+    await loadChMsgs({preserveScroll:true});
+    target=$('#cmsgs').querySelector('[data-community-message-id="'+CSS.escape(String(messageId))+'"]');
+  }
+  if(!target){toast('返信元メッセージを表示できませんでした');return}
   target.scrollIntoView({behavior:'smooth',block:'center'});target.classList.add('community-message-highlight');
   setTimeout(()=>target.classList.remove('community-message-highlight'),1400);
 }
 function appendCommunityReactions(message,target,ch){
   const reactions=message.reactions||{},bar=h('div','msg-reactions');
-  Object.entries(reactions).forEach(([emoji,raw])=>{const users=Array.isArray(raw)?raw.map(String):[];if(!users.length)return;const active=users.includes(String(ME&&ME.id));const b=h('button','msg-reaction'+(active?' on':''),emoji+' '+users.length);b.type='button';b.setAttribute('aria-pressed',String(active));b.onclick=async event=>{event.stopPropagation();try{await API.reactChMessage(ch.id,message.id,emoji);await loadChMsgs()}catch(error){toast(error.message||'リアクションできませんでした')}};bar.appendChild(b)});
+  Object.entries(reactions).forEach(([emoji,raw])=>{
+    const users=Array.isArray(raw)?raw.map(String):[];if(!users.length)return;
+    const active=users.includes(String(ME&&ME.id)),names=users.map(id=>C.mem.find(member=>String(member.id)===id)).filter(Boolean).map(member=>member.name||('@'+member.handle));
+    const item=h('div','community-reaction-item'),button=h('button','msg-reaction'+(active?' on':''),emoji+' '+users.length);
+    button.type='button';button.setAttribute('aria-pressed',String(active));button.title=names.length?'リアクションした人: '+names.join('、'):'リアクションした人の情報は取得できません';
+    button.onclick=async event=>{event.stopPropagation();try{await API.reactChMessage(ch.id,message.id,emoji);await loadChMsgs()}catch(error){toast(error.message||'リアクションできませんでした')}};
+    item.appendChild(button);
+    if(names.length){
+      const people=h('button','community-reaction-people','👥');people.type='button';people.title='リアクションした人を表示';
+      const panel=h('div','community-reaction-users');panel.hidden=true;panel.textContent=names.join('、');
+      people.onclick=event=>{event.stopPropagation();panel.hidden=!panel.hidden};
+      item.append(people,panel);
+    }
+    bar.appendChild(item);
+  });
   if(bar.children.length)target.appendChild(bar);
 }
 function msgEl(m,ch){
@@ -2545,7 +2571,7 @@ function msgEl(m,ch){
   if(m.mine&&m.text)acts.appendChild(ib('edit','編集',async()=>{const t=await ask('メッセージを編集',true,m.text,1000);if(t){await API.editChMessage(ch.id,m.id,t);loadChMsgs()}}));
   if(m.canDelete)acts.appendChild(ib('trash','削除',async()=>{if(!await ask('このメッセージを削除しますか?',false))return;await API.deleteChMessage(ch.id,m.id);if(!m.mine){const community=cur();if(community)recordCommunityAudit(community,'メッセージを削除','#'+ch.name+' / '+(m.name||'ユーザー'),'moderation')}loadChMsgs()}));
   if(acts.children.length)nm.appendChild(acts);
-  if(m.replyTo){const quote=h('button','community-reply-quote');quote.type='button';quote.textContent=(m.replyTo.name||'返信先')+'：'+(m.replyTo.text||'メッセージ');quote.title='返信元メッセージへ移動';quote.onclick=event=>{event.stopPropagation();if(m.replyTo.id)jumpToCommunityMessage(m.replyTo.id)};w.appendChild(quote)}
+  if(m.replyTo){const quote=h('button','community-reply-quote');quote.type='button';quote.textContent=(m.replyTo.name||'返信先')+'：'+(m.replyTo.text||'メッセージ');quote.title='返信元メッセージへ移動';quote.onclick=event=>{event.stopPropagation();if(m.replyTo.id)jumpToCommunityMessage(m.replyTo.id).catch(error=>toast(error.message||'返信元へ移動できませんでした'))};w.appendChild(quote)}
   const tx=h('div','tx');highlightCommunityMentions(tx,m.text||'');w.append(nm,tx);
   const u=safeImg(m.img);if(u){const i=h('img','pimg');i.src=u;w.appendChild(i)}
   appendCommunityReactions(m,w,ch);
@@ -2556,6 +2582,7 @@ function msgEl(m,ch){
   d.append(av(m.name,40,m.avatar),w);return d;
 }
 const communityMessageSeenIds=new Map();
+let communityMessageDisplayCount=100,communityMessageDisplayKey='',communityLastMessageKey='',communityLastMessageSignature='',communityMessagesCache=[];
 function notifyCommunityMessageUpdates(messages,community,channel){
   if(!community||!channel||!Array.isArray(messages))return;
   const key=String(community.id)+':'+String(channel.id),seen=communityMessageSeenIds.get(key),current=new Set(messages.map(message=>String(message.id)));
@@ -2573,15 +2600,39 @@ function notifyCommunityMessageUpdates(messages,community,channel){
   communityMessageSeenIds.set(key,current);
 }
 
-async function loadChMsgs(){
-  const requestId=++communityMessageRequestId,communityId=C.cid,channelId=C.chid,searchQuery=$('#cq').value.trim(),ch=C.chs.find(x=>String(x.id)===String(channelId)),box=$('#cmsgs');box.innerHTML='';
+async function loadChMsgs(options={}){
+  const silent=options.silent===true,preserveScroll=options.preserveScroll===true;
+  const requestId=++communityMessageRequestId,communityId=C.cid,channelId=C.chid,searchQuery=$('#cq').value.trim(),ch=C.chs.find(x=>String(x.id)===String(channelId)),box=$('#cmsgs');
+  const oldHeight=box.scrollHeight,oldTop=box.scrollTop,wasAtBottom=oldHeight-oldTop-box.clientHeight<90;
   $('#chtitle').textContent=ch?ch.name:'';const topic=$('#chtopic');topic.textContent=ch&&ch.topic?ch.topic:'';topic.style.display=ch&&ch.topic?'':'none';updateCommunityComposer(ch||null);
+  if(!silent)box.innerHTML='';
   if(!communityId){box.appendChild(h('div','community-empty','コミュニティを選択してください'));return}
   if(!ch){box.appendChild(h('div','community-empty','チャンネルを選択してください'));return}
   if($('#cq').value.trim())return runSearch();
-  box.appendChild(h('div','hint','メッセージを読み込み中…'));
-  try{const messages=await API.chMessages(channelId);if(requestId!==communityMessageRequestId||String(C.cid)!==String(communityId)||String(C.chid)!==String(channelId)||$('#cq').value.trim()!==searchQuery)return;notifyCommunityMessageUpdates(messages,cur(),ch);box.innerHTML='';if(!messages.length)box.appendChild(h('div','community-empty','#'+ch.name+' の最初のメッセージを送ってみましょう。'));const visibleMessages=messages.slice(-100);if(messages.length>visibleMessages.length)box.appendChild(h('div','hint','表示負荷を抑えるため、最新100件を表示しています（全 '+messages.length+' 件）'));visibleMessages.forEach(message=>box.appendChild(msgEl(message,ch)));bottom(box)}
-  catch(error){if(requestId===communityMessageRequestId&&String(C.cid)===String(communityId)&&String(C.chid)===String(channelId)){box.innerHTML='';box.appendChild(h('div','community-empty','メッセージを読み込めませんでした。'));toast(error.message||'メッセージを読み込めませんでした')}}
+  if(!silent)box.appendChild(h('div','hint','メッセージを読み込み中…'));
+  try{
+    const response=await API.chMessages(channelId),messages=Array.isArray(response)?response:[];
+    if(requestId!==communityMessageRequestId||String(C.cid)!==String(communityId)||String(C.chid)!==String(channelId)||$('#cq').value.trim()!==searchQuery)return;
+    notifyCommunityMessageUpdates(messages,cur(),ch);
+    const messageKey=String(communityId)+':'+String(channelId);
+    const signature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo]));
+    if(silent&&messageKey===communityLastMessageKey&&signature===communityLastMessageSignature)return;
+    if(communityMessageDisplayKey!==messageKey){communityMessageDisplayKey=messageKey;communityMessageDisplayCount=100}
+    communityLastMessageKey=messageKey;communityLastMessageSignature=signature;communityMessagesCache=messages;
+    box.innerHTML='';
+    if(!messages.length)box.appendChild(h('div','community-empty','#'+ch.name+' の最初のメッセージを送ってみましょう。'));
+    const visibleMessages=messages.slice(-communityMessageDisplayCount);
+    if(messages.length>visibleMessages.length){
+      const older=h('button','community-history-more','過去のメッセージをさらに読み込む（残り '+(messages.length-visibleMessages.length)+' 件）');
+      older.type='button';older.onclick=async()=>{communityMessageDisplayCount=Math.min(messages.length,communityMessageDisplayCount+100);await loadChMsgs({preserveScroll:true})};box.appendChild(older);
+    }
+    visibleMessages.forEach(message=>box.appendChild(msgEl(message,ch)));
+    if(preserveScroll)box.scrollTop=Math.max(0,oldTop+(box.scrollHeight-oldHeight));
+    else if(silent&&!wasAtBottom)box.scrollTop=Math.min(oldTop,Math.max(0,box.scrollHeight-box.clientHeight));
+    else bottom(box);
+  }catch(error){
+    if(requestId===communityMessageRequestId&&String(C.cid)===String(communityId)&&String(C.chid)===String(channelId)){if(!silent){box.innerHTML='';box.appendChild(h('div','community-empty','メッセージを読み込めませんでした。'));toast(error.message||'メッセージを読み込めませんでした')}else console.warn('コミュニティメッセージの同期に失敗しました',error)}
+  }
 }
 let cqt;$('#cq').addEventListener('input',()=>{clearTimeout(cqt);cqt=setTimeout(runSearch,300)});
 async function runSearch(){
