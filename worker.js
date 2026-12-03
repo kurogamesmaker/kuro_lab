@@ -21,7 +21,6 @@ import { preserveKuroAiRoomMetadata } from "./kuro-ai/room-metadata.mjs";
 import { recordKuroAiRuntimeMetric, isKuroAiCircuitOpen, cleanupKuroAiMonitorTelemetry } from "./kuro-ai/metrics.mjs";
 import { handleKuroAiAdminStatus, handleKuroAiAdminSettings, handleKuroAiAdminMonitor, handleKuroAiMatchmakingConfig } from "./kuro-ai/admin.mjs";
 import { handleKuroAiAdminRelease } from "./kuro-ai/release.mjs";
-import { handleKuroAiLab, runKuroAiLabTick } from "./kuro-ai/lab.mjs";
 import { readKuroAiRuntimeSettings, getKuroAiGameSettings, reserveKuroAiRoom, setKuroAiRoomStatus, releaseKuroAiRoom, cleanupKuroAiActiveRooms } from "./kuro-ai/runtime-config.mjs";
 const FORCE_MARU_ICON_VERSION = "20261122forcefavicon3";
 const FORCE_SECURITY_GATE_VERSION = "20261128gate5";
@@ -4617,22 +4616,10 @@ export default {
     }
 
     if (url.pathname === "/api/kuro-d1/ai-lab") {
-      try {
-        const actionBody = request.method === "POST"
-          ? await request.clone().json().catch(() => ({}))
-          : {};
-        // Emergency stop: block manual ticks too, until an explicit code-level re-enable.
-        if (request.method === "POST" && String(actionBody?.action || "") === "tick") {
-          return json({ error: "AI LABは緊急停止中です。管理者による再開まで実験処理は実行できません。" }, 423);
-        }
-        const result = await handleKuroAiLab(request, env);
-        // Emergency stop: creating/resuming an experiment must not start background work.
-        // Use the explicit manual "tick" action only when an administrator intentionally requests progress.
-        return result;
-      } catch (error) {
-        console.error("KURO AI LAB API failed", error?.message || error);
-        return json({ error: "AI LABを処理できませんでした。" }, 503);
-      }
+      // Hard kill switch: reject every AI LAB request before auth, database access, or queries.
+      return json({
+        error: "AI LABは完全停止中です。実験API・一覧取得・手動進行はすべて遮断されています。"
+      }, 423);
     }
 
     if (url.pathname === "/api/kuro-d1/admin-check") {
@@ -5201,30 +5188,18 @@ export default {
           console.error("KURO AI runtime settings unavailable for scheduled tasks", settingsError?.message || settingsError);
         }
         let aiAutonomous = { created: 0, advanced: 0 };
-        let aiLab = { processed: 0, completed: 0, failed: 0, skipped: true };
-        // Emergency stop: keep the independent AI LAB experiment scheduler disabled
-        // regardless of stored D1 settings, so an old "enabled" value cannot restart jobs.
-        const labTask = Promise.resolve({
-          available: !!env?.KURO_GAME_ONLINE_DB,
-          enabled: false,
-          skipped: true,
-          reason: "emergency_kill_switch",
-          processed: 0, completed: 0, failed: 0
-        });
-        const scheduledAiTasks = await Promise.allSettled([
-          runKuroAiAutonomousMatches(env, aiRuntimeSettings),
-          labTask
-        ]);
-        if (scheduledAiTasks[0].status === "fulfilled") aiAutonomous = scheduledAiTasks[0].value;
-        else console.error("KURO AI autonomous scheduler failed", scheduledAiTasks[0].reason?.message || scheduledAiTasks[0].reason);
-        if (scheduledAiTasks[1].status === "fulfilled") aiLab = scheduledAiTasks[1].value;
-        else console.error("KURO AI LAB scheduled runner failed", scheduledAiTasks[1].reason?.message || scheduledAiTasks[1].reason);
+        try {
+          aiAutonomous = await runKuroAiAutonomousMatches(env, aiRuntimeSettings);
+        } catch (autonomousError) {
+          console.error("KURO AI autonomous scheduler failed", autonomousError?.message || autonomousError);
+        }
+        // AI LAB is deliberately absent from the scheduled task list while the hard kill switch is active.
         console.log("KURO D1 scheduled tasks completed", {
           scheduledTime: controller?.scheduledTime || null,
           cron: controller?.cron || null,
           maintenance,
           aiAutonomous,
-          aiLab
+          aiLab: { skipped: true, reason: "hard_kill_switch" }
         });
       } catch (error) {
         console.error("KURO D1 scheduled tasks failed", error?.message || error);
