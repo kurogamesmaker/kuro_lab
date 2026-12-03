@@ -1095,7 +1095,7 @@ function runNavigationLoad(name,key,force){
   }
 }
 function syncNavigation(n){
-  $('.navitem[data-go]').forEach(item=>{
+  $$('.navitem[data-go]').forEach(item=>{
     const active=item.dataset.go===n;
     item.classList.toggle('active',active);
     if(active)item.setAttribute('aria-current','page');
@@ -1110,7 +1110,7 @@ function go(n,force=false){
     return false;
   }
   if(cur&&cur.id!=='view-'+n&&cur.id!=='view-thread')lastView=cur.id.slice(5);
-  $('.view').forEach(v=>v.classList.toggle('active',v===target));
+  $$('.view').forEach(v=>v.classList.toggle('active',v===target));
   syncNavigation(n);
   activeNavigationKey=key;
   runNavigationLoad(n,key,force).catch(error=>{console.error('画面の読み込みに失敗しました:',n,error);toast('画面の読み込みに失敗しました。再度お試しください');});
@@ -2262,7 +2262,7 @@ async function loadProfile(){
   }else listsBox.appendChild(h('div','hint','他のユーザーのリスト表示は、今後の公開範囲設定とAPI対応後に利用できます。'));
   pb2.style.display=ptab===0?'':'none';g.style.display=ptab===1?'':'none';listsBox.style.display=ptab===2?'':'none';
 }
-$('#ptabs button').forEach((b,i)=>b.addEventListener('click',()=>{$('#ptabs button').forEach(x=>{const active=x===b;x.classList.toggle('on',active);x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});ptab=i;$('#pbody').style.display=i===0?'':'none';$('#grid').style.display=i===1?'':'none';$('#profile-lists').style.display=i===2?'':'none'}));
+$$('#ptabs button').forEach((b,i)=>b.addEventListener('click',()=>{$$('#ptabs button').forEach(x=>{const active=x===b;x.classList.toggle('on',active);x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});ptab=i;$('#pbody').style.display=i===0?'':'none';$('#grid').style.display=i===1?'':'none';$('#profile-lists').style.display=i===2?'':'none'}));
 let eav='';
 $('#eavatar').onclick=async()=>{const u=await pickUpload();if(u){eav=u;toast('アイコンを選びました(保存で反映)')}};
 $('#editbtn').onclick=()=>{const links=ME.socials||{};eav=ME.avatar||'';$('#ename').value=ME.name;$('#ebio').value=ME.bio||'';$('#elink').value=ME.link||'';$('#esx').value=links.x||'';$('#esinstagram').value=links.instagram||'';$('#esdiscord').value=links.discord||'';$('#esline').value=links.line||'';$('#edit').hidden=false;$('#ename').focus()};
