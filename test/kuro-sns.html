@@ -78,15 +78,18 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .iconbtn{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:50%}
 .iconbtn:hover{background:#F0F0F8}
 .composer .btn{height:40px;padding:0 20px}
-.stories{display:flex;gap:18px;padding:16px 20px;background:#fff;border-bottom:1px solid var(--line);overflow-x:auto}
-.story{width:68px;flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px}
-.ring{width:64px;height:64px;border-radius:50%;border:3px solid var(--accent);padding:3px}
-.ring .avatar{width:100%;height:100%;font-size:19px}
-.ring.add{border:2px dashed #B8B8CC;display:flex;align-items:center;justify-content:center;color:var(--accent);padding:0}
-.stories{min-height:100px;align-items:flex-start}
-.story{border:0;background:transparent;color:var(--ink);cursor:pointer}
-.story .ring{overflow:hidden}
+.stories{display:flex;align-items:flex-start;gap:14px;min-height:100px;padding:14px 20px 12px;background:#fff;border-bottom:1px solid var(--line);overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none}
+.stories::-webkit-scrollbar{display:none}
+.story{width:68px;flex:0 0 68px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;border:0;background:transparent;color:var(--ink);cursor:pointer;scroll-snap-align:start}
+.ring{width:64px;height:64px;flex:none;border-radius:50%;padding:3px;display:flex;align-items:center;justify-content:center;background:linear-gradient(45deg,#feda75,#fa7e1e,#d62976,#962fbf,#4f5bd5)}
+.ring .avatar{width:58px!important;height:58px!important;font-size:19px!important;border:2px solid #fff;overflow:hidden}
+.ring.unseen{background:conic-gradient(#feda75 0deg,#fa7e1e 75deg,#d62976 160deg,#962fbf 245deg,#4f5bd5 320deg,#feda75 360deg)}
+.ring.seen{background:#c9c9d5}
+.ring.own{background:linear-gradient(45deg,var(--accent),#a5a2fa)}
+.ring.add{border:2px dashed #B8B8CC;display:flex;align-items:center;justify-content:center;color:var(--accent);padding:0;background:#fff}
+.ring.add span{font-size:28px;line-height:1}
 .story .story-label{max-width:68px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:760px){.stories{gap:12px;padding:12px 14px 10px}.story{width:64px;flex-basis:64px}.ring{width:60px;height:60px}.ring .avatar{width:54px!important;height:54px!important}.story .story-label{max-width:64px}}
 .story-modal{z-index:75}
 .story-modal>div.story-stage{width:min(440px,94vw);padding:16px;background:#17172b;color:#fff;border:1px solid #383852;gap:12px}
 .story-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -630,6 +633,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
   <div class="feedcol">
     <div class="feedhead"><h1>ホーム</h1><div class="tabs" id="feedtabs"><button class="on">おすすめ</button><button>フォロー中</button><button>最新</button><button>人気</button><button>保存</button></div><div class="feed-displaybar"><span>並び順は上のタブで変更</span><button type="button" id="feed-density" aria-pressed="false">表示: 標準</button></div></div>
     <div class="feedscroll" id="feed">
+      <div class="stories" id="stories" aria-label="ストーリー一覧" tabindex="0"></div>
       <div class="composer"><span id="myav"></span><div class="box">
         <label class="sr" for="composer">投稿内容</label>
         <textarea id="composer" maxlength="200" placeholder="いまどうしてる?(Ctrl+Enterで投稿)"></textarea>
@@ -637,7 +641,6 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
         <div class="bar"><div class="tools"><button type="button" class="iconbtn" id="imgbtn" aria-label="写真を添付"><svg class="i"><use href="#image"/></svg></button><button type="button" class="post-tool" id="draft-shortcut">下書き</button><button type="button" class="post-tool" id="schedule-shortcut">予約投稿</button><button type="button" class="post-tool" id="poll-shortcut">投票を作成</button></div>
         <div style="display:flex;align-items:center;gap:12px"><span id="cnt2" role="status" aria-live="polite" aria-label="投稿文字数" style="font-size:12px;color:var(--muted)">0/200</span><button class="btn" id="postbtn" disabled>投稿</button></div></div>
       </div></div>
-      <div class="stories" id="stories" aria-label="ストーリー"></div>
       <div id="posts"></div>
       <div id="empty" class="hint" style="display:none">投稿がありません。最初の一言を投稿してみましょう。</div>
       <button class="btn ghost" id="more" style="display:none;margin:16px auto">もっと見る</button>
@@ -1286,7 +1289,25 @@ async function loadFeed(reset=true){
 }
 
 /* ---------- ストーリー ---------- */
-let storyList=[], storyGroup=[], storyIndex=0,storyLoadRequestId=0;
+let storyList=[], storyGroup=[], storyIndex=0,storyLoadRequestId=0,storySeenIds=new Set();
+function storySeenStorageKey(){return 'kuro-story-seen:'+String(ME?.id||'guest')}
+function storySeenKey(story){return String(story.id||String(story.uid)+':'+String(story.ts||0))}
+function loadStorySeenIds(){
+  try{
+    const saved=JSON.parse(localStorage.getItem(storySeenStorageKey())||'[]');
+    storySeenIds=new Set(Array.isArray(saved)?saved.map(String):[]);
+  }catch(error){storySeenIds=new Set()}
+}
+function saveStorySeenIds(){
+  try{localStorage.setItem(storySeenStorageKey(),JSON.stringify([...storySeenIds].slice(-500)))}catch(error){}
+}
+function markStorySeen(story){
+  if(!story||String(story.uid)===String(ME?.id))return;
+  const key=storySeenKey(story);if(storySeenIds.has(key))return;
+  storySeenIds.add(key);
+  if(storySeenIds.size>500)storySeenIds=new Set([...storySeenIds].slice(-500));
+  saveStorySeenIds();renderStories();
+}
 async function loadStories(){
   if(!ME)return;
   const requestId=++storyLoadRequestId,userId=String(ME.id);
@@ -1294,6 +1315,7 @@ async function loadStories(){
     const result=await API.stories();
     if(requestId!==storyLoadRequestId||!ME||String(ME.id)!==userId)return;
     storyList=(Array.isArray(result)?result:[]).filter(story=>(story.expiresAt||0)>Date.now());
+    loadStorySeenIds();
     renderStories();
   }catch(error){
     if(requestId===storyLoadRequestId){console.warn('ストーリーの読み込みに失敗しました',error)}
@@ -1303,7 +1325,7 @@ function renderStories(){
   const box=$('#stories');if(!box)return;box.innerHTML='';
   const own=storyList.filter(s=>s.uid===ME.id);
   const mine=h('button','story');mine.type='button';mine.setAttribute('aria-label',own.length?'自分のストーリーを見る':'ストーリーを追加');
-  const ring=h('div','ring'+(own.length?'':' add'));
+  const ring=h('div','ring'+(own.length?' own':' add'));
   if(own.length)ring.appendChild(av(ME.name,58,ME.avatar));
   else ring.appendChild(h('span',null,'＋'));
   mine.append(ring,h('span','story-label',own.length?'マイストーリー':'ストーリーを追加'));
@@ -1313,7 +1335,8 @@ function renderStories(){
   storyList.filter(s=>s.uid!==ME.id).forEach(s=>{if(!grouped.has(s.uid))grouped.set(s.uid,[]);grouped.get(s.uid).push(s)});
   [...grouped.entries()].sort((a,b)=>Math.max(...b[1].map(s=>s.ts))-Math.max(...a[1].map(s=>s.ts))).forEach(([uid,items])=>{
     const latest=items.reduce((a,b)=>a.ts>b.ts?a:b),btn=h('button','story');btn.type='button';
-    const r=h('div','ring');r.appendChild(av(latest.name,58,latest.avatar));
+    const isSeen=items.every(story=>storySeenIds.has(storySeenKey(story)));
+    const r=h('div','ring '+(isSeen?'seen':'unseen'));r.appendChild(av(latest.name,58,latest.avatar));
     btn.append(r,h('span','story-label',latest.name));btn.onclick=()=>openStoryGroup(uid);box.appendChild(btn);
   });
 }
@@ -1336,6 +1359,7 @@ function openStoryGroup(uid){
 }
 function renderStoryViewer(){
   const s=storyGroup[storyIndex];if(!s){$('#storyviewer').hidden=true;return}
+  markStorySeen(s);
   $('#storyowner').textContent=s.name+'  @'+s.handle;
   const age=ago(s.ts);$('#storytime').textContent=age==='たった今'?age:age+'前';
   const progress=$('#storyprogress');progress.innerHTML='';
