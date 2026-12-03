@@ -690,9 +690,7 @@ const DAIFUGO_GAME_ID = "2eb37847-1b7e-43e4-ad98-901d5b830ac4";
 const WEREWOLF_GAME_ID = "903a4c45-37bb-4a4b-a259-a5a8245de998";
 const D1_WIN_COUNT_RANKING_GAME_IDS = new Set([DAIFUGO_GAME_ID, WEREWOLF_GAME_ID]);
 const SEVENS_GAME_ID = "4ccccb72-d5db-4098-a7d4-1c28a0755e7b";
-const D1_ROOM_SUPABASE_NATIVE_GAMES = new Set([
-  "faa155cb-2143-4361-9a96-dc759d334e46"
-]);
+const D1_ROOM_SUPABASE_NATIVE_GAMES = new Set<string>();
 const NUMBER_LEVELS: Record<string, number> = {
   easy: 10, normal: 30, hard: 100, expert: 300, master: 1000, legend: 10000,
 };
