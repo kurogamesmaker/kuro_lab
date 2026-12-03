@@ -6,7 +6,7 @@ const ALLOWED_ORIGINS = new Set([
   "https://admin.kurolab.cc.cd",
 ]);
 const USERNAME_PATTERN = /^[A-Za-z0-9_]{3,24}$/;
-const EMAIL_PATTERN = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const GENERIC_LOGIN_ERROR = "ユーザーネームまたはパスワードが正しくありません。";
 const CLOUDFLARE_URL = "https://kurolab.cc.cd";
 
@@ -34,7 +34,7 @@ function norm(value: unknown) {
   return String(value || "").trim().toLowerCase();
 }
 function escapeLike(value: string) {
-  return value.replace(/[\\\\%_]/g, character => "\\\\" + character);
+  return value.replace(/[\\%_]/g, character => "\\" + character);
 }
 function validIdentity(value: string, action: string) {
   return USERNAME_PATTERN.test(value) || (action === "login" && value.length <= 254 && EMAIL_PATTERN.test(value));
@@ -103,7 +103,7 @@ Deno.serve(async (req: Request) => {
     if (action === "change_username") {
       const username = String(body?.username || "").trim();
       if (!USERNAME_PATTERN.test(username)) return reply({ error: "ユーザーネームは半角英数字と_の3〜24文字で入力してください。" }, 400, origin);
-      const bearer = req.headers.get("Authorization")?.replace(/^Bearer\\s+/i, "").trim() || "";
+      const bearer = req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "").trim() || "";
       if (!bearer) return reply({ error: "ログインしてください。" }, 401, origin);
       const { data: verified, error: verifyError } = await admin.auth.getUser(bearer);
       if (verifyError || !verified.user) return reply({ error: "ログイン状態を確認できません。再ログインしてください。" }, 401, origin);
