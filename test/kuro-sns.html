@@ -504,6 +504,24 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .toolcard p{margin:0;font-size:12px;color:var(--muted);line-height:1.6}
 .toolcard small{margin-top:auto;font-size:11px;color:var(--accent);font-weight:700}
 .toolhub-note{margin-top:16px;padding:12px 14px;border:1px dashed var(--line);border-radius:12px;color:var(--muted);font-size:12px;line-height:1.7}
+.settings-view{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bg);height:100vh}
+.settings-scroll{flex:1;min-height:0;overflow-y:auto;padding:20px;max-width:900px;width:100%;margin:0 auto}
+.settings-intro{margin:6px 0 18px;color:var(--muted);font-size:13px;line-height:1.7}
+.settings-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+.settings-card h2{margin:0 0 6px;font-size:15px;font-weight:900}
+.settings-card>p{margin:0 0 12px;color:var(--muted);font-size:12px;line-height:1.7}
+.settings-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid var(--line)}
+.settings-row:first-of-type{border-top:0}
+.settings-row .settings-copy{flex:1;min-width:0}
+.settings-row b{display:block;font-size:13px}
+.settings-row small{display:block;color:var(--muted);font-size:11px;margin-top:3px;line-height:1.5}
+.settings-actions{display:flex;gap:8px;flex-wrap:wrap}
+.settings-actions .btn{height:36px;padding:0 14px;font-size:12px}
+.settings-choice{border:1px solid var(--line);border-radius:18px;padding:7px 13px;background:var(--card);font-size:12px;font-weight:700}
+.settings-choice[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.settings-view .safety-list{margin-top:8px}
+.settings-view .safety-user{border-top:1px solid var(--line);border-bottom:0}
+@media(max-width:680px){.settings-scroll{padding:12px}.settings-card{padding:13px}.settings-row{align-items:flex-start;flex-direction:column}}
 .tool-textarea{width:100%;min-height:110px;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg);color:var(--ink);font:inherit;resize:vertical}
 .tool-field{width:100%;height:40px;border:1px solid var(--line);border-radius:9px;padding:0 10px;background:var(--bg);color:var(--ink);font:inherit}
 .tool-entry-list{display:flex;flex-direction:column;gap:8px;margin-top:14px}
@@ -611,7 +629,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
   <button type="button" class="navitem" data-go="notif" aria-label="通知" title="通知"><svg class="i"><use href="#bell"/></svg><span class="l">通知</span><span class="badge" id="navnotif" style="display:none"></span></button>
   <button type="button" class="navitem" data-go="tools" aria-label="機能ラボ" title="機能ラボ"><svg class="i"><use href="#grid"/></svg><span class="l">機能ラボ</span></button>
   <button type="button" class="navitem" data-go="profile" aria-label="プロフィール" title="プロフィール"><svg class="i"><use href="#user"/></svg><span class="l">プロフィール</span></button>
-  <button type="button" class="navitem" id="setbtn" aria-label="設定" title="設定"><svg class="i"><use href="#settings"/></svg><span class="l">設定</span></button>
+  <button type="button" class="navitem" id="setbtn" data-go="settings" aria-label="設定" title="設定"><svg class="i"><use href="#settings"/></svg><span class="l">設定</span></button>
   <button class="btn post-btn" data-go="home" data-focus="1"><span>投稿する</span></button>
   <button class="me" data-go="profile"><span id="navav"></span><div class="t"><b id="navname"></b><span id="navid"></span></div></button>
 </nav>
@@ -723,6 +741,18 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
     <div class="ptabs" id="ptabs" role="tablist" aria-label="プロフィールの投稿表示" style="margin-top:16px"><button type="button" role="tab" aria-selected="true" tabindex="0" class="on"><svg class="i"><use href="#list"/></svg>投稿</button><button type="button" role="tab" aria-selected="false" tabindex="-1"><svg class="i"><use href="#grid"/></svg>写真</button><button type="button" role="tab" aria-selected="false" tabindex="-1"><svg class="i"><use href="#users"/></svg>リスト</button></div>
     <div id="pbody"></div><div class="grid" id="grid" style="display:none"></div><div id="profile-lists" style="display:none;padding:18px 32px"></div>
   </div></div>
+</section>
+<section class="view" id="view-settings">
+  <div class="settings-view">
+    <div class="feedhead"><h1>設定</h1><p class="settings-intro" style="padding:0 20px 12px">表示や通知、安全性、アカウントに関する設定を管理できます。</p></div>
+    <div class="settings-scroll" id="settings-content">
+      <div class="settings-card"><h2>表示設定</h2><p>テーマやホーム画面の表示方法を変更できます。</p><div id="settings-theme"></div><div id="settings-density"></div></div>
+      <div class="settings-card"><h2>通知・ミュート</h2><p>通知カテゴリやミュートするキーワードを設定します。</p><div class="settings-actions"><button type="button" class="btn" id="settings-notifications">通知・ミュート設定を開く</button></div></div>
+      <div class="settings-card"><h2>安全・プライバシー</h2><p>ブロック中のユーザーを確認し、必要に応じて解除できます。</p><div id="settings-blocked"><small class="hint">ブロック一覧を読み込んでいます…</small></div></div>
+      <div class="settings-card"><h2>アカウント</h2><p>プロフィールやアカウントの操作を管理します。</p><div class="settings-actions"><button type="button" class="btn ghost" id="settings-profile">プロフィールを開く</button><button type="button" class="btn ghost" id="settings-account">アカウントの詳細設定</button><button type="button" class="btn ghost" id="settings-logout">ログアウト</button></div></div>
+      <div class="toolhub-note">この画面は現在のブラウザ内で動作する試作版です。通信・認証・複数端末同期はまだ有効化されていません。</div>
+    </div>
+  </div>
 </section>
 </main></div>
 
@@ -1128,7 +1158,7 @@ function runNavigationLoad(name,key,force){
   const loaders={
     home:()=>Promise.all([loadFeed(),loadUsers(),loadTrends(),loadStories()]),
     community:loadComms,discover:loadDiscover,chat:loadConvs,notif:loadNotifs,
-    profile:loadProfile,thread:loadThread,tools:loadToolHub
+    profile:loadProfile,thread:loadThread,tools:loadToolHub,settings:loadSettingsPage
   };
   const loader=loaders[name];if(!loader)return Promise.resolve();
   const startedAt=performance.now(),entry={loadedAt:now,promise:null};navigationLoads.set(key,entry);
@@ -1898,7 +1928,53 @@ function openSettings(){
     })));
   });
 }
-$('#setbtn').onclick=openSettings;
+function loadSettingsPage(){
+  const themeBox=$('#settings-theme'),densityBox=$('#settings-density'),blockedBox=$('#settings-blocked');
+  if(!themeBox||!densityBox||!blockedBox)return;
+  themeBox.replaceChildren();
+  const themeRow=h('div','settings-row'),themeCopy=h('div','settings-copy');
+  themeCopy.append(h('b',null,'テーマ'),h('small',null,'ライト・ダーク・端末設定に合わせる'));
+  const themeActions=h('div','settings-actions');
+  [['l','ライト'],['d','ダーク'],['s','システム']].forEach(([mode,label])=>{
+    const button=h('button','settings-choice',label);button.type='button';button.setAttribute('aria-pressed',String(themeMode===mode));
+    button.onclick=()=>{setTheme(mode);themeActions.querySelectorAll('button').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));};
+    themeActions.appendChild(button);
+  });
+  themeRow.append(themeCopy,themeActions);themeBox.appendChild(themeRow);
+  densityBox.replaceChildren();
+  const densityRow=h('div','settings-row'),densityCopy=h('div','settings-copy');
+  densityCopy.append(h('b',null,'投稿一覧の密度'),h('small',null,'ホームの投稿間隔を切り替えます'));
+  const densityActions=h('div','settings-actions');
+  [['standard','標準'],['compact','コンパクト']].forEach(([mode,label])=>{
+    const button=h('button','settings-choice',label);button.type='button';button.setAttribute('aria-pressed',String((compactFeed?'compact':'standard')===mode));
+    button.onclick=()=>{compactFeed=mode==='compact';try{localStorage.setItem(FEED_DENSITY_KEY,compactFeed?'compact':'standard')}catch(_){}applyFeedDensity();densityActions.querySelectorAll('button').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));};
+    densityActions.appendChild(button);
+  });
+  densityRow.append(densityCopy,densityActions);densityBox.appendChild(densityRow);
+  $('#settings-notifications').onclick=()=>openToolModule('preferences');
+  $('#settings-profile').onclick=()=>{viewHandle=null;go('profile')};
+  $('#settings-account').onclick=openSettings;
+  $('#settings-logout').onclick=()=>$('#logoutbtn').click();
+  blockedBox.replaceChildren(h('small','hint','ブロック一覧を読み込んでいます…'));
+  API.blockedUsers().then(users=>{
+    if(!$('#view-settings').classList.contains('active'))return;
+    blockedBox.replaceChildren();
+    if(!users.length){blockedBox.appendChild(h('small','hint','ブロック中のユーザーはいません'));return}
+    const list=h('div','safety-list');
+    users.forEach(user=>{
+      const item=h('div','safety-user');item.append(av(user.name,34,user.avatar),h('span',null,user.name+' @'+user.handle));
+      item.appendChild(bx('解除','ghost',async()=>{
+        try{await API.unblockUser(user.id);item.remove();toast('ブロックを解除しました');}
+        catch(error){toast(error.message||'ブロックを解除できませんでした')}
+      }));
+      list.appendChild(item);
+    });
+    blockedBox.appendChild(list);
+  }).catch(error=>{
+    if($('#view-settings').classList.contains('active'))blockedBox.replaceChildren(h('small','hint','ブロック一覧を読み込めませんでした: '+(error.message||'不明なエラー')));
+  });
+}
+
 
 /* ---------- 機能ラボ（ローカル試作） ---------- */
 const TOOL_MODULES=[
@@ -2544,7 +2620,7 @@ try{matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{if(
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){if(!$('#storyviewer').hidden){closeStoryViewer();return}if(!$('#ask').hidden){$('#acancel').click();return}if(!$('#dlg').hidden){$('#dlg').hidden=true;return}$('#edit').hidden=true;document.activeElement.blur();return}
   if(!ME||e.ctrlKey||e.metaKey||e.altKey||/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
-  const v=['home','community','discover','chat','notif','tools','profile'][+e.key-1];
+  const v=['home','community','discover','chat','notif','tools','profile','settings'][+e.key-1];
   if(v){go(v);return}
   if(e.key==='/'){e.preventDefault();go('home');$('#q').focus()}
   if(e.key==='n'){e.preventDefault();go('home');ta.focus()}
