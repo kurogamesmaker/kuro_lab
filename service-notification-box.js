@@ -14,6 +14,25 @@
     ? value.filter((row) => row && typeof row === "object" && !Array.isArray(row))
     : [];
 
+  const LOCAL_PREFS_PREFIX = "kuro-notification-preferences:";
+  function loadLocalPreferences(userId) {
+    try {
+      const raw = window.localStorage.getItem(LOCAL_PREFS_PREFIX + String(userId || ""));
+      const value = raw ? JSON.parse(raw) : {};
+      return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    } catch (_) {
+      return {};
+    }
+  }
+  function saveLocalPreferences(userId, value) {
+    try {
+      window.localStorage.setItem(LOCAL_PREFS_PREFIX + String(userId || ""), JSON.stringify(value || {}));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function currentService() {
     const path = location.pathname || "/";
     if (path.startsWith("/games")) return "games";
@@ -443,21 +462,19 @@
         render();
         return;
       }
-      const [messagesResult, socialResult, repliesResult, announcementsResult, preferencesResult] = await Promise.all([
+      prefs = loadLocalPreferences(user.id);
+      const [messagesResult, socialResult, announcementsResult] = await Promise.all([
         client.from("admin_messages").select("id,title,body,href,audience,recipient_id,created_at,service_scope,portal_announcement_id").eq("published", true).or("audience.eq.all,recipient_id.eq." + user.id).order("created_at", { ascending: false }).limit(200),
         callEconomyNotifications(client).then((result) => ({
           data: Array.isArray(result?.notifications) ? result.notifications : [],
           error: null
         })),
-        client.from("portal_request_notifications").select("id,request_id,created_at,read_at,request:portal_requests(message,admin_reply,replied_at)").eq("user_id", user.id).order("created_at", { ascending: false }).limit(50),
-        client.from("portal_announcements").select("id,title,body,href,created_at").eq("published", true).order("created_at", { ascending: false }).limit(100),
-        client.from("portal_preferences").select("preferences").eq("user_id", user.id).maybeSingle()
+        client.from("portal_announcements").select("id,title,body,href,created_at").eq("published", true).order("created_at", { ascending: false }).limit(100)
       ]);
-      for (const result of [messagesResult, socialResult, repliesResult, announcementsResult, preferencesResult]) {
+      for (const result of [messagesResult, socialResult, announcementsResult]) {
         if (!result) throw new Error("通知データの応答がありません。");
         if (result.error) throw result.error;
       }
-      prefs = preferencesResult.data && preferencesResult.data.preferences && typeof preferencesResult.data.preferences === "object" ? preferencesResult.data.preferences : {};
       const messages = objectRows(messagesResult.data).filter((row) => row.id != null && row.id !== "");
       const messageIds = messages.map((row) => row.id);
       const readsResult = messageIds.length
@@ -509,14 +526,6 @@
           actor_id: row.actor_id, group_id: row.group_id, message_id: row.message_id, notification_details: details
         });
       });
-      objectRows(repliesResult.data).filter((row) => row.id != null && row.id !== "").forEach((row) => {
-        const request = row.request || {};
-        next.push({
-          key: "reply:" + row.id, kind: "reply", id: row.id, title: "リクエストBOXに返信が届きました",
-          body: request.admin_reply || "運営から返信がありました。", created_at: row.created_at, read: !!row.read_at,
-          serviceLabel: "KURO Lab", extra: request.message || ""
-        });
-      });
       const readAnnouncements = new Set(Array.isArray(prefs.readAnnouncements) ? prefs.readAnnouncements : []);
       objectRows(announcementsResult.data).filter((row) => row.id != null && row.id !== "" && !mirrored.has(row.id)).forEach((row) => next.push({
         key: "announcement:" + row.id, kind: "announcement", id: row.id, title: row.title, body: row.body, href: row.href,
@@ -546,13 +555,11 @@
     } else if (item.kind === "social" || item.kind === "points" || item.kind === "level") {
       await callEconomyNotifications(client, "POST", { action: "mark_read", id: item.id });
       result = await client.from("notifications").update({ read_at: now }).eq("id", item.id).eq("recipient_id", user.id);
-    } else if (item.kind === "reply") {
-      result = await client.from("portal_request_notifications").update({ read_at: now }).eq("id", item.id).eq("user_id", user.id);
     } else if (item.kind === "announcement") {
       const ids = Array.isArray(prefs.readAnnouncements) ? prefs.readAnnouncements.slice() : [];
       if (!ids.includes(item.id)) ids.push(item.id);
       prefs = Object.assign({}, prefs, { readAnnouncements: ids.slice(-300) });
-      result = await client.from("portal_preferences").upsert({ user_id: user.id, preferences: prefs, updated_at: now }, { onConflict: "user_id" });
+      saveLocalPreferences(user.id, prefs);
     }
     if (result.error) throw result.error;
     item.read = true;
@@ -566,8 +573,7 @@
     const ids = Array.isArray(prefs.dismissedNotifications) ? prefs.dismissedNotifications.slice() : [];
     if (!ids.includes(item.key)) ids.push(item.key);
     prefs = Object.assign({}, prefs, { dismissedNotifications: ids.slice(-500) });
-    const result = await client.from("portal_preferences").upsert({ user_id: user.id, preferences: prefs, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
-    if (result.error) throw result.error;
+    saveLocalPreferences(user.id, prefs);
     items = items.filter((row) => row.key !== item.key);
     paintBadges(items.filter((row) => !row.read).length);
     render();
@@ -581,7 +587,6 @@
       const now = new Date().toISOString();
       const admin = items.filter((row) => row.kind === "admin" && !row.read);
       const social = items.filter((row) => (row.kind === "social" || row.kind === "points" || row.kind === "level") && !row.read);
-      const replies = items.filter((row) => row.kind === "reply" && !row.read);
       const announcements = items.filter((row) => row.kind === "announcement" && !row.read);
       const operations = [];
       if (admin.length) operations.push(client.from("admin_message_reads").upsert(admin.map((row) => ({ message_id: row.id, user_id: user.id, read_at: now })), { onConflict: "message_id,user_id" }));
@@ -589,12 +594,11 @@
         await callEconomyNotifications(client, "POST", { action: "mark_read_many", ids: social.map((row) => row.id) });
         operations.push(client.from("notifications").update({ read_at: now }).eq("recipient_id", user.id).in("id", social.map((row) => row.id)));
       }
-      if (replies.length) operations.push(client.from("portal_request_notifications").update({ read_at: now }).eq("user_id", user.id).in("id", replies.map((row) => row.id)));
       if (announcements.length) {
         const ids = Array.isArray(prefs.readAnnouncements) ? prefs.readAnnouncements.slice() : [];
         announcements.forEach((row) => { if (!ids.includes(row.id)) ids.push(row.id); });
         prefs = Object.assign({}, prefs, { readAnnouncements: ids.slice(-300) });
-        operations.push(client.from("portal_preferences").upsert({ user_id: user.id, preferences: prefs, updated_at: now }, { onConflict: "user_id" }));
+        saveLocalPreferences(user.id, prefs);
       }
       const results = await Promise.all(operations);
       for (const result of results) if (result.error) throw result.error;
