@@ -495,25 +495,33 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .safety-user{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .safety-user span{flex:1;min-width:0;font-size:13px}
 .safety-user button{font-size:12px;color:var(--accent);font-weight:700}
-.settings-prototype-note{margin-top:16px;padding:12px 14px;border:1px dashed var(--line);border-radius:12px;color:var(--muted);font-size:12px;line-height:1.7}
+.settings-prototype-note{margin:16px 0;padding:12px 2px;color:var(--muted);font-size:12px;line-height:1.7}
 .settings-view{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bg);height:100vh}
-.settings-scroll{flex:1;min-height:0;overflow-y:auto;padding:20px;max-width:900px;width:100%;margin:0 auto}
-.settings-intro{margin:6px 0 18px;color:var(--muted);font-size:13px;line-height:1.7}
-.settings-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
-.settings-card h2{margin:0 0 6px;font-size:15px;font-weight:900}
-.settings-card>p{margin:0 0 12px;color:var(--muted);font-size:12px;line-height:1.7}
-.settings-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid var(--line)}
-.settings-row:first-of-type{border-top:0}
-.settings-row .settings-copy{flex:1;min-width:0}
-.settings-row b{display:block;font-size:13px}
-.settings-row small{display:block;color:var(--muted);font-size:11px;margin-top:3px;line-height:1.5}
-.settings-actions{display:flex;gap:8px;flex-wrap:wrap}
-.settings-actions .btn{height:36px;padding:0 14px;font-size:12px}
-.settings-choice{border:1px solid var(--line);border-radius:18px;padding:7px 13px;background:var(--card);font-size:12px;font-weight:700}
-.settings-choice[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
-.settings-view .safety-list{margin-top:8px}
-.settings-view .safety-user{border-top:1px solid var(--line);border-bottom:0}
-@media(max-width:680px){.settings-scroll{padding:12px}.settings-card{padding:13px}.settings-row{align-items:flex-start;flex-direction:column}}
+.settings-top{width:100%;max-width:760px;margin:0 auto;padding:22px 22px 14px}
+.settings-top-title h1{margin:0;font-size:23px;font-weight:850}
+.settings-top-title p{margin:5px 0 16px;color:var(--muted);font-size:13px}
+.settings-search{height:44px;display:flex;align-items:center;gap:10px;padding:0 13px;border:1px solid var(--line);border-radius:11px;background:var(--card);color:var(--muted)}
+.settings-search .i{width:18px;height:18px;flex:none}
+.settings-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:var(--ink);font:inherit;font-size:14px}
+.settings-scroll{flex:1;min-height:0;overflow-y:auto;padding:4px 22px 24px;max-width:760px;width:100%;margin:0 auto}
+.settings-group{margin:8px 0 24px}
+.settings-group h2{margin:0;padding:12px 2px;font-size:15px;font-weight:800}
+.settings-entry{border-bottom:1px solid var(--line)}
+.settings-link{width:100%;min-height:68px;display:flex;align-items:center;gap:13px;padding:10px 4px;border:0;background:transparent;color:var(--ink);text-align:left;cursor:pointer}
+.settings-link:hover{background:var(--hover,rgba(127,127,127,.07))}
+.settings-link>span:nth-child(2){flex:1;min-width:0}
+.settings-link b,.settings-setting-body>b{display:block;font-size:14px;font-weight:700}
+.settings-link small,.settings-setting-body>small{display:block;margin-top:3px;color:var(--muted);font-size:12px;line-height:1.5}
+.settings-link-icon{width:30px;height:30px;display:flex;align-items:center;justify-content:center;flex:none;color:var(--ink)}
+.settings-link-icon .i{width:20px;height:20px}
+.settings-chevron{font-size:25px;line-height:1;color:var(--muted);padding:0 7px}
+.settings-setting-row{display:flex;align-items:flex-start;gap:13px;padding:15px 4px}
+.settings-setting-body{flex:1;min-width:0}
+.settings-setting-body .settings-actions{margin-top:10px}
+.settings-setting-body .settings-choice{min-width:70px}
+.settings-blocked-row #settings-blocked{margin-top:9px}
+.settings-no-results{padding:28px 8px;text-align:center;color:var(--muted);font-size:13px}
+@media(max-width:680px){.settings-top{padding:16px 14px 10px}.settings-scroll{padding:0 14px 20px}.settings-top-title h1{font-size:21px}}
 .tool-textarea{width:100%;min-height:110px;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg);color:var(--ink);font:inherit;resize:vertical}
 .tool-field{width:100%;height:40px;border:1px solid var(--line);border-radius:9px;padding:0 10px;background:var(--bg);color:var(--ink);font:inherit}
 .tool-entry-list{display:flex;flex-direction:column;gap:8px;margin-top:14px}
@@ -719,13 +727,40 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 </section>
 <section class="view" id="view-settings">
   <div class="settings-view">
-    <div class="feedhead"><h1>設定</h1><p class="settings-intro" style="padding:0 20px 12px">表示や通知、安全性、アカウントに関する設定を管理できます。</p></div>
+    <div class="settings-top">
+      <div class="settings-top-title"><h1>設定とアクティビティ</h1><p>アカウントやKuroの利用方法を管理できます。</p></div>
+      <label class="settings-search"><svg class="i"><use href="#search"/></svg><span class="sr">設定を検索</span><input id="settings-search" type="search" placeholder="設定を検索" autocomplete="off"></label>
+    </div>
     <div class="settings-scroll" id="settings-content">
-      <div class="settings-card"><h2>表示設定</h2><p>テーマやホーム画面の表示方法を変更できます。</p><div id="settings-theme"></div><div id="settings-density"></div></div>
-      <div class="settings-card"><h2>通知・ミュート</h2><p>通知カテゴリやミュートするキーワードを設定します。</p><div class="settings-actions"><button type="button" class="btn" id="settings-notifications">通知・ミュート設定を開く</button></div></div>
-      <div class="settings-card"><h2>安全・プライバシー</h2><p>ブロック中のユーザーを確認し、必要に応じて解除できます。</p><div id="settings-blocked"><small class="hint">ブロック一覧を読み込んでいます…</small></div></div>
-      <div class="settings-card"><h2>アカウント</h2><p>プロフィールやアカウントの操作を管理します。</p><div class="settings-actions"><button type="button" class="btn ghost" id="settings-profile">プロフィールを開く</button><button type="button" class="btn ghost" id="settings-account">アカウントの詳細設定</button><button type="button" class="btn ghost" id="settings-logout">ログアウト</button></div></div>
-      <div class="settings-prototype-note">この画面は現在のブラウザ内で動作する試作版です。通信・認証・複数端末同期はまだ有効化されていません。</div>
+      <section class="settings-group" data-settings-group>
+        <h2>Kuroの利用方法</h2>
+        <div class="settings-entry" data-settings-entry="通知 通知設定 ミュート キーワード お知らせ">
+          <button type="button" class="settings-link" id="settings-notifications"><span class="settings-link-icon"><svg class="i"><use href="#bell"/></svg></span><span><b>通知</b><small>受け取る通知やミュートするキーワードを管理</small></span><span class="settings-chevron">›</span></button>
+        </div>
+        <div class="settings-entry" data-settings-entry="テーマ ライト ダーク システム 表示 外観">
+          <div class="settings-setting-row"><span class="settings-link-icon"><svg class="i"><use href="#sun"/></svg></span><div class="settings-setting-body"><b>テーマ</b><small>ライト・ダーク・端末設定に合わせる</small><div id="settings-theme"></div></div></div>
+        </div>
+        <div class="settings-entry" data-settings-entry="投稿一覧 表示密度 コンパクト 標準">
+          <div class="settings-setting-row"><span class="settings-link-icon"><svg class="i"><use href="#list"/></svg></span><div class="settings-setting-body"><b>投稿の表示</b><small>ホームの投稿間隔を変更</small><div id="settings-density"></div></div></div>
+        </div>
+      </section>
+      <section class="settings-group" data-settings-group>
+        <h2>他の人があなたとやり取りする方法</h2>
+        <div class="settings-entry" data-settings-entry="ブロック プライバシー 安全 ユーザー 解除">
+          <div class="settings-setting-row settings-blocked-row"><span class="settings-link-icon"><svg class="i"><use href="#shield"/></svg></span><div class="settings-setting-body"><b>ブロック中のアカウント</b><small>ブロックしたアカウントの確認と解除</small><div id="settings-blocked"><small class="hint">読み込み中…</small></div></div></div>
+        </div>
+      </section>
+      <section class="settings-group" data-settings-group>
+        <h2>アカウント</h2>
+        <div class="settings-entry" data-settings-entry="プロフィール 自分のページ 投稿 自己紹介">
+          <button type="button" class="settings-link" id="settings-profile"><span class="settings-link-icon"><svg class="i"><use href="#user-round"/></svg></span><span><b>プロフィール</b><small>プロフィールや投稿を確認・編集</small></span><span class="settings-chevron">›</span></button>
+        </div>
+        <div class="settings-entry" data-settings-entry="ログアウト サインアウト">
+          <button type="button" class="settings-link" id="settings-logout"><span class="settings-link-icon"><svg class="i"><use href="#log-out"/></svg></span><span><b>ログアウト</b><small>このブラウザでの利用を終了</small></span><span class="settings-chevron">›</span></button>
+        </div>
+      </section>
+      <div class="settings-prototype-note">Kuro SNSは現在ローカル試作版です。通信・認証・複数端末同期はまだ有効化されていません。</div>
+      <div id="settings-no-results" class="settings-no-results" hidden>一致する設定がありません。</div>
     </div>
   </div>
 </section>
@@ -1869,41 +1904,6 @@ function openMember(m){
 }
 
 /* ---------- 設定 ---------- */
-function openSettings(){
-  dlg('設定',(b,close)=>{
-    const currentTheme=themeMode;
-    b.append(sec('表示'),row(
-      bx((currentTheme==='l'?'✓ ':'')+'ライト','ghost',()=>{setTheme('l');close();openSettings()}),
-      bx((currentTheme==='d'?'✓ ':'')+'ダーク','ghost',()=>{setTheme('d');close();openSettings()}),
-      bx((currentTheme==='s'?'✓ ':'')+'システム設定に合わせる','ghost',()=>{setTheme('s');close();openSettings()})
-    ));
-    if(REMOTE){
-      const o=inp('',128),n=inp('',128);o.type=n.type='password';o.autocomplete='current-password';n.autocomplete='new-password';
-      b.append(sec('パスワードを変更'),fld('いまのパスワード',o),fld('新しいパスワード(6文字以上)',n),row(bx('変更する','',async()=>{
-        await API.changePassword(o.value,n.value);close();toast('パスワードを変更しました')})));
-    }
-    if(window.KuroFeatures)window.KuroFeatures.renderSafetySettings(b);
-    if(!REMOTE){
-      b.append(sec('安全・プライバシー'));
-      const safety=h('div','safety-list');b.appendChild(safety);
-      API.blockedUsers().then(users=>{
-        if(!users.length)safety.appendChild(h('small','hint','ブロック中のユーザーはいません'));
-        users.forEach(user=>{
-          const item=h('div','safety-user');item.append(av(user.name,34,user.avatar),h('span',null,user.name+' @'+user.handle));
-          item.appendChild(bx('解除','ghost',async()=>{await API.unblockUser(user.id);item.remove();toast('ブロックを解除しました');refreshAll()}));safety.appendChild(item);
-        });
-      }).catch(error=>console.warn('ブロック一覧の取得に失敗しました',error));
-      API.reports().then(reports=>safety.appendChild(h('small','hint','このブラウザから送信した報告: '+reports.length+'件（ローカル記録）')));
-    }
-    b.append(sec('アカウント'),row(bx('ログアウト','ghost',()=>{close();$('#logoutbtn').click()}),bx('アカウントを削除','danger',()=>{
-      dlg('アカウントを削除',(b2,close2)=>{
-        b2.appendChild(h('div','dtext','投稿・メッセージ・フォロー情報がすべて消え、元に戻せません。'+(REMOTE?'確認のため、パスワードを入力してください。':'')));
-        const pw=inp('',128);pw.type='password';pw.autocomplete='current-password';if(REMOTE)b2.appendChild(fld('パスワード',pw));
-        b2.appendChild(row(bx('やめる','ghost',close2),bx('削除する','danger',async()=>{await API.deleteAccount(pw.value);close2();toast('アカウントを削除しました');$('#logoutbtn').click()})));
-      });
-    })));
-  });
-}
 function loadSettingsPage(){
   const themeBox=$('#settings-theme'),densityBox=$('#settings-density'),blockedBox=$('#settings-blocked');
   if(!themeBox||!densityBox||!blockedBox)return;
@@ -1928,8 +1928,9 @@ function loadSettingsPage(){
   });
   densityRow.append(densityCopy,densityActions);densityBox.appendChild(densityRow);
   $('#settings-notifications').onclick=()=>openFeatureModal('preferences');
+  const search=$('#settings-search');
+  if(search){search.value='';search.oninput=()=>{const q=search.value.trim().toLowerCase();let shown=0;$('[data-settings-group]').forEach(group=>{let count=0;group.querySelectorAll('[data-settings-entry]').forEach(entry=>{const visible=!q||entry.dataset.settingsEntry.toLowerCase().includes(q)||entry.textContent.toLowerCase().includes(q);entry.hidden=!visible;if(visible)count++});group.hidden=count===0;if(count)shown+=count});$('#settings-no-results').hidden=shown!==0;};}
   $('#settings-profile').onclick=()=>{viewHandle=null;go('profile')};
-  $('#settings-account').onclick=openSettings;
   $('#settings-logout').onclick=()=>$('#logoutbtn').click();
   blockedBox.replaceChildren(h('small','hint','ブロック一覧を読み込んでいます…'));
   API.blockedUsers().then(users=>{
