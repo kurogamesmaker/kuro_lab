@@ -80,13 +80,13 @@ test("PATCH /me writes profile fields into Supabase public.profiles",async t=>{
 
 
 class FakeD1 {
- constructor(){this.calls=[];}
+ constructor({allRows,firstValue}={}){this.calls=[];this.allRows=allRows;this.firstValue=firstValue;}
  prepare(sql){
   const owner=this;
   return {bind(...args){return{
    run:async()=>{owner.calls.push({sql,args});return{success:true};},
-   all:async()=>({results:[]}),
-   first:async()=>null
+   all:async()=>({results:typeof owner.allRows==="function"?(owner.allRows(sql,args)||[]):(owner.allRows||[])}),
+   first:async()=>typeof owner.firstValue==="function"?owner.firstValue(sql,args):(owner.firstValue??null)
   }}};
  }
 }
@@ -150,4 +150,55 @@ test("POST /conversations resolves peer username using Supabase token and stores
  const peerLookup=calls.find(call=>call.url.searchParams.has("username"));
  assert.ok(peerLookup);
  assert.equal(peerLookup.init.headers.authorization,"Bearer verified-access-token");
+});
+
+
+test("GET /posts hydrates each author from Supabase instead of D1 payload",async t=>{
+ mockSupabaseProfiles(t);
+ const post={id:"post-1",author_id:PEER_ID,parent_id:null,body:"投稿内容",media_json:"[]",payload:"{}",created_at:123};
+ const postsDb=new FakeD1({
+  allRows:sql=>sql.includes("FROM posts WHERE parent_id IS NULL")?[post]:[],
+  firstValue:sql=>sql.includes("COUNT(*)")?{n:2}:null
+ });
+ const response=await worker.fetch(new Request("https://example.test/api/posts",{headers:{authorization:"Bearer verified-access-token"}}),{
+  SUPABASE_URL,SUPABASE_ANON_KEY,DB_POSTS:postsDb,DB_LIKES:new FakeD1(),DB_SOCIAL:new FakeD1()
+ });
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.equal(data.items[0].name,"正しい相手の名前");
+ assert.equal(data.items[0].handle,"peer_user");
+ assert.equal(data.items[0].avatar,"");
+});
+
+test("GET /conversations/:id/messages uses current Supabase profile, not stale message payload",async t=>{
+ mockSupabaseProfiles(t);
+ const message={id:"message-1",sender_id:PEER_ID,body:"DMの本文",media_json:"[]",created_at:456,payload:JSON.stringify({name:"古いD1表示名",handle:"stale_handle",replyTo:{id:"reply-1"}}),reply_to:null};
+ const dmDb=new FakeD1({
+  allRows:sql=>sql.includes("FROM direct_messages")?[message]:[],
+  firstValue:sql=>sql.includes("FROM direct_participants")?{allowed:1}:null
+ });
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages",{headers:{authorization:"Bearer verified-access-token"}}),{
+  SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb
+ });
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.equal(data[0].name,"正しい相手の名前");
+ assert.equal(data[0].handle,"peer_user");
+ assert.equal(data[0].replyTo.id,"reply-1");
+});
+
+test("POST /conversations/group resolves usernames through Supabase with the access token",async t=>{
+ const calls=mockSupabaseProfiles(t);
+ const groupsDb=new FakeD1();
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/group",{
+  method:"POST",
+  headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({handles:["peer_user"],name:"テストグループ"})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_GROUP:groupsDb});
+ assert.equal(response.status,201);
+ const data=await response.json();
+ assert.deepEqual(data.participants,[USER_ID,PEER_ID]);
+ const usernameLookup=calls.find(call=>call.url.searchParams.has("username"));
+ assert.ok(usernameLookup);
+ assert.equal(usernameLookup.init.headers.authorization,"Bearer verified-access-token");
 });
