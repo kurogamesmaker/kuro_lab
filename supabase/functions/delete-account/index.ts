@@ -138,13 +138,6 @@ Deno.serve(async (req: Request) => {
     // Stop before Auth deletion if cleanup fails so the operation can be retried.
     await kuroRemoveOwnedStorageObjects(admin, user.id);
 
-    // This is the only RESTRICT foreign key from public tables to auth.users.
-    // Remove only invitations created by the deleting account before Auth deletion.
-    const { error: invitationError } = await admin
-      .from("pro_invitations")
-      .delete()
-      .eq("created_by", user.id);
-    if (invitationError) throw invitationError;
 
     // D1 is the live source for direct/group chat data. Clean it before
     // deleting the Auth user so a failed cleanup can be retried safely.
