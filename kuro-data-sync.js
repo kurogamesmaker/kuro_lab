@@ -60,15 +60,6 @@ const SYNC_TARGETS = Object.freeze({
   "kuro_security_events": [
     "ADMIN"
   ],
-  "pro_applications": [
-    "ADMIN"
-  ],
-  "pro_invitations": [
-    "ADMIN"
-  ],
-  "pro_user_controls": [
-    "ADMIN"
-  ],
   "sns_user_reports": [
     "ADMIN"
   ],
@@ -76,9 +67,6 @@ const SYNC_TARGETS = Object.freeze({
     "ADMIN"
   ],
   "kuro_username_auth_rate_limits": [
-    "BACKEND"
-  ],
-  "portal_announcements": [
     "BACKEND"
   ],
   "chat_conversations": [
@@ -135,6 +123,10 @@ for (const tableName of SYNC_TABLES) {
 // Legacy favorites events are acknowledged without being copied to D1.
 const RETIRED_SYNC_TABLES = new Set([
   "portal_favorites",
+  "portal_announcements",
+  "pro_user_controls",
+  "pro_invitations",
+  "pro_applications",
   // Supabase public tables dropped on 2026-12-03. Acknowledge delayed
   // outbox events without copying these retired datasets into Cloudflare D1.
   "__kuro_economy_mirror_control",
