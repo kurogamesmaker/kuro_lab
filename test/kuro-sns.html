@@ -3588,6 +3588,7 @@ async function loadMsgs(options={}){
     try{await API.markRead(selectedConversationId)}catch(error){console.warn('受信メッセージの既読更新に失敗しました',error)}
   }
   if(chatMessageKey!==lastChatMessageKey)chatMessageDisplayCount=100;
+  if(silent)body.innerHTML='';
   lastChatMessageKey=chatMessageKey;lastChatMessageSignature=chatSignature;
   messages.forEach(message=>{
     const extra=ephemeralChatReplies.get(String(message.id));
