@@ -78,9 +78,13 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .iconbtn{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:50%}
 .iconbtn:hover{background:#F0F0F8}
 .composer .btn{height:40px;padding:0 20px}
-.stories{display:flex;align-items:flex-start;gap:14px;min-height:100px;padding:14px 20px 12px;background:#fff;border-bottom:1px solid var(--line);overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none}
+.stories{display:flex;align-items:flex-start;gap:10px;min-height:148px;padding:10px 20px 12px;background:#fff;border-bottom:1px solid var(--line);overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none}
 .stories::-webkit-scrollbar{display:none}
-.story{width:68px;flex:0 0 68px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;border:0;background:transparent;color:var(--ink);cursor:pointer;scroll-snap-align:start}
+.story{width:88px;flex:0 0 88px;display:flex;flex-direction:column;align-items:center;gap:5px;font-size:12px;border:0;background:transparent;color:var(--ink);cursor:pointer;scroll-snap-align:start}
+.story-bubble-slot{width:100%;height:42px;flex:none;display:flex;align-items:flex-end;justify-content:center;overflow:visible}
+.story-bubble{position:relative;display:-webkit-box;width:94px;max-width:100%;max-height:38px;min-height:29px;padding:5px 8px;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;border:1px solid #e8e8ef;border-radius:13px;background:#fff;box-shadow:0 2px 7px rgba(20,20,43,.10);color:#45455c;font-size:10px;font-weight:500;line-height:1.3;text-align:center;overflow-wrap:anywhere;pointer-events:none}
+.story-bubble::after{content:"";position:absolute;left:50%;bottom:-5px;width:8px;height:8px;transform:translateX(-50%) rotate(45deg);background:#fff;border-right:1px solid #e8e8ef;border-bottom:1px solid #e8e8ef}
+.story .ring{margin-top:0}
 .ring{width:64px;height:64px;flex:none;border-radius:50%;padding:3px;display:flex;align-items:center;justify-content:center;background:linear-gradient(45deg,#feda75,#fa7e1e,#d62976,#962fbf,#4f5bd5)}
 .ring .avatar{width:58px!important;height:58px!important;font-size:19px!important;border:2px solid #fff;overflow:hidden}
 .ring.unseen{background:conic-gradient(#feda75 0deg,#fa7e1e 75deg,#d62976 160deg,#962fbf 245deg,#4f5bd5 320deg,#feda75 360deg)}
@@ -88,8 +92,8 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .ring.own{background:linear-gradient(45deg,var(--accent),#a5a2fa)}
 .ring.add{border:2px dashed #B8B8CC;display:flex;align-items:center;justify-content:center;color:var(--accent);padding:0;background:#fff}
 .ring.add span{font-size:28px;line-height:1}
-.story .story-label{max-width:68px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@media(max-width:760px){.stories{gap:12px;padding:12px 14px 10px}.story{width:64px;flex-basis:64px}.ring{width:60px;height:60px}.ring .avatar{width:54px!important;height:54px!important}.story .story-label{max-width:64px}}
+.story .story-label{max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:760px){.stories{gap:8px;min-height:144px;padding:9px 14px 10px}.story{width:82px;flex-basis:82px}.story-bubble{width:88px;font-size:10px}.story-bubble-slot{height:40px}.ring{width:60px;height:60px}.ring .avatar{width:54px!important;height:54px!important}.story .story-label{max-width:80px}}
 .story-modal{z-index:75}
 .story-modal>div.story-stage{width:min(440px,94vw);padding:16px;background:#17172b;color:#fff;border:1px solid #383852;gap:12px}
 .story-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -1321,10 +1325,27 @@ async function loadStories(){
     if(requestId===storyLoadRequestId){console.warn('ストーリーの読み込みに失敗しました',error)}
   }
 }
+function latestStoryItem(items){
+  return items.reduce((latest,item)=>(Number(item.ts)||0)>(Number(latest.ts)||0)?item:latest,items[0]);
+}
+function addStoryBubble(button,story){
+  const slot=h('span','story-bubble-slot');
+  const text=String(story?.text||'').trim();
+  if(text){
+    const bubble=h('span','story-bubble',text);
+    bubble.title=text;
+    slot.appendChild(bubble);
+  }
+  button.appendChild(slot);
+  return text;
+}
 function renderStories(){
   const box=$('#stories');if(!box)return;box.innerHTML='';
-  const own=storyList.filter(s=>s.uid===ME.id);
-  const mine=h('button','story');mine.type='button';mine.setAttribute('aria-label',own.length?'自分のストーリーを見る':'ストーリーを追加');
+  const own=storyList.filter(s=>String(s.uid)===String(ME.id));
+  const ownLatest=own.length?latestStoryItem(own):null;
+  const mine=h('button','story');mine.type='button';
+  const ownPreview=addStoryBubble(mine,ownLatest);
+  mine.setAttribute('aria-label',own.length?(ownPreview?'マイストーリー: '+ownPreview:'自分のストーリーを見る'):'ストーリーを追加');
   const ring=h('div','ring'+(own.length?' own':' add'));
   if(own.length)ring.appendChild(av(ME.name,58,ME.avatar));
   else ring.appendChild(h('span',null,'＋'));
@@ -1332,9 +1353,11 @@ function renderStories(){
   mine.onclick=()=>own.length?openStoryGroup(ME.id):openStoryComposer();
   box.appendChild(mine);
   const grouped=new Map();
-  storyList.filter(s=>s.uid!==ME.id).forEach(s=>{if(!grouped.has(s.uid))grouped.set(s.uid,[]);grouped.get(s.uid).push(s)});
-  [...grouped.entries()].sort((a,b)=>Math.max(...b[1].map(s=>s.ts))-Math.max(...a[1].map(s=>s.ts))).forEach(([uid,items])=>{
-    const latest=items.reduce((a,b)=>a.ts>b.ts?a:b),btn=h('button','story');btn.type='button';
+  storyList.filter(s=>String(s.uid)!==String(ME.id)).forEach(s=>{if(!grouped.has(s.uid))grouped.set(s.uid,[]);grouped.get(s.uid).push(s)});
+  [...grouped.entries()].sort((a,b)=>Math.max(...b[1].map(s=>Number(s.ts)||0))-Math.max(...a[1].map(s=>Number(s.ts)||0))).forEach(([uid,items])=>{
+    const latest=latestStoryItem(items),btn=h('button','story');btn.type='button';
+    const preview=addStoryBubble(btn,latest);
+    btn.setAttribute('aria-label',preview?latest.name+'のストーリー: '+preview:latest.name+'のストーリーを見る');
     const isSeen=items.every(story=>storySeenIds.has(storySeenKey(story)));
     const r=h('div','ring '+(isSeen?'seen':'unseen'));r.appendChild(av(latest.name,58,latest.avatar));
     btn.append(r,h('span','story-label',latest.name));btn.onclick=()=>openStoryGroup(uid);box.appendChild(btn);
