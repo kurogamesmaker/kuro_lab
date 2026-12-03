@@ -7,32 +7,32 @@ const BATCH_SIZE = 1000;
 
 const SYNC_TABLES = new Set([
   "profiles", "posts", "post_likes", "post_replies", "follows", "notifications",
-  "account_suspensions", "__kuro_economy_mirror_control",
+  "account_suspensions", ,
   "chat_conversations", "chat_messages", "chat_message_reads", "chat_message_hides",
   "group_conversations", "group_chat_members", "group_chat_messages",
   "group_chat_message_reads", "group_chat_mentions",
-  "public_chat_daily_stats", "public_chat_messages", "game_activity_presence",
-  "game_daifugo_private_sessions", "game_daifugo_room_ready",
-  "game_online_matchmaking", "game_online_room_members", "game_online_room_messages",
-  "game_online_rooms", "game_online_settings", "game_saves", "game_scores",
-  "game_sevens_private_sessions", "game_sevens_results", "game_sevens_room_votes",
-  "game_studio_games", "game_tictactoe_verified_events", "game_tictactoe_verified_stats",
-  "game_world_blocks", "werewolf_action_receipts", "werewolf_chat_messages",
-  "werewolf_private_sessions", "werewolf_rooms",
+  , , ,
+  , ,
+  , , ,
+  , , , ,
+  , , ,
+  , , ,
+  , , ,
+  , ,
   "admin_users", "admin_audit_logs", "admin_email_logs",
   "account_suspension_appeals", "account_suspension_appeal_messages",
-  "game_verification_sessions",
-  "kuro_game_play_events", "kuro_ip_ban_logs", "kuro_ip_bans", "kuro_security_events",
-  "portal_request_notifications", "portal_requests", "pro_applications", "pro_invitations", "pro_user_controls",
-  "push_subscriptions", "sns_user_reports", "usage_events",
-  "kuro_coin_balances", "kuro_coin_game_rewards", "kuro_coin_ledger", "kuro_coin_verified_game_events",
-  "kuro_game_user_stats", "kuro_game_win_events", "kuro_economy_pending_events",
-  "kuro_level_coin_reward_claims", "kuro_level_coin_rewards", "kuro_level_game_rewards",
-  "kuro_level_ledger", "kuro_level_system_settings", "kuro_level_thresholds", "kuro_level_users",
-  "kuro_store_design_drafts", "kuro_store_equipped_items", "kuro_store_items",
-  "kuro_store_studio_members", "kuro_store_user_inventory", "kuro_store_transactions",
-  "kurogames_home_banners", "portal_announcements", "portal_history",
-  "portal_preferences", "admin_message_reads", "admin_messages", "feature_flags",
+  ,
+  , "kuro_ip_ban_logs", "kuro_ip_bans", "kuro_security_events",
+  , , "pro_applications", "pro_invitations", "pro_user_controls",
+  "push_subscriptions", "sns_user_reports", ,
+  , , , ,
+  , , ,
+  , , ,
+  , , , ,
+  , , ,
+  , , ,
+  , "portal_announcements", ,
+  , "admin_message_reads", "admin_messages", ,
   "user_last_activity"
 ]);
 
@@ -64,15 +64,6 @@ const SYNC_TARGETS = Object.freeze({
   "push_subscriptions": [
     "BACKEND"
   ],
-  "game_studio_games": [
-    "GAME_DATA",
-    "STORE"
-  ],
-  "game_online_settings": [
-    "GAME_ONLINE",
-    "GAME_DATA",
-    "STORE"
-  ],
   "account_suspension_appeal_messages": [
     "ADMIN"
   ],
@@ -89,9 +80,6 @@ const SYNC_TARGETS = Object.freeze({
     "ADMIN"
   ],
   "admin_messages": [
-    "ADMIN"
-  ],
-  "feature_flags": [
     "ADMIN"
   ],
   "kuro_ip_ban_logs": [
@@ -115,100 +103,13 @@ const SYNC_TARGETS = Object.freeze({
   "sns_user_reports": [
     "ADMIN"
   ],
-  "usage_events": [
-    "ADMIN"
-  ],
   "user_last_activity": [
     "ADMIN"
-  ],
-  "game_saves": [
-    "GAME_DATA"
-  ],
-  "game_scores": [
-    "GAME_DATA"
-  ],
-  "game_tictactoe_verified_events": [
-    "GAME_DATA"
-  ],
-  "game_tictactoe_verified_stats": [
-    "GAME_DATA"
-  ],
-  "game_verification_sessions": [
-    "GAME_DATA"
-  ],
-  "kuro_game_play_events": [
-    "GAME_DATA"
-  ],
-  "kuro_game_user_stats": [
-    "GAME_DATA"
-  ],
-  "kuro_game_win_events": [
-    "GAME_DATA"
-  ],
-  "game_activity_presence": [
-    "GAME_ONLINE"
-  ],
-  "game_daifugo_private_sessions": [
-    "GAME_ONLINE"
-  ],
-  "game_daifugo_room_ready": [
-    "GAME_ONLINE"
-  ],
-  "game_online_matchmaking": [
-    "GAME_ONLINE"
-  ],
-  "game_online_room_members": [
-    "GAME_ONLINE"
-  ],
-  "game_online_room_messages": [
-    "GAME_ONLINE"
-  ],
-  "game_online_rooms": [
-    "GAME_ONLINE"
-  ],
-  "game_sevens_private_sessions": [
-    "GAME_ONLINE"
-  ],
-  "game_sevens_results": [
-    "GAME_ONLINE"
-  ],
-  "game_sevens_room_votes": [
-    "GAME_ONLINE"
-  ],
-  "game_world_blocks": [
-    "GAME_ONLINE"
-  ],
-  "werewolf_action_receipts": [
-    "GAME_ONLINE"
-  ],
-  "werewolf_chat_messages": [
-    "GAME_ONLINE"
-  ],
-  "werewolf_private_sessions": [
-    "GAME_ONLINE"
-  ],
-  "werewolf_rooms": [
-    "GAME_ONLINE"
   ],
   "kuro_username_auth_rate_limits": [
     "BACKEND"
   ],
-  "kurogames_home_banners": [
-    "BACKEND"
-  ],
   "portal_announcements": [
-    "BACKEND"
-  ],
-  "portal_history": [
-    "BACKEND"
-  ],
-  "portal_preferences": [
-    "BACKEND"
-  ],
-  "portal_request_notifications": [
-    "BACKEND"
-  ],
-  "portal_requests": [
     "BACKEND"
   ],
   "chat_conversations": [
@@ -250,75 +151,12 @@ const SYNC_TARGETS = Object.freeze({
   "posts": [
     "SNS"
   ],
-  "public_chat_daily_stats": [
-    "SNS"
-  ],
-  "public_chat_messages": [
-    "SNS"
-  ],
-  "__kuro_economy_mirror_control": [
-    "STORE"
-  ],
-  "kuro_coin_balances": [
-    "STORE"
-  ],
-  "kuro_coin_game_rewards": [
-    "STORE"
-  ],
-  "kuro_coin_ledger": [
-    "STORE"
-  ],
-  "kuro_coin_verified_game_events": [
-    "STORE"
-  ],
-  "kuro_economy_pending_events": [
-    "STORE"
-  ],
   "kuro_economy_processed_events": [
     "STORE"
   ],
   "kuro_economy_schema_meta": [
     "STORE"
   ],
-  "kuro_level_coin_reward_claims": [
-    "STORE"
-  ],
-  "kuro_level_coin_rewards": [
-    "STORE"
-  ],
-  "kuro_level_game_rewards": [
-    "STORE"
-  ],
-  "kuro_level_ledger": [
-    "STORE"
-  ],
-  "kuro_level_system_settings": [
-    "STORE"
-  ],
-  "kuro_level_thresholds": [
-    "STORE"
-  ],
-  "kuro_level_users": [
-    "STORE"
-  ],
-  "kuro_store_design_drafts": [
-    "STORE"
-  ],
-  "kuro_store_equipped_items": [
-    "STORE"
-  ],
-  "kuro_store_items": [
-    "STORE"
-  ],
-  "kuro_store_studio_members": [
-    "STORE"
-  ],
-  "kuro_store_transactions": [
-    "STORE"
-  ],
-  "kuro_store_user_inventory": [
-    "STORE"
-  ]
 });
 for (const tableName of SYNC_TABLES) {
   if (!Array.isArray(SYNC_TARGETS[tableName]) || !SYNC_TARGETS[tableName].length) {
@@ -329,11 +167,66 @@ for (const tableName of SYNC_TABLES) {
 // Legacy favorites events are acknowledged without being copied to D1.
 const RETIRED_SYNC_TABLES = new Set([
   "portal_favorites",
-  // Retired legacy tables: acknowledge any delayed outbox rows without replaying them.
+  // Supabase public tables dropped on 2026-12-03. Acknowledge delayed
+  // outbox events without copying these retired datasets into Cloudflare D1.
+  "__kuro_economy_mirror_control",
+  "feature_flags",
+  "game_activity_presence",
+  "game_daifugo_private_sessions",
+  "game_daifugo_room_ready",
+  "game_online_matchmaking",
+  "game_online_room_members",
+  "game_online_room_messages",
+  "game_online_rooms",
+  "game_online_settings",
+  "game_saves",
+  "game_scores",
+  "game_sevens_private_sessions",
+  "game_sevens_results",
+  "game_sevens_room_votes",
+  "game_studio_games",
+  "game_tictactoe_verified_events",
+  "game_tictactoe_verified_stats",
+  "game_verification_sessions",
+  "game_world_blocks",
+  "kuro_coin_balances",
+  "kuro_coin_game_rewards",
+  "kuro_coin_ledger",
+  "kuro_coin_verified_game_events",
+  "kuro_economy_pending_events",
+  "kuro_game_play_events",
+  "kuro_game_user_stats",
+  "kuro_game_win_events",
+  "kuro_level_coin_reward_claims",
+  "kuro_level_coin_rewards",
+  "kuro_level_game_rewards",
+  "kuro_level_ledger",
+  "kuro_level_system_settings",
+  "kuro_level_thresholds",
+  "kuro_level_users",
+  "kuro_store_design_drafts",
+  "kuro_store_equipped_items",
+  "kuro_store_items",
+  "kuro_store_studio_members",
+  "kuro_store_transactions",
+  "kuro_store_user_inventory",
+  "kurogames_home_banners",
+  "portal_favorites",
+  "portal_history",
+  "portal_preferences",
+  "portal_request_notifications",
+  "portal_requests",
+  "public_chat_daily_stats",
+  "public_chat_messages",
+  "usage_events",
+  "werewolf_action_receipts",
+  "werewolf_chat_messages",
+  "werewolf_private_sessions",
+  "werewolf_rooms",
   "kuro_username_accounts",
   "game_tictactoe_events_archive",
   "game_tictactoe_stats_archive"
-]);
+]);;
 const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([
   // Push endpoints, cloud saves, Studio game publishing, and generic multiplayer rooms are written through authenticated Cloudflare D1 APIs.
   "push_subscriptions", "game_saves", "game_world_blocks", "game_studio_games", "game_online_settings",
