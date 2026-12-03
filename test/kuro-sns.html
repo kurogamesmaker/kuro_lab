@@ -1190,24 +1190,39 @@ pb.onclick=async()=>{
 };
 let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{feed.q=e.target.value.trim();loadFeed();loadUsers()},250)});
 $('#more').onclick=()=>loadFeed(false);
-let feedRequestId=0;
+let feedRequestId=0,feedMoreBusy=false;
 async function loadFeed(reset=true){
-  if(reset)feed.cursor=null;
-  const requestId=++feedRequestId,query=feed.q,tab=feed.tab,cursor=feed.cursor,box=$('#posts');
-  const r=await API.feed({q:query,cursor,tab});
-  if(requestId!==feedRequestId||query!==feed.q||tab!==feed.tab)return;
-  if(reset)box.innerHTML='';
-  (r.items||[]).forEach(p=>box.appendChild(postEl(p)));feed.cursor=r.next;
-  $('#more').style.display=r.next?'':'none';$('#empty').style.display=box.children.length?'none':'block';
+  if(!reset&&feedMoreBusy)return;
+  if(reset)feed.cursor=null;else feedMoreBusy=true;
+  const requestId=++feedRequestId,query=feed.q,tab=feed.tab,cursor=feed.cursor,box=$('#posts'),more=$('#more');
+  if(!reset)more.disabled=true;
+  try{
+    const r=await API.feed({q:query,cursor,tab});
+    if(requestId!==feedRequestId||query!==feed.q||tab!==feed.tab)return;
+    if(reset)box.innerHTML='';
+    (r.items||[]).forEach(p=>box.appendChild(postEl(p)));
+    feed.cursor=r.next;
+    more.style.display=r.next?'':'none';$('#empty').style.display=box.children.length?'none':'block';
+  }catch(error){
+    if(requestId===feedRequestId){console.error('タイムラインの読み込みに失敗しました',error);toast(error.message||'投稿を読み込めませんでした')}
+  }finally{
+    if(!reset){feedMoreBusy=false;more.disabled=false}
+  }
 }
 
 /* ---------- ストーリー ---------- */
-let storyList=[], storyGroup=[], storyIndex=0;
+let storyList=[], storyGroup=[], storyIndex=0,storyLoadRequestId=0;
 async function loadStories(){
   if(!ME)return;
-  storyList=await API.stories();
-  storyList=storyList.filter(s=>s.expiresAt>Date.now());
-  renderStories();
+  const requestId=++storyLoadRequestId,userId=String(ME.id);
+  try{
+    const result=await API.stories();
+    if(requestId!==storyLoadRequestId||!ME||String(ME.id)!==userId)return;
+    storyList=(Array.isArray(result)?result:[]).filter(story=>(story.expiresAt||0)>Date.now());
+    renderStories();
+  }catch(error){
+    if(requestId===storyLoadRequestId){console.warn('ストーリーの読み込みに失敗しました',error)}
+  }
 }
 function renderStories(){
   const box=$('#stories');if(!box)return;box.innerHTML='';
@@ -1355,10 +1370,16 @@ async function renderReplyBranches(replies,container,depth,ancestors,budget){
     }
   }
 }
+let threadLoadRequestId=0;
 async function loadThread(){
-  const r=await API.post(tid);$('#troot').replaceChildren(postEl(r.post,true));$('#tav').replaceChildren(av(ME.name,48,ME.avatar));
-  const l=$('#rlist');l.innerHTML='';
-  await renderReplyBranches(r.replies||[],l,0,new Set([String(tid)]),{count:0});
+  const requestId=++threadLoadRequestId,postId=String(tid||'');
+  try{
+    const r=await API.post(postId);
+    if(requestId!==threadLoadRequestId||String(tid||'')!==postId||!$('#view-thread').classList.contains('active'))return;
+    $('#troot').replaceChildren(postEl(r.post,true));$('#tav').replaceChildren(av(ME.name,48,ME.avatar));
+    const l=$('#rlist');l.innerHTML='';
+    await renderReplyBranches(r.replies||[],l,0,new Set([postId]),{count:0});
+  }catch(error){if(requestId===threadLoadRequestId){console.warn('スレッドの読み込みに失敗しました',error);$('#rlist').replaceChildren(h('div','hint','返信を読み込めませんでした。再度お試しください'))}}
 }
 $('#tback').onclick=()=>go(lastView);
 $('#rtext').addEventListener('input',e=>{$('#rbtn').disabled=!e.target.value.trim()});
@@ -1369,14 +1390,26 @@ try{compactFeed=localStorage.getItem(FEED_DENSITY_KEY)==='compact'}catch(_){}
 function applyFeedDensity(){const posts=$('#posts'),button=$('#feed-density');posts.classList.toggle('compact-feed',compactFeed);button.textContent='表示: '+(compactFeed?'コンパクト':'標準');button.setAttribute('aria-pressed',String(compactFeed))}
 $('#feed-density').onclick=()=>{compactFeed=!compactFeed;try{localStorage.setItem(FEED_DENSITY_KEY,compactFeed?'compact':'standard')}catch(_){}applyFeedDensity()};
 applyFeedDensity();
+let trendsRequestId=0,usersRequestId=0,discoverDataPromise=null;
+function getDiscoverDataShared(){
+  if(!discoverDataPromise)discoverDataPromise=Promise.resolve().then(getDiscoverData).finally(()=>{discoverDataPromise=null});
+  return discoverDataPromise;
+}
 async function loadTrends(){
-  const l=await API.trends(),box=$('#trends');box.innerHTML='';
-  l.forEach(t=>{const b=h('button','trend',t.tag);b.append(h('span',null,t.count+'件の投稿'));b.onclick=()=>{$('#q').value=t.tag;feed.q=t.tag;loadFeed();loadUsers()};box.appendChild(b)});
-  if(!l.length)box.appendChild(h('div','hint','#ハッシュタグを付けて投稿すると、ここに表示されます'));
+  const requestId=++trendsRequestId;
+  try{
+    const l=await API.trends();if(requestId!==trendsRequestId)return;
+    const box=$('#trends');box.innerHTML='';
+    l.forEach(t=>{const b=h('button','trend',t.tag);b.append(h('span',null,t.count+'件の投稿'));b.onclick=()=>{$('#q').value=t.tag;feed.q=t.tag;loadFeed();loadUsers()};box.appendChild(b)});
+    if(!l.length)box.appendChild(h('div','hint','#ハッシュタグを付けて投稿すると、ここに表示されます'));
+  }catch(error){if(requestId===trendsRequestId)console.warn('トレンドの読み込みに失敗しました',error)}
 }
 async function loadUsers(){
-  const data=(!REMOTE||!discoverSnapshot)?await getDiscoverData():discoverSnapshot;discoverSnapshot=data;
-  const query=feed.q.replace(/^[#@]/,'').toLowerCase(),box=$('#sugg');box.innerHTML='';
+  const requestId=++usersRequestId,queryValue=feed.q;
+  const data=(!REMOTE||!discoverSnapshot)?await getDiscoverDataShared():discoverSnapshot;
+  if(requestId!==usersRequestId||queryValue!==feed.q)return;
+  discoverSnapshot=data;
+  const query=queryValue.replace(/^[#@]/,'').toLowerCase(),box=$('#sugg');box.innerHTML='';
   const users=(data.users||[]).filter(u=>!query||u.name.toLowerCase().includes(query)||u.handle.toLowerCase().includes(query))
     .sort((a,b)=>(b.score||0)-(a.score||0)).slice(0,4);
   users.forEach(u=>{
@@ -1511,14 +1544,17 @@ function renderDiscover(data){
   }
   users.forEach(user=>box.appendChild(discoverCard(user)));
 }
+let discoverRenderRequestId=0;
 async function loadDiscover(){
   if(!ME)return;
-  const box=$('#discover-users');
+  const requestId=++discoverRenderRequestId,userId=String(ME.id),box=$('#discover-users');
   if(box&&!box.children.length)box.appendChild(h('div','discover-no-results','ユーザーを分析しています…'));
   try{
-    discoverSnapshot=await getDiscoverData();
-    renderDiscover(discoverSnapshot);
+    const data=await getDiscoverDataShared();
+    if(requestId!==discoverRenderRequestId||!ME||String(ME.id)!==userId)return;
+    discoverSnapshot=data;renderDiscover(data);
   }catch(error){
+    if(requestId!==discoverRenderRequestId)return;
     console.error('ユーザーのおすすめ取得に失敗しました',error);
     $('#discover-users').replaceChildren(h('div','discover-no-results','おすすめユーザーを取得できませんでした。時間をおいて再度お試しください。'));
   }
@@ -2101,9 +2137,14 @@ async function selectConv(c){
   await Promise.all([loadMsgs(),loadConvs(),badges()]);
 }
 $('#chback').onclick=()=>$('#view-chat').classList.remove('convopen');
+let conversationListRequestId=0;
 async function loadConvs(){
-  const list=await API.convs(),q=$('#convq').value.trim().toLowerCase(),box=$('#convs');box.innerHTML='';
-  list.filter(c=>!q||c.name.toLowerCase().includes(q)||(c.handle||'').toLowerCase().includes(q)||(c.last||'').toLowerCase().includes(q)).forEach(c=>{
+  const requestId=++conversationListRequestId,query=$('#convq').value.trim().toLowerCase();
+  try{
+    const list=await API.convs();
+    if(requestId!==conversationListRequestId||query!==$('#convq').value.trim().toLowerCase())return;
+    const box=$('#convs');box.innerHTML='';
+    list.filter(c=>!query||c.name.toLowerCase().includes(query)||(c.handle||'').toLowerCase().includes(query)||(c.last||'').toLowerCase().includes(query)).forEach(c=>{
     const b=h('button','conv'+(conv&&conv.id===c.id?' sel':''));b.dataset.conversationId=String(c.id);
     const t=h('div','t'),r=h('div','r',c.ts?tm(c.ts):'');
     const title=h('b');title.textContent=c.name;
@@ -2116,7 +2157,8 @@ async function loadConvs(){
     b.setAttribute('aria-label',c.name+(c.unread?'、未読 '+c.unread+' 件':'')+(c.group?'、グループチャット':''));b.onclick=()=>selectConv(c);
     box.appendChild(b);
   });
-  if(!box.children.length)box.appendChild(h('div','hint',list.length?'検索結果がありません':'トークはまだありません。右上の＋から始めましょう'));
+    if(!box.children.length)box.appendChild(h('div','hint',list.length?'検索結果がありません':'トークはまだありません。右上の＋から始めましょう'));
+  }catch(error){if(requestId===conversationListRequestId){console.warn('会話一覧の読み込みに失敗しました',error);$('#convs').replaceChildren(h('div','hint','会話一覧を読み込めませんでした。再度お試しください'))}}
 }
 function appendChatText(target,text,query){
   const value=String(text||'');
@@ -2306,10 +2348,14 @@ async function markNotificationRead(notification){
     await Promise.all([loadNotifs(),badges(true)]);
   }catch(error){toast(error.message||'通知を既読にできませんでした')}
 }
+let notificationLoadRequestId=0;
 async function loadNotifs(){
-  const box=$('#nlist');box.innerHTML='';
-  const [list,preferences]=await Promise.all([API.notifs(),REMOTE?Promise.resolve({}):API.prototypeData()]);
-  const prefs=preferences.notificationPrefs||{},muted=(preferences.mutedWords||[]).map(word=>String(word).trim().toLowerCase()).filter(Boolean);
+  const requestId=++notificationLoadRequestId,box=$('#nlist');
+  try{
+    const [list,preferences]=await Promise.all([API.notifs(),REMOTE?Promise.resolve({}):API.prototypeData()]);
+    if(requestId!==notificationLoadRequestId||!$('#view-notif').classList.contains('active'))return;
+    box.innerHTML='';
+    const prefs=preferences.notificationPrefs||{},muted=(preferences.mutedWords||[]).map(word=>String(word).trim().toLowerCase()).filter(Boolean);
   const allowed=list.filter(notification=>{
     const kind=getNotificationKind(notification),prefKey=kind==='other'?null:kind;
     if(prefKey&&prefs[prefKey]===false)return false;
@@ -2335,10 +2381,11 @@ async function loadNotifs(){
     entry.append(avatar,main,actions);if(!notification.read)entry.appendChild(h('span','notif-unread-dot'));
     box.appendChild(entry);
   });
-  if(!visible.length){
-    const message=notificationFilter==='unread'?'未読の通知はありません':allowed.length?'この分類の通知はありません':'通知はありません。通知設定やミュートワードを確認できます。';
-    box.appendChild(h('div','hint',message));
-  }
+    if(!visible.length){
+      const message=notificationFilter==='unread'?'未読の通知はありません':allowed.length?'この分類の通知はありません':'通知はありません。通知設定やミュートワードを確認できます。';
+      box.appendChild(h('div','hint',message));
+    }
+  }catch(error){if(requestId===notificationLoadRequestId){console.warn('通知の読み込みに失敗しました',error);box.replaceChildren(h('div','hint','通知を読み込めませんでした。再度お試しください'))}}
 }
 $('#readall').onclick=async()=>{
   try{await API.readNotifs();await Promise.all([loadNotifs(),badges(true)]);toast('すべての通知を既読にしました')}
