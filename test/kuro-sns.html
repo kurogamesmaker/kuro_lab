@@ -2366,7 +2366,7 @@ async function loadChs(){
   if(!C.chs.length)list.appendChild(h('div','hint','チャンネルがまだありません。管理者に追加を依頼してください。'));
   if(canManageChannels(community)){
     const add=h('button','ch','＋ チャンネルを追加');add.type='button';add.style.color='var(--muted)';
-    add.onclick=async()=>{const name=await ask('チャンネル名',true,'',30);if(!name)return;try{await API.createChannel(communityId,name);await loadChs();toast('チャンネルを追加しました')}catch(error){toast(error.message||'チャンネルを追加できませんでした')}};list.appendChild(add);
+    add.onclick=async()=>{const name=await ask('チャンネル名',true,'',30);if(!name)return;try{await API.createChannel(communityId,name);recordCommunityAudit(community,'チャンネルを作成','#'+name,'channels');await loadChs();toast('チャンネルを追加しました')}catch(error){toast(error.message||'チャンネルを追加できませんでした')}};list.appendChild(add);
   }
   updateCommunityComposer(C.chs.find(x=>String(x.id)===String(C.chid))||null);
   await Promise.all([loadMembers(),loadChMsgs()]);
@@ -2964,11 +2964,11 @@ function openChSettings(x){
     const n=inp(x.name,30),t=inp(x.topic,100,'このチャンネルの話題(任意)');
     const save=bx('保存','',async()=>{
       if(!n.value.trim())return toast('名前を入力してください');
-      await runDialogAction(save,'保存中…',async()=>{await API.updateChannel(x.id,{name:n.value.trim(),topic:t.value.trim()});close();await loadChs();toast('チャンネル設定を保存しました')});
+      await runDialogAction(save,'保存中…',async()=>{await API.updateChannel(x.id,{name:n.value.trim(),topic:t.value.trim()});const community=cur();if(community)recordCommunityAudit(community,'チャンネルを更新','#'+n.value.trim(),'channels');close();await loadChs();toast('チャンネル設定を保存しました')});
     });
     const del=bx('チャンネルを削除','danger',async()=>runDialogAction(del,'削除中…',async()=>{
       if(!await ask('#'+x.name+' を削除しますか? メッセージもすべて消えます。',false))return;
-      await API.deleteChannel(x.id);if(String(C.chid)===String(x.id))C.chid=null;close();await loadChs();toast('チャンネルを削除しました');
+      await API.deleteChannel(x.id);const community=cur();if(community)recordCommunityAudit(community,'チャンネルを削除','#'+x.name,'channels');if(String(C.chid)===String(x.id))C.chid=null;close();await loadChs();toast('チャンネルを削除しました');
     }));
     b.append(fld('チャンネル名',n),fld('トピック',t),row(save));
     b.append(sec('危険な操作'),row(del));
