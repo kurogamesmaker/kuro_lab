@@ -1720,7 +1720,7 @@ async function pollActiveMessages(){
   }catch(error){console.warn('メッセージ同期に失敗しました',error)}
   finally{activeMessagePollBusy=false}
 }
-setInterval(()=>{if(document.visibilityState==='visible')pollActiveMessages()},8000);
+setInterval(()=>pollActiveMessages(),10000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pollActiveMessages()});
 
 window.Kuro={refresh:refreshAll,get api(){return API},get me(){return ME},get remote(){return REMOTE},getDiagnostics:getKuroDiagnostics,openProfile:handle=>{viewHandle=handle===ME?.handle?null:handle;go('profile')},setReplyParent:id=>{replyParentId=id?String(id):null;const input=$('#rtext');if(input)input.placeholder=replyParentId?'この返信に返信しています':'返信を投稿'}};
@@ -2583,6 +2583,11 @@ function msgEl(m,ch){
 }
 const communityMessageSeenIds=new Map();
 let communityMessageDisplayCount=100,communityMessageDisplayKey='',communityLastMessageKey='',communityLastMessageSignature='',communityMessagesCache=[];
+function communityMessageMentionsMe(text){
+  if(!ME||!ME.handle)return false;
+  const handle=String(ME.handle).replace(/[-[\]{}()*+?.,\\^$|#\s]/g,'\\function notifyCommunityMessageUpdates(messages,community,channel){');
+  return new RegExp('(^|[^A-Za-z0-9_.-])@'+handle+'(?![A-Za-z0-9_.-])','i').test(String(text||''));
+}
 function notifyCommunityMessageUpdates(messages,community,channel){
   if(!community||!channel||!Array.isArray(messages))return;
   const key=String(community.id)+':'+String(channel.id),seen=communityMessageSeenIds.get(key),current=new Set(messages.map(message=>String(message.id)));
@@ -2591,7 +2596,7 @@ function notifyCommunityMessageUpdates(messages,community,channel){
   if(settings.desktopNotifications&&mode!=='none'&&typeof window.Notification==='function'&&window.Notification.permission==='granted'&&document.visibilityState==='hidden'){
     messages.forEach(message=>{
       const id=String(message.id);if(seen.has(id)||message.mine===true)return;
-      const mentionsMe=!!(ME&&ME.handle&&String(message.text||'').toLowerCase().includes('@'+String(ME.handle).toLowerCase()));
+      const mentionsMe=communityMessageMentionsMe(message.text);
       if(mode==='mentions'&&!mentionsMe)return;
       const notification=new window.Notification('#'+channel.name+' · '+(message.name||'新しいメッセージ'),{body:String(message.text||'[画像]').slice(0,160),tag:'kuro-community-'+community.id+'-'+channel.id});
       notification.onclick=()=>{window.focus();C.cid=community.id;C.chid=channel.id;go('community');loadChs().catch(error=>console.warn(error))};
@@ -3562,7 +3567,7 @@ async function loadMsgs(options={}){
   if(!silent)body.innerHTML='';
   if(!selectedConversationId){setChatSelectionControls(false);body.appendChild(chatEmptyState('トークを選んでください','左側の一覧から会話を選ぶと、ここにメッセージが表示されます。'));return;}
   setChatSelectionControls(true);
-  body.appendChild(h('div','hint','メッセージを読み込み中…'));
+  if(!silent)body.appendChild(h('div','hint','メッセージを読み込み中…'));
   let response;
   try{response=await API.messages(selectedConversationId)}
   catch(error){
