@@ -735,6 +735,31 @@ function cloneGameState<T>(value: T): T {
   return JSON.parse(JSON.stringify(value));
 }
 
+async function requestD1GameResult(action: string, payload: Record<string, unknown>) {
+  let response: Response;
+  try {
+    response = await fetch("https://kurolab.cc.cd/api/kuro-d1/game-result", {
+      method: "POST",
+      headers: {
+        "x-kuro-service-key": SERVICE_ROLE_KEY,
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      body: JSON.stringify({ action, ...payload }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000)
+    });
+  } catch (_) {
+    throw new HttpError(503, "Cloudflare D1のゲーム記録に接続できません。");
+  }
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new HttpError(response.status >= 500 ? 503 : response.status,
+      result?.error || "ゲーム記録を保存できませんでした。");
+  }
+  return result as Record<string, any>;
+}
+
 async function requestD1VerificationSession(action: string, payload: Record<string, unknown>) {
   let response: Response;
   try {
@@ -990,24 +1015,12 @@ async function primeRecordCompletedRun(userId: string, session: Record<string, a
     durationMs: elapsedMs, sessionId: session.id,
   };
   if (score > 0) {
-    const { error: scoreError } = await admin.rpc("kuro_submit_game_score", {
-      p_game_id: PRIME_GAME_ID, p_user_id: userId, p_mode: difficulty,
-      p_score: score, p_submission_id: session.id, p_metadata: metadata,
-      p_level: null, p_cpu_difficulty: null,
+    await requestD1GameResult("submit_score", {
+      game_id: PRIME_GAME_ID, user_id: userId, game_type: "prime_factor",
+      mode: difficulty, score, submission_id: session.id,
+      result: "played", duration_ms: elapsedMs, metadata,
+      write_coin_event: Number(state.solvedCount) > 0
     });
-    if (scoreError) {
-      console.error("[kurogames-online] verified prime score save failed", scoreError);
-      throw new HttpError(500, "素因数分解のランキングを保存できませんでした。");
-    }
-    const { error: eventError } = await admin.rpc("kuro_record_user_game_event", {
-      p_submission_id: session.id, p_user_id: userId, p_game_id: PRIME_GAME_ID,
-      p_mode: difficulty, p_result: "played", p_score: score,
-      p_duration_ms: elapsedMs, p_metadata: metadata,
-    });
-    if (eventError) {
-      console.error("[kurogames-online] verified prime unified event save failed", eventError);
-      throw new HttpError(500, "素因数分解の統合ゲーム記録を保存できませんでした。");
-    }
   }
   await requestD1VerificationSession("mark_recorded", {
     id: session.id, game_id: PRIME_GAME_ID, user_id: userId, game_type: "prime_factor"
@@ -1111,22 +1124,11 @@ async function sushiRecordCompletedRun(userId:string,session:Record<string,any>)
     maxCombo:Number(state.maxCombo)||0,durationMs,sessionId:session.id,
   };
   if(score>0) {
-    const {error:scoreError}=await admin.rpc("kuro_submit_game_score",{
-      p_game_id:SUSHI_GAME_ID,p_user_id:userId,p_mode:rankingMode,p_score:score,
-      p_submission_id:session.id,p_metadata:metadata,p_level:null,p_cpu_difficulty:null,
+    await requestD1GameResult("submit_score", {
+      game_id: SUSHI_GAME_ID, user_id: userId, game_type: "sushi_typing",
+      mode: rankingMode, score, submission_id: session.id,
+      result: "played", duration_ms: durationMs, metadata, write_coin_event: true
     });
-    if(scoreError) {
-      console.error("[kurogames-online] verified Sushi score save failed",scoreError);
-      throw new HttpError(500,"回転ずしタイピングのランキングを保存できませんでした。");
-    }
-    const {error:eventError}=await admin.rpc("kuro_record_user_game_event",{
-      p_submission_id:session.id,p_user_id:userId,p_game_id:SUSHI_GAME_ID,
-      p_mode:rankingMode,p_result:"played",p_score:score,p_duration_ms:durationMs,p_metadata:metadata,
-    });
-    if(eventError) {
-      console.error("[kurogames-online] verified Sushi event save failed",eventError);
-      throw new HttpError(500,"回転ずしタイピングの統合記録を保存できませんでした。");
-    }
   }
   await requestD1VerificationSession("mark_recorded", {
     id: session.id, game_id: SUSHI_GAME_ID, user_id: userId, game_type: "sushi_typing"
