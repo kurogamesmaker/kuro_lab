@@ -149,3 +149,11 @@ test("Seven removes only the departing member and closes lobbies with fewer than
   assert.match(worker, /Number\(sevensRoom\.member_count \|\| 0\) < 2/);
   assert.match(worker, /roomPreserved: updatedRoom\?\.status === "waiting"/);
 });
+
+test("scheduled Worker hard-disables permanent AI pools and autonomous matchmaking", async () => {
+  const worker = await read("../worker.js");
+  assert.match(worker, /ai_autonomous_hard_kill_switch/);
+  assert.doesNotMatch(worker, /runKuroAiAutonomousMatches\(env, aiRuntimeSettings\)/);
+  assert.doesNotMatch(worker, /aiRuntimeSettings = await readKuroAiRuntimeSettings\(env\?\.KURO_GAME_ONLINE_DB, env\)/);
+  assert.match(worker, /Normal authenticated human-vs-human game requests are unaffected/);
+});
