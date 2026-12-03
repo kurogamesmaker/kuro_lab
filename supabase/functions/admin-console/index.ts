@@ -282,535 +282,7 @@ Deno.serve(async (req: Request) => {
       "get_coin_economy", "get_coin_user_detail", "get_user_economy_detail", "update_coin_reward", "adjust_coin_balance"
     ]);
     if (d1EconomyActions.has(action)) {
-      if (action === "get_coin_user_detail") {
-        const userId = typeof body.userId === "string" ? body.userId.trim() : "";
-        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
-          return reply({ error: "ユーザーIDが正しくありません。" }, 400, origin);
-        }
-        const { data: userData, error: userError } = await admin.auth.admin.getUserById(userId);
-        if (userError || !userData?.user) return reply({ error: "対象のKUROアカウントが見つかりません。" }, 404, origin);
-        const [economy, profileResult] = await Promise.all([
-          callD1Economy(req, body),
-          admin.from("profiles").select("id,username,display_name,kuro_id,avatar_url").eq("id", userId).maybeSingle()
-        ]);
-        if (profileResult.error) throw profileResult.error;
-        const profile = profileResult.data || {};
-        return reply({
-          user: {
-            id: userData.user.id, email: userData.user.email || "", username: profile.username || "",
-            display_name: profile.display_name || "", kuro_id: profile.kuro_id || "", avatar_url: profile.avatar_url || null
-          },
-          balance: economy.balance,
-          balanceUpdatedAt: economy.balanceUpdatedAt,
-          ledger: economy.ledger || []
-        }, 200, origin);
-      }
-      if (action === "get_user_economy_detail") {
-        const userId = typeof body.userId === "string" ? body.userId.trim() : "";
-        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
-          return reply({ error: "ユーザーIDが正しくありません。" }, 400, origin);
-        }
-        const { data: userData, error: userError } = await admin.auth.admin.getUserById(userId);
-        if (userError || !userData?.user) return reply({ error: "対象のKUROアカウントが見つかりません。" }, 404, origin);
-        const [economy, profileResult] = await Promise.all([
-          callD1Economy(req, body),
-          admin.from("profiles").select("id,username,display_name,kuro_id,avatar_url").eq("id", userId).maybeSingle()
-        ]);
-        if (profileResult.error) throw profileResult.error;
-        const profile = profileResult.data || {};
-        return reply({
-          ...economy,
-          user: {
-            id: userData.user.id, email: userData.user.email || "",
-            username: profile.username || "", display_name: profile.display_name || "",
-            kuro_id: profile.kuro_id || "", avatar_url: profile.avatar_url || null,
-            created_at: userData.user.created_at || null, last_sign_in_at: userData.user.last_sign_in_at || null
-          }
-        }, 200, origin);
-      }
-
-      const result = await callD1Economy(req, body);
-      const auditActions: Record<string, string> = {
-        save_level_settings: "kurogames_level.settings",
-        save_level_game_reward: "kurogames_level.game_reward",
-        save_level_thresholds: "kurogames_level.thresholds",
-        save_level_coin_rewards: "kurogames_level.coin_rewards",
-        adjust_level_xp: "kurogames_level.manual_adjustment",
-        update_coin_reward: "kurogames_coin.reward",
-        adjust_coin_balance: "kurogames_coin.manual_adjustment"
-      };
-      const auditAction = auditActions[action];
-      if (auditAction) {
-        const targetUserId = action === "adjust_level_xp" || action === "adjust_coin_balance"
-          ? String(body.userId || "") : null;
-        const metadata = action === "adjust_level_xp" || action === "adjust_coin_balance"
-          ? { amount: body.amount, reason: body.reason, result: result.result }
-          : { request: body, result };
-        const { error: auditError } = await writeD1AdminAudit(req, {
-          actor_user_id: caller.id,
-          ...(targetUserId ? { target_user_id: targetUserId } : {}),
-          action: auditAction,
-          metadata
-        });
-        if (auditError) {
-          console.error("D1 economy audit log insert failed after committed operation", auditError.message);
-        }
-      }
-      return reply(result, 200, origin);
-    }
-
-
-
-    if (action === "get_level_system") {
-      const [settingsResult, rewardsResult, thresholdsResult, coinRewardsResult, gamesResult, usersResult, ledgerResult] = await Promise.all([
-        admin.from("kuro_level_system_settings").select("enabled,default_win_xp,updated_at").eq("singleton", true).maybeSingle(),
-        admin.from("kuro_level_game_rewards").select("game_id,xp_per_win,enabled,updated_at").order("updated_at", { ascending: false }),
-        admin.from("kuro_level_thresholds").select("level,required_xp").order("level", { ascending: true }),
-        admin.from("kuro_level_coin_rewards").select("level,reward_amount,enabled,updated_at").order("level", { ascending: true }),
-        admin.from("game_studio_games").select("id,title,slug,icon,status").order("title", { ascending: true }),
-        admin.from("kuro_level_users").select("user_id,total_xp,current_level,updated_at", { count: "exact" }).order("total_xp", { ascending: false }).limit(50),
-        admin.from("kuro_level_ledger").select("id,user_id,xp_amount,total_xp_after,source_game_id,source_mode,reason,created_at").order("created_at", { ascending: false }).limit(40)
-      ]);
-      for (const result of [settingsResult,rewardsResult,thresholdsResult,coinRewardsResult,gamesResult,usersResult,ledgerResult]) {
-        if (result.error) throw result.error;
-      }
-      const userIds = Array.from(new Set([
-        ...(usersResult.data || []).map((row) => row.user_id),
-        ...(ledgerResult.data || []).map((row) => row.user_id)
-      ].filter(Boolean)));
-      const { data: profiles, error: profilesError } = userIds.length
-        ? await admin.from("profiles").select("id,username,display_name,kuro_id").in("id", userIds)
-        : { data: [], error: null };
-      if (profilesError) throw profilesError;
-      const profileMap = new Map((profiles || []).map((item) => [item.id,item]));
-      const gameMap = new Map((gamesResult.data || []).map((item) => [item.id,item]));
-      return reply({
-        settings: settingsResult.data || { enabled: true, default_win_xp: 100 },
-        rewards: (rewardsResult.data || []).map((row) => ({ ...row, game: gameMap.get(row.game_id) || null })),
-        thresholds: thresholdsResult.data || [],
-        coinRewards: coinRewardsResult.data || [],
-        games: gamesResult.data || [],
-        user_count: usersResult.count || 0,
-        users: (usersResult.data || []).map((row) => ({ ...row, profile: profileMap.get(row.user_id) || null })),
-        ledger: (ledgerResult.data || []).map((row) => ({
-          ...row, profile: profileMap.get(row.user_id) || null,
-          game: row.source_game_id ? (gameMap.get(row.source_game_id) || null) : null
-        }))
-      }, 200, origin);
-    }
-
-    if (action === "save_level_settings") {
-      const enabled = body.enabled === true;
-      const defaultWinXp = Number(body.defaultWinXp);
-      if (!Number.isSafeInteger(defaultWinXp) || defaultWinXp < 0 || defaultWinXp > 100000) {
-        return reply({ error: "基本XPは0〜100,000の整数で指定してください。" }, 400, origin);
-      }
-      const { data, error } = await admin.from("kuro_level_system_settings").upsert({
-        singleton: true, enabled, default_win_xp: defaultWinXp,
-        updated_at: new Date().toISOString(), updated_by: caller.id
-      }, { onConflict: "singleton" }).select("enabled,default_win_xp,updated_at").single();
-      if (error) throw error;
-      const { error: auditError } = await writeD1AdminAudit(req, {
-        actor_user_id: caller.id, action: "kurogames_level.settings",
-        metadata: data
-      });
-      if (auditError) throw auditError;
-      return reply({ settings: data }, 200, origin);
-    }
-
-    if (action === "save_level_game_reward") {
-      const gameId = typeof body.gameId === "string" ? body.gameId.trim() : "";
-      const xpPerWin = Number(body.xpPerWin);
-      const enabled = body.enabled === true;
-      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(gameId)) {
-        return reply({ error: "ゲームIDが正しくありません。" }, 400, origin);
-      }
-      if (!Number.isSafeInteger(xpPerWin) || xpPerWin < 0 || xpPerWin > 100000) {
-        return reply({ error: "勝利XPは0〜100,000の整数で指定してください。" }, 400, origin);
-      }
-      const { data, error } = await admin.from("kuro_level_game_rewards").upsert({
-        game_id: gameId, xp_per_win: xpPerWin, enabled,
-        updated_at: new Date().toISOString(), updated_by: caller.id
-      }, { onConflict: "game_id" }).select("game_id,xp_per_win,enabled,updated_at").single();
-      if (error) throw error;
-      const { error: auditError } = await writeD1AdminAudit(req, {
-        actor_user_id: caller.id, action: "kurogames_level.game_reward",
-        metadata: data
-      });
-      if (auditError) throw auditError;
-      return reply({ reward: data }, 200, origin);
-    }
-
-    if (action === "save_level_thresholds") {
-      const input = Array.isArray(body.thresholds) ? body.thresholds : [];
-      if (input.length < 2 || input.length > 100) {
-        return reply({ error: "レベル設定は2〜100段階で指定してください。" }, 400, origin);
-      }
-      const thresholds: Array<{ level: number; required_xp: number; updated_at: string }> = [];
-      for (let index = 0; index < input.length; index++) {
-        const item = input[index] || {};
-        const level = Number(item.level);
-        const requiredXp = Number(item.requiredXp);
-        if (!Number.isSafeInteger(level) || level !== index + 1 ||
-            !Number.isSafeInteger(requiredXp) || requiredXp < 0 || requiredXp > 1000000000000) {
-          return reply({ error: "レベルは1から連番、必要XPは0以上の整数にしてください。" }, 400, origin);
-        }
-        if (index === 0 && requiredXp !== 0) {
-          return reply({ error: "Lv.1の必要XPは必ず0にしてください。" }, 400, origin);
-        }
-        if (index > 0 && requiredXp <= thresholds[index - 1].required_xp) {
-          return reply({ error: "必要XPはレベルが上がるほど大きくしてください。" }, 400, origin);
-        }
-        thresholds.push({ level, required_xp: requiredXp, updated_at: new Date().toISOString() });
-      }
-      const { error: upsertError } = await admin.from("kuro_level_thresholds").upsert(thresholds, { onConflict: "level" });
-      if (upsertError) throw upsertError;
-      const { error: deleteError } = await admin.from("kuro_level_thresholds").delete().gt("level", thresholds.length);
-      if (deleteError) throw deleteError;
-      const { data: recalculated, error: recalculateError } = await admin.rpc("kuro_level_recalculate_all");
-      if (recalculateError) throw recalculateError;
-      const { error: auditError } = await writeD1AdminAudit(req, {
-        actor_user_id: caller.id, action: "kurogames_level.thresholds",
-        metadata: { count: thresholds.length, last_level: thresholds.length, recalculated }
-      });
-      if (auditError) throw auditError;
-      return reply({ thresholds, recalculated }, 200, origin);
-    }
-
-    if (action === "save_level_coin_rewards") {
-      const input = Array.isArray(body.rewards) ? body.rewards : [];
-      if (input.length > 100) {
-        return reply({ error: "報酬設定は100件以内にしてください。" }, 400, origin);
-      }
-      const rewards: Array<{ level: number; rewardAmount: number; enabled: boolean }> = [];
-      const seenLevels = new Set<number>();
-      for (const item of input) {
-        const level = Number(item?.level);
-        const rewardAmount = Number(item?.rewardAmount);
-        const enabled = item?.enabled === true;
-        if (!Number.isSafeInteger(level) || level < 2 || level > 10000) {
-          return reply({ error: "報酬レベルはLv.2〜Lv.10,000で指定してください。" }, 400, origin);
-        }
-        if (!Number.isSafeInteger(rewardAmount) || rewardAmount < 0 || rewardAmount > 1000000) {
-          return reply({ error: "報酬ポイントは0〜1,000,000の整数で指定してください。" }, 400, origin);
-        }
-        if (enabled && rewardAmount <= 0) {
-          return reply({ error: "有効な報酬には1以上のポイントを設定してください。" }, 400, origin);
-        }
-        if (seenLevels.has(level)) {
-          return reply({ error: "同じレベルの報酬が重複しています。レベルを確認してください。" }, 400, origin);
-        }
-        seenLevels.add(level);
-        rewards.push({ level, rewardAmount, enabled });
-      }
-      rewards.sort((a, b) => a.level - b.level);
-      const { data: savedCount, error: saveError } = await admin.rpc("kuro_level_coin_rewards_replace", {
-        p_rewards: rewards,
-        p_actor_user_id: caller.id
-      });
-      if (saveError) throw saveError;
-      const { error: auditError } = await writeD1AdminAudit(req, {
-        actor_user_id: caller.id,
-        action: "kurogames_level.coin_rewards",
-        metadata: { count: Number(savedCount) || 0, rewards }
-      });
-      if (auditError) throw auditError;
-      return reply({ ok: true, count: Number(savedCount) || 0 }, 200, origin);
-    }
-
-    if (action === "adjust_level_xp") {
-      const userId = typeof body.userId === "string" ? body.userId.trim() : "";
-      const amount = Number(body.amount);
-      const reason = typeof body.reason === "string" ? body.reason.trim() : "";
-      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
-        return reply({ error: "ユーザーIDが正しくありません。" }, 400, origin);
-      }
-      if (!Number.isSafeInteger(amount) || amount === 0 || Math.abs(amount) > 1000000) {
-        return reply({ error: "XP補正は-1,000,000〜1,000,000の0以外の整数にしてください。" }, 400, origin);
-      }
-      if (!reason || reason.length > 200) return reply({ error: "補正理由を1〜200文字で入力してください。" }, 400, origin);
-      const { data, error } = await admin.rpc("kuro_level_admin_adjust", {
-        p_user_id: userId, p_amount: amount, p_reason: reason, p_actor_user_id: caller.id
-      });
-      if (error) {
-        if (String(error.message || "").includes("LEVEL_XP_CANNOT_BE_NEGATIVE")) {
-          return reply({ error: "XPは0未満にはできません。" }, 400, origin);
-        }
-        throw error;
-      }
-      const result = Array.isArray(data) ? data[0] : data;
-      const { error: auditError } = await writeD1AdminAudit(req, {
-        actor_user_id: caller.id, target_user_id: userId,
-        action: "kurogames_level.manual_adjustment",
-        metadata: { amount, reason, result }
-      });
-      if (auditError) throw auditError;
-      return reply({ result, ok: true }, 200, origin);
-    }
-
-    if (action === "get_coin_economy") {
-      const [summaryResult, rewardsResult, ledgerResult, gamesResult] = await Promise.all([
-        admin.rpc("kuro_coin_admin_overview"),
-        admin.from("kuro_coin_game_rewards")
-          .select("game_id,mode,reward_amount,enabled,required_cpu_difficulty,reward_label,reward_type,score_tiers,updated_at")
-          .order("updated_at", { ascending: false }),
-        admin.from("kuro_coin_ledger")
-          .select("id,user_id,amount,balance_after,transaction_type,description,source_game_id,source_mode,created_at")
-          .order("created_at", { ascending: false })
-          .limit(60),
-        admin.from("game_studio_games")
-          .select("id,title,slug,icon,status")
-          .order("title", { ascending: true })
-      ]);
-      if (summaryResult.error) throw summaryResult.error;
-      if (rewardsResult.error) throw rewardsResult.error;
-      if (ledgerResult.error) throw ledgerResult.error;
-      if (gamesResult.error) throw gamesResult.error;
-
-      const transactions = ledgerResult.data || [];
-      const userIds = [...new Set(transactions.map((row) => row.user_id).filter(Boolean))];
-      const { data: profiles, error: profileError } = userIds.length
-        ? await admin.from("profiles").select("id,username,display_name,kuro_id").in("id", userIds)
-        : { data: [], error: null };
-      if (profileError) throw profileError;
-      const profileMap = new Map((profiles || []).map((profile) => [profile.id, profile]));
-      const gameMap = new Map((gamesResult.data || []).map((game) => [game.id, game]));
-      return reply({
-        summary: (Array.isArray(summaryResult.data) ? summaryResult.data[0] : summaryResult.data) || {
-          total_balance: 0, total_issued: 0, total_spent: 0, funded_users: 0, transaction_count: 0
-        },
-        games: (gamesResult.data || []).filter((game) => [
-          "faa155cb-2143-4361-9a96-dc759d334e46", // UNON online
-          "2eb37847-1b7e-43e4-ad98-901d5b830ac4", // 大富豪 online
-          "4ccccb72-d5db-4098-a7d4-1c28a0755e7b", // 七並べ online
-          "903a4c45-37bb-4a4b-a259-a5a8245de998"  // 人狼 online
-        ].includes(game.id)),
-        rewards: (rewardsResult.data || []).filter((reward) =>
-          ((reward.game_id === "faa155cb-2143-4361-9a96-dc759d334e46" ||
-            reward.game_id === "2eb37847-1b7e-43e4-ad98-901d5b830ac4") && reward.mode === "wins-online" ||
-           reward.game_id === "4ccccb72-d5db-4098-a7d4-1c28a0755e7b" && reward.mode === "online" ||
-           reward.game_id === "903a4c45-37bb-4a4b-a259-a5a8245de998" &&
-             ["werewolf_villager_wins","werewolf_wolf_wins"].includes(reward.mode)) &&
-          reward.required_cpu_difficulty === "NONE"
-        ).map((reward) => ({
-          ...reward,
-          game: gameMap.get(reward.game_id) || null
-        })),
-        transactions: transactions.map((row) => ({
-          ...row,
-          profile: profileMap.get(row.user_id) || null,
-          game: row.source_game_id ? (gameMap.get(row.source_game_id) || null) : null
-        }))
-      }, 200, origin);
-    }
-
-    if (action === "update_coin_reward") {
-      const gameId = typeof body.gameId === "string" ? body.gameId : "";
-      const mode = typeof body.mode === "string" ? body.mode.trim() : "";
-      const rewardType = body.rewardType === "fixed" ? "fixed" : "";
-      const amount = Number(body.rewardAmount);
-      const enabled = body.enabled === true;
-      const difficulty = body.requiredCpuDifficulty == null || body.requiredCpuDifficulty === ""
-        ? "NONE" : String(body.requiredCpuDifficulty).toUpperCase();
-      const label = typeof body.rewardLabel === "string" ? body.rewardLabel.trim() : "";
-      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(gameId)) {
-        return reply({ error: "ゲームIDが正しくありません。" }, 400, origin);
-      }
-      if (!/^[A-Za-z0-9_-]{1,40}$/.test(mode)) {
-        return reply({ error: "モード指定が正しくありません。" }, 400, origin);
-      }
-      if (!Number.isSafeInteger(amount) || amount < 0 || amount > 1000) {
-        return reply({ error: "固定報酬は0〜1000 Pで設定してください。" }, 400, origin);
-      }
-      if (difficulty !== "NONE") {
-        return reply({ error: "オンライン勝利報酬にCPU難易度は指定できません。" }, 400, origin);
-      }
-      if (!label || label.length > 80) {
-        return reply({ error: "報酬表示名は1〜80文字で入力してください。" }, 400, origin);
-      }
-
-      const isOnlineWinReward =
-        ((gameId === "faa155cb-2143-4361-9a96-dc759d334e46" ||
-          gameId === "2eb37847-1b7e-43e4-ad98-901d5b830ac4") && mode === "wins-online") ||
-        (gameId === "4ccccb72-d5db-4098-a7d4-1c28a0755e7b" && mode === "online") ||
-        (gameId === "903a4c45-37bb-4a4b-a259-a5a8245de998" &&
-          ["werewolf_villager_wins","werewolf_wolf_wins"].includes(mode));
-      if (!isOnlineWinReward || difficulty !== "NONE" || rewardType !== "fixed") {
-        return reply({
-          error: "ポイントを設定できるのはサーバー検証済みオンライン対戦の勝利報酬のみです。"
-        }, 400, origin);
-      }
-
-      const scoreTiers: Array<{minScore:number;maxScore:number|null;rewardAmount:number;enabled:boolean}> = [];
-      const { data: game, error: gameError } = await admin.from("game_studio_games")
-        .select("id,title,status").eq("id", gameId).maybeSingle();
-      if (gameError) throw gameError;
-      if (!game || game.status !== "published") {
-        return reply({ error: "公開中のゲームだけ報酬設定を変更できます。" }, 400, origin);
-      }
-      const { error } = await admin.from("kuro_coin_game_rewards").upsert({
-        game_id: gameId,
-        mode,
-        reward_amount: amount,
-        enabled,
-        required_cpu_difficulty: difficulty,
-        reward_label: label,
-        reward_type: rewardType,
-        score_tiers: rewardType === "score_tier" ? scoreTiers : [],
-        updated_by_user_id: caller.id,
-        updated_at: new Date().toISOString()
-      }, { onConflict: "game_id,mode,required_cpu_difficulty" });
-      if (error) throw error;
-      const { error: auditError } = await writeD1AdminAudit(req, {
-        actor_user_id: caller.id,
-        action: "kuro_coin_reward_update",
-        metadata: {
-          gameId, gameTitle: game.title, mode, rewardType,
-          rewardAmount: rewardType === "fixed" ? amount : null,
-          scoreTiers: rewardType === "score_tier" ? scoreTiers : [],
-          enabled, requiredCpuDifficulty: difficulty, rewardLabel: label
-        }
-      });
-      if (auditError) console.warn("[admin-console] KURO COIN reward audit insert failed", auditError);
-      return reply({ ok: true }, 200, origin);
-    }
-
-    if (action === "search_coin_users") {
-      const query = typeof body.query === "string" ? body.query.trim().slice(0, 80) : "";
-      if (!query) return reply({ users: [] }, 200, origin);
-
-      const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-      if (uuidPattern.test(query)) {
-        const { data: userData, error: userError } = await admin.auth.admin.getUserById(query);
-        if (userError || !userData?.user) return reply({ users: [] }, 200, origin);
-        const { data: profile, error: profileError } = await admin.from("profiles")
-          .select("id,username,display_name,kuro_id,avatar_url").eq("id", query).maybeSingle();
-        if (profileError) throw profileError;
-        const user = userData.user;
-        return reply({ users: [{
-          id: user.id, email: user.email || "", username: profile?.username || "",
-          display_name: profile?.display_name || "", kuro_id: profile?.kuro_id || "", avatar_url: profile?.avatar_url || null
-        }] }, 200, origin);
-      }
-
-      const safeQuery = query.replace(/[\\%_,()"]/g, " ").replace(/\s+/g, " ").trim();
-      if (!safeQuery) return reply({ users: [] }, 200, origin);
-      const pattern = `%${safeQuery}%`;
-      const [usernameResult, displayNameResult, kuroIdResult, authUsersResult] = await Promise.all([
-        admin.from("profiles").select("id,username,display_name,kuro_id,avatar_url").ilike("username", pattern).limit(20),
-        admin.from("profiles").select("id,username,display_name,kuro_id,avatar_url").ilike("display_name", pattern).limit(20),
-        admin.from("profiles").select("id,username,display_name,kuro_id,avatar_url").ilike("kuro_id", pattern).limit(20),
-        admin.auth.admin.listUsers({ page: 1, perPage: 1000 })
-      ]);
-      for (const result of [usernameResult, displayNameResult, kuroIdResult]) {
-        if (result.error) throw result.error;
-      }
-      if (authUsersResult.error) throw authUsersResult.error;
-      const uniqueProfiles = new Map<string, any>();
-      for (const profile of [
-        ...(usernameResult.data || []), ...(displayNameResult.data || []), ...(kuroIdResult.data || [])
-      ]) uniqueProfiles.set(profile.id, profile);
-      const emailMatches = (authUsersResult.data?.users || []).filter((user) =>
-        String(user.email || "").toLowerCase().includes(safeQuery.toLowerCase())
-      );
-      for (const user of emailMatches) {
-        if (uniqueProfiles.has(user.id)) continue;
-        const { data: profile, error: profileError } = await admin.from("profiles")
-          .select("id,username,display_name,kuro_id,avatar_url").eq("id", user.id).maybeSingle();
-        if (profileError) throw profileError;
-        uniqueProfiles.set(user.id, {
-          id: user.id, username: profile?.username || "",
-          display_name: profile?.display_name || "", kuro_id: profile?.kuro_id || "", avatar_url: profile?.avatar_url || null
-        });
-      }
-      return reply({ users: Array.from(uniqueProfiles.values()).slice(0, 20).map((profile) => ({
-        id: profile.id, email: emailMatches.find(user => user.id === profile.id)?.email || "",
-        username: profile.username || "", display_name: profile.display_name || "", kuro_id: profile.kuro_id || "", avatar_url: profile.avatar_url || null
-      })) }, 200, origin);
-    }
-
-    if (action === "get_coin_user_detail") {
-      const userId = typeof body.userId === "string" ? body.userId.trim() : "";
-      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
-        return reply({ error: "ユーザーIDが正しくありません。" }, 400, origin);
-      }
-      const { data: userData, error: userError } = await admin.auth.admin.getUserById(userId);
-      if (userError || !userData?.user) return reply({ error: "対象のKUROアカウントが見つかりません。" }, 404, origin);
-      const [profileResult, balanceResult, ledgerResult] = await Promise.all([
-        admin.from("profiles").select("id,username,display_name,kuro_id,avatar_url").eq("id", userId).maybeSingle(),
-        admin.from("kuro_coin_balances").select("balance,updated_at").eq("user_id", userId).maybeSingle(),
-        admin.from("kuro_coin_ledger")
-          .select("id,amount,balance_after,transaction_type,description,created_at,created_by_user_id")
-          .eq("user_id", userId).order("created_at", { ascending: false }).limit(10)
-      ]);
-      if (profileResult.error) throw profileResult.error;
-      if (balanceResult.error) throw balanceResult.error;
-      if (ledgerResult.error) throw ledgerResult.error;
-      const profile = profileResult.data || {};
-      const user = userData.user;
-      return reply({
-        user: {
-          id: user.id, email: user.email || "", username: profile.username || "",
-          display_name: profile.display_name || "", kuro_id: profile.kuro_id || "", avatar_url: profile.avatar_url || null
-        },
-        balance: Number(balanceResult.data?.balance || 0),
-        balanceUpdatedAt: balanceResult.data?.updated_at || null,
-        ledger: ledgerResult.data || []
-      }, 200, origin);
-    }
-
-    if (action === "adjust_coin_balance") {
-      const userId = typeof body.userId === "string" ? body.userId.trim() : "";
-      const amount = Number(body.amount);
-      const reason = typeof body.reason === "string" ? body.reason.trim() : "";
-      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
-        return reply({ error: "ユーザーIDが正しくありません。" }, 400, origin);
-      }
-      if (!Number.isSafeInteger(amount) || amount === 0 || amount < -100000 || amount > 100000) {
-        return reply({ error: "補正枚数は-100000〜100000 KCの整数（0以外）で入力してください。" }, 400, origin);
-      }
-      if (reason.length < 3 || reason.length > 200) {
-        return reply({ error: "補正理由は3〜200文字で入力してください。" }, 400, origin);
-      }
-      const { data: targetUser, error: targetError } = await admin.auth.admin.getUserById(userId);
-      if (targetError || !targetUser?.user) {
-        return reply({ error: "対象のKUROアカウントが見つかりません。" }, 404, origin);
-      }
-      const { data: balance, error } = await admin.rpc("kuro_coin_admin_adjust", {
-        p_user_id: userId,
-        p_amount: amount,
-        p_reason: reason,
-        p_actor_user_id: caller.id
-      });
-      if (error) {
-        if (String(error.message || "").includes("COIN_BALANCE_INSUFFICIENT")) {
-          return reply({ error: "残高が不足するため減算できません。" }, 400, origin);
-        }
-        throw error;
-      }
-      const { error: auditError } = await writeD1AdminAudit(req, {
-        actor_user_id: caller.id,
-        action: "kuro_coin_balance_adjust",
-        target_user_id: userId,
-        metadata: { amount, reason, balanceAfter: Number(balance) || 0 }
-      });
-      if (auditError) console.warn("[admin-console] KURO COIN adjustment audit insert failed", auditError);
-      const { error: notificationError } = await admin.from("notifications").insert({
-        recipient_id: userId,
-        actor_id: userId,
-        type: "coin_reward",
-        notification_details: {
-          amount,
-          description: "管理者によるポイント補正：" + reason,
-          balanceAfter: Number(balance) || 0,
-          adminAdjustment: true
-        }
-      });
-      if (notificationError) console.warn("[admin-console] KURO COIN adjustment notification failed", notificationError.message);
-      return reply({ ok: true, balance: Number(balance) || 0, notificationSent: !notificationError }, 200, origin);
-    }
-
-    if (action === "get_realtime_monitor") {
+      if (action === "get_realtime_monitor") {
       const now = new Date();
       const since15 = new Date(now.getTime() - 15 * 60000).toISOString();
       const since5 = new Date(now.getTime() - 5 * 60000).toISOString();
@@ -856,7 +328,6 @@ Deno.serve(async (req: Request) => {
       const since30 = new Date(now.getTime() - 30 * 86400000).toISOString();
       const since7 = new Date(now.getTime() - 7 * 86400000).toISOString();
       const since24 = new Date(now.getTime() - 24 * 3600000).toISOString();
-      const chatStatsSince = new Date(now.getTime() - 31 * 86400000).toISOString().slice(0, 10);
       // Page through all rows instead of silently stopping at Supabase's 10k row ceiling.
       const fetchAllRows = async (queryForRange: (from: number, to: number) => any) => {
         const all: any[] = [];
@@ -891,21 +362,19 @@ Deno.serve(async (req: Request) => {
         if (!upstream.ok) throw new Error(payload?.error?.message || "Cloudflare D1からチャット統計を取得できませんでした。");
         return payload;
       })();
-      const [profileCount, eventResult, chatRows, chatStatsRows, d1ChatStats, d1Activity] = await Promise.all([
+      const [profileCount, eventResult, d1ChatStats, d1Activity] = await Promise.all([
         admin.from("profiles").select("id", { count: "exact", head: true }),
         (async () => {
           const usage = await callD1AdminActivity(req, { action: "usage-events", since: since30, limit: 100000 });
           return { data: Array.isArray(usage.events) ? usage.events : [], error: null };
         })(),
-        fetchAllRows((from, to) => admin.from("public_chat_messages").select("created_at").gte("created_at", since30).order("created_at", { ascending: true }).range(from, to)),
-        fetchAllRows((from, to) => admin.from("public_chat_daily_stats").select("chat_date,message_count").gte("chat_date", chatStatsSince).order("chat_date", { ascending: true }).range(from, to)),
         d1ChatStatsPromise,
         d1ActivityPromise
       ]);
       const postCount = { count: Number(d1Activity?.post_count || 0) };
       const postRows = { data: Array.isArray(d1Activity?.posts) ? d1Activity.posts : [] };
       const replyRows = { data: Array.isArray(d1Activity?.replies) ? d1Activity.replies : [] };
-      for (const result of [profileCount, eventResult, chatRows, chatStatsRows]) {
+      for (const result of [profileCount, eventResult]) {
         if (result.error) throw result.error;
       }
       const tokyoKey = (value: string | Date) => {
@@ -929,13 +398,7 @@ Deno.serve(async (req: Request) => {
       }
       for (const row of postRows.data || []) { const point = dailyMap.get(tokyoKey(row.created_at)); if (point) point.posts++; }
       for (const row of replyRows.data || []) { const point = dailyMap.get(tokyoKey(row.created_at)); if (point) point.replies++; }
-      for (const row of chatStatsRows.data || []) {
-        const point = dailyMap.get(row.chat_date);
-        if (point) { const count = Number(row.message_count) || 0; point.chat += count; point.public_chat += count; }
-      }
-      // Public lobby: combine archived daily totals with rows still in the live table.
-      for (const row of chatRows.data || []) { const point = dailyMap.get(tokyoKey(row.created_at)); if (point) { point.chat++; point.public_chat++; } }
-      // Individual and group chat totals come from Cloudflare D1, the live source of truth.
+      // Direct and group message totals come from Cloudflare D1. The retired public-lobby tables are no longer queried.
       for (const row of d1ChatStats.dm_daily || []) {
         const point = dailyMap.get(row.chat_date);
         if (point) { const count = Number(row.count) || 0; point.chat += count; point.dm += count; }
@@ -1714,9 +1177,8 @@ Deno.serve(async (req: Request) => {
 
       const users = data.users || [];
       const ids = users.map((u) => u.id);
-      const [profilesResult, prefsResult, suspensionsResult, rolesResult] = ids.length ? await Promise.all([
+      const [profilesResult, suspensionsResult, rolesResult] = ids.length ? await Promise.all([
         admin.from("profiles").select("id,username,display_name,avatar_url").in("id", ids),
-        admin.from("portal_preferences").select("user_id,preferences").in("user_id", ids),
         admin.from("account_suspensions")
           .select("id,user_id,starts_at,ends_at,reason,revoked_at")
           .in("user_id", ids).is("revoked_at", null).gt("ends_at", new Date().toISOString())
@@ -1725,11 +1187,10 @@ Deno.serve(async (req: Request) => {
       ]) : [
         { data: [], error: null },
         { data: [], error: null },
-        { data: [], error: null },
         { data: [], error: null }
       ];
 
-      for (const result of [profilesResult, prefsResult, suspensionsResult, rolesResult]) {
+      for (const result of [profilesResult, suspensionsResult, rolesResult]) {
         if (result.error) throw result.error;
       }
       const suspensionsRows = Array.isArray(suspensionsResult.data) ? suspensionsResult.data : [];
@@ -1744,19 +1205,12 @@ Deno.serve(async (req: Request) => {
 
       const profiles = new Map((profilesResult.data || []).map((p) => [p.id, p]));
       const activities = new Map(activityRows.map((row) => [row.user_id, row]));
-      const prefs = new Map((prefsResult.data || []).map((p) => [p.user_id, p.preferences || {}]));
       const suspensions = new Map();
       for (const suspension of suspensionsRows) {
         if (!suspensions.has(suspension.user_id)) suspensions.set(suspension.user_id, suspension);
       }
       const result = users.filter((u) => !u.is_anonymous).map((u) => {
         const profile = profiles.get(u.id);
-        const pref = prefs.get(u.id) || {};
-        const workspaces = pref.dashboardWorkspaces;
-        const boards = Array.isArray(workspaces)
-          ? workspaces.length
-          : (workspaces && typeof workspaces === "object" ? Object.keys(workspaces).length : 0);
-        const widgets = Array.isArray(pref.dashboardWidgets) ? pref.dashboardWidgets.length : 0;
         const activity = activities.get(u.id);
         const storedActivityAt = activity?.last_activity_at || null;
         const signInAt = u.last_sign_in_at || null;
@@ -1776,8 +1230,6 @@ Deno.serve(async (req: Request) => {
           last_activity_source: signInIsNewer ? "auth" : (activity?.activity_source || null),
           banned_until: u.banned_until || null,
           temporary_suspension: suspensions.get(u.id) || null,
-          board_count: boards,
-          widget_count: widgets
         };
       });
 
