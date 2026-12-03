@@ -1165,7 +1165,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 <script>
 /* =====================================================================
  *  Kuro SNS — 接続設定
- *  このテストページは LocalAPI（ブラウザ内保存）専用です。RemoteAPIへの通信は無効化しています。
+ *  このテストページはローカル保存を標準とし、設定ファイルにAPI URLとSupabase公開キーがある場合はCloudflare Worker経由のRemoteAPIを使用します。
 
  *  RemoteAPI が呼ぶエンドポイント(JSON, 認証は Authorization: Bearer <token>):
  *   POST /login {name,handle,password} -> {token,user}      GET /me -> user
