@@ -95,15 +95,69 @@ button,.button{display:inline-flex;align-items:center;justify-content:center;bor
  let currentUser=null,currentSuspension=null,currentAppeal=null,currentSuspensionActive=false,currentSuspensionScheduled=false,refreshBusy=false;
  const fmt=value=>value?new Intl.DateTimeFormat("ja-JP",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Tokyo"}).format(new Date(value)):"—";
  function showError(message){$("formError").textContent=message||"";}
- async function d1AccountAction(action,payload={}){
-  const {data:sessionData,error:sessionError}=await db.auth.getSession();
-  if(sessionError)throw sessionError;
-  const token=sessionData.session?.access_token||"";
-  if(!token)throw new Error("ログイン状態を確認できません。再ログインしてください。");
-  const response=await fetch("/api/kuro-d1/admin-activity",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({action,...payload})});
-  const result=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(result?.error||"Cloudflare D1への接続に失敗しました。");
-  return result;
+ async function supabaseAccountAction(action,payload={}){
+  if(!currentUser)throw new Error("ログイン状態を確認できません。再ログインしてください。");
+  if(action==="support-overview"){
+   const {data:suspension,error:suspensionError}=await db.from("account_suspensions")
+    .select("id,user_id,starts_at,ends_at,reason,revoked_at")
+    .eq("user_id",currentUser.id).order("starts_at",{ascending:false}).limit(1).maybeSingle();
+   if(suspensionError)throw suspensionError;
+   if(!suspension)return {suspension:null,appeal:null,messages:[],source:"supabase"};
+   const {data:appeal,error:appealError}=await db.from("account_suspension_appeals")
+    .select("id,user_id,suspension_id,subject,status,created_at,updated_at")
+    .eq("user_id",currentUser.id).eq("suspension_id",suspension.id).maybeSingle();
+   if(appealError)throw appealError;
+   let messages=[];
+   if(appeal){
+    const {data,messageError}=await db.from("account_suspension_appeal_messages")
+     .select("id,appeal_id,sender_id,sender_role,message,created_at")
+     .eq("appeal_id",appeal.id).order("created_at",{ascending:true});
+    if(messageError)throw messageError;
+    messages=data||[];
+   }
+   return {suspension,appeal:appeal||null,messages,source:"supabase"};
+  }
+  if(action==="support-create-appeal"){
+   const suspensionId=String(payload.suspensionId||"");
+   const subject=String(payload.subject||"").trim();
+   const message=String(payload.message||"").trim();
+   if(!suspensionId||!subject||subject.length>120||!message||message.length>4000)throw new Error("件名と問い合わせ内容を確認してください。");
+   const now=new Date().toISOString();
+   const {data:suspension,error:suspensionError}=await db.from("account_suspensions")
+    .select("id").eq("id",suspensionId).eq("user_id",currentUser.id)
+    .is("revoked_at",null).lte("starts_at",now).gt("ends_at",now).maybeSingle();
+   if(suspensionError)throw suspensionError;
+   if(!suspension)throw new Error("現在有効な一時停止が見つかりません。");
+   const existing=await db.from("account_suspension_appeals")
+    .select("id").eq("suspension_id",suspensionId).maybeSingle();
+   if(existing.error)throw existing.error;
+   if(existing.data)throw new Error("この一時停止についての問い合わせはすでに存在します。");
+   const {data:appeal,error:insertError}=await db.from("account_suspension_appeals")
+    .insert({user_id:currentUser.id,suspension_id:suspensionId,subject,status:"open",created_at:now,updated_at:now})
+    .select("id,user_id,suspension_id,subject,status,created_at,updated_at").single();
+   if(insertError)throw insertError;
+   const {error:messageError}=await db.from("account_suspension_appeal_messages").insert({
+    appeal_id:appeal.id,sender_id:currentUser.id,sender_role:"user",message,created_at:now
+   });
+   if(messageError)throw messageError;
+   return {ok:true,appeal,source:"supabase"};
+  }
+  if(action==="support-reply"){
+   const appealId=String(payload.appealId||"");
+   const message=String(payload.message||"").trim();
+   if(!appealId||!message||message.length>4000)throw new Error("返信内容を確認してください。");
+   const {data:appeal,error:appealError}=await db.from("account_suspension_appeals")
+    .select("id,status").eq("id",appealId).eq("user_id",currentUser.id).maybeSingle();
+   if(appealError)throw appealError;
+   if(!appeal)throw new Error("問い合わせが見つかりません。");
+   if(appeal.status==="closed")throw new Error("対応完了済みの問い合わせです。");
+   const {error}=await db.from("account_suspension_appeal_messages").insert({
+    appeal_id:appealId,sender_id:currentUser.id,sender_role:"user",message,created_at:new Date().toISOString()
+   });
+   if(error)throw error;
+   return {ok:true,source:"supabase"};
+  }
+  throw new Error("未対応のアカウント操作です。");
  }
  function showOnlyLogin(){ $("loading").hidden=true;$("suspensionPanel").hidden=false;$("appealPanel").hidden=true;$("endedPanel").hidden=true;$("loginPanel").hidden=false;$("pageTitle").textContent="アカウント一時停止について"; $("pageDescription").textContent="このページは公開されています。対象アカウントでログインすると個別の停止状況と問い合わせを確認できます。"; $("stateText").textContent="詳細はログイン後に確認"; $("startsAt").textContent="—"; $("endsAt").textContent="—"; $("reasonBox").hidden=true; }
  async function load(){
@@ -115,7 +169,7 @@ button,.button{display:inline-flex;align-items:center;justify-content:center;bor
    currentUser=sessionData.session?.user||null;
    if(!currentUser){showOnlyLogin();return;}
    $("loginPanel").hidden=true;
-   const supportData=await d1AccountAction("support-overview");
+   const supportData=await supabaseAccountAction("support-overview");
    currentSuspension=supportData.suspension||null;
    currentAppeal=supportData.appeal||null;
    $("loading").hidden=true;
@@ -148,7 +202,7 @@ button,.button{display:inline-flex;align-items:center;justify-content:center;bor
  }
  async function loadAppeal(){
   if(!currentSuspension)return;
-  const supportData=await d1AccountAction("support-overview");
+  const supportData=await supabaseAccountAction("support-overview");
   currentAppeal=supportData.appeal||null;
   if(!currentAppeal){
    $("appealPanel").hidden=!currentSuspensionActive;
@@ -171,7 +225,7 @@ button,.button{display:inline-flex;align-items:center;justify-content:center;bor
   if(!subject||!message){showError("件名と問い合わせ内容を入力してください。");return;}
   const button=$("newAppealSubmit");button.disabled=true;
   try{
-   await d1AccountAction("support-create-appeal",{suspensionId:currentSuspension.id,subject,message});
+   await supabaseAccountAction("support-create-appeal",{suspensionId:currentSuspension.id,subject,message});
    $("firstMessage").value="";$("subject").value="";
    await loadAppeal();
   }catch(error){
@@ -186,7 +240,7 @@ button,.button{display:inline-flex;align-items:center;justify-content:center;bor
   if(!message){showError("返信内容を入力してください。");return;}
   const button=$("replySubmit");button.disabled=true;
   try{
-   await d1AccountAction("support-reply",{appealId:currentAppeal.id,message});
+   await supabaseAccountAction("support-reply",{appealId:currentAppeal.id,message});
    $("replyMessage").value="";
    await loadAppeal();
   }catch(error){showError(error.message||"返信を送信できませんでした。");}
