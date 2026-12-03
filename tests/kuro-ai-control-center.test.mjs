@@ -320,7 +320,12 @@ test("AI settings UI includes controls, monitor cleanup, and valid inline JavaSc
   assert.match(html, /data-ai-game-wait=/);
   assert.match(html, /clear_completed_matches/);
   assert.match(html, /labAutoRunEnabled/);
-  assert.match(html, /action:"tick"/);
+  assert.doesNotMatch(html, /action:"tick"/);
+  assert.doesNotMatch(html, /fetch\(["']\/api\/kuro-d1\/ai-lab/);
+  assert.match(html, /Hard stop: no list\/status\/result fetches from the AI LAB page/);
+  assert.match(html, /AI LABは完全停止中です/);
+  assert.match(html, /control\.disabled=true/);
+  assert.doesNotMatch(html, /else if\(opsAiTab==="lab"\).*loadOpsAiLab/);
   assert.match(html, /ランキング・正式な戦績は削除されません/);
   const start = html.lastIndexOf("<script>");
   const end = start >= 0 ? html.indexOf("</script>", start) : -1;
