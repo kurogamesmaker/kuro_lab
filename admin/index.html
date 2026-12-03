@@ -3511,11 +3511,750 @@ function setOpsAiTab(tab, refresh = true) {
  if(!refresh)return;
  if(opsAiTab==="lab")loadOpsAiLab().catch(()=>{});
  else if(opsAiTab==="agents")loadOpsAiReleaseJobs().catch(()=>{});
- else if(opsAiTab==="monitor")loadOpsAi().catch(()=>{});
- },30000);
+ else if(opsAiTab==="monitor"){
+  loadOpsAi().catch(()=>{});
+  loadOpsAiMonitor().catch(()=>{});
+ }else loadOpsAi().catch(()=>{});
+}
+
+let opsAiLabAutoRunLoaded=false;
+let opsAiLabAutoRunEnabled=false;
+async function opsAiLabSettingsRequest() {
+ throw new Error("AI LABは完全停止中です。設定APIへのアクセスは遮断されています。");
+}
+async function loadOpsAiLabAutoRunSetting() {
+ opsAiLabAutoRunEnabled=false;
+ opsAiLabAutoRunLoaded=true;
+ const status=$("#opsAiLabAutoRunStatus");
+ if(status)status.textContent="完全停止中：AI LABの設定取得も停止";
+ const checkbox=$("#opsAiLabAutoRunEnabled");
+ if(checkbox){checkbox.checked=false;checkbox.disabled=true;}
+}
+async function saveOpsAiLabAutoRunSetting() {
+ const status=$("#opsAiLabAutoRunStatus");
+ if(status)status.textContent="完全停止中：設定変更は遮断されています";
+ throw new Error("AI LABは完全停止中です。再開操作は受け付けていません。");
+}
+async function runOpsAiLabOnce() {
+ const status=$("#opsAiLabAutoRunStatus");
+ if(status)status.textContent="完全停止中：手動進行は遮断されています";
+ throw new Error("AI LABは完全停止中です。手動進行は受け付けていません。");
+}
+async function opsAiLabRequest() {
+ throw new Error("AI LABは完全停止中です。実験APIへのアクセスは遮断されています。");
+}
+function renderOpsAiLab(data) {
+ const experiments=Array.isArray(data.experiments)?data.experiments:[];
+ const labels={running:"実行中",paused:"一時停止",stopped:"停止",completed:"完了",failed:"エラー",queued:"待機中"};
+ const matchLabels={queued:"待機中",running:"実行中",paused:"一時停止",completed:"完了",failed:"エラー",stopped:"停止"};
+ const body=$("#opsAiLabExperiments");
+ body.innerHTML=experiments.length?experiments.map(experiment=>{
+  const counts=experiment.counts||{},progress=Number(counts.completed||0)+Number(counts.failed||0)+Number(counts.stopped||0);
+  const controls=experiment.status==="running"
+   ?'<button class="btn" type="button" data-ai-lab-action="pause" data-ai-lab-id="'+esc(experiment.id)+'">一時停止</button> <button class="btn danger" type="button" data-ai-lab-action="stop" data-ai-lab-id="'+esc(experiment.id)+'">停止</button>'
+   :experiment.status==="paused"
+    ?'<button class="btn" type="button" data-ai-lab-action="resume" data-ai-lab-id="'+esc(experiment.id)+'">再開</button> <button class="btn danger" type="button" data-ai-lab-action="stop" data-ai-lab-id="'+esc(experiment.id)+'">停止</button>'
+    :'—';
+  return '<tr><td><strong>'+esc(experiment.name)+'</strong><small>'+esc(experiment.createdAt?new Date(experiment.createdAt).toLocaleString("ja-JP"):"")+'</small></td>'+
+   '<td>'+esc(experiment.gameName)+'</td><td>'+esc(labels[experiment.status]||experiment.status)+'</td>'+
+   '<td>'+progress.toLocaleString("ja-JP")+' / '+Number(experiment.targetGames||0).toLocaleString("ja-JP")+
+   '<small>完了 '+Number(counts.completed||0)+' · 実行 '+Number(counts.running||0)+' · 待機 '+Number(counts.queued||0)+' · 失敗 '+Number(counts.failed||0)+'</small></td>'+
+   '<td>'+Number(experiment.concurrency||1)+' 試合</td><td>'+controls+'</td></tr>';
+ }).join(""):'<tr><td colspan="6">実験はまだありません。上のフォームから作成できます。</td></tr>';
+ const latest=experiments[0]||null;
+ const stats=latest&&Array.isArray(latest.leaderboard)?latest.leaderboard:[];
+ $("#opsAiLabLeaderboard").innerHTML=stats.length?stats.map(item=>
+  '<tr><td><strong>'+esc(item.name)+'</strong></td><td>'+esc(({ "baseline-v1":"標準 v1","tempo-v2":"テンポ重視 v2","control-v2":"制御重視 v2" })[item.version]||item.version||"標準 v1")+'</td><td>'+esc(item.difficulty)+'</td><td>'+Number(item.games||0)+'</td><td>'+Number(item.winRate||0).toFixed(1)+'%</td><td>'+Number(item.averagePlacement||0).toFixed(2)+'</td></tr>'
+ ).join(""):'<tr><td colspan="6">完了した試合が増えると比較結果が表示されます。</td></tr>';
+ $("#opsAiLabSelected").textContent=latest?"対象： "+latest.name+" · "+latest.gameName+" · "+labels[latest.status]: "最新の実験結果を表示します。";
+ const matches=latest&&Array.isArray(latest.matches)?latest.matches:[];
+ $("#opsAiLabMatches").innerHTML=matches.length?matches.slice(-30).reverse().map(match=>{
+  const ranking=match.result?.ranking||[];
+  const resultText=ranking.length?ranking.map(item=>item.placement+"位 "+item.name+" ["+item.version+"]").join(" / "):(match.errorCode||"—");
+  return '<tr><td>#'+Number(match.index||0)+'</td><td>'+esc(matchLabels[match.status]||match.status)+'</td><td>'+Number(match.turnCount||0)+'</td><td>'+esc(resultText)+'</td></tr>';
+ }).join(""):'<tr><td colspan="4">試合結果はまだありません。</td></tr>';
+ const events=latest&&Array.isArray(latest.events)?latest.events:[];
+ $("#opsAiLabEvents").innerHTML=events.length?events.slice(0,15).map(event=>{
+  const payload=event.payload||{};
+  const eventNames={experiment_created:"実験を作成",experiment_pause:"一時停止",experiment_resume:"再開",experiment_stop:"停止",match_started:"試合開始",match_completed:"試合完了",match_failed:"試合エラー"};
+  return '<article class="ops-ann-item"><div class="ops-ann-copy"><div class="meta"><strong>'+esc(eventNames[event.type]||event.type)+'</strong><span>'+esc(event.createdAt?new Date(event.createdAt).toLocaleString("ja-JP"):"")+'</span></div><div class="sns-muted">'+esc(payload.matchIndex?"試合 #"+payload.matchIndex:payload.name||payload.errorCode||"")+'</div></div></article>';
+ }).join(""):'<div class="empty">イベントはまだありません。</div>';
+ $("#opsAiLabStatus").textContent=experiments.length?"実験 "+experiments.length+" 件 · "+new Date(data.checkedAt||Date.now()).toLocaleTimeString("ja-JP")+" 更新":"実験はまだありません。";
+}
+async function loadOpsAiLab() {
+ // Hard stop: no list/status/result fetches from the AI LAB page.
+ opsAiLabLastLoadedAt=Date.now();
+ opsAiLabAutoRunEnabled=false;
+ opsAiLabAutoRunLoaded=true;
+ const status=$("#opsAiLabStatus");
+ if(status)status.textContent="完全停止中：AI LABのD1読み取り・書き込み・実験実行はすべて遮断";
+ const autoStatus=$("#opsAiLabAutoRunStatus");
+ if(autoStatus)autoStatus.textContent="完全停止中：自動実行・手動実行・設定取得を停止";
+ const rows=$("#opsAiLabExperiments");
+ if(rows)rows.innerHTML='<tr><td colspan="6">完全停止中のため実験データを読み込みません。</td></tr>';
+}
+async function createOpsAiLab() {
+ const button=$("#opsAiLabCreate"),status=$("#opsAiLabCreateStatus");
+ const count=Number($("#opsAiLabPlayerCount").value)||4;
+ const agents=[];
+ for(let i=1;i<=count;i++){
+  agents.push({name:$("#opsAiLabAgentName"+i).value.trim()||("AI "+String.fromCharCode(64+i)),difficulty:$("#opsAiLabAgentDifficulty"+i).value,version:$("#opsAiLabAgentVersion"+i).value});
+ }
+ const gameId=$("#opsAiLabGame").value;
+ const rules=gameId==="faa155cb-2143-4361-9a96-dc759d334e46"?{
+  ruleMode:$("#opsAiLabUnonRuleMode").value
+ }:gameId==="2eb37847-1b7e-43e4-ad98-901d5b830ac4"?{
+  revolution:$("#opsAiLabRevolution").checked,
+  eight:$("#opsAiLabEight").checked,
+  joker:$("#opsAiLabJoker").checked,
+  spade3:$("#opsAiLabSpade3").checked
+ }:{};
+ const payload={
+  action:"create",name:$("#opsAiLabName").value.trim(),gameId,
+  agents,targetGames:Number($("#opsAiLabGames").value),
+  concurrency:Number($("#opsAiLabConcurrency").value),rules
+ };
+ if(!Number.isSafeInteger(payload.targetGames)||payload.targetGames<1||payload.targetGames>500)throw new Error("試合数は1〜500で指定してください。");
+ button.disabled=true;status.textContent="実験を作成しています…";
+ try{
+  const result=await opsAiLabRequest("POST",payload);
+  status.textContent=opsAiLabAutoRunEnabled
+   ?"実験を作成しました。自動進行を開始しています。"
+   :"実験を作成しました。自動実行OFFです。手動進行ボタンで進めてください。";
+  await loadOpsAiLab();
+ }catch(error){status.textContent="作成に失敗しました。";throw error;}
+ finally{button.disabled=false;}
+}
+async function updateOpsAiLabExperiment(action,experimentId,button) {
+ if(action==="stop"&&!confirm("この実験を停止しますか？保存済みの結果とログは残ります。"))return;
+ button.disabled=true;
+ try{
+  await opsAiLabRequest("POST",{action,experimentId});
+  await loadOpsAiLab();
+ }finally{button.disabled=false;}
+}
+function updateOpsAiLabAgentSlots(){
+ const count=Number($("#opsAiLabPlayerCount").value)||4;
+ for(let i=1;i<=4;i++)$("#opsAiLabAgentInputs").children[i-1].hidden=i>count;
+ $("#opsAiLabDaifugoRules").hidden=$("#opsAiLabGame").value!=="2eb37847-1b7e-43e4-ad98-901d5b830ac4";
+ $("#opsAiLabUnonRules").hidden=$("#opsAiLabGame").value!=="faa155cb-2143-4361-9a96-dc759d334e46";
+}
+
+function renderOpsAiMonitorChart(elementId, rows, definitions, fixedMax) {
+ const svg=$("#"+elementId);
+ if(!svg)return;
+ const width=720,height=190,left=42,right=14,top=14,bottom=28;
+ const plotWidth=width-left-right,plotHeight=height-top-bottom;
+ const values=rows.flatMap(row=>definitions.map(def=>Number(row[def.key]??0))).filter(Number.isFinite);
+ const maxValue=Math.max(1,Number(fixedMax)||Math.max(...values,0));
+ const y=value=>top+plotHeight-(Math.max(0,Math.min(maxValue,value))/maxValue)*plotHeight;
+ const x=index=>left+(rows.length<=1?plotWidth/2:index/(rows.length-1)*plotWidth);
+ const grid=[0,0.5,1].map(fraction=>{
+  const yy=top+plotHeight-fraction*plotHeight;
+  return '<line x1="'+left+'" y1="'+yy+'" x2="'+(width-right)+'" y2="'+yy+'" stroke="currentColor" opacity=".12"/>'+
+   '<text x="'+(left-8)+'" y="'+(yy+4)+'" text-anchor="end" fill="currentColor" opacity=".55" font-size="11">'+Math.round(maxValue*fraction)+'</text>';
+ }).join("");
+ const paths=definitions.map(def=>{
+  const points=rows.map((row,index)=>[x(index),y(Number(row[def.key]??0))]);
+  if(!points.length)return "";
+  const d=points.map((point,index)=>(index?"L":"M")+point[0].toFixed(1)+" "+point[1].toFixed(1)).join(" ");
+  return '<path d="'+d+'" fill="none" stroke="'+def.color+'" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>';
+ }).join("");
+ const labelAt=index=>rows[index]?.at?new Date(rows[index].at).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"}):"";
+ const middle=Math.floor(Math.max(0,rows.length-1)/2);
+ const labels=rows.length?[
+  '<text x="'+left+'" y="'+(height-7)+'" fill="currentColor" opacity=".6" font-size="11">'+esc(labelAt(0))+'</text>',
+  '<text x="'+(width/2)+'" y="'+(height-7)+'" text-anchor="middle" fill="currentColor" opacity=".6" font-size="11">'+esc(labelAt(middle))+'</text>',
+  '<text x="'+(width-right)+'" y="'+(height-7)+'" text-anchor="end" fill="currentColor" opacity=".6" font-size="11">'+esc(labelAt(rows.length-1))+'</text>'
+ ].join(""):"";
+ const hasData=rows.some(row=>Number(row.runs||0)>0);
+ svg.innerHTML=grid+paths+labels+(!hasData?'<text x="360" y="92" text-anchor="middle" fill="currentColor" opacity=".55" font-size="14">この期間の監視データはまだありません</text>':"");
+}
+
+function renderOpsAiMonitor(data) {
+ const summary=data.summary||{},rooms=summary.activeRooms||{};
+ $("#opsAiLiveRuns").textContent=Number(summary.totalRuns||0).toLocaleString("ja-JP");
+ $("#opsAiLiveSuccessRate").textContent=summary.successRate==null?"—":Number(summary.successRate).toFixed(1)+"%";
+ $("#opsAiLiveLatency").textContent=summary.averageDurationMs==null?"—":Number(summary.averageDurationMs).toLocaleString("ja-JP")+" ms";
+ $("#opsAiLiveRooms").textContent=rooms.available===false?"—":Number(rooms.total||0).toLocaleString("ja-JP");
+ $("#opsAiLiveRoomsNote").textContent=rooms.available===false?"ルーム統計を取得できません":("待機 "+Number(rooms.waiting||0)+" · 対戦中 "+Number(rooms.playing||0));
+ const rows=Array.isArray(data.series)?data.series:[];
+ renderOpsAiMonitorChart("opsAiRunsChart",rows,[{key:"runs",color:"#39bdf8"},{key:"errors",color:"#fb7185"}]);
+ renderOpsAiMonitorChart("opsAiSuccessChart",rows,[{key:"successRate",color:"#34d399"}],100);
+ renderOpsAiMonitorChart("opsAiLatencyChart",rows,[{key:"averageDurationMs",color:"#a78bfa"}]);
+ const events=Array.isArray(data.events)?data.events:[];
+ $("#opsAiMonitorEvents").innerHTML=events.length?events.map(event=>{
+  const failed=event.status==="error";
+  const label=failed?"失敗":"成功";
+  const time=event.createdAt?new Date(event.createdAt).toLocaleString("ja-JP"):"時刻不明";
+  const message=failed?("AI処理失敗 · "+(event.errorCode||"エラーコードなし")):"AI処理完了";
+  return '<article class="ops-ann-item"><div class="ops-ann-copy"><div class="meta"><strong>'+esc(event.gameName||"AI")+'</strong><span class="ops-status '+(failed?"banned":"")+'">'+label+'</span><span>'+esc(time)+'</span></div><div class="sns-muted">'+esc(message)+' · '+Number(event.durationMs||0).toLocaleString("ja-JP")+' ms · '+Number(event.actionCount||0)+' actions</div></div></article>';
+ }).join(""):'<div class="empty">この期間のAIイベントはまだありません。</div>';
+ $("#opsAiEventsStatus").textContent=data.eventsAvailable===false?"イベントテーブルを取得できません":("直近 "+events.length+" 件");
+ $("#opsAiLiveState").textContent=data.available===false?"DATA UNAVAILABLE":"● LIVE";
+ $("#opsAiLiveState").classList.toggle("banned",data.available===false);
+ $("#opsAiMonitorUpdated").textContent="最終更新 "+new Date(data.checkedAt||Date.now()).toLocaleTimeString("ja-JP")+" · 5秒間隔で自動更新";
+}
+
+async function loadOpsAiMonitor(accessToken) {
+ if(opsAiMonitorLoading)return;
+ opsAiMonitorLoading=true;
+ try{
+  if(!accessToken){
+   const session=await db.auth.getSession();
+   if(session.error)throw session.error;
+   accessToken=session.data?.session?.access_token;
+  }
+  if(!accessToken)throw new Error("管理者セッションを確認できません。");
+  const response=await fetch("/api/kuro-d1/ai-admin-monitor?range="+encodeURIComponent(opsAiMonitorRange),{
+   method:"GET",headers:{Authorization:"Bearer "+accessToken,Accept:"application/json"},cache:"no-store"
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||data?.error)throw new Error(data?.error||"ライブ監視データを取得できませんでした。");
+  renderOpsAiMonitor(data);
+ }catch(error){
+  $("#opsAiLiveState").textContent="接続エラー";
+  $("#opsAiLiveState").classList.add("banned");
+  $("#opsAiMonitorUpdated").textContent="監視データを取得できませんでした："+(error.message||String(error));
+ }finally{
+  opsAiMonitorLoading=false;
+ }
+}
+
+async function loadOpsAi(){
+ const updated=$("#opsAiUpdated"),status=$("#opsAiStatus");
+ updated.textContent="取得中…";status.textContent="管理者APIからAIの実行状態を取得しています。";
+ ["opsAiD1Gate","opsAiUnonGate","opsAiActiveRooms","opsAiAivenStatus"].forEach(id=>{const el=$("#"+id);if(el)el.textContent="…";});
+ $("#opsAiGamesBody").innerHTML='<tr><td colspan="5">状態を取得しています…</td></tr>';
+ $("#opsAiRoomsBody").innerHTML='<tr><td colspan="3">状態を取得しています…</td></tr>';
+ try{
+  const {data:sessionData,error:sessionError}=await db.auth.getSession();
+  if(sessionError)throw sessionError;
+  const accessToken=sessionData?.session?.access_token;
+  if(!accessToken)throw new Error("管理者セッションを確認できません。再ログインしてください。");
+  const response=await fetch("/api/kuro-d1/ai-admin-status",{
+   method:"GET",headers:{Authorization:"Bearer "+accessToken,Accept:"application/json"},cache:"no-store"
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||data?.error)throw new Error(data?.error||"AI運用状況を取得できませんでした。");
+  const gates=data.gates||{},d1=gates.d1||{},unon=gates.unon||{},aiven=data.aiven||{};
+  $("#opsAiD1Gate").textContent=d1.enabled===true?"有効":"停止中";
+  $("#opsAiD1Note").textContent=d1.reachable===false?"Worker / D1に接続できません":(d1.enabled===true?"サーバー側のマスターゲートがON":"サーバー側のマスターゲートがOFF");
+  $("#opsAiUnonGate").textContent=unon.reachable===false?"確認不可":(unon.enabled===true?"有効":"停止中");
+  $("#opsAiUnonNote").textContent=unon.reachable===false?"UNON Workerの状態を取得できません":(unon.enabled===true?"Durable Objects WorkerのマスターゲートがON":"Durable Objects WorkerのマスターゲートがOFF");
+  const games=Array.isArray(data.games)?data.games:[];
+  const roomStatsAvailable=data.activeRoomStats?.available!==false;
+  const activeRooms=games.filter(g=>g.roomStatsAvailable===true).reduce((sum,g)=>sum+Number(g.activeRooms?.total||0),0);
+  $("#opsAiActiveRooms").textContent=roomStatsAvailable?activeRooms.toLocaleString("ja-JP"):"—";
+  $("#opsAiActiveRooms").setAttribute("aria-label",roomStatsAvailable?"AI参加中ルーム数":"ルーム統計はこの環境では集計できません");
+  $("#opsAiAivenStatus").textContent=aiven.persistenceConnected===true?"接続済み":"未接続";
+  $("#opsAiAivenNote").textContent=aiven.persistenceConnected===true?"試合結果保存が有効":"AIセッション・戦績の保存は未接続";
+  if(opsAiTab==="settings") await loadOpsAiSettings(accessToken);
+  if(opsAiTab==="agents") await loadOpsAiReleaseJobs(accessToken);
+  if(opsAiTab==="monitor") await loadOpsAiReleaseMatches(accessToken);
+  const gateLabel=enabled=>enabled===true?'<span class="ops-status">有効</span>':'<span class="ops-status banned">停止中</span>';
+  $("#opsAiGamesBody").innerHTML=games.length?games.map(g=>'<tr><td><strong>'+esc(g.name||g.gameId)+'</strong></td><td>'+esc(g.runtime||"—")+'</td><td>'+gateLabel(g.enabled)+'</td><td>'+(g.roomStatsAvailable===true?Number(g.activeRooms?.waiting||0).toLocaleString("ja-JP"):"—")+'</td><td>'+(g.roomStatsAvailable===true?Number(g.activeRooms?.playing||0).toLocaleString("ja-JP"):"—")+'</td></tr>').join(""):'<tr><td colspan="5">対応ゲーム情報がありません。</td></tr>';
+  const roomRows=Array.isArray(data.activeRooms)?data.activeRooms:[];
+  $("#opsAiRoomsBody").innerHTML=!roomStatsAvailable?'<tr><td colspan="3">このプレビュー環境のD1ではオンラインルーム統計を取得できません。</td></tr>':(roomRows.length?roomRows.map(row=>'<tr><td>'+esc(row.gameName||row.gameId)+'</td><td>'+esc(row.statusLabel||row.status)+'</td><td>'+Number(row.roomCount||0).toLocaleString("ja-JP")+'</td></tr>').join(""):'<tr><td colspan="3">現在AI参加中のルームはありません。</td></tr>');
+  const metricInfo=data.runtimeMetrics||{};
+  const metricRows=Array.isArray(metricInfo.games)?metricInfo.games:[];
+  const metricBody=$("#opsAiMetricsBody"),metricStatus=$("#opsAiMetricsStatus");
+  if(metricInfo.available===false){
+   metricBody.innerHTML='<tr><td colspan="9">監視テーブルを取得できません。デプロイ後に再読み込みしてください。</td></tr>';
+   metricStatus.textContent="監視DBに未接続";
+  }else{
+   metricBody.innerHTML=metricRows.map(row=>{
+    const protection=row.circuitOpen
+     ?'<span class="ops-status banned">自動保護中（再試行 '+esc(row.circuitOpenUntil?new Date(row.circuitOpenUntil).toLocaleTimeString("ja-JP"):"—")+'）</span>'
+     :'<span class="ops-status">通常</span>';
+    const error=row.lastErrorCode
+     ?esc(row.lastErrorCode)+'<small>'+esc(row.lastErrorAt?new Date(row.lastErrorAt).toLocaleString("ja-JP"):"")+'</small>'
+     :'—';
+    const last=row.lastRunAt?new Date(row.lastRunAt).toLocaleString("ja-JP"):"未実行";
+    return '<tr><td><strong>'+esc(row.name||row.gameId)+'</strong></td>'+
+     '<td>'+Number(row.totalRuns||0).toLocaleString("ja-JP")+'</td>'+
+     '<td>'+Number(row.successfulRuns||0).toLocaleString("ja-JP")+'</td>'+
+     '<td>'+Number(row.errorRuns||0).toLocaleString("ja-JP")+'</td>'+
+     '<td>'+Number(row.consecutiveErrors||0)+'</td>'+
+     '<td>'+Number(row.averageDurationMs||0).toLocaleString("ja-JP")+' ms</td>'+
+     '<td>'+esc(row.lastStatus||"未実行")+' / '+Number(row.lastDurationMs||0)+' ms</td>'+
+     '<td>'+error+'</td><td>'+protection+'<small>'+esc(last)+'</small></td></tr>';
+   }).join("")||'<tr><td colspan="9">まだAI実行記録がありません。</td></tr>';
+   const protectedGames=metricRows.filter(row=>row.circuitOpen).map(row=>row.name);
+   metricStatus.textContent=protectedGames.length
+    ?"自動保護中: "+protectedGames.join(" / ")
+    :"正常監視 · 連続3回失敗時にゲーム別60秒保護";
+  }
+  const totalWaiting=roomRows.filter(x=>x.status==="waiting").reduce((n,x)=>n+Number(x.roomCount||0),0);
+  const totalPlaying=roomRows.filter(x=>x.status==="playing").reduce((n,x)=>n+Number(x.roomCount||0),0);
+  status.textContent=(roomStatsAvailable?("待機 "+totalWaiting.toLocaleString("ja-JP")+" · 対戦中 "+totalPlaying.toLocaleString("ja-JP")):"ルーム統計: この環境では集計不可")+" · 試合結果保存: "+(data.results?.persisted===true?"有効":"未実装");
+  updated.textContent="最終確認 "+new Date(data.checkedAt||Date.now()).toLocaleTimeString("ja-JP");
+  await loadOpsAiMonitor(accessToken);
+ }catch(e){
+  $("#opsAiD1Gate").textContent="取得失敗";$("#opsAiUnonGate").textContent="取得失敗";$("#opsAiActiveRooms").textContent="—";
+  $("#opsAiAivenStatus").textContent="未確認";
+  $("#opsAiGamesBody").innerHTML='<tr><td colspan="5" class="error">取得に失敗しました：'+esc(e.message)+'</td></tr>';
+  $("#opsAiRoomsBody").innerHTML='<tr><td colspan="3">管理者APIから取得できませんでした。</td></tr>';
+  status.textContent="AI運用状況を取得できませんでした。";
+  updated.textContent="通信エラー";
+ }
+}
+async function loadOpsFlags(){
+ $("#opsFlagsList").innerHTML='<div class="empty">読み込み中…</div>';
+ try{
+  const data=await opsInvoke({action:"list_feature_flags"});
+  opsFlags=data.flags||[];
+  $("#opsFlagsList").innerHTML=opsFlags.length?opsFlags.map(flag=>
+   '<article class="ops-flag-item"><div class="ops-flag-copy"><div class="meta"><strong>'+esc(flag.label)+'</strong><span class="ops-flag-key">'+esc(flag.key)+'</span><span class="ops-status '+(flag.enabled?"":"banned")+'">'+(flag.enabled?"有効":"無効")+'</span><span>'+Number(flag.rollout_percentage)+'%</span></div><div class="sns-muted">'+esc(flag.description||"説明なし")+'</div></div><div class="ops-inline-actions"><button class="btn" data-flag-edit="'+esc(flag.key)+'">編集</button><button class="btn" data-flag-delete="'+esc(flag.key)+'">削除</button></div></article>'
+  ).join(""):'<div class="empty">フラグはまだ登録されていません。</div>';
+ }catch(e){$("#opsFlagsList").innerHTML='<div class="error">読み込みに失敗しました：'+esc(e.message)+'</div>';}
+}
+function resetAnnouncementForm(){
+ editingAnnouncementId=null;$("#opsAnnouncementForm").reset();
+ const local=new Date(Date.now()-new Date().getTimezoneOffset()*60000);
+ $("#opsAnnStarts").value=local.toISOString().slice(0,16);
+ $("#opsAnnSave").textContent="お知らせを保存";$("#opsAnnCancel").hidden=true;
+}
+function editAnnouncement(id){
+ const item=opsAnnouncements.find(x=>x.id===id);if(!item)return;
+ editingAnnouncementId=id;$("#opsAnnTitle").value=item.title||"";
+ $("#opsAnnBody").value=item.body||"";$("#opsAnnHref").value=item.href||"";
+ $("#opsAnnPublished").checked=!!item.published;
+ const toLocal=value=>{if(!value)return "";const d=new Date(value);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
+ $("#opsAnnStarts").value=toLocal(item.starts_at);$("#opsAnnEnds").value=toLocal(item.ends_at);
+ $("#opsAnnSave").textContent="変更を保存";$("#opsAnnCancel").hidden=false;
+ $("#opsAnnStatus").textContent="編集中："+item.title;
+ $("#opsAnnouncementForm").scrollIntoView({behavior:"smooth",block:"start"});
+}
+async function saveAnnouncement(event){
+ event.preventDefault();const button=$("#opsAnnSave");button.disabled=true;
+ try{
+  const starts=$("#opsAnnStarts").value?new Date($("#opsAnnStarts").value).toISOString():null;
+  const ends=$("#opsAnnEnds").value?new Date($("#opsAnnEnds").value).toISOString():null;
+  await opsInvoke({action:"save_announcement",id:editingAnnouncementId||undefined,title:$("#opsAnnTitle").value,content:$("#opsAnnBody").value,href:$("#opsAnnHref").value,starts_at:starts,ends_at:ends,published:$("#opsAnnPublished").checked});
+  $("#opsAnnStatus").textContent="保存しました。";resetAnnouncementForm();
+  await loadOpsAnnouncements();await loadOpsAudit();
+ }catch(e){alert("保存できませんでした："+e.message);}
+ finally{button.disabled=false;}
+}
+async function unpublishAnnouncement(id){
+ const item=opsAnnouncements.find(x=>x.id===id);if(!item)return;
+ if(!confirm("「"+item.title+"」を非公開にしますか？"))return;
+ try{await opsInvoke({action:"unpublish_announcement",id});await loadOpsAnnouncements();await loadOpsAudit();}
+ catch(e){alert("非公開にできませんでした："+e.message);}
+}
+function editFeatureFlag(key){
+ const flag=opsFlags.find(x=>x.key===key);if(!flag)return;
+ $("#opsFlagKey").value=flag.key;$("#opsFlagKey").readOnly=true;
+ $("#opsFlagLabel").value=flag.label;$("#opsFlagDescription").value=flag.description||"";
+ $("#opsFlagRollout").value=flag.rollout_percentage;$("#opsFlagEnabled").checked=!!flag.enabled;
+ $("#opsFlagForm").scrollIntoView({behavior:"smooth",block:"start"});
+}
+async function saveFeatureFlag(event){
+ event.preventDefault();const button=$("#opsFlagForm button[type='submit']");button.disabled=true;
+ try{
+  await opsInvoke({action:"save_feature_flag",key:$("#opsFlagKey").value,label:$("#opsFlagLabel").value,description:$("#opsFlagDescription").value,rollout_percentage:Number($("#opsFlagRollout").value),enabled:$("#opsFlagEnabled").checked});
+  $("#opsFlagForm").reset();$("#opsFlagKey").readOnly=false;$("#opsFlagRollout").value=100;
+  await loadOpsFlags();await loadOpsAudit();
+ }catch(e){alert("保存できませんでした："+e.message);}
+ finally{button.disabled=false;}
+}
+async function deleteFeatureFlag(key){
+ if(!confirm("フラグ「"+key+"」を削除しますか？"))return;
+ try{await opsInvoke({action:"delete_feature_flag",key});await loadOpsFlags();await loadOpsAudit();}
+ catch(e){alert("削除できませんでした："+e.message);}
+}
+
+
+function overviewDateKey(value){return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Tokyo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(value));}
+function drawOverviewTrend(points){
+ const series=[{key:"dau",color:"#55b5f2"},{key:"posts",color:"#a78bfa"},{key:"replies",color:"#55cda5"},{key:"public_chat",color:"#e7b65c"},{key:"dm",color:"#ec7aa8"},{key:"group_chat",color:"#42c7d9"}],w=900,h=270,l=48,r=18,t=18,b=38,pw=w-l-r,ph=h-t-b,max=Math.max(1,...points.flatMap(p=>series.map(q=>Number(p[q.key]||0))));
+ const x=i=>l+(points.length<=1?0:i*pw/(points.length-1)),y=v=>t+ph-Number(v||0)/max*ph;let svg="";
+ for(let i=0;i<=4;i++){const v=Math.round(max*i/4),yy=y(v);svg+='<line class="ov-grid" x1="'+l+'" y1="'+yy+'" x2="'+(w-r)+'" y2="'+yy+'"></line><text x="'+(l-9)+'" y="'+(yy+4)+'" text-anchor="end">'+v+'</text>';}
+ for(const q of series){const path=points.map((p,i)=>(i?"L":"M")+x(i).toFixed(1)+","+y(p[q.key]).toFixed(1)).join(" ");svg+='<path class="ov-series" stroke="'+q.color+'" d="'+path+'"></path>';points.forEach((p,i)=>{svg+='<circle class="ov-point" cx="'+x(i).toFixed(1)+'" cy="'+y(p[q.key]).toFixed(1)+'" r="3" fill="'+q.color+'"><title>'+esc(p.label)+' / '+Number(p[q.key]||0)+'</title></circle>';});}
+ [0,Math.round((points.length-1)*.25),Math.round((points.length-1)*.5),Math.round((points.length-1)*.75),points.length-1].filter((v,i,a)=>a.indexOf(v)===i).forEach(i=>{if(points[i])svg+='<text x="'+x(i)+'" y="'+(h-9)+'" text-anchor="middle">'+esc(points[i].label)+'</text>';});$("#opsOverviewTrend").innerHTML=svg;
+}
+function renderOverviewBars(target,items,color,empty){const max=Math.max(1,...items.map(x=>Number(x.value||0)));$(target).innerHTML=items.length?items.map(x=>'<div class="ops-overview-bar-row"><span title="'+esc(x.label)+'">'+esc(x.label)+'</span><div class="ops-overview-bar-track"><div class="ops-overview-bar-fill" style="width:'+Math.max(0,Math.min(100,Number(x.value||0)/max*100))+'%;background:'+color+'"></div></div><b>'+Number(x.value||0).toLocaleString("ja-JP")+'</b></div>').join(""):'<div class="analytics-empty">'+empty+'</div>';}
+async function loadOpsOverview(){
+ $("#opsOverviewUpdated").textContent="集計中…";
+ $("#opsOverviewTrend").innerHTML='<text x="30" y="120">集計中…</text>';
+ $("#opsOverviewTrendNote").textContent="管理者APIからデータを取得しています。";
+ try{
+  const data=await opsInvoke({action:"get_admin_overview"});
+  let liveData=null;
+  try{liveData=await opsInvoke({action:"get_realtime_monitor"});}catch(_){}
+  const n=v=>Number(v||0).toLocaleString("ja-JP");
+  $("#ovDau").textContent=n(data.dau_visitors);
+  $("#ovMau").textContent=n(data.mau_visitors);
+  $("#ovDauLogged").textContent=n(data.dau);
+  $("#ovDauGuests").textContent=n(data.dau_guests);
+  $("#ovSnsUsers").textContent=n(data.profile_count);
+  $("#ovSnsPosts").textContent=n(data.post_count);
+  $("#ovApiErrors").textContent=n(data.api_errors_24h);
+  $("#ovPageViews").textContent=n(data.page_views_30d);
+  $("#ovLiveUsers").textContent=liveData?n(liveData.active_visitors_5m):"—";
+  $("#ovLiveSplit").textContent=liveData?"ログイン "+n(liveData.active_users_5m)+" · ゲスト "+n(liveData.active_guests_5m):"ログイン — · ゲスト —";
+  const apiRows=Array.isArray(data.apis)?data.apis:[];
+  const apiRequests=apiRows.reduce((sum,row)=>sum+Number(row.requests||0),0);
+  const apiSuccesses=apiRows.reduce((sum,row)=>sum+Number(row.successes||0),0);
+  $("#ovApiSuccessRate").textContent=apiRequests?((apiSuccesses/apiRequests)*100).toFixed(1)+"%":"未計測";
+  const points=(data.daily||[]).map(p=>({
+   key:p.date,
+   label:new Date(p.date+"T00:00:00+09:00").toLocaleDateString("ja-JP",{month:"numeric",day:"numeric",timeZone:"Asia/Tokyo"}),
+   dau:Number(p.active_visitors||0),posts:Number(p.posts||0),replies:Number(p.replies||0),public_chat:Number(p.public_chat||0),dm:Number(p.dm||0),group_chat:Number(p.group_chat||0)
+  }));
+  drawOverviewTrend(points);
+  const parts=[
+   {label:"KUROLAB閲覧",value:Number(data.page_views_30d||0),color:"#55b5f2"},
+   {label:"SNS投稿",value:(data.daily||[]).reduce((s,p)=>s+Number(p.posts||0),0),color:"#a78bfa"},
+   {label:"SNS返信",value:(data.daily||[]).reduce((s,p)=>s+Number(p.replies||0),0),color:"#55cda5"},
+   {label:"公開チャット",value:(data.daily||[]).reduce((s,p)=>s+Number(p.public_chat||0),0),color:"#e7b65c"},
+   {label:"個人チャット",value:(data.daily||[]).reduce((s,p)=>s+Number(p.dm||0),0),color:"#ec7aa8"},
+   {label:"グループチャット",value:(data.daily||[]).reduce((s,p)=>s+Number(p.group_chat||0),0),color:"#42c7d9"}
+  ];
+  const total=parts.reduce((s,p)=>s+p.value,0);
+  let cursor=0;
+  const stops=parts.map(p=>{const begin=cursor;cursor+=total?p.value/total*100:0;return p.color+" "+begin+"% "+cursor+"%";}).join(",");
+  $("#opsOverviewDonut").style.background=total?"conic-gradient("+stops+")":"conic-gradient(#314157 0 100%)";
+  $("#opsOverviewDonutTotal").textContent=n(total);
+  $("#opsOverviewDonutLegend").innerHTML=parts.map(p=>'<div><i style="background:'+p.color+'"></i><span>'+p.label+'</span><b>'+n(p.value)+'</b></div>').join("");
+  renderOverviewBars("#opsOverviewWidgets",(data.widgets||[]).map(x=>({label:x.widget_key,value:Number(x.views||0)+Number(x.adds||0)+Number(x.removes||0)})).sort((a,b)=>b.value-a.value).slice(0,8),"linear-gradient(90deg,#3973d6,#55b5f2)","ウィジェット利用データはまだありません。");
+  renderOverviewBars("#opsOverviewApi",(data.apis||[]).map(x=>({label:x.service_key,value:Number(x.errors||0)})).sort((a,b)=>b.value-a.value).slice(0,8),"linear-gradient(90deg,#a34d62,#ef7777)","APIエラーはまだ記録されていません。");
+  const sums=key=>(data.daily||[]).reduce((s,p)=>s+Number(p[key]||0),0);
+  $("#opsOverviewTrendNote").textContent="過去30日：SNS投稿 "+n(sums("posts"))+" 件・返信 "+n(sums("replies"))+" 件・公開チャット "+n(sums("public_chat"))+" 件・個人チャット "+n(sums("dm"))+" 件・グループチャット "+n(sums("group_chat"))+" 件"+(data.truncated?" · 一部データは表示上限に達しています。":"");
+  $("#opsOverviewUpdated").textContent="最終更新："+new Date(data.generated_at||Date.now()).toLocaleTimeString("ja-JP");
+ }catch(e){
+  $("#opsOverviewTrend").innerHTML='<text x="30" y="120">全体集計に失敗しました。</text>';
+  $("#opsOverviewTrendNote").textContent=e.message||"データを取得できませんでした。";
+  $("#opsOverviewUpdated").textContent="取得失敗";
+  console.error("KUROLAB admin overview load failed:",e);
+ }
+}
+
+async function loadOpsRealtime(){
+ const updated=$("#opsRealtimeUpdated");if(updated)updated.textContent="更新中…";
+ const started=performance.now();let edge={ok:false,ms:null,status:"—"};
+ try{const t=performance.now();const r=await fetch("/robots.txt?health="+Date.now(),{method:"HEAD",cache:"no-store",credentials:"same-origin"});edge={ok:r.ok,ms:Math.round(performance.now()-t),status:"HTTP "+r.status};}catch(e){edge={ok:false,ms:Math.round(performance.now()-started),status:"接続失敗"};}
+ try{
+  const data=await opsInvoke({action:"get_realtime_monitor"});
+  const n=v=>Number(v||0).toLocaleString("ja-JP");
+  $("#liveUsers").textContent=n(data.active_visitors_5m);
+  $("#liveLoggedUsers").textContent=n(data.active_users_5m);
+  $("#liveGuestUsers").textContent=n(data.active_guests_5m);
+  $("#liveSessions").textContent=n(data.active_sessions_5m);
+  $("#liveEvents").textContent=n(data.events_1m);$("#liveErrors").textContent=n(data.errors_5m);
+  const rows=[];
+  rows.push({name:"KUROLAB / Pages CDN",ok:edge.ok,state:edge.ok?"正常":"異常",latency:edge.ms===null?"—":edge.ms+" ms",detail:edge.status,kind:edge.ok?"ok":"bad"});
+  rows.push({name:"Supabase / 管理API",ok:true,state:"正常",latency:Math.round(performance.now()-started)+" ms",detail:"認証済み管理API応答",kind:"ok"});
+  (data.services||[]).forEach(x=>{
+   const age=x.last_seen?Math.max(0,Math.round((Date.now()-new Date(x.last_seen).getTime())/1000)):null;
+   const fresh=age!==null&&age<=600,failed=Number(x.errors||0),rate=Number(x.error_rate||0);
+   const kind=!fresh?"":rate>=20||failed>=3?"warn":"ok";
+   rows.push({name:x.service_key,state:!fresh?"未計測":kind==="warn"?"注意":"記録あり",latency:x.last_seen?age+"秒前":"—",detail:fresh?(n(x.requests)+"件 / 15分・失敗 "+n(failed)+"件"):"直近10分の通信記録なし",kind:kind||"stale"});
+  });
+  $("#opsRealtimeServices").innerHTML=rows.map(x=>'<div class="ops-terminal-line"><span class="ops-terminal-label">['+esc(x.name)+']</span> <span class="'+(x.kind==="bad"?"ops-terminal-bad":x.kind==="warn"?"ops-terminal-warn":x.kind==="ok"?"ops-terminal-ok":"ops-terminal-dim")+'">'+esc(x.state)+'</span> <span class="ops-terminal-dim">response='+esc(x.latency)+' · '+esc(x.detail)+'</span></div>').join("");
+  const measuredServices=rows.slice(2).filter(x=>x.kind==="ok"||x.kind==="warn").length;
+  const overall=rows.some(x=>x.kind==="bad")?"一部に接続エラー":rows.some(x=>x.kind==="warn")?"一部サービスに注意":measuredServices?"管理API応答中・記録上は正常":"管理API応答中・外部APIは未計測";
+  $("#liveOverall").textContent=overall;
+  const buckets=Array.isArray(data.minutes)?data.minutes:[];
+  const max=Math.max(1,...buckets.map(x=>Number(x.events||0)));
+  $("#opsRealtimeBars").innerHTML=buckets.map(x=>{const v=Number(x.events||0),h=Math.max(3,Math.round(v/max*94));return '<div class="ops-live-bar" style="height:'+h+'px" title="'+esc(x.label)+' · '+v+'件"></div>';}).join("");
+  $("#opsRealtimeTrendNote").textContent="15分合計 "+n(buckets.reduce((s,x)=>s+Number(x.events||0),0))+" 件 · 最終集計 "+new Date(data.generated_at||Date.now()).toLocaleTimeString("ja-JP");
+  updated.textContent="最終更新："+new Date(data.generated_at||Date.now()).toLocaleTimeString("ja-JP");
+ }catch(e){
+  $("#opsRealtimeServices").innerHTML='<div class="ops-terminal-line ops-terminal-bad">監視データを取得できません：'+esc(e.message)+'</div>';
+  $("#liveOverall").textContent="監視データ取得失敗";updated.textContent="取得失敗";
+ }
+}
+
+function filteredOpsLogs(){
+ const query=($("#opsLogsSearch")?.value||"").trim().toLowerCase();
+ return opsLogEntries.filter(x=>(opsLogFilter==="all"||x.level===opsLogFilter)&&(!query||(x.service+" "+x.message+" "+x.time).toLowerCase().includes(query)));
+}
+function renderOpsLogs(){
+ const output=$("#opsLogsOutput");if(!output)return;
+ const filtered=filteredOpsLogs();
+ $("#opsLogsCount").textContent=filtered.length+" RECORDS";
+ $("#opsLogsOutput").innerHTML=filtered.length?filtered.map(x=>'<div class="ops-log-line '+(x.level==="error"?"is-error":x.level==="success"?"is-success":"is-event")+'"><time>'+esc(x.time)+'</time><span class="ops-log-level">'+(x.level==="error"?"ERROR":x.level==="success"?"INFO":"EVENT")+'</span><span class="ops-log-service">'+esc(x.service)+'</span><span class="ops-log-message">'+esc(x.message)+'</span></div>').join(""):'<div class="ops-log-placeholder">表示対象のログはありません。</div>';
+ if($("#opsLogsAutoScroll")?.checked)output.scrollTop=output.scrollHeight;
+}
+async function loadOpsLogs(initial=false){
+ const status=$("#opsLogsStatus");if(!status||opsLogPaused)return;
+ status.textContent="ログ取得中…";
+ try{
+  const data=await opsInvoke({action:"get_realtime_monitor"});
+  const incoming=Array.isArray(data.recent_events)?data.recent_events:[];
+  const normalized=incoming.map(x=>({key:[x.created_at,x.service_key,x.event_name,x.status_code||"",x.error_code||""].join("|"),time:new Date(x.created_at).toLocaleTimeString("ja-JP"),service:x.service_key||"KUROLAB",level:x.event_name==="api_error"||x.event_name==="client_error"?"error":x.event_name==="api_success"?"success":"event",message:x.event_name+(x.status_code?" · HTTP "+Number(x.status_code):"")+(x.error_code?" · "+x.error_code:"")})).sort((a,b)=>a.key.localeCompare(b.key));
+  normalized.forEach(x=>{if(!opsLogSeenKeys.has(x.key)){opsLogSeenKeys.add(x.key);opsLogEntries.push(x);}});
+  if(opsLogSeenKeys.size>1200)opsLogSeenKeys=new Set([...opsLogSeenKeys].slice(-900));
+  if(opsLogEntries.length>500)opsLogEntries=opsLogEntries.slice(-500);
+  status.textContent="最終確認 "+new Date(data.generated_at||Date.now()).toLocaleTimeString("ja-JP");
+  $("#opsLogsStreamState").textContent="LIVE";renderOpsLogs();
+ }catch(e){
+  status.textContent="取得エラー";$("#opsLogsStreamState").textContent="ERROR";
+  $("#opsLogsOutput").insertAdjacentHTML("beforeend",'<div class="ops-log-line is-error"><time>'+esc(new Date().toLocaleTimeString("ja-JP"))+'</time><span class="ops-log-level">ERROR</span><span class="ops-log-service">ADMIN API</span><span class="ops-log-message">'+esc(e.message)+'</span></div>');
+ }
+}
+async function loadOpsAnalytics(){
+ $("#opsActiveChart").innerHTML='<div class="empty">集計中…</div>';
+ try{
+  const data=await opsInvoke({action:"get_usage_analytics"});
+  const n=v=>Number(v||0).toLocaleString("ja-JP");
+  $("#opsDau").textContent=n(data.dau_visitors);
+  $("#opsMau").textContent=n(data.mau_visitors);
+  $("#opsDauMau").textContent=Number(data.dau_mau_rate||0).toFixed(1)+"%";
+  $("#opsDauLogged").textContent=n(data.dau_logged_in);
+  $("#opsMauLogged").textContent=n(data.mau_logged_in);
+  $("#opsDauGuests").textContent=n(data.dau_guests);
+  $("#opsMauGuests").textContent=n(data.mau_guests);
+  $("#opsPageViews").textContent=n(data.page_views_30d);
+  $("#opsPageViewsLogged").textContent=n(data.page_views_logged_in_30d);
+  $("#opsPageViewsGuest").textContent=n(data.page_views_guest_30d);
+  $("#opsSessions").textContent=n(data.sessions_30d);
+  $("#opsSessionsLogged").textContent=n(data.sessions_logged_in_30d);
+  $("#opsSessionsGuest").textContent=n(data.sessions_guest_30d);
+  $("#opsApiErrors").textContent=n(data.api_errors_24h);
+  $("#opsClientErrors").textContent=n(data.client_errors_24h);
+  $("#opsEvents").textContent=n(data.events_30d);
+  $("#opsAnalyticsUpdated").textContent="更新："+new Date(data.generated_at).toLocaleString("ja-JP");
+  const daily=Array.isArray(data.daily)?data.daily:[];
+  const max=Math.max(1,...daily.map(x=>Number(x.active_visitors||0)));
+  $("#opsActiveChart").innerHTML=daily.length?daily.map(x=>{
+   const total=Number(x.active_visitors||0),logged=Number(x.active_users||0),guest=Number(x.guest_users||0);
+   const h=Math.max(2,Math.round(total/max*126)),guestH=total?Math.round(h*guest/total):0,loggedH=Math.max(0,h-guestH);
+   return '<div class="ops-chart-day" title="'+esc(x.date)+'：全体 '+n(total)+'人／ログイン '+n(logged)+'人／ゲスト '+n(guest)+'人"><b style="font-size:10px;color:var(--muted)">'+n(total)+'</b><div class="ops-chart-bar" style="height:'+h+'px;background:linear-gradient(to top,#d99a43 0 '+(total?guest/total*100:0)+'%,#3973d6 '+(total?guest/total*100:0)+'% 100%)"></div><small>'+esc(x.date.slice(5))+'</small></div>';
+  }).join(""):'<div class="empty">まだ閲覧データがありません。訪問者がページを開くと記録されます。</div>';
+  const widgets=Array.isArray(data.widgets)?data.widgets:[];
+  $("#opsWidgetRanking").innerHTML=widgets.length?'<table class="ops-analytics-table"><thead><tr><th>ウィジェット</th><th>閲覧</th><th>追加</th><th>削除</th></tr></thead><tbody>'+widgets.map(x=>'<tr><td>'+esc(x.widget_key)+'</td><td>'+n(x.views)+'</td><td>'+n(x.adds)+'</td><td>'+n(x.removes)+'</td></tr>').join("")+'</tbody></table>':'<div class="empty">ウィジェット利用データはまだありません。</div>';
+  const apis=Array.isArray(data.apis)?data.apis:[];
+  $("#opsApiHealth").innerHTML=apis.length?'<table class="ops-analytics-table"><thead><tr><th>サービス</th><th>要求</th><th>失敗</th><th>失敗率</th></tr></thead><tbody>'+apis.map(x=>'<tr><td>'+esc(x.service_key)+'</td><td>'+n(x.requests)+'</td><td>'+n(x.errors)+'</td><td>'+Number(x.error_rate||0).toFixed(1)+'%</td></tr>').join("")+'</tbody></table>':'<div class="empty">API通信データはまだありません。</div>';
+  const retention=data.retention||{};
+  const rcard=(label,x)=>'<div class="ops-retention-card"><small>'+label+' 継続率</small><strong>'+(x&&x.rate!==null&&x.rate!==undefined?Number(x.rate).toFixed(1)+"%":"—")+'</strong><small>対象 '+n(x&&x.eligible)+' 人 · 再訪 '+n(x&&x.retained)+' 人</small></div>';
+  $("#opsRetention").innerHTML=rcard("翌日",retention.day1)+rcard("7日後",retention.day7)+rcard("30日後",retention.day30);
+  $("#opsTrackingNote").textContent="計測開始："+(data.tracking_started_at?new Date(data.tracking_started_at).toLocaleString("ja-JP"):"まだ記録なし")+" · 青：ログイン／橙：ゲスト · ゲストは同じブラウザ内のランダムIDで重複を抑制"+(data.truncated?" · イベント数が上限に達したため一部省略":"")+(data.user_list_truncated?" · ユーザー一覧は上限まで取得":"");
+ }catch(e){
+  $("#opsActiveChart").innerHTML='<div class="error">分析データを取得できませんでした：'+esc(e.message)+'</div>';
+  $("#opsAnalyticsUpdated").textContent="取得失敗";
+ }
+}
+async function loadOpsUserErrors(event){
+ event.preventDefault();
+ const id=$("#opsErrorUserId").value.trim();
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)){alert("正しいUUIDを入力してください。");return;}
+ $("#opsUserErrors").innerHTML='<div class="empty">検索中…</div>';
+ try{
+  const data=await opsInvoke({action:"get_user_error_log",userId:id});
+  const logs=Array.isArray(data.logs)?data.logs:[];
+  $("#opsUserErrors").innerHTML=logs.length?logs.map(x=>'<article class="ops-error-item"><b>'+esc(x.event_name)+'</b> · '+esc(x.error_code||"エラー")+'<small>'+esc(date(x.created_at))+' · '+esc(x.page_key||"")+' · '+esc(x.widget_key||"")+' · '+esc(x.service_key||"")+' · '+esc(x.status_code||"")+'</small></article>').join(""):'<div class="empty">直近30日に記録されたエラーはありません。</div>';
+ }catch(e){$("#opsUserErrors").innerHTML='<div class="error">検索に失敗しました：'+esc(e.message)+'</div>';}
+}
+
+function startAdminPolling(){
+ if(refreshTimer)clearInterval(refreshTimer);
+ const interval=activeProduct==="ops"&&opsView==="logs"?5000:(activeProduct==="ops"&&opsView==="realtime"?15000:(activeProduct==="ops"&&opsView==="overview"?300000:(activeProduct==="sns"&&mode==="cloudflare"?15000:45000)));
+ refreshTimer=setInterval(()=>{
+  if($("#appView").hidden)return;
+  if(activeProduct==="lab")load();
+  else if(activeProduct==="sns"){
+   loadSns();loadSnsAnnouncements();
+   if(snsTab==="analytics")loadAnalytics();
+  }else if(activeProduct==="ops"){
+   if(opsView==="overview")loadOpsOverview();
+   else if(opsView==="users")loadOpsUsers();
+   else if(opsView==="audit")loadOpsAudit();
+   else if(opsView==="announcements")loadOpsAnnouncements();
+   else if(opsView==="messages")loadOpsMessages();
+   else if(opsView==="flags")loadOpsFlags();
+   else if(opsView==="ai"){ /* KURO AI has its own tab-aware polling. */ }
+   else if(opsView==="realtime")loadOpsRealtime();
+   else if(opsView==="logs")loadOpsLogs();
+   else loadOpsAnalytics();
+  }
+ },interval);
+}
+async function switchProduct(){
+ activeProduct=["lab","sns","ops"].includes(productSelect?.value)?productSelect.value:"lab";
+ localStorage.setItem(PRODUCT_KEY,activeProduct);
+ syncProductSelector();
+ if(channel){await db.removeChannel(channel);channel=null;}
+ stopSnsRealtime();
+ $("#labAdminSection").hidden=activeProduct!=="lab";
+ $("#snsAdminSection").hidden=activeProduct!=="sns";
+ $("#opsAdminSection").hidden=activeProduct!=="ops";
+ if(activeProduct==="lab"){await load();subscribe();await loadLabAnnouncements();}
+ else if(activeProduct==="sns"){
+  await loadSns();
+  await loadSnsAnnouncements();
+  startSnsRealtime();
+  if(snsTab==="analytics")await loadAnalytics();
+ }else setOpsView(opsView);
+ startAdminPolling();
+}
+
+async function enter(user){
+ try{
+  await window.KuroSecurityGate.verify(db,"admin");await checkAdmin(user);showApp(user);syncProductSelector();
+  await switchProduct();
+
+ }catch(e){await db.auth.signOut();showLogin(e.message||"管理者認証に失敗しました。");}
+}
+async function signInWithKuroD1(identity,password){
+ const gateResponse=await fetch("/api/kuro-auth/gate",{
+  method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({operation:"issue",authAction:"login",identity})
+ });
+ const gate=await gateResponse.json().catch(()=>({}));
+ if(!gateResponse.ok||!gate.success||!gate.token)throw new Error(gate.message||"認証保護サービスで確認できませんでした。再度お試しください。");
+ const {data,error}=await db.functions.invoke("username-auth",{
+  body:{action:"login",identity,username:identity,password,gateToken:gate.token}
+ });
+ if(error){
+  let message=data?.error||error.message||"ログインに失敗しました。";
+  try{if(error.context?.clone){const detail=await error.context.clone().json();if(detail?.error)message=detail.error;}}catch(_){}
+  throw new Error(message);
+ }
+ if(!data?.session?.access_token||!data?.session?.refresh_token)throw new Error(data?.error||"ログインセッションを作成できませんでした。");
+ const applied=await db.auth.setSession({access_token:data.session.access_token,refresh_token:data.session.refresh_token});
+ if(applied.error)throw applied.error;
+ return applied;
+}
+
+$("#loginForm").addEventListener("submit",async e=>{
+ e.preventDefault();const b=$("#loginButton");b.disabled=true;$("#loginError").textContent="";
+ try{const result=await signInWithKuroD1($("#email").value.trim(),$("#password").value);await enter(result.data.user);}
+ catch(err){$("#loginError").textContent=err.message||"ログインできませんでした。";}
+ finally{b.disabled=false;}
+});
+$("#logoutButton").addEventListener("click",async()=>{if(channel)await db.removeChannel(channel);await db.auth.signOut();showLogin("");});
+$("#notifyButton").addEventListener("click",async()=>{if(!("Notification" in window)){alert("このブラウザは通知に対応していません。");return;}const p=await Notification.requestPermission();$("#notifyButton").textContent=p==="granted"?"通知は有効":"通知を許可";});
+$("#filters").addEventListener("click",e=>{const b=e.target.closest("button[data-filter]");if(!b)return;filter=b.dataset.filter;$("#filters").querySelectorAll("button").forEach(x=>x.classList.toggle("active",x===b));render();});
+$("#search").addEventListener("input",render);
+$("#productSelect").addEventListener("change",switchProduct);
+$("#opsUserDetailClose").addEventListener("click",closeOpsUserDetail);
+$("#opsUserDetailDialog").addEventListener("click",e=>{if(e.target.closest("[data-user-detail-close]"))closeOpsUserDetail();});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#opsUserDetailDialog").hidden)closeOpsUserDetail();});
+$("#opsUserPointForm").addEventListener("submit",e=>submitOpsUserAdjustment("point",e));
+$("#opsUserXpForm").addEventListener("submit",e=>submitOpsUserAdjustment("xp",e));
+["opsUserPointDelta","opsUserPointReason"].forEach(id=>$("#"+id).addEventListener("input",()=>updateOpsUserAdjustmentPreview("point")));
+["opsUserXpDelta","opsUserXpReason"].forEach(id=>$("#"+id).addEventListener("input",()=>updateOpsUserAdjustmentPreview("xp")));
+$("#opsCoinsView").addEventListener("click",e=>{if(e.target.closest("[data-open-user-admin]"))setOpsView("users");});
+$("#opsLevelsView").addEventListener("click",e=>{if(e.target.closest("[data-open-user-admin]"))setOpsView("users");});
+$("#opsUsersRefresh").addEventListener("click",()=>loadOpsUsers(opsUsersPage));
+$("#opsUsersPrev").addEventListener("click",()=>loadOpsUsers(Math.max(1,opsUsersPage-1)));
+$("#opsUsersNext").addEventListener("click",()=>loadOpsUsers(opsUsersPage+1));
+$("#opsUsersSearch").addEventListener("input",renderOpsUsers);
+$("#opsSuspensionAppealsRefresh").addEventListener("click",loadSuspensionAppeals);
+$("#opsSuspensionAppealsStatus").addEventListener("change",loadSuspensionAppeals);
+$("#opsSuspensionAppealsList").addEventListener("click",e=>{const send=e.target.closest("[data-suspension-send]"),save=e.target.closest("[data-suspension-status-save]");if(send)sendSuspensionAppealReply(send.dataset.suspensionSend,send);if(save)saveSuspensionAppealStatus(save.dataset.suspensionStatusSave,save);});
+["opsStatusFilter","opsCreatedFilter","opsActivityFilter","opsBoardsFilter"].forEach(id=>$("#"+id).addEventListener("change",renderOpsUsers));
+$("#opsUsersList").addEventListener("click",e=>{const detail=e.target.closest("button[data-user-detail]");if(detail){openOpsUserDetail(detail.dataset.userDetail);return;}const b=e.target.closest("button[data-ops-action]");if(b)runOpsUserAction(b);});
+$("#opsTabs").addEventListener("click",e=>{const b=e.target.closest("button[data-ops-tab]");if(b)setOpsView(b.dataset.opsTab);});
+$("#opsIpBansRefresh").addEventListener("click",loadOpsIpBans);
+$("#opsIpBanForm").addEventListener("submit",createOpsIpBan);
+$("#opsIpBanList").addEventListener("click",e=>{const b=e.target.closest("[data-ip-ban-revoke]");if(b)revokeOpsIpBan(b.dataset.ipBanRevoke,b);});
+setOpsIpBanDefaultStart();
+$("#opsAuditRefresh").addEventListener("click",loadOpsAudit);
+$("#opsReportsRefresh").addEventListener("click",loadOpsReports);
+$("#opsReportsStatus").addEventListener("change",loadOpsReports);
+$("#opsReportsList").addEventListener("click",e=>{const b=e.target.closest("[data-report-save]");if(b)saveOpsReport(b.dataset.reportSave,b);});
+$("#opsAnnouncementsRefresh").addEventListener("click",loadOpsAnnouncements);
+$("#opsGameBannersRefresh").addEventListener("click",loadOpsGameBanners);
+$("#opsGameBannersApplySpeed").addEventListener("click",applyOpsGameBannerSpeed);
+$("#opsGameBannerForm").addEventListener("submit",saveOpsGameBanner);
+$("#opsGameBannerCancel").addEventListener("click",resetOpsGameBannerForm);
+$("#opsGameBannersList").addEventListener("click",e=>{
+ const edit=e.target.closest("[data-game-banner-edit]"),toggle=e.target.closest("[data-game-banner-toggle]"),del=e.target.closest("[data-game-banner-delete]");
+ if(edit)editOpsGameBanner(edit.dataset.gameBannerEdit);
+ if(toggle)toggleOpsGameBanner(toggle.dataset.gameBannerToggle);
+ if(del)deleteOpsGameBanner(del.dataset.gameBannerDelete);
+});
+$("#opsMessagesRefresh").addEventListener("click",loadOpsMessages);
+$("#opsMessageForm").addEventListener("submit",sendOpsMessage);
+$("#opsMessageAudience").addEventListener("change",()=>{
+ updateOpsMessageAudience();
+ if($("#opsMessageAudience").value==="user")ensurePersonalMessageTargets();
+});
+$("#opsPersonalSearch").addEventListener("input",renderPersonalMessageTargets);
+$("#opsPersonalUserList").addEventListener("click",e=>{const b=e.target.closest("[data-personal-user]");if(!b)return;$("#opsPersonalTarget").value=b.dataset.personalUser;renderPersonalMessageTargets();});
+
+$("#opsPersonalRefresh").addEventListener("click",loadOpsMessages);
+$("#labAnnForm").addEventListener("submit",saveLabAnnouncement);
+$("#labAnnRefresh").addEventListener("click",loadLabAnnouncements);
+$("#snsAnnForm").addEventListener("submit",sendSnsAnnouncement);
+$("#snsAnnRefresh").addEventListener("click",loadSnsAnnouncements);
+
+$("#opsMessagesList").addEventListener("click",e=>{const b=e.target.closest("[data-message-unpublish]");if(b)unpublishOpsMessage(b.dataset.messageUnpublish,b);});
+$("#labAnnList").addEventListener("click",e=>{const b=e.target.closest("[data-lab-ann-stop]");if(!b)return;b.disabled=true;opsInvoke({action:"unpublish_announcement",id:b.dataset.labAnnStop}).then(loadLabAnnouncements).catch(err=>{b.disabled=false;alert("配信停止に失敗しました："+err.message);});});
+$("#snsAnnList").addEventListener("click",e=>{const b=e.target.closest("[data-sns-ann-stop]");if(b)unpublishOpsMessage(b.dataset.snsAnnStop,b);});
+
+$("#opsFlagsRefresh").addEventListener("click",loadOpsFlags);
+$("#opsAiRefresh").addEventListener("click",loadOpsAi);
+$("#opsAiSettingsSave").addEventListener("click",()=>saveOpsAiSettings().catch(error=>alert("AI設定を保存できませんでした："+error.message)));
+$("#opsAiAuditRefresh").addEventListener("click",()=>loadOpsAiSettingsAudit().catch(()=>{}));
+$("#opsAiMatchesClearCompleted").addEventListener("click",()=>clearOpsAiCompletedMatches().catch(error=>alert("終了済み試合を削除できませんでした："+error.message)));
+$("#opsAiTestSave").addEventListener("click",()=>saveOpsAiReleaseProfile("test").catch(error=>alert("テスト用AI設定を保存できませんでした："+error.message)));
+$("#opsAiPermanentSave").addEventListener("click",async()=>{
+ try{await saveOpsAiReleaseProfile("permanent");await loadOpsAiReleaseJobs();}
+ catch(error){alert("常備AI設定を保存できませんでした："+error.message);}
+});
+$("#opsAiNav").addEventListener("click",event=>{
+ const button=event.target.closest("[data-ai-tab]");
+ if(button)setOpsAiTab(button.dataset.aiTab);
+});
+setOpsAiTab("dashboard",false);
+ // Stop every AI LAB control in the admin UI; no polling or API access is allowed.
+ document.querySelectorAll("#opsAiLabPanel button,#opsAiLabPanel input,#opsAiLabPanel select,#opsAiLabPanel textarea").forEach(control=>{control.disabled=true;});
+ $("#opsAiLabStatus").textContent="完全停止中：AI LABのD1読み取り・書き込み・実験実行はすべて遮断";
+ $("#opsAiLabAutoRunStatus").textContent="完全停止中：自動実行・手動実行・設定取得を停止";
+$("#opsAiTestStart").addEventListener("click",()=>createOpsAiRelease("test").catch(error=>alert("テストAIの投入に失敗しました："+error.message)));
+$("#opsAiLabCreate").addEventListener("click",()=>createOpsAiLab().catch(error=>alert("AI LAB実験を開始できませんでした："+error.message)));
+$("#opsAiLabRefresh").addEventListener("click",()=>loadOpsAiLab().catch(()=>{}));
+$("#opsAiLabAutoRunSave").addEventListener("click",()=>saveOpsAiLabAutoRunSetting().catch(error=>alert("AI LAB自動実行設定を保存できません："+error.message)));
+$("#opsAiLabRunOnce").addEventListener("click",()=>runOpsAiLabOnce().catch(error=>alert("AI LABの手動進行に失敗しました："+error.message)));
+$("#opsAiLabVersionPreset").addEventListener("click",()=>{
+ $("#opsAiLabPlayerCount").value="3";
+ updateOpsAiLabAgentSlots();
+ const presets=[
+  {name:"Standard",version:"baseline-v1",difficulty:"hard"},
+  {name:"Tempo",version:"tempo-v2",difficulty:"hard"},
+  {name:"Control",version:"control-v2",difficulty:"hard"}
+ ];
+ presets.forEach((agent,index)=>{
+  const slot=index+1;
+  $("#opsAiLabAgentName"+slot).value=agent.name;
+  $("#opsAiLabAgentVersion"+slot).value=agent.version;
+  $("#opsAiLabAgentDifficulty"+slot).value=agent.difficulty;
+ });
+ $("#opsAiLabName").value="AI戦略バージョン比較";
+ $("#opsAiLabCreateStatus").textContent="3バージョンの比較セットを設定しました。";
+});
+$("#opsAiLabExperiments").addEventListener("click",event=>{
+ const button=event.target.closest("[data-ai-lab-action]");
+ if(button)updateOpsAiLabExperiment(button.dataset.aiLabAction,button.dataset.aiLabId,button).catch(error=>alert("実験を更新できません："+error.message));
+});
+$("#opsAiLabPlayerCount").addEventListener("change",updateOpsAiLabAgentSlots);
+$("#opsAiLabGame").addEventListener("change",updateOpsAiLabAgentSlots);
+updateOpsAiLabAgentSlots();
+
+["opsAiTestGame","opsAiTestCount","opsAiTestDifficulty","opsAiTestAllowAiOnly"].forEach(id=>$("#"+id).addEventListener("change",()=>{opsAiReleaseProfileDirty.test=true;}));
+["opsAiPermanentCount","opsAiPermanentDifficulty","opsAiPermanentAllowAiOnly","opsAiPermanentPoolEnabled"].forEach(id=>$("#"+id).addEventListener("change",()=>{opsAiReleaseProfileDirty.permanent=true;}));
+["opsAiTestCount","opsAiPermanentCount"].forEach(id=>$("#"+id).addEventListener("input",event=>{opsAiReleaseProfileDirty[id==="opsAiTestCount"?"test":"permanent"]=true;}));
+$("#opsAiReleaseRefresh").addEventListener("click",()=>loadOpsAiReleaseJobs().catch(()=>{}));
+$("#opsAiMatchesRefresh").addEventListener("click",()=>loadOpsAiReleaseMatches().catch(()=>{}));
+$("#opsAiMonitorRefresh").addEventListener("click",()=>loadOpsAiMonitor().catch(()=>{}));
+$("#opsAiMonitorRange").addEventListener("change",event=>{opsAiMonitorRange=event.target.value;loadOpsAiMonitor().catch(()=>{});});
+setInterval(()=>{
+ if(document.visibilityState!=="visible"||!$("#opsAiView")||$("#opsAiView").hidden)return;
+ if(opsAiTab==="dashboard"||opsAiTab==="settings")loadOpsAi().catch(()=>{});
+ else if(opsAiTab==="agents")loadOpsAiReleaseJobs().catch(()=>{});
+ else if(opsAiTab==="monitor"){
+  loadOpsAi().catch(()=>{});
+ 
+},30000);
 setInterval(()=>{
  if(document.visibilityState!=="visible"||!$("#opsAiView")||$("#opsAiView").hidden)return;
  if(opsAiTab==="monitor")loadOpsAiMonitor().catch(()=>{});
+ 
 },5000);
 $("#opsAiReleaseJobs").addEventListener("click",e=>{const b=e.target.closest("[data-ai-release-action]");if(!b)return;opsAiReleaseAction(b.dataset.aiReleaseAction,b.dataset.aiReleaseJob,b).catch(error=>alert("AI放出ジョブを更新できません："+error.message));});
 $("#opsAiPermanentGame").addEventListener("change",()=>selectOpsAiPermanentPool($("#opsAiPermanentGame").value));
