@@ -1347,8 +1347,18 @@ const SupabaseAuth=(()=>{
       socials:metadata.socials||{}
     };
   }
+  async function ensureFreshSession(){
+    if(!session?.access_token)throw new Error('ログイン状態を確認できませんでした');
+    if(!session.expires_at||session.expires_at<=Math.floor(Date.now()/1000)+60){
+      if(!session.refresh_token)throw new Error('セッションを更新できません。再度ログインしてください。');
+      const refreshed=await request('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:session.refresh_token}});
+      save(refreshed);
+    }
+    return session.access_token;
+  }
   async function currentProfile(){
     if(!session?.access_token)return null;
+    await ensureFreshSession();
     const user=await request('/auth/v1/user',{accessToken:session.access_token});
     return profileFor(user);
   }
@@ -1384,7 +1394,10 @@ const SupabaseAuth=(()=>{
   }
   async function updateProfile(profile,values){
     if(!session?.access_token||!profile?.id)throw new Error('ログイン状態を確認できませんでした');
-    const patch={display_name:String(values.name||profile.name||'ユーザー').slice(0,80),bio:String(values.bio||'').slice(0,160),avatar_url:String(values.avatar||'')};
+    await ensureFreshSession();
+    const patch={display_name:String(values.name||profile.name||'ユーザー').slice(0,80),bio:String(values.bio||'').slice(0,160)};
+    const avatar=String(values.avatar||'');
+    if(!avatar||/^https?:\/\//i.test(avatar))patch.avatar_url=avatar;
     const query='?id=eq.'+encodeURIComponent(profile.id);
     let rows=await request('/rest/v1/profiles'+query,{method:'PATCH',accessToken:session.access_token,prefer:'return=representation',body:patch});
     if(!Array.isArray(rows)||!rows.length){
