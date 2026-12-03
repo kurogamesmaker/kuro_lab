@@ -987,6 +987,10 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
         <label for="local-lhandle">ID（@なし・スペース不可）
           <input id="local-lhandle" required maxlength="20" autocomplete="username" placeholder="kuro_user">
         </label>
+        <label for="local-lpass">パスワード
+          <input id="local-lpass" type="password" required minlength="6" autocomplete="current-password" placeholder="パスワード（6文字以上）">
+        </label>
+        <p class="auth-description">ローカルモード用のパスワードです。このブラウザ内でのみ利用され、Supabaseアカウントの認証には使われません。</p>
         <button type="button" class="auth-primary" data-submit>はじめる</button>
       </div>
       <p class="auth-switch" id="auth-login-switch">アカウントをお持ちでない方は <button type="button" id="auth-to-signup">新規登録</button></p>
@@ -1453,6 +1457,12 @@ function ensureDemoData(d){
 const needServer=async()=>{throw friendly('この機能はサーバーに接続しているときだけ使えます')};
 const localCommunitySummary=(c,d)=>({id:c.id,name:c.name,desc:c.desc||'',role:(c.members||[]).find(m=>String(m.id)===String(d.user.id))?.role||'member',members:(c.members||[]).length,unread:0,invite:c.invite||''});
 const localCommunityUsers=(d)=>new Map([[String(d.user.id),d.user],...(d.users||[]).map(u=>[String(u.id),u])]);
+async function hashLocalPassword(password,salt){
+  if(!crypto||!crypto.subtle)throw friendly('このブラウザではローカルパスワード認証を利用できません');
+  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);
+  const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:new TextEncoder().encode(salt),iterations:120000,hash:'SHA-256'},key,256);
+  return Array.from(new Uint8Array(bits),b=>b.toString(16).padStart(2,'0')).join('');
+}
 const LocalAPI={
   me:async()=>{const d=db();if(!d||d.out)return null;ensureDemoData(d);put(d);return{...d.user,posts:d.posts.filter(p=>p.uid===d.user.id).length}},
   stories:async()=>{const d=db();if(!Array.isArray(d.stories))d.stories=[];const active=d.stories.filter(s=>s.expiresAt>Date.now());if(active.length!==d.stories.length){d.stories=active;put(d)}return active.map(s=>({...s,reactions:Object.fromEntries(Object.entries(s.reactions||{}).map(([emoji,ids])=>[emoji,Array.isArray(ids)?ids.slice():[]])),mine:String(s.uid)===String(d.user.id)}))},
@@ -1471,7 +1481,16 @@ const LocalAPI={
     return {...story,reactions:Object.fromEntries(Object.entries(story.reactions).map(([key,ids])=>[key,ids.slice()]))};
   }),
 
-  login:async({name,handle})=>{let d=db();if(!d)d={user:{id:uid(),name,handle,bio:'',link:''},posts:[],stories:[],comms:[{id:uid(),name:'はじめてのコミュニティ',channels:[{id:uid(),name:'雑談'}]}],chm:{},convs:[],msgs:{},notifs:[{id:uid(),text:'Kuro SNS へようこそ!',ts:Date.now(),read:false}]};d.user.name=name;d.user.handle=handle;d.out=false;ensureDemoData(d);put(d);return d.user},
+  login:async({name,handle,password})=>{
+    let d=db();
+    if(!d)d={user:{id:uid(),name,handle,bio:'',link:''},posts:[],stories:[],comms:[{id:uid(),name:'はじめてのコミュニティ',channels:[{id:uid(),name:'雑談'}]}],chm:{},convs:[],msgs:{},notifs:[{id:uid(),text:'Kuro SNS へようこそ!',ts:Date.now(),read:false}]};
+    if(!password||password.length<6)throw friendly('パスワードは6文字以上で入力してください');
+    const salt=d.localAuth&&d.localAuth.salt?d.localAuth.salt:(()=>{const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')})();
+    const digest=await hashLocalPassword(password,salt);
+    if(d.localAuth&&d.localAuth.hash&&d.localAuth.hash!==digest)throw friendly('パスワードが正しくありません');
+    d.localAuth={salt,hash:digest};
+    d.user.name=name;d.user.handle=handle;d.out=false;ensureDemoData(d);put(d);return d.user
+  },
   logout:async()=>{const d=db();if(d){d.out=true;put(d)}},
   updateMe:async b=>mut(d=>{Object.assign(d.user,b);d.posts.forEach(p=>{if(p.uid===d.user.id)p.name=d.user.name});return d.user}),
   feed:async({q,cursor,author,tab,collectionId})=>{
@@ -4271,9 +4290,10 @@ sub('#lform',async()=>{
   catch(err){console.error(err);toast('ログインに失敗しました: '+err.message)}
 });
 sub('#llocalform',async()=>{
-  const handle=$('#local-lhandle').value.trim().replace(/^@/,''),name=$('#local-lname').value.trim();
+  const handle=$('#local-lhandle').value.trim().replace(/^@/,''),name=$('#local-lname').value.trim(),password=$('#local-lpass').value;
   if(!name||!handle||/\s/.test(handle))return toast('名前とID（スペースなし）を入力してください');
-  try{ME=await API.login({name,handle});enter()}
+  if(!password||password.length<6)return toast('パスワードは6文字以上で入力してください');
+  try{ME=await API.login({name,handle,password});enter()}
   catch(err){console.error(err);toast('開始できませんでした: '+err.message)}
 });
 function generateAutoHandle(){
