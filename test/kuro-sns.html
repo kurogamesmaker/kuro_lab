@@ -333,8 +333,8 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .banner{height:200px;background:#C9D2FF;position:relative;overflow:hidden}
 .banner i{position:absolute;display:block}
 .pmain{padding:0 32px;position:relative}
-.pav{width:128px;height:128px;border-radius:50%;border:4px solid #fff;margin-top:-64px;background:#fff;position:relative}
-.pav .avatar{width:100%;height:100%;font-size:44px;font-weight:900;border:3px solid var(--accent)}
+.pav{box-sizing:border-box;width:128px;height:128px;border-radius:50%;border:4px solid #fff;margin-top:-64px;background:#fff;position:relative;overflow:hidden}
+.pav .avatar{box-sizing:border-box;width:100%;height:100%;margin:0;font-size:44px;font-weight:900;border:3px solid var(--accent);overflow:hidden}
 .pactions{position:absolute;right:32px;top:14px;display:flex;gap:8px}
 @media(max-width:900px){.pactions{position:static;margin:12px 0 0;justify-content:flex-start;flex-wrap:wrap}.pactions .btn{min-height:40px}}
 .pname{font-size:22px;font-weight:900;margin-top:10px}
@@ -4133,7 +4133,7 @@ async function loadProfile(){
   ME=currentUser;if(!ME)return;paintMe();
   const u=await API.user(requestedHandle||ME.handle);
   if(requestId!==profileLoadId||!$('#view-profile').classList.contains('active')||!u)return;
-  const pv=av(u.name,120,u.avatar);pv.style.cssText+=';font-weight:900;border:3px solid var(--accent)';$('#pavatar').replaceChildren(pv);
+  const pv=av(u.name,120,u.avatar);pv.style.width='100%';pv.style.height='100%';pv.style.boxSizing='border-box';pv.style.margin='0';pv.style.flex='none';pv.style.fontWeight='900';pv.style.border='3px solid var(--accent)';$('#pavatar').replaceChildren(pv);
   $('#pname').textContent=u.name;$('#pid').textContent='@'+u.handle;$('#pbio').textContent=u.bio||'';
   const relation=$('#prelation');relation.innerHTML='';
   if(u.isMutual)relation.appendChild(h('span','discover-badge mutual','相互フォロー'));
