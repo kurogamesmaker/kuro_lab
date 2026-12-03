@@ -234,6 +234,12 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .msghead small{font-size:13px;font-weight:400;color:var(--muted);padding-left:12px;border-left:1px solid var(--line)}
 .msgs{flex:1;min-height:0;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:18px}
 .cm{display:flex;gap:14px}
+.cm{cursor:pointer;border-radius:12px;padding:5px;margin:-5px;transition:background .12s}
+.cm:hover{background:rgba(120,120,150,.06)}
+.community-reply-preview{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px;border-top:1px solid var(--line);background:var(--card);font-size:12px}
+.community-reply-preview[hidden]{display:none}
+.community-reply-preview span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.community-reply-preview button{flex:none;border:0;background:transparent;color:var(--muted);font-size:20px}
 .cm .avatar{width:40px;height:40px;font-size:15px}
 .cm .nm{font-size:14px;font-weight:700}
 .cm .nm span{font-size:12px;font-weight:400;color:var(--muted);margin-left:8px}
@@ -993,8 +999,8 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
     <div class="msghead"><span style="color:var(--muted);font-size:22px;font-weight:500">#</span><span id="chtitle"></span><small id="chtopic" style="display:none"></small><span style="flex:1"></span>
       <label class="search sm"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">このコミュニティ内を検索</span><input type="text" id="cq" placeholder="メッセージを検索"></label>
       <button class="iconbtn" id="mtoggle" aria-label="メンバー一覧"><svg class="i"><use href="#users"/></svg></button></div>
-    <div class="msgs" id="cmsgs"></div>
-    <div class="composer2" id="cform" aria-label="コミュニティのメッセージ入力"><div class="field"><label class="sr" for="cinput">メッセージ</label><input id="cinput" type="text" autocomplete="off" maxlength="1000" placeholder="チャンネルを選択してください" disabled><button type="button" class="iconbtn" id="cimg" aria-label="写真を送る" disabled><svg class="i"><use href="#image"/></svg></button><button type="button" class="send" id="csend" data-submit aria-label="メッセージを送信" disabled><svg class="i" style="width:18px;height:18px"><use href="#send"/></svg></button></div></div>
+    <div class="msgs" id="cmsgs"></div><div class="chat-message-menu" id="communitymessagemenu" role="menu" hidden></div>
+    <div class="community-reply-preview" id="communityreplypreview" hidden><div style="min-width:0"><b>返信先</b><span id="communityreplytext"></span></div><button type="button" id="communityreplycancel" aria-label="返信を解除">×</button></div><div class="composer2" id="cform" aria-label="コミュニティのメッセージ入力"><div class="field"><label class="sr" for="cinput">メッセージ</label><input id="cinput" type="text" autocomplete="off" maxlength="1000" placeholder="チャンネルを選択してください" disabled><button type="button" class="iconbtn" id="cimg" aria-label="写真を送る" disabled><svg class="i"><use href="#image"/></svg></button><button type="button" class="send" id="csend" data-submit aria-label="メッセージを送信" disabled><svg class="i" style="width:18px;height:18px"><use href="#send"/></svg></button></div></div>
   </div>
   <aside class="members" id="members"><label class="search"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">メンバーを検索</span><input type="text" id="mq" placeholder="メンバーを検索"></label><div id="mlist"></div></aside>
 </section>
@@ -1395,7 +1401,8 @@ const LocalAPI={
       return{...m,mine,canDelete:mine||canModerate};
     });
   },
-  sendChMessage:async(i,b)=>mut(d=>{(d.chm[i]=d.chm[i]||[]).push({id:uid(),uid:d.user.id,name:d.user.name,handle:d.user.handle,text:b.text,img:b.img,ts:Date.now()})}),
+  sendChMessage:async(i,b)=>mut(d=>{const message={id:uid(),uid:d.user.id,name:d.user.name,handle:d.user.handle,text:b.text,img:b.img,ts:Date.now()};if(b.replyTo)message.replyTo=b.replyTo;(d.chm[i]=d.chm[i]||[]).push(message);return message}),
+  reactChMessage:async(ch,id,emoji)=>mut(d=>{const message=(d.chm[ch]||[]).find(item=>String(item.id)===String(id));if(!message)throw friendly('メッセージが見つかりません');message.reactions=message.reactions||{};const userId=String(d.user.id),current=(message.reactions[emoji]||[]).map(String),already=current.includes(userId);Object.keys(message.reactions).forEach(key=>{message.reactions[key]=(message.reactions[key]||[]).filter(value=>String(value)!==userId);if(!message.reactions[key].length)delete message.reactions[key]});if(!already)(message.reactions[emoji]=message.reactions[emoji]||[]).push(userId);return message;}),
   editChMessage:async(ch,id,t)=>mut(d=>{const m=d.chm[ch].find(x=>x.id===id);m.text=t;m.edited=true}),
   deleteChMessage:async(ch,id)=>mut(d=>{d.chm[ch]=d.chm[ch].filter(x=>x.id!==id)}),
   searchComm:async(cid,q)=>{const d=db(),c=d.comms.find(x=>x.id===cid),L=q.toLowerCase(),out=[];c.channels.forEach(ch=>(d.chm[ch.id]||[]).forEach(m=>{if((m.text||'').toLowerCase().includes(L))out.push({id:m.id,chid:ch.id,channel:ch.name,name:m.name,handle:m.handle,avatar:'',text:m.text,ts:m.ts})}));return out.sort((a,b)=>b.ts-a.ts).slice(0,50)},
@@ -1542,6 +1549,7 @@ const RemoteAPI={
   editChMessage:(c,m,t)=>R('PATCH','/channels/'+c+'/messages/'+m,{text:t}),deleteChMessage:(c,m)=>R('DELETE','/channels/'+c+'/messages/'+m),
   changePassword:(o,n)=>R('POST','/me/password',{old:o,new:n}),deleteAccount:pw=>R('DELETE','/me',{password:pw}),
   chMessages:i=>R('GET','/channels/'+i+'/messages'),sendChMessage:(i,b)=>R('POST','/channels/'+i+'/messages',b),
+  reactChMessage:(ch,id,emoji)=>R('PUT','/channels/'+ch+'/messages/'+id+'/reactions',{emoji}),
   convs:()=>R('GET','/conversations').then(list=>list.map(c=>({...c,muted:readChatPrefs()[c.id]?.muted===true}))),createConv:hd=>R('POST','/conversations',{handle:hd.replace(/^@/,'')}),
   messages:i=>R('GET','/conversations/'+i+'/messages'),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
   setConvMuted:(id,muted)=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return Promise.resolve(true)},
@@ -2470,6 +2478,31 @@ $('#mq').addEventListener('input',e=>{C.mq=e.target.value.trim();renderMembers()
 $('#mtoggle').setAttribute('aria-expanded','false');
 $('#mtoggle').onclick=()=>{const open=!$('#members').classList.contains('show');$('#members').classList.toggle('show',open);$('#mtoggle').setAttribute('aria-expanded',String(open))};
 
+let communityReplyTarget=null;
+function clearCommunityReply(){communityReplyTarget=null;$('#communityreplypreview').hidden=true;$('#communityreplytext').textContent=''}
+function setCommunityReply(message){if(!message)return;communityReplyTarget={id:String(message.id),name:message.name||'メンバー',text:message.text||(message.img?'画像':'メッセージ')};$('#communityreplytext').textContent=communityReplyTarget.name+'：'+communityReplyTarget.text;$('#communityreplypreview').hidden=false;$('#cinput').focus()}
+$('#communityreplycancel').onclick=clearCommunityReply;
+function closeCommunityMessageMenu(){const menu=$('#communitymessagemenu');if(menu){menu.hidden=true;menu.replaceChildren()}}
+function openCommunityMessageMenu(message,event,ch){
+  if(!message||!ch)return;const menu=$('#communitymessagemenu');menu.replaceChildren();
+  const add=(label,icon,action,kind='')=>{const b=h('button',kind);b.type='button';b.append(h('span',null,icon),h('span',null,label));b.onclick=async()=>{closeCommunityMessageMenu();await action()};menu.appendChild(b)};
+  const picker=h('div','emoji-options');
+  CHAT_REACTION_EMOJIS.slice(0,8).forEach(emoji=>{const b=h('button');b.type='button';b.textContent=emoji;b.title=emoji+'でリアクション';b.onclick=async()=>{closeCommunityMessageMenu();try{if(typeof API.reactChMessage!=='function')throw new Error('この接続ではコミュニティのリアクションに未対応です');await API.reactChMessage(ch.id,message.id,emoji);await loadChMsgs()}catch(error){toast(error.message||'リアクションできませんでした')}};picker.appendChild(b)});
+  menu.appendChild(picker);add('返信','↩',()=>setCommunityReply(message));
+  if(message.text)add('コピー','▢',async()=>{try{await navigator.clipboard.writeText(String(message.text));toast('メッセージをコピーしました')}catch(_){toast('コピーできませんでした')}});
+  if(message.mine&&message.text)add('編集','✎',async()=>{const value=await ask('メッセージを編集',true,message.text,1000);if(value){await API.editChMessage(ch.id,message.id,value);await loadChMsgs()}});
+  if(message.canDelete)add('削除','⌫',async()=>{if(!await ask('このメッセージを削除しますか？',false))return;await API.deleteChMessage(ch.id,message.id);await loadChMsgs()},'danger');
+  menu.hidden=false;const rect=event&&event.currentTarget&&event.currentTarget.getBoundingClientRect?event.currentTarget.getBoundingClientRect():null;
+  const x=event&&Number.isFinite(event.clientX)&&event.clientX?event.clientX:(rect?rect.left:16),y=event&&Number.isFinite(event.clientY)&&event.clientY?event.clientY:(rect?rect.bottom:80);
+  menu.style.left=Math.max(8,Math.min(x,window.innerWidth-220))+'px';menu.style.top=Math.max(8,Math.min(y,window.innerHeight-300))+'px';
+}
+document.addEventListener('click',event=>{const menu=$('#communitymessagemenu');if(menu&&!menu.hidden&&!menu.contains(event.target)&&!event.target.closest('.cm'))closeCommunityMessageMenu()});
+document.addEventListener('keydown',event=>{if(event.key==='Escape')closeCommunityMessageMenu()});
+function appendCommunityReactions(message,target,ch){
+  const reactions=message.reactions||{},bar=h('div','msg-reactions');
+  Object.entries(reactions).forEach(([emoji,raw])=>{const users=Array.isArray(raw)?raw.map(String):[];if(!users.length)return;const active=users.includes(String(ME&&ME.id));const b=h('button','msg-reaction'+(active?' on':''),emoji+' '+users.length);b.type='button';b.setAttribute('aria-pressed',String(active));b.onclick=async event=>{event.stopPropagation();try{await API.reactChMessage(ch.id,message.id,emoji);await loadChMsgs()}catch(error){toast(error.message||'リアクションできませんでした')}};bar.appendChild(b)});
+  if(bar.children.length)target.appendChild(bar);
+}
 function msgEl(m,ch){
   const d=h('div','cm'),w=h('div');d.dataset.communityMessageId=String(m.id||'');d.dataset.channelId=String(ch.id||'');w.style.cssText='flex:1;min-width:0';
   const nm=h('div','nm'),n=h('b',null,m.name);n.style.cursor='pointer';n.onclick=()=>{if(m.handle)openUser(m.handle)};
@@ -2478,8 +2511,14 @@ function msgEl(m,ch){
   if(m.mine&&m.text)acts.appendChild(ib('edit','編集',async()=>{const t=await ask('メッセージを編集',true,m.text,1000);if(t){await API.editChMessage(ch.id,m.id,t);loadChMsgs()}}));
   if(m.canDelete)acts.appendChild(ib('trash','削除',async()=>{if(!await ask('このメッセージを削除しますか?',false))return;await API.deleteChMessage(ch.id,m.id);if(!m.mine){const community=cur();if(community)recordCommunityAudit(community,'メッセージを削除','#'+ch.name+' / '+(m.name||'ユーザー'),'moderation')}loadChMsgs()}));
   if(acts.children.length)nm.appendChild(acts);
+  if(m.replyTo){const quote=h('div','msg-reply-quote');quote.textContent=(m.replyTo.name||'返信先')+'：'+(m.replyTo.text||'メッセージ');w.appendChild(quote)}
   const tx=h('div','tx');rich(tx,m.text||'');w.append(nm,tx);
   const u=safeImg(m.img);if(u){const i=h('img','pimg');i.src=u;w.appendChild(i)}
+  appendCommunityReactions(m,w,ch);
+  d.setAttribute('role','button');d.tabIndex=0;d.setAttribute('aria-label','メッセージの操作を開く');
+  d.onclick=event=>{if(event.target.closest('button')||event.target.closest('a'))return;event.stopPropagation();openCommunityMessageMenu(m,event,ch)};
+  d.oncontextmenu=event=>{event.preventDefault();event.stopPropagation();openCommunityMessageMenu(m,event,ch)};
+  d.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openCommunityMessageMenu(m,event,ch)}};
   d.append(av(m.name,40,m.avatar),w);return d;
 }
 const communityMessageSeenIds=new Map();
@@ -2524,6 +2563,7 @@ async function cSend(payload){
   const community=cur();if(!community)return false;
   if(!hasCommunityPermission(community,'sendMessages')){toast('このコミュニティでメッセージを送信する権限がありません');return false}
   const settings=readCommunitySettings(community),body=String(payload&&payload.text||'');
+  if(communityReplyTarget)payload={...payload,replyTo:{...communityReplyTarget}};
   const blocked=settings.bannedWords.find(word=>word&&body.toLowerCase().includes(word.toLowerCase()));
   if(blocked){toast('禁止ワードが含まれているため送信できません');return false}
   if(settings.blockLinks&&/https?:\/\/\S+/i.test(body)){toast('URLを含む投稿はこのコミュニティでは送信できません');return false}
@@ -2534,7 +2574,7 @@ async function cSend(payload){
   const channelId=C.chid,communityId=C.cid;communitySendBusy=true;updateCommunityComposer();$('#cq').value='';
   try{
     await API.sendChMessage(channelId,payload);
-    settings.lastSentAt=Date.now();writeCommunitySettings(community,settings);
+    clearCommunityReply();settings.lastSentAt=Date.now();writeCommunitySettings(community,settings);
     if(String(C.cid)===String(communityId)&&String(C.chid)===String(channelId))await loadChMsgs();return true
   }catch(error){toast(error.message||'メッセージを送信できませんでした');return false}
   finally{communitySendBusy=false;updateCommunityComposer()}
