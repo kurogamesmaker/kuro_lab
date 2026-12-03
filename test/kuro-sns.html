@@ -468,6 +468,9 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .notif-actions{display:flex;align-items:center;gap:6px;flex:none}
 .notif-read{border:1px solid var(--line);border-radius:9px;padding:6px 8px;color:var(--accent);font-size:11px}
 .notif-unread-dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+.muted-word-list{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0 14px}
+.muted-word-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--line);border-radius:16px;background:var(--bg);font-size:12px}
+.muted-word-chip button{width:18px;height:18px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-weight:800;line-height:1}
 .tool-poll-choice{position:relative;display:block;width:100%;overflow:hidden;text-align:left;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:7px;background:var(--card);color:var(--ink)}
 .tool-poll-choice[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
 .tool-poll-meter{position:absolute;inset:0 auto 0 0;background:var(--accent-soft);opacity:.9;pointer-events:none}
@@ -1059,7 +1062,7 @@ const RemoteAPI={
   convs:()=>R('GET','/conversations').then(list=>list.map(c=>({...c,muted:readChatPrefs()[c.id]?.muted===true}))),createConv:hd=>R('POST','/conversations',{handle:hd.replace(/^@/,'')}),
   messages:i=>R('GET','/conversations/'+i+'/messages'),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
   setConvMuted:(id,muted)=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return Promise.resolve(true)},
-  notifs:()=>R('GET','/notifications'),readNotif:id=>R('POST','/notifications/read',{id}),readNotifs:()=>R('POST','/notifications/read'),
+  notifs:()=>R('GET','/notifications'),readNotifs:()=>R('POST','/notifications/read'),
   trends:()=>R('GET','/trends'),post:id=>R('GET','/posts/'+id),user:h=>R('GET','/users/'+encodeURIComponent(h)),follow:(h,on)=>R(on?'PUT':'DELETE','/users/'+encodeURIComponent(h)+'/follow'),users:q=>R('GET','/users?q='+encodeURIComponent(q||'')),
   upload:async f=>{const r=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});if(!r.ok)throw new Error(r.status);return (await r.json()).url}
 };
@@ -1272,7 +1275,7 @@ function openPostEditor(post){
       history.innerHTML='';
       const items=Array.isArray(post.history)?post.history.slice().reverse():[];
       if(!items.length)history.appendChild(h('div','hint','編集履歴はありません'));
-      items.forEach(item=>{const card=h('div','kuro-history-item');card.append(h('small',null,new Date(item.editedAt||0).toLocaleString('ja-JP')),h('p',null,item.text||'(空の投稿)'));history.appendChild(card)});
+      items.forEach(item=>{const card=h('div','kuro-history-item');card.append(h('small',null,new Date(item.editedAt||0).toLocaleString('ja-JP')),h('p',null,item.text||'(空の投稿)'),bx('この内容に戻して編集','ghost',()=>{editor.value=item.text||'';editor.focus()}));history.appendChild(card)});
     });
     box.append(fld('本文（200文字まで）',editor),row(historyBtn,bx('キャンセル','ghost',close),bx('保存','',async()=>{
       const value=editor.value.trim();if(!value)return toast('本文を入力してください');
@@ -1990,9 +1993,26 @@ async function openToolModule(kind){
   if(kind==='preferences'){
     dlg('通知・ミュート設定',(box,close)=>{
       const labels=[['follow','フォロー通知'],['mention','メンション通知'],['reply','返信通知'],['like','いいね通知'],['dm','DM通知'],['community','コミュニティ通知']],checks=[];
+      box.appendChild(sec('受け取る通知'));
       labels.forEach(([key,label])=>{const line=h('label','tool-choice'),check=h('input');check.type='checkbox';check.checked=data.notificationPrefs[key]!==false;line.append(check,document.createTextNode(label));checks.push([key,check]);box.appendChild(line)});
-      const words=h('textarea','tool-textarea');words.placeholder='表示したくないキーワードを1行ずつ入力';words.value=(data.mutedWords||[]).join('\n');
-      box.append(sec('ミュートワード'),fld('キーワード',words),row(bx('キャンセル','ghost',close),bx('保存','',async()=>{const notificationPrefs={...data.notificationPrefs};checks.forEach(([key,check])=>notificationPrefs[key]=check.checked);const mutedWords=[...new Set(words.value.split('\n').map(x=>x.trim().toLowerCase()).filter(Boolean))].slice(0,50);await API.savePrototypeData({notificationPrefs,mutedWords});close();await loadToolHub();await loadFeed();toast('設定を保存しました')})));
+      let mutedWords=[...new Set((data.mutedWords||[]).map(x=>String(x).trim().toLowerCase()).filter(Boolean))].slice(0,50);
+      const wordInput=inp('',40,'ミュートするキーワード'),wordCount=h('small','hint',mutedWords.length+'/50件'),wordList=h('div','muted-word-list');
+      const drawWords=()=>{
+        wordList.innerHTML='';wordCount.textContent=mutedWords.length+'/50件';
+        mutedWords.forEach(word=>{
+          const chip=h('span','muted-word-chip',word),remove=h('button',null,'×');remove.type='button';remove.setAttribute('aria-label',word+'を削除');
+          remove.onclick=()=>{mutedWords=mutedWords.filter(item=>item!==word);drawWords()};
+          chip.appendChild(remove);wordList.appendChild(chip);
+        });
+        if(!mutedWords.length)wordList.appendChild(h('small','hint','ミュート中のキーワードはありません'));
+      };
+      const addWord=()=>{const word=wordInput.value.trim().toLowerCase();if(!word)return;if(mutedWords.includes(word)){toast('そのキーワードは登録済みです');return}if(mutedWords.length>=50){toast('登録できるキーワードは50件までです');return}mutedWords.push(word);wordInput.value='';drawWords()};
+      const addButton=bx('追加','ghost',addWord);wordInput.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();addWord()}});
+      box.append(sec('ミュートワード'),fld('キーワード',wordInput),row(addButton),wordCount,wordList,row(bx('キャンセル','ghost',close),bx('設定を保存','',async()=>{
+        const notificationPrefs={...data.notificationPrefs};checks.forEach(([key,check])=>notificationPrefs[key]=check.checked);
+        await API.savePrototypeData({notificationPrefs,mutedWords});close();await loadToolHub();await Promise.all([loadFeed(),loadNotifs()]);toast('通知設定を保存しました');
+      })));
+      drawWords();
     },true);
   }
 }
@@ -2267,6 +2287,7 @@ function getNotificationKind(notification){
 }
 async function markNotificationRead(notification){
   if(!notification||notification.read)return;
+  if(REMOTE){toast('個別の既読操作はサーバーAPI対応後に利用できます');return}
   try{
     if(typeof API.readNotif==='function')await API.readNotif(notification.id);
     else await API.readNotifs();
