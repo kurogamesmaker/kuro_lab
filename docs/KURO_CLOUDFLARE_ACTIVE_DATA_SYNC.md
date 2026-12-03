@@ -1,11 +1,25 @@
 # KURO Supabase → Cloudflare D1 automatic mirror sync
 
+## Latest schema cleanup checkpoint — 2026-12-03
+
+This section supersedes older table counts and migration-stage descriptions below where they conflict with the current production state.
+
+- Supabase `public` now retains 36 tables: 34 retained account/SNS/admin/support tables plus the private sync configuration and outbox tables. Supabase Auth remains the canonical identity and session provider.
+- The 54 game, economy, Store, portal, public-lobby-chat, and usage-event tables removed from `public` were copied into `cleanup_backup_20261203` before removal. This is a data-only rescue copy: it does not preserve the original indexes, constraints, triggers, grants, or RLS policies.
+- Same-named live game, economy, Store, and portal tables may still exist in Cloudflare D1. The cleanup removed their Supabase `public` copies only; it did not delete the D1 data or D1 handlers.
+- `kuro-data-sync` must route only the retained Supabase tables listed in `SYNC_TARGETS`. Delayed outbox events from removed tables are listed in `RETIRED_SYNC_TABLES` and acknowledged without replaying them into D1.
+- The Worker allowlist is derived from `Object.keys(SYNC_TARGETS)`; it must not contain empty array slots or D1-internal bookkeeping tables as Supabase sources.
+- KURO Admin's overview already obtains DM and group-chat daily counts from Cloudflare D1. It must not query the removed `public_chat_messages` or `public_chat_daily_stats` tables.
+
+The dated sections below are historical migration checkpoints. Their table counts and older authority descriptions should not be read as the current live schema.
+
+
 ## Architecture
 
 - Supabase remains the authoritative source of truth.
-- Row-level Postgres triggers write changes from the 66 active mirror tables into a private outbox.
+- Row-level Postgres triggers write changes from the retained Supabase account/SNS mirror tables into a private outbox.
 - The dedicated Cloudflare Worker `kuro-data-sync` runs every minute through a Cron Trigger.
-- Each run requests up to 100 oldest outbox events, applies them to the APAC D1 database `kuro-app-data-mirror`, then acknowledges those exact event IDs.
+- Each run requests up to 1000 oldest outbox events, applies them to the APAC D1 database `kuro-app-data-mirror`, then acknowledges those exact event IDs.
 - If a D1 batch fails, the events are not acknowledged and will be retried. If the acknowledgement RPC fails after the D1 commit, replay is idempotent because D1 uses primary-key upserts/deletes.
 - The queue is acknowledged by event IDs rather than a maximum-ID cursor, avoiding skipped events when concurrent Postgres transactions commit out of sequence.
 - The KuroGames homepage ticker reads only the public active-banner projection from D1 through `/api/kuro-d1/home-banners`.
@@ -21,7 +35,7 @@
 - Supabase stores only the SHA-256 hash of that secret in a table with RLS enabled and no client grants.
 - Pull/ack RPCs are SECURITY DEFINER with an empty search path and require the shared secret.
 - The outbox table has RLS enabled and no direct client grants.
-- The Worker has an explicit 66-table allowlist (including the retired portal-favorites acknowledgement and the private economy snapshot marker) and validates SQL identifiers before generating prepared D1 statements.
+- The Worker has an explicit retained-table route map and a separate retired-table acknowledgement set; it validates SQL identifiers before generating prepared D1 statements.
 - Auth identities/passwords/sessions, Storage binaries, audit/security/transaction ledgers, analytics history and archives are not part of the sync allowlist.
 
 ## Operational behavior
