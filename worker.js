@@ -5179,21 +5179,15 @@ export default {
           }
         }
 
-        // Load shared AI settings once. Live matchmaking remains independent;
-        // AI LAB progression is opt-in and fails closed if settings cannot be read.
-        let aiRuntimeSettings = null;
-        try {
-          aiRuntimeSettings = await readKuroAiRuntimeSettings(env?.KURO_GAME_ONLINE_DB, env);
-        } catch (settingsError) {
-          console.error("KURO AI runtime settings unavailable for scheduled tasks", settingsError?.message || settingsError);
-        }
-        let aiAutonomous = { created: 0, advanced: 0 };
-        try {
-          aiAutonomous = await runKuroAiAutonomousMatches(env, aiRuntimeSettings);
-        } catch (autonomousError) {
-          console.error("KURO AI autonomous scheduler failed", autonomousError?.message || autonomousError);
-        }
-        // AI LAB is deliberately absent from the scheduled task list while the hard kill switch is active.
+        // Emergency AI shutdown: do not load AI runtime settings, inspect bot queues,
+        // reconcile permanent pools, create bot matches, or advance AI-only rooms.
+        // Normal authenticated human-vs-human game requests are unaffected.
+        const aiAutonomous = {
+          created: 0,
+          advanced: 0,
+          skipped: true,
+          reason: "ai_autonomous_hard_kill_switch"
+        };
         console.log("KURO D1 scheduled tasks completed", {
           scheduledTime: controller?.scheduledTime || null,
           cron: controller?.cron || null,
