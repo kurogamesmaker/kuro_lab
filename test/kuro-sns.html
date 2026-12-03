@@ -115,7 +115,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .story-image{display:block;max-width:100%;max-height:58vh;object-fit:contain;border-radius:12px}
 .story-caption{width:100%;max-height:8.5em;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.7;cursor:pointer;transition:max-height .22s ease}
 .story-caption.expanded{max-height:min(55vh,520px);overflow:auto;padding:12px 14px;border:1px solid #55556d;border-radius:14px;background:#292940}
-.story-caption::after{content:"続きを読む";display:block;margin-top:5px;color:#c9c9e0;font-size:12px}
+.story-caption.is-expandable::after{content:"続きを読む";display:block;margin-top:5px;color:#c9c9e0;font-size:12px}
 .story-caption.expanded::after{content:"タップして閉じる"}
 .story-controls{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .story-controls .btn{height:38px;padding:0 14px;font-size:13px}
@@ -1911,17 +1911,20 @@ function renderStoryViewer(){
   if(s.img){const im=h('img','story-image');im.src=s.img;im.alt='ストーリー画像';content.appendChild(im)}
   if(s.text){
     const caption=h('div','story-caption',s.text);
-    caption.setAttribute('role','button');caption.setAttribute('tabindex','0');
-    caption.setAttribute('aria-label','ストーリーの文章を展開');
-    caption.setAttribute('aria-expanded','false');
-    const toggleCaption=event=>{
-      event.preventDefault();event.stopPropagation();
-      const expanded=caption.classList.toggle('expanded');
-      caption.setAttribute('aria-expanded',String(expanded));
-      caption.setAttribute('aria-label',expanded?'ストーリーの文章を閉じる':'ストーリーの文章を展開');
-    };
-    caption.addEventListener('click',toggleCaption);
-    caption.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){toggleCaption(event)}});
+    if(s.text.length>75){
+      caption.classList.add('is-expandable');
+      caption.setAttribute('role','button');caption.setAttribute('tabindex','0');
+      caption.setAttribute('aria-label','ストーリーの文章を展開');
+      caption.setAttribute('aria-expanded','false');
+      const toggleCaption=event=>{
+        event.preventDefault();event.stopPropagation();
+        const expanded=caption.classList.toggle('expanded');
+        caption.setAttribute('aria-expanded',String(expanded));
+        caption.setAttribute('aria-label',expanded?'ストーリーの文章を閉じる':'ストーリーの文章を展開');
+      };
+      caption.addEventListener('click',toggleCaption);
+      caption.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){toggleCaption(event)}});
+    }
     content.appendChild(caption);
   }
   $('#storyprev').disabled=storyIndex===0;
