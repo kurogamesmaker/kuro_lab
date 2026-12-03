@@ -1547,7 +1547,7 @@ function openCommSettings(){
       if(adm)kids.push(bx('再発行','ghost',async()=>{if(!await ask('招待コードを再発行しますか? 古いコードは使えなくなります。',false))return;const r=await API.resetInvite(c.id);c.invite=r.invite;code.value=r.invite;toast('再発行しました')}));
       b.append(sec('招待コード'),fld('このコードを友だちに送ると参加できます',code),row(...kids));
     }
-    if(adm&&REMOTE){
+    if(adm){
       const bl=h('div','dcol');b.append(sec('BANしているユーザー'),bl);
       API.bans(c.id).then(l=>{
         if(!l.length){bl.appendChild(h('div','dtext','いません'));return}
@@ -1556,7 +1556,7 @@ function openCommSettings(){
       });
     }
     const dang=[];
-    if(c.role!=='owner'&&!c.open)dang.push(bx('このコミュニティを抜ける','danger',async()=>{if(!await ask('「'+c.name+'」から抜けますか?',false))return;await API.leaveCommunity(c.id);close();C.cid=null;loadComms();toast('抜けました')}));
+    if((c.role!=='owner'&&!c.open)||(c.role==='owner'&&c.members>1))dang.push(bx('このコミュニティを抜ける','danger',async()=>{if(!await ask('「'+c.name+'」から抜けますか?',false))return;await API.leaveCommunity(c.id);close();C.cid=null;loadComms();toast('抜けました')}));
     if(c.role==='owner')dang.push(bx('コミュニティを削除','danger',async()=>{if(!await ask('「'+c.name+'」を削除しますか? チャンネルとメッセージはすべて消え、元に戻せません。',false))return;await API.deleteCommunity(c.id);close();C.cid=null;loadComms();toast('削除しました')}));
     if(dang.length)b.append(sec('危険な操作'),row(...dang));
   },true);
@@ -1603,6 +1603,18 @@ function openSettings(){
         await API.changePassword(o.value,n.value);close();toast('パスワードを変更しました')})));
     }
     if(window.KuroFeatures)window.KuroFeatures.renderSafetySettings(b);
+    if(!REMOTE){
+      b.append(sec('安全・プライバシー'));
+      const safety=h('div','safety-list');b.appendChild(safety);
+      API.blockedUsers().then(users=>{
+        if(!users.length)safety.appendChild(h('small','hint','ブロック中のユーザーはいません'));
+        users.forEach(user=>{
+          const item=h('div','safety-user');item.append(av(user.name,34,user.avatar),h('span',null,user.name+' @'+user.handle));
+          item.appendChild(bx('解除','ghost',async()=>{await API.unblockUser(user.id);item.remove();toast('ブロックを解除しました');refreshAll()}));safety.appendChild(item);
+        });
+      }).catch(error=>console.warn('ブロック一覧の取得に失敗しました',error));
+      API.reports().then(reports=>safety.appendChild(h('small','hint','このブラウザから送信した報告: '+reports.length+'件（ローカル記録）')));
+    }
     b.append(sec('アカウント'),row(bx('ログアウト','ghost',()=>{close();$('#logoutbtn').click()}),bx('アカウントを削除','danger',()=>{
       dlg('アカウントを削除',(b2,close2)=>{
         b2.appendChild(h('div','dtext','投稿・メッセージ・フォロー情報がすべて消え、元に戻せません。'+(REMOTE?'確認のため、パスワードを入力してください。':'')));
@@ -1635,7 +1647,7 @@ function syncChatHeader(){
   const muted=!!conv.muted;
   $('#chatmutebtn').textContent=muted?'ミュート中':'ミュート';
   $('#chatmutebtn').setAttribute('aria-pressed',String(muted));
-  $('#chstatus').textContent=muted?'このトークの通知表示をミュートしています':'';
+  $('#chstatus').textContent=muted?'このトークの通知表示をミュートしています':(conv&&conv.group?'グループチャット · '+(conv.participants||[]).length+'人':'');
 }
 async function selectConv(c){
   conv=c;
@@ -1645,6 +1657,7 @@ async function selectConv(c){
   $('#chatsearchtoggle').setAttribute('aria-expanded','false');
   $('#chname').textContent=c.name;
   $('#chav').replaceChildren(av(c.name,44,c.avatar));
+  $('#chatgroupinfo').hidden=!c.group;
   $('#view-chat').classList.add('convopen');
   syncChatHeader();
   try{await API.markRead(c.id)}catch(error){console.warn('トークの既読更新に失敗しました',error)}
@@ -1657,6 +1670,7 @@ async function loadConvs(){
     const b=h('button','conv'+(conv&&conv.id===c.id?' sel':''));b.dataset.conversationId=String(c.id);
     const t=h('div','t'),r=h('div','r',c.ts?tm(c.ts):'');
     const title=h('b');title.textContent=c.name;
+    if(c.group)title.appendChild(h('small','conv-muted',' · グループ'));
     if(c.muted)title.appendChild(h('small','conv-muted',' · ミュート中'));
     const preview=h('span');preview.append(document.createTextNode((c.unread?'● ':'')+(c.last||'メッセージはまだありません')));
     t.append(title,preview);
@@ -1680,6 +1694,15 @@ function appendChatText(target,text,query){
   if(from<value.length)target.appendChild(document.createTextNode(value.slice(from)));
 }
 let chatMessageLoadId=0;
+function openChatMessageEditor(message){
+  dlg('メッセージを編集',(box,close)=>{
+    const editor=h('textarea');editor.maxLength=1000;editor.value=message.text||'';
+    box.append(fld('本文',editor),row(bx('キャンセル','ghost',close),bx('保存','',async()=>{
+      const value=editor.value.trim();if(!value)return toast('本文を入力してください');
+      await API.editMessage(conv.id,message.id,value);close();await loadMsgs();toast('メッセージを編集しました');
+    })));
+  },true);
+}
 async function loadMsgs(){
   const requestId=++chatMessageLoadId,selectedConversationId=conv&&conv.id;
   const body=$('#chatbody');body.innerHTML='';
@@ -1700,7 +1723,7 @@ async function loadMsgs(){
     const stamp=h('div','stamp',null);stamp.appendChild(h('span',null,tm(m.ts)));
     if(m.mine){
       const read=m.readAt||m.read_at||m.status==='read';
-      stamp.appendChild(h('small','msg-stamp-status',read?'既読':'送信済み'));
+      stamp.appendChild(h('small','msg-stamp-status',(m.edited?'編集済み · ':'')+(read?'既読':'送信済み')));
     }
     const bubble=h('div','bubble');
     if(m.replyTo){
@@ -1718,6 +1741,11 @@ async function loadMsgs(){
     const reply=h('button','msg-reply-button','返信');
     reply.type='button';reply.onclick=()=>setChatReply(m);
     stamp.appendChild(reply);
+    if(m.mine&&!REMOTE){
+      const edit=h('button','msg-reply-button','編集');edit.type='button';edit.onclick=()=>openChatMessageEditor(m);
+      const del=h('button','msg-reply-button','削除');del.type='button';del.onclick=async()=>{if(!await ask('このメッセージを削除しますか？',false))return;await API.deleteMessage(selectedConversationId,m.id);await loadMsgs();toast('メッセージを削除しました')};
+      stamp.append(edit,del);
+    }
     if(m.mine)row.append(stamp,bubble);
     else row.append(av(m.name||conv.name,36),bubble,stamp);
     body.appendChild(row);
@@ -1757,6 +1785,37 @@ async function sendChat(payload){
   await Promise.all([loadMsgs(),loadConvs()]);
   await badges();
 }
+$('#newgroup').onclick=async()=>{
+  if(REMOTE){toast('グループDMはローカル版で先行対応しています。API対応は後で追加します');return}
+  const users=await API.users('');
+  dlg('グループチャットを作成',(box,close)=>{
+    const name=inp('',40,'グループ名（任意）'),picker=h('div','group-picker');
+    users.forEach(user=>{
+      const label=h('label'),check=h('input');check.type='checkbox';check.value=user.handle;
+      label.append(check,document.createTextNode(user.name+'  @'+user.handle));picker.appendChild(label);
+    });
+    box.append(fld('グループ名',name),sec('参加メンバー'),picker,row(bx('キャンセル','ghost',close),bx('作成','',async()=>{
+      const handles=$('input[type="checkbox"]',picker).filter(check=>check.checked).map(check=>check.value);
+      if(!handles.length)return toast('メンバーを1人以上選んでください');
+      const group=await API.createGroupConv(name.value,handles);close();await loadConvs();selectConv(group);toast('グループを作成しました（この端末内のローカル保存です）');
+    })));
+  },true);
+};
+$('#chatgroupinfo').onclick=async()=>{
+  if(!conv||!conv.group)return;
+  const current=conv,users=await API.users(''),participants=new Set((current.participants||[]).map(String));
+  dlg('グループ情報',(box,close)=>{
+    const name=inp(current.name,40),picker=h('div','group-picker');
+    users.forEach(user=>{
+      const label=h('label'),check=h('input');check.type='checkbox';check.value=user.handle;check.checked=participants.has(String(user.id));
+      label.append(check,document.createTextNode(user.name+'  @'+user.handle));picker.appendChild(label);
+    });
+    box.append(fld('グループ名',name),sec('メンバー'),picker,row(
+      bx('退出','danger',async()=>{if(!await ask('このグループから退出しますか？履歴もこの端末から削除されます。',false))return;await API.leaveGroupConv(current.id);close();conv=null;$('#view-chat').classList.remove('convopen');await loadConvs();toast('グループから退出しました')}),
+      bx('保存','',async()=>{const handles=$('input[type="checkbox"]',picker).filter(check=>check.checked).map(check=>check.value);const updated=await API.updateGroupConv(current.id,{name:name.value,handles});conv=updated;close();await loadConvs();syncChatHeader();toast('グループ情報を更新しました')})
+    ));
+  },true);
+};
 $('#newconv').onclick=async()=>{
   const hd=await ask('相手のID(@は不要)');if(!hd)return;
   try{const c=await API.createConv(hd);if(!REMOTE)toast('ローカルモードのため、相手には届きません');selectConv(c)}
