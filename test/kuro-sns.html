@@ -213,6 +213,9 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .chat-searchbar button{font-size:12px;color:var(--accent);font-weight:700}
 .chat-searchbar span{font-size:11px;color:var(--muted);white-space:nowrap}
 .chatbody{flex:1;min-height:0;overflow-y:auto;padding:20px 28px;display:flex;flex-direction:column;gap:14px}
+.chat-empty{margin:auto;max-width:380px;padding:32px 22px;text-align:center;color:var(--muted);font-size:14px;line-height:1.8}
+.chat-empty strong{display:block;margin-bottom:6px;color:var(--ink);font-size:16px}
+.chat-head-action[hidden],.inputbar[hidden]{display:none}
 .chat-reply-preview{display:flex;align-items:center;gap:12px;padding:8px 16px;background:#fff;border-top:1px solid var(--line)}
 .chat-reply-preview[hidden]{display:none}
 .chat-reply-preview>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;border-left:3px solid var(--accent);padding-left:10px}
@@ -255,6 +258,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .pav{width:128px;height:128px;border-radius:50%;border:4px solid #fff;margin-top:-64px;background:#fff;position:relative}
 .pav .avatar{width:100%;height:100%;font-size:44px;font-weight:900;border:3px solid var(--accent)}
 .pactions{position:absolute;right:32px;top:14px;display:flex;gap:8px}
+@media(max-width:900px){.pactions{position:static;margin:12px 0 0;justify-content:flex-start;flex-wrap:wrap}.pactions .btn{min-height:40px}}
 .pname{font-size:22px;font-weight:900;margin-top:10px}
 .pid{font-size:14px;color:var(--muted)}
 .pmain p{font-size:15px;line-height:1.75;margin:12px 0 0}
@@ -592,7 +596,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
         <textarea id="composer" maxlength="200" placeholder="いまどうしてる?(Ctrl+Enterで投稿)"></textarea>
         <div class="prev" id="prev"></div>
         <div class="bar"><div class="tools"><button type="button" class="iconbtn" id="imgbtn" aria-label="写真を添付"><svg class="i"><use href="#image"/></svg></button><button type="button" class="post-tool" id="draft-shortcut">下書き</button><button type="button" class="post-tool" id="schedule-shortcut">予約</button><button type="button" class="post-tool" id="poll-shortcut">投票</button></div>
-        <div style="display:flex;align-items:center;gap:12px"><span id="cnt2" style="font-size:12px;color:var(--muted)">0/200</span><button class="btn" id="postbtn" disabled>投稿</button></div></div>
+        <div style="display:flex;align-items:center;gap:12px"><span id="cnt2" role="status" aria-live="polite" aria-label="投稿文字数" style="font-size:12px;color:var(--muted)">0/200</span><button class="btn" id="postbtn" disabled>投稿</button></div></div>
       </div></div>
       <div class="stories" id="stories" aria-label="ストーリー"></div>
       <div id="posts"></div>
@@ -644,11 +648,11 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
     <div style="flex:1;min-height:0;overflow-y:auto" id="convs"></div>
   </div>
   <div class="chatpane">
-    <header class="chathead"><button class="iconbtn backbtn" id="chback" aria-label="戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg></button><span id="chav"></span><div class="who2"><b id="chname">トークを選んでください</b><span id="chstatus"></span></div><button type="button" class="chat-head-action" id="chatgroupinfo" hidden>グループ情報</button><button type="button" class="chat-head-action" id="chatsearchtoggle" aria-expanded="false">検索</button><button type="button" class="chat-head-action" id="chatmutebtn" aria-pressed="false">ミュート</button></header>
+    <header class="chathead"><button class="iconbtn backbtn" id="chback" aria-label="戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg></button><span id="chav"></span><div class="who2"><b id="chname">トークを選んでください</b><span id="chstatus"></span></div><button type="button" class="chat-head-action" id="chatgroupinfo" hidden>グループ情報</button><button type="button" class="chat-head-action" id="chatsearchtoggle" aria-expanded="false" hidden>検索</button><button type="button" class="chat-head-action" id="chatmutebtn" aria-pressed="false" hidden>ミュート</button></header>
     <div class="chat-searchbar" id="chatsearchbar" hidden><input type="search" id="msgsearch" maxlength="80" placeholder="このトーク内を検索"><button type="button" id="msgsearchclear">クリア</button><span id="msgsearchcount"></span></div>
-    <div class="chatbody" id="chatbody"></div>
+    <div class="chatbody" id="chatbody"><div class="chat-empty"><strong>トークを選んでください</strong><span>左側の一覧から会話を選ぶと、ここにメッセージが表示されます。</span></div></div>
     <div class="chat-reply-preview" id="chatreplypreview" hidden><div><small>返信先</small><span id="chatreplytext"></span></div><button type="button" id="chatreplycancel" aria-label="返信を解除">×</button></div>
-    <div class="inputbar" id="chatform"><button type="button" class="iconbtn" id="chimg" aria-label="写真を送る"><svg class="i"><use href="#image"/></svg></button>
+    <div class="inputbar" id="chatform" hidden><button type="button" class="iconbtn" id="chimg" aria-label="写真を送る"><svg class="i"><use href="#image"/></svg></button>
       <div class="field"><label class="sr" for="msg">メッセージ</label><input id="msg" type="text" placeholder="メッセージを入力" autocomplete="off"></div>
       <button type="button" class="send" data-submit aria-label="送信"><svg class="i" style="width:20px;height:20px"><use href="#send"/></svg></button></div>
   </div>
@@ -686,7 +690,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
       <p id="pbio" style="white-space:pre-wrap"></p><div id="plink" style="margin-top:10px;font-size:13px;color:#44445C"></div>
       <div class="pstats" id="pstats"></div><div id="prelation" class="profile-relation-info"></div>
     </div>
-    <div class="ptabs" id="ptabs" style="margin-top:16px"><button class="on"><svg class="i"><use href="#list"/></svg>投稿</button><button><svg class="i"><use href="#grid"/></svg>写真</button><button><svg class="i"><use href="#users"/></svg>リスト</button></div>
+    <div class="ptabs" id="ptabs" role="tablist" aria-label="プロフィールの投稿表示" style="margin-top:16px"><button type="button" role="tab" aria-selected="true" tabindex="0" class="on"><svg class="i"><use href="#list"/></svg>投稿</button><button type="button" role="tab" aria-selected="false" tabindex="-1"><svg class="i"><use href="#grid"/></svg>写真</button><button type="button" role="tab" aria-selected="false" tabindex="-1"><svg class="i"><use href="#users"/></svg>リスト</button></div>
     <div id="pbody"></div><div class="grid" id="grid" style="display:none"></div><div id="profile-lists" style="display:none;padding:18px 32px"></div>
   </div></div>
 </section>
@@ -1136,14 +1140,22 @@ addEventListener('storage',e=>{if(e.key===KEY){invalidateDBCache();refreshAll()}
 
 /* ---------- ホーム ---------- */
 const ta=$('#composer'),pb=$('#postbtn');let pimg='',feed={q:'',cursor:null,tab:''};
-function upd(){const n=ta.value.length;$('#cnt2').textContent=n+'/200';$('#cnt2').style.color=n>180?'var(--danger)':'';pb.disabled=!(ta.value.trim()||pimg);ta.style.height='56px';ta.style.height=Math.min(ta.scrollHeight,200)+'px'}
+function upd(){const n=ta.value.length;$('#cnt2').textContent=n+'/200';$('#cnt2').style.color=n>180?'var(--danger)':'';pb.disabled=!(ta.value.trim()||pimg)||ta.disabled;ta.style.height='56px';ta.style.height=Math.min(ta.scrollHeight,200)+'px'}
 function setImg(u){pimg=u;const p=$('#prev');p.innerHTML='';if(u){const i=h('img');i.src=u;const x=h('button','del','画像を外す');x.type='button';x.onclick=()=>setImg('');p.append(i,x)}upd()}
 ta.addEventListener('input',upd);
 ta.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();pb.click()}});
 $('#imgbtn').onclick=async()=>setImg(await pickUpload());
 pb.onclick=async()=>{
-  const text=ta.value.trim();if(!text&&!pimg)return;pb.disabled=true;
-  try{await API.createPost({text,img:pimg});ta.value='';setImg('');toast('投稿しました');loadTrends();await loadFeed();$('#feed').scrollTop=0}finally{upd()}
+  const text=ta.value.trim(),image=pimg;if(!text&&!image)return;
+  pb.disabled=true;pb.textContent='投稿中…';pb.setAttribute('aria-busy','true');
+  ta.disabled=true;$('#imgbtn').disabled=true;
+  try{
+    await API.createPost({text,img:image});
+    ta.value='';setImg('');toast('投稿しました');$('#feed').scrollTop=0;
+    try{await Promise.all([loadTrends(),loadFeed()])}
+    catch(error){console.warn('投稿後のタイムライン更新に失敗しました',error);toast('投稿しました。表示の更新に失敗したため、画面を再読み込みしてください')}
+  }catch(error){toast(error.message||'投稿できませんでした。入力内容は保持されています')}
+  finally{ta.disabled=false;$('#imgbtn').disabled=false;pb.removeAttribute('aria-busy');pb.textContent='投稿';upd()}
 };
 let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{feed.q=e.target.value.trim();loadFeed();loadUsers()},250)});
 $('#more').onclick=()=>loadFeed(false);
@@ -1856,6 +1868,22 @@ function setChatReply(message){
   $('#chatreplypreview').hidden=false;
   $('#msg').focus();
 }
+function chatEmptyState(title,message){
+  const empty=h('div','chat-empty');
+  empty.append(h('strong',null,title),h('span',null,message));
+  return empty;
+}
+function setChatSelectionControls(active){
+  $('#chatform').hidden=!active;
+  $('#chatsearchtoggle').hidden=!active;
+  $('#chatmutebtn').hidden=!active;
+  if(!active){$('#chatgroupinfo').hidden=true;$('#chatsearchbar').hidden=true;$('#chatsearchtoggle').setAttribute('aria-expanded','false')}
+}
+function clearSelectedConversation(){
+  conv=null;clearChatReply();setChatSelectionControls(false);
+  $('#chname').textContent='トークを選んでください';$('#chav').replaceChildren();$('#chstatus').textContent='';
+  $('#chatbody').replaceChildren(chatEmptyState('トークを選んでください','左側の一覧から会話を選ぶと、ここにメッセージが表示されます。'));
+}
 $('#chatreplycancel').onclick=clearChatReply;
 function syncChatHeader(){
   if(!conv)return;
@@ -1873,6 +1901,7 @@ async function selectConv(c){
   $('#chname').textContent=c.name;
   $('#chav').replaceChildren(av(c.name,44,c.avatar));
   $('#chatgroupinfo').hidden=!c.group||REMOTE;
+  setChatSelectionControls(true);
   $('#view-chat').classList.add('convopen');
   syncChatHeader();
   try{await API.markRead(c.id)}catch(error){console.warn('トークの既読更新に失敗しました',error)}
@@ -1921,7 +1950,9 @@ function openChatMessageEditor(message){
 async function loadMsgs(){
   const requestId=++chatMessageLoadId,selectedConversationId=conv&&conv.id;
   const body=$('#chatbody');body.innerHTML='';
-  if(!selectedConversationId)return;
+  if(!selectedConversationId){setChatSelectionControls(false);body.appendChild(chatEmptyState('トークを選んでください','左側の一覧から会話を選ぶと、ここにメッセージが表示されます。'));return;}
+  setChatSelectionControls(true);
+  body.appendChild(h('div','hint','メッセージを読み込み中…'));
   const response=await API.messages(selectedConversationId);
   if(requestId!==chatMessageLoadId||!conv||String(conv.id)!==String(selectedConversationId)||!$('#view-chat').classList.contains('active'))return;
   const messages=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
@@ -1933,6 +1964,7 @@ async function loadMsgs(){
   const filtered=query?messages.filter(m=>(m.text||'').toLocaleLowerCase().includes(query.toLocaleLowerCase())||(m.name||'').toLocaleLowerCase().includes(query.toLocaleLowerCase())):messages;
   $('#msgsearchcount').textContent=query?filtered.length+'件 / '+messages.length+'件':'';
   if(query&&!filtered.length)body.appendChild(h('div','hint','一致するメッセージがありません'));
+  else if(!filtered.length)body.appendChild(chatEmptyState('まだメッセージがありません','下の入力欄から最初のメッセージを送って会話を始めましょう。'));
   filtered.forEach(m=>{
     const row=h('div','msg'+(m.mine?' me':''));row.dataset.messageId=m.id||'';
     const stamp=h('div','stamp',null);stamp.appendChild(h('span',null,tm(m.ts)));
@@ -2026,7 +2058,7 @@ $('#chatgroupinfo').onclick=async()=>{
       label.append(check,document.createTextNode(user.name+'  @'+user.handle));picker.appendChild(label);
     });
     box.append(fld('グループ名',name),sec('メンバー'),picker,row(
-      bx('退出','danger',async()=>{if(!await ask('このグループから退出しますか？履歴もこの端末から削除されます。',false))return;await API.leaveGroupConv(current.id);close();conv=null;$('#view-chat').classList.remove('convopen');await loadConvs();toast('グループから退出しました')}),
+      bx('退出','danger',async()=>{if(!await ask('このグループから退出しますか？履歴もこの端末から削除されます。',false))return;await API.leaveGroupConv(current.id);close();clearSelectedConversation();$('#view-chat').classList.remove('convopen');await loadConvs();toast('グループから退出しました')}),
       bx('保存','',async()=>{const handles=$$('input[type="checkbox"]',picker).filter(check=>check.checked).map(check=>check.value);if(!handles.length)return toast('メンバーを1人以上選んでください');const updated=await API.updateGroupConv(current.id,{name:name.value,handles});conv=updated;close();await loadConvs();syncChatHeader();toast('グループ情報を更新しました')})
     ));
   },true);
@@ -2098,7 +2130,7 @@ async function loadProfile(){
   if(chips.children.length)pl.appendChild(chips);
   $('#editbtn').style.display=$('#logoutbtn').style.display=u.isMe?'':'none';
   const fb=$('#followbtn');fb.style.display=$('#dmbtn').style.display=u.isMe?'none':'';fb.textContent=u.isFollowing?'フォロー中':'フォローする';fb.className='btn'+(u.isFollowing?' ghost':'');
-  fb.textContent=u.isFollowing?'フォロー中':'フォローする';
+  fb.setAttribute('aria-pressed',String(!!u.isFollowing));
   fb.onclick=async()=>{fb.disabled=true;try{await API.follow(u.handle,!u.isFollowing);await loadProfile();await loadDiscover();await loadUsers();await badges()}catch(error){toast(error.message||'フォローを更新できませんでした')}finally{fb.disabled=false}};
   $('#dmbtn').onclick=async()=>{const c=await API.createConv(u.handle);go('chat');selectConv(c)};
   const r=await API.feed({author:u.id});
@@ -2120,7 +2152,7 @@ async function loadProfile(){
   }else listsBox.appendChild(h('div','hint','他のユーザーのリスト表示は、今後の公開範囲設定とAPI対応後に利用できます。'));
   pb2.style.display=ptab===0?'':'none';g.style.display=ptab===1?'':'none';listsBox.style.display=ptab===2?'':'none';
 }
-$('#ptabs button').forEach((b,i)=>b.addEventListener('click',()=>{$('#ptabs button').forEach(x=>x.classList.toggle('on',x===b));ptab=i;$('#pbody').style.display=i===0?'':'none';$('#grid').style.display=i===1?'':'none';$('#profile-lists').style.display=i===2?'':'none'}));
+$('#ptabs button').forEach((b,i)=>b.addEventListener('click',()=>{$('#ptabs button').forEach(x=>{const active=x===b;x.classList.toggle('on',active);x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});ptab=i;$('#pbody').style.display=i===0?'':'none';$('#grid').style.display=i===1?'':'none';$('#profile-lists').style.display=i===2?'':'none'}));
 let eav='';
 $('#eavatar').onclick=async()=>{const u=await pickUpload();if(u){eav=u;toast('アイコンを選びました(保存で反映)')}};
 $('#editbtn').onclick=()=>{const links=ME.socials||{};eav=ME.avatar||'';$('#ename').value=ME.name;$('#ebio').value=ME.bio||'';$('#elink').value=ME.link||'';$('#esx').value=links.x||'';$('#esinstagram').value=links.instagram||'';$('#esdiscord').value=links.discord||'';$('#esline').value=links.line||'';$('#edit').hidden=false;$('#ename').focus()};
