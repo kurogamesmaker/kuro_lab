@@ -595,6 +595,61 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .composer .tools{align-items:center;flex-wrap:wrap;gap:4px}
 .composer .tools .post-tool{white-space:nowrap}
 @media(max-width:680px){.discover-card{padding:14px 12px}.discover-card>.avatar{width:42px;height:42px}.discover-card-head{flex-wrap:wrap}.toolhub-grid{grid-template-columns:1fr}.toolhub-scroll{padding:12px}.toolcard{min-height:110px}}
+
+/* ===== Instagram-style profile editor ===== */
+.profile-edit-workspace{background:var(--bg)}
+.profile-edit-header{position:relative;z-index:2}
+.profile-edit-heading{flex:1;min-width:0}
+.profile-edit-save-top{flex:none;min-width:92px}
+.profile-edit-save-top:disabled{opacity:.45;cursor:not-allowed}
+.profile-edit-page{flex:1;min-height:0;overflow-y:auto;padding:26px 28px 42px}
+.profile-edit-layout{width:min(1040px,100%);margin:0 auto;display:grid;grid-template-columns:280px minmax(0,1fr);align-items:start;gap:20px}
+.profile-edit-side{display:flex;flex-direction:column;gap:14px;position:sticky;top:0}
+.profile-edit-card,.profile-edit-form{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 4px 18px rgba(20,20,43,.035)}
+.profile-edit-card{padding:20px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:9px}
+.profile-edit-card>strong{font-size:14px}
+.profile-edit-card p{margin:0;color:var(--muted);font-size:12px;line-height:1.65}
+.profile-edit-avatar-preview{width:108px;height:108px;border-radius:50%;display:grid;place-items:center;overflow:hidden;background:var(--bg);border:4px solid var(--card);box-shadow:0 0 0 1px var(--line)}
+.profile-edit-avatar-preview .avatar{width:100%!important;height:100%!important;font-size:40px!important}
+.profile-edit-card .btn{min-height:38px;height:38px;padding:0 18px;font-size:12px}
+.profile-edit-text-button{color:var(--danger);font-size:12px;font-weight:700;padding:5px 10px}
+.profile-edit-eyebrow{align-self:flex-start;font-size:10px;color:var(--muted);font-weight:800;letter-spacing:.08em}
+.profile-preview-card{align-items:stretch;text-align:left}
+.profile-preview-card>strong{font-size:13px}
+.profile-edit-preview-head{display:flex;align-items:center;gap:10px;margin-top:6px}
+.profile-edit-preview-head>span:last-child{display:flex;flex-direction:column;gap:2px;min-width:0}
+.profile-edit-preview-head b{font-size:13px;overflow-wrap:anywhere}
+.profile-edit-preview-head small{font-size:11px;color:var(--muted)}
+#eprofilepreview-bio{font-size:12px;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+#eprofilepreview-link{font-size:11px;color:var(--accent);overflow-wrap:anywhere}
+.profile-edit-form{width:100%;margin:0;padding:0;display:flex;flex-direction:column;gap:0;overflow:hidden}
+.profile-edit-section{padding:24px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:15px}
+.profile-edit-section-title{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:2px}
+.profile-edit-section-title h2{margin:0;font-size:17px;font-weight:850}
+.profile-edit-section-title p{margin:5px 0 0;color:var(--muted);font-size:12px;line-height:1.6}
+.profile-edit-optional{border:1px solid var(--line);border-radius:14px;padding:4px 9px;color:var(--muted);font-size:10px;white-space:nowrap}
+.profile-edit-form>section>label{display:flex;flex-direction:column;gap:7px;font-size:13px;font-weight:700}
+.profile-edit-form input,.profile-edit-form textarea{width:100%;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);color:var(--ink);font:inherit;font-size:14px;outline:none}
+.profile-edit-form textarea{min-height:118px;resize:vertical;line-height:1.65}
+.profile-edit-form input:focus,.profile-edit-form textarea:focus{border-color:var(--accent);background:var(--card);box-shadow:0 0 0 3px var(--accent-soft)}
+.profile-edit-form input[readonly]{color:var(--muted);cursor:not-allowed;background:var(--bg)}
+.profile-edit-form label>small{font-size:11px;font-weight:400;color:var(--muted);line-height:1.5}
+.profile-edit-handle{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding-left:12px}
+.profile-edit-handle>span{color:var(--muted);font-size:14px}
+.profile-edit-handle input{border:0!important;background:transparent!important;box-shadow:none!important}
+.profile-edit-counter{text-align:right;color:var(--muted)!important;font-size:11px!important}
+.profile-edit-social-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.profile-edit-social-grid label{display:flex;flex-direction:column;gap:7px;font-size:13px;font-weight:700}
+.profile-edit-help{display:block;color:var(--muted);font-size:11px;line-height:1.65}
+.profile-edit-actions{display:flex;justify-content:flex-end;gap:9px;padding:17px 24px;background:var(--card)}
+.profile-edit-actions .btn{min-width:116px}
+@media(max-width:900px){.profile-edit-layout{grid-template-columns:220px minmax(0,1fr);gap:14px}.profile-edit-page{padding:18px}.profile-edit-section{padding:19px}}
+@media(max-width:680px){
+  .profile-edit-header{padding:12px 12px;gap:9px}.profile-edit-header .workspace-back{padding:8px 10px}.profile-edit-heading h1{font-size:17px}.profile-edit-heading p{font-size:10px}.profile-edit-save-top{min-width:64px;height:38px;padding:0 12px;font-size:12px}
+  .profile-edit-page{padding:12px 10px 24px}.profile-edit-layout{grid-template-columns:1fr;gap:12px}.profile-edit-side{position:static;display:grid;grid-template-columns:1fr 1fr;align-items:stretch}.profile-edit-card{padding:14px 10px;gap:7px}.profile-edit-avatar-preview{width:82px;height:82px}.profile-edit-avatar-preview .avatar{font-size:30px!important}.profile-edit-preview-card{justify-content:center}.profile-edit-preview-card p{margin-top:0}
+  .profile-edit-section{padding:16px;gap:13px}.profile-edit-section-title h2{font-size:15px}.profile-edit-social-grid{grid-template-columns:1fr;gap:12px}.profile-edit-actions{padding:14px 16px}.profile-edit-actions .btn{min-width:0;flex:1}
+}
+
 </style>
 </head>
 <body>
@@ -809,24 +864,53 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
   </div>
 </section>
 <section class="view" id="view-profile-edit">
-  <div class="workspace-view">
-    <header class="workspace-header">
+  <div class="workspace-view profile-edit-workspace">
+    <header class="workspace-header profile-edit-header">
       <button type="button" class="workspace-back" id="profile-edit-back"><svg class="i"><use href="#chev"/></svg><span>戻る</span></button>
-      <div><h1>プロフィールを編集</h1><p>プロフィール情報や外部SNSへのリンクを編集できます。</p></div>
+      <div class="profile-edit-heading"><h1>プロフィールを編集</h1><p>あなたらしさが伝わるプロフィールに整えましょう。</p></div>
+      <button type="button" class="btn profile-edit-save-top" id="esave-top" disabled>保存</button>
     </header>
     <div class="profile-edit-page">
-      <div id="eform" class="profile-edit-form" role="form" aria-label="プロフィール編集">
-        <label>名前<input id="ename" required maxlength="20"></label>
-        <label>自己紹介<textarea id="ebio" maxlength="160"></textarea></label>
-        <label>ウェブサイト<input id="elink" maxlength="200" placeholder="https://"></label>
-        <div class="dsec">外部SNSプロフィールURL（任意）</div>
-        <label>X<input id="esx" maxlength="200" placeholder="https://x.com/username"></label>
-        <label>Instagram<input id="esinstagram" maxlength="200" placeholder="https://instagram.com/username"></label>
-        <label>Discordプロフィール・招待URL<input id="esdiscord" maxlength="200" placeholder="https://discord.com/users/... または discord.gg/..."></label>
-        <label>LINEプロフィール・友だち追加URL<input id="esline" maxlength="200" placeholder="https://line.me/..."></label>
-        <small>登録したURLはプロフィールにリンクとして表示されます。外部サービスへのログイン連携ではありません。</small>
-        <div class="profile-edit-avatar-row"><p>プロフィール画像</p><button type="button" class="btn ghost" id="eavatar">アイコン画像を変更</button></div>
-        <div class="profile-edit-actions"><button type="button" class="btn ghost" id="ecancel">キャンセル</button><button type="button" class="btn" data-submit>保存</button></div>
+      <div class="profile-edit-layout">
+        <aside class="profile-edit-side">
+          <section class="profile-edit-card profile-photo-card">
+            <div class="profile-edit-avatar-preview" id="eavatarpreview" aria-label="プロフィール写真プレビュー"></div>
+            <strong>プロフィール写真</strong>
+            <p>投稿やプロフィールに表示される写真です。</p>
+            <button type="button" class="btn ghost" id="eavatar">写真を変更</button>
+            <button type="button" class="profile-edit-text-button" id="eavatar-clear">写真を削除</button>
+          </section>
+          <section class="profile-edit-card profile-preview-card">
+            <span class="profile-edit-eyebrow">プレビュー</span>
+            <strong>プロフィール表示</strong>
+            <div class="profile-edit-preview-head"><span id="eprofilepreview-avatar"></span><span><b id="eprofilepreview-name"></b><small id="eprofilepreview-handle"></small></span></div>
+            <p id="eprofilepreview-bio"></p>
+            <a id="eprofilepreview-link" target="_blank" rel="noopener noreferrer" hidden></a>
+          </section>
+        </aside>
+        <div id="eform" class="profile-edit-form" role="group" aria-label="プロフィール編集">
+          <section class="profile-edit-section">
+            <div class="profile-edit-section-title"><div><h2>プロフィール情報</h2><p>他のユーザーに表示される基本情報です。</p></div></div>
+            <label>名前<input id="ename" required maxlength="20" autocomplete="name" placeholder="表示する名前"></label>
+            <label>ユーザーネーム<div class="profile-edit-handle"><span>@</span><input id="ehandle" readonly aria-describedby="ehandle-help"></div><small id="ehandle-help">ユーザーネームは現在の試作版では変更できません。</small></label>
+            <label>自己紹介<textarea id="ebio" maxlength="160" placeholder="好きなことや興味のあることを書いてみましょう。"></textarea><small class="profile-edit-counter" id="ebio-count" aria-live="polite">0 / 160</small></label>
+            <label>ウェブサイト<input id="elink" type="url" maxlength="200" inputmode="url" placeholder="https://example.com"></label>
+          </section>
+          <section class="profile-edit-section">
+            <div class="profile-edit-section-title"><div><h2>リンク</h2><p>外部サービスのプロフィールURLを追加できます。</p></div><span class="profile-edit-optional">任意</span></div>
+            <div class="profile-edit-social-grid">
+              <label>X<input id="esx" type="url" maxlength="200" inputmode="url" placeholder="https://x.com/username"></label>
+              <label>Instagram<input id="esinstagram" type="url" maxlength="200" inputmode="url" placeholder="https://instagram.com/username"></label>
+              <label>Discord<input id="esdiscord" type="url" maxlength="200" inputmode="url" placeholder="https://discord.com/users/..."></label>
+              <label>LINE<input id="esline" type="url" maxlength="200" inputmode="url" placeholder="https://line.me/..."></label>
+            </div>
+            <small class="profile-edit-help">登録したURLはプロフィールにリンクとして表示されます。外部サービスへのログイン連携ではありません。</small>
+          </section>
+          <div class="profile-edit-actions">
+            <button type="button" class="btn ghost" id="ecancel">キャンセル</button>
+            <button type="button" class="btn" id="esave-bottom" data-submit disabled>変更を保存</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -1330,6 +1414,15 @@ function syncNavigation(n){
 function go(n,force=false){
   const startedAt=performance.now(),target=$('#view-'+n);if(!target)return false;
   const cur=$('.view.active'),key=navigationRouteKey(n);
+  if(cur&&cur.id==='view-profile-edit'&&cur.id!=='view-'+n&&!force&&profileEditHasChanges()){
+    if(profileEditLeavePending)return false;
+    profileEditLeavePending=true;
+    ask('保存していない変更があります。破棄して移動しますか？',false).then(confirmed=>{
+      profileEditLeavePending=false;
+      if(confirmed){profileEditSnapshot=null;go(n,true)}
+    });
+    return false;
+  }
   if(cur===target&&activeNavigationKey===key&&!force){
     syncNavigation(n);
     recordKuroPerf('navigation-dom:'+n,startedAt,{changed:false});
@@ -2889,12 +2982,68 @@ async function loadProfile(){
   pb2.style.display=ptab===0?'':'none';g.style.display=ptab===1?'':'none';listsBox.style.display=ptab===2?'':'none';
 }
 $$('#ptabs button').forEach((b,i)=>b.addEventListener('click',()=>{$$('#ptabs button').forEach(x=>{const active=x===b;x.classList.toggle('on',active);x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});ptab=i;$('#pbody').style.display=i===0?'':'none';$('#grid').style.display=i===1?'':'none';$('#profile-lists').style.display=i===2?'':'none'}));
-let eav='';
-$('#eavatar').onclick=async()=>{const u=await pickUpload();if(u){eav=u;toast('アイコンを選びました(保存で反映)')}};
-$('#editbtn').onclick=()=>{const links=ME.socials||{};eav=ME.avatar||'';$('#ename').value=ME.name;$('#ebio').value=ME.bio||'';$('#elink').value=ME.link||'';$('#esx').value=links.x||'';$('#esinstagram').value=links.instagram||'';$('#esdiscord').value=links.discord||'';$('#esline').value=links.line||'';go('profile-edit');$('#ename').focus()};
-$('#ecancel').onclick=()=>go('profile',true);
-$('#profile-edit-back').onclick=()=>go('profile',true);
-sub('#eform',async()=>{ME=await API.updateMe({name:$('#ename').value.trim(),bio:$('#ebio').value.trim(),link:$('#elink').value.trim(),socials:{x:$('#esx').value.trim(),instagram:$('#esinstagram').value.trim(),discord:$('#esdiscord').value.trim(),line:$('#esline').value.trim()},avatar:eav});toast('保存しました');go('profile',true)});
+let eav='',profileEditSnapshot=null,profileEditLeavePending=false;
+function profileEditValues(){
+  return {name:$('#ename').value.trim(),bio:$('#ebio').value.trim(),link:$('#elink').value.trim(),socials:{x:$('#esx').value.trim(),instagram:$('#esinstagram').value.trim(),discord:$('#esdiscord').value.trim(),line:$('#esline').value.trim()},avatar:eav};
+}
+function profileEditHasChanges(){return profileEditSnapshot!==null&&JSON.stringify(profileEditValues())!==profileEditSnapshot}
+function paintProfileEditor(){
+  const values=profileEditValues(),displayName=values.name||'名前',bio=values.bio;
+  $('#eavatarpreview').replaceChildren(av(displayName,104,eav));
+  $('#eprofilepreview-avatar').replaceChildren(av(displayName,44,eav));
+  $('#eprofilepreview-name').textContent=displayName;
+  $('#eprofilepreview-handle').textContent='@'+(ME&&ME.handle||'');
+  $('#eprofilepreview-bio').textContent=bio||'自己紹介はまだありません。';
+  const previewLink=$('#eprofilepreview-link'),link=values.link;
+  previewLink.hidden=!link;previewLink.textContent=link;previewLink.href=link||'#';
+  $('#ebio-count').textContent=bio.length+' / 160';
+  $('#esave-top').disabled=!profileEditHasChanges();
+  $('#esave-bottom').disabled=!profileEditHasChanges();
+}
+function validateProfileEditUrls(values){
+  const fields=[['elink','ウェブサイト',values.link],['esx','X',values.socials.x],['esinstagram','Instagram',values.socials.instagram],['esdiscord','Discord',values.socials.discord],['esline','LINE',values.socials.line]];
+  for(const [id,label,value] of fields){
+    if(!value)continue;
+    try{const url=new URL(value);if(!['http:','https:'].includes(url.protocol)||!url.hostname)throw new Error('invalid');}
+    catch(_){toast(label+'のURLを https:// から入力してください');$('#'+id).focus();return false}
+  }
+  return true;
+}
+async function saveProfileEdit(){
+  const values=profileEditValues();
+  if(!values.name)return toast('名前を入力してください');
+  if(!validateProfileEditUrls(values))return;
+  if(!profileEditHasChanges())return;
+  const buttons=[$('#esave-top'),$('#esave-bottom')];buttons.forEach(button=>{button.disabled=true;button.textContent='保存中…'});
+  try{
+    ME=await API.updateMe(values);
+    profileEditSnapshot=null;
+    toast('プロフィールを保存しました');
+    go('profile',true);
+  }catch(error){
+    toast(error.message||'プロフィールを保存できませんでした');
+    buttons.forEach((button,index)=>{button.textContent=index?'変更を保存':'保存'});
+    paintProfileEditor();
+  }
+}
+['#ename','#ebio','#elink','#esx','#esinstagram','#esdiscord','#esline'].forEach(selector=>$(selector).addEventListener('input',paintProfileEditor));
+$('#eavatar').onclick=async()=>{try{const url=await pickUpload();if(url){eav=url;paintProfileEditor();toast('写真を更新しました。保存すると反映されます')}}catch(error){toast(error.message||'写真を変更できませんでした')}};
+$('#eavatar-clear').onclick=()=>{eav='';paintProfileEditor()};
+$('#editbtn').onclick=()=>{
+  const links=ME.socials||{};eav=ME.avatar||'';
+  $('#ename').value=ME.name||'';$('#ehandle').value=ME.handle||'';
+  $('#ebio').value=ME.bio||'';$('#elink').value=ME.link||'';
+  $('#esx').value=links.x||'';$('#esinstagram').value=links.instagram||'';
+  $('#esdiscord').value=links.discord||'';$('#esline').value=links.line||'';
+  paintProfileEditor();profileEditSnapshot=JSON.stringify(profileEditValues());paintProfileEditor();
+  go('profile-edit');$('#ename').focus();
+};
+$('#ecancel').onclick=()=>go('profile');
+$('#profile-edit-back').onclick=()=>go('profile');
+$('#esave-top').onclick=saveProfileEdit;
+sub('#eform',saveProfileEdit);
+window.addEventListener('beforeunload',event=>{if(profileEditHasChanges()){event.preventDefault();event.returnValue=''}});
+
 $('#logoutbtn').onclick=async()=>{if(es){es.close();es=null}await API.logout();ME=null;$('#login').hidden=false};
 
 /* ---------- ログイン / キー操作 / 起動 ---------- */
