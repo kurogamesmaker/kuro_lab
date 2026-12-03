@@ -98,7 +98,9 @@ test("username-auth consumes the Cloudflare anti-abuse gate then delegates passw
   assert.ok(source.includes("gateToken"));
   assert.ok(source.includes("anonClient.auth.signInWithPassword"));
   assert.ok(source.includes("admin.auth.admin.createUser"));
-  assert.doesNotMatch(source,/kuro-auth\\/credentials|kuro_auth_credentials|callD1/);
+  assert.equal(source.includes("/api/kuro-auth/credentials"), false);
+  assert.equal(source.includes("kuro_auth_credentials"), false);
+  assert.equal(source.includes("callD1"), false);
   const registerLogin=source.slice(source.indexOf('if (action !== "register"'));
   assert.doesNotMatch(registerLogin,/kuro_username_auth_rate_limit/);
 });
