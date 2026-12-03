@@ -57,3 +57,25 @@ test("Admin overview reads chat totals from Cloudflare D1, not dropped public-lo
   assert.doesNotMatch(admin, /admin\.from\(["']public_chat_messages["']/);
   assert.doesNotMatch(admin, /admin\.from\(["']public_chat_daily_stats["']/);
 });
+
+test("Notification clients do not query removed Portal tables", () => {
+  for (const file of [
+    "service-notification-box.js",
+    "notification-center.js",
+    "games/notifications/index.html"
+  ]) {
+    const source = read(file);
+    assert.doesNotMatch(source, /(?:from|\.from)\(["']portal_(?:preferences|request_notifications|requests)["']/);
+    assert.match(source, /kuro-notification-preferences:/);
+  }
+});
+
+test("My Page loads game history from the Cloudflare D1 player stats endpoint", () => {
+  const page = read("games/mypage/index.html");
+  const worker = read("worker.js");
+  assert.match(page, /\/api\/kuro-d1\/player-game-stats/);
+  assert.doesNotMatch(page, /\.from\(["']kuro_game_user_stats["']/);
+  assert.doesNotMatch(page, /\.from\(["']game_studio_games["']/);
+  assert.match(worker, /url\.pathname === "\/api\/kuro-d1\/player-game-stats"/);
+  assert.match(worker, /FROM kuro_game_user_stats s/);
+});
