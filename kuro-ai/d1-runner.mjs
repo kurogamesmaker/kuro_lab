@@ -59,6 +59,10 @@ export async function runKuroAiD1TurnLoop(options = {}) {
       completedResults: Array.isArray(result.completedResults) ? result.completedResults : [],
     };
     actions.push({ action: decision.action, reason: decision.reason, version: lastActionResult.version });
+    // A server-verified final result is authoritative even when maxActions is 1.
+    if (lastActionResult.completedResults.length) {
+      return { status: "finished", actions, version: lastActionResult.version, lastActionResult };
+    }
   }
   return { status: "action_limit", actions, lastActionResult };
 }
