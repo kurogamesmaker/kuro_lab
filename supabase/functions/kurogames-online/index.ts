@@ -1009,11 +1009,9 @@ async function primeRecordCompletedRun(userId: string, session: Record<string, a
       throw new HttpError(500, "素因数分解の統合ゲーム記録を保存できませんでした。");
     }
   }
-  const { error: markError } = await admin.from("game_verification_sessions")
-    .update({ score_recorded: true, score_recovery_status: "recorded" })
-    .eq("id", session.id).eq("game_id", PRIME_GAME_ID)
-    .eq("user_id", userId).eq("status", "completed");
-  if (markError) throw new HttpError(500, "素因数分解の記録状態を更新できませんでした。");
+  await requestD1VerificationSession("mark_recorded", {
+    id: session.id, game_id: PRIME_GAME_ID, user_id: userId, game_type: "prime_factor"
+  });
   return { scoreRecorded: score > 0, score };
 }
 
@@ -1130,10 +1128,9 @@ async function sushiRecordCompletedRun(userId:string,session:Record<string,any>)
       throw new HttpError(500,"回転ずしタイピングの統合記録を保存できませんでした。");
     }
   }
-  const {error:markError}=await admin.from("game_verification_sessions")
-    .update({score_recorded:true,score_recovery_status:"recorded"})
-    .eq("id",session.id).eq("game_id",SUSHI_GAME_ID).eq("user_id",userId).eq("status","completed");
-  if(markError) throw new HttpError(500,"回転ずしタイピングの記録状態を更新できません。");
+  await requestD1VerificationSession("mark_recorded", {
+    id: session.id, game_id: SUSHI_GAME_ID, user_id: userId, game_type: "sushi_typing"
+  });
   return {scoreRecorded:score>0,score};
 }
 
@@ -1144,13 +1141,12 @@ async function setVerifiedSessionRecoveryStatus(
   gameId: string,
   status: "recorded" | "not_rankable",
 ) {
-  const { error } = await admin.from("game_verification_sessions")
-    .update({ score_recovery_status: status })
-    .eq("id", session.id)
-    .eq("game_id", gameId)
-    .eq("user_id", userId)
-    .eq("status", "completed");
-  if (error) {
+  try {
+    await requestD1VerificationSession("set_recovery", {
+      id: session.id, game_id: gameId, user_id: userId,
+      game_type: session.game_type, recovery_status: status
+    });
+  } catch (error) {
     console.warn("[kurogames-online] verified session recovery status update failed", {
       sessionId: session.id, status, error,
     });
@@ -1163,17 +1159,17 @@ function isPermanentVerifiedRecoveryError(error: { message?: string } | null) {
 }
 
 async function reconcilePendingVerifiedSessions(userId:string,gameId:string) {
-  const {data:pending,error} = await admin.from("game_verification_sessions")
-    .select("*")
-    .eq("game_id",gameId)
-    .eq("user_id",userId)
-    .eq("status","completed")
-    .eq("score_recorded",false)
-    .eq("score_recovery_status","pending")
-    .order("completed_at",{ascending:true})
-    .limit(10);
-  if(error) {
-    console.warn("[kurogames-online] pending verified session lookup failed",error);
+  let pending: Record<string, any>[] = [];
+  try {
+    const result = await requestD1VerificationSession("list_pending", {
+      game_id: gameId, user_id: userId,
+      game_type: gameId === NUMBER_GAME_ID ? "number_guess" :
+        gameId === PRIME_GAME_ID ? "prime_factor" :
+        gameId === SUSHI_GAME_ID ? "sushi_typing" : "tictactoe"
+    });
+    pending = Array.isArray(result.sessions) ? result.sessions as Record<string, any>[] : [];
+  } catch (error) {
+    console.warn("[kurogames-online] pending verified session lookup failed", error);
     return;
   }
   for(const session of pending ?? []) {
@@ -1754,9 +1750,9 @@ async function handle(req: Request) {
     const mode=typeof body.mode==="string"?body.mode.trim():"normal";
     const level=typeof body.level==="string"?body.level.trim():"beginner";
     if(!SUSHI_CFG[mode]||!SUSHI_WORD_BANK[level]) throw new HttpError(400,"ゲームモードまたはコースが正しくありません。");
-    const {error:expireError}=await admin.from("game_verification_sessions").update({status:"expired"})
-      .eq("game_id",game.id).eq("user_id",user.id).eq("game_type","sushi_typing").eq("status","active");
-    if(expireError) throw new HttpError(500,"前の寿司タイピングセッションを終了できませんでした。");
+    await requestD1VerificationSession("expire_active", {
+      game_id: game.id, user_id: user.id, game_type: "sushi_typing"
+    });
     const state={
       mode,level,score:0,miss:0,combo:0,maxCombo:0,completed:0,
       gauge:0,gaugeLevel:0,diffValue:0,timeAdjustment:0,suddenEnded:false,
@@ -1764,12 +1760,13 @@ async function handle(req: Request) {
       wordCursor:0,wordStartedAt:Date.now(),currentWord:null,
     };
     const currentWord=sushiNextWord(state);
-    const {data,error}=await admin.from("game_verification_sessions").insert({
-      game_id:game.id,user_id:user.id,game_type:"sushi_typing",mode:mode+"_"+level,state,status:"active",
-    }).select("id,nonce,started_at").single();
-    if(error?.code==="23505") throw new HttpError(409,"別の寿司タイピングが同時に開始されました。");
-    if(error||!data) throw new HttpError(500,"回転ずしタイピングを開始できませんでした。");
-    const session={...data,started_at:data.started_at};
+    const created = await requestD1VerificationSession("create", {
+      game_id: game.id, user_id: user.id, game_type: "sushi_typing",
+      mode: mode + "_" + level, state, status: "active"
+    });
+    const data = created.session as Record<string, any> | null;
+    if (!data) throw new HttpError(503, "回転ずしタイピングを開始できませんでした。");
+    const session = { ...data, started_at: data.started_at };
     return reply(200,{ok:true,sessionId:data.id,currentWord,...sushiSnapshot(state,session,data.nonce),serverVerified:true});
   }
 
@@ -1872,17 +1869,17 @@ async function handle(req: Request) {
     if (!Object.prototype.hasOwnProperty.call(PRIME_DIFFICULTY,difficulty)) {
       throw new HttpError(400, "素因数分解の難易度が正しくありません。");
     }
-    const { error:expireError } = await admin.from("game_verification_sessions").update({status:"expired"})
-      .eq("game_id",game.id).eq("user_id",user.id).eq("game_type","prime_factor").eq("status","active");
-    if (expireError) throw new HttpError(500, "前の素因数分解セッションを終了できませんでした。");
+    await requestD1VerificationSession("expire_active", {
+      game_id: game.id, user_id: user.id, game_type: "prime_factor"
+    });
     const targetNumber = primeCreateTarget(difficulty);
     const state = { difficulty, score:0, combo:0, maxCombo:0, solvedCount:0, targetNumber, timeAdjustment:0, maxTime:90 };
-    const { data, error } = await admin.from("game_verification_sessions").insert({
-      game_id:game.id,user_id:user.id,game_type:"prime_factor",mode:difficulty,
-      secret_number:targetNumber,attempts:0,state,status:"active",
-    }).select("id,nonce,started_at").single();
-    if (error?.code === "23505") throw new HttpError(409,"別の素因数分解ゲームが同時に開始されました。画面を再読み込みしてください。");
-    if (error || !data) throw new HttpError(500,"素因数分解ゲームを開始できませんでした。");
+    const created = await requestD1VerificationSession("create", {
+      game_id: game.id, user_id: user.id, game_type: "prime_factor", mode: difficulty,
+      secret_number: targetNumber, attempts: 0, state, status: "active"
+    });
+    const data = created.session as Record<string, any> | null;
+    if (!data) throw new HttpError(503, "素因数分解ゲームを開始できませんでした。");
     return reply(200,{ok:true,sessionId:data.id,nonce:data.nonce,targetNumber,score:0,combo:0,maxCombo:0,solvedCount:0,timeLeft:90,startedAt:data.started_at,serverVerified:true});
   }
 
@@ -2041,19 +2038,19 @@ async function handle(req: Request) {
     if (!playMode || !Object.prototype.hasOwnProperty.call(NUMBER_LEVELS,level)) {
       throw new HttpError(400, "ゲームモードまたは難易度が正しくありません。");
     }
-    const {error:expireError} = await admin.from("game_verification_sessions").update({status:"expired"})
-      .eq("game_id",game.id).eq("user_id",user.id).eq("game_type","number_guess").eq("status","active");
-    if (expireError) throw new HttpError(500,"前の数字当てセッションを終了できませんでした。");
+    await requestD1VerificationSession("expire_active", {
+      game_id: game.id, user_id: user.id, game_type: "number_guess"
+    });
     const max = NUMBER_LEVELS[level];
     const answer = randomIntInclusive(max);
     const sessionState: Record<string, unknown> = {playMode,level};
     if (playMode === "time") sessionState.serverStartedAtUs = serverEpochMicroseconds().toString();
-    const {data,error} = await admin.from("game_verification_sessions").insert({
-      game_id:game.id,user_id:user.id,game_type:"number_guess",mode:playMode+":"+level,
-      secret_number:answer,range_max:max,attempts:0,state:sessionState,status:"active",
-    }).select("id,nonce,started_at").single();
-    if (error?.code === "23505") throw new HttpError(409,"別のゲームが同時に開始されました。画面を再読み込みしてからお試しください。");
-    if (error || !data) throw new HttpError(500,"ゲームを開始できませんでした。");
+    const created = await requestD1VerificationSession("create", {
+      game_id: game.id, user_id: user.id, game_type: "number_guess", mode: playMode + ":" + level,
+      secret_number: answer, range_max: max, attempts: 0, state: sessionState, status: "active"
+    });
+    const data = created.session as Record<string, any> | null;
+    if (!data) throw new HttpError(503, "ゲームを開始できませんでした。");
     return reply(200,{ok:true,sessionId:data.id,nonce:data.nonce,rangeMax:max,startedAt:data.started_at});
   }
 
@@ -2181,20 +2178,20 @@ async function handle(req: Request) {
     const difficulty = typeof body.difficulty === "string" ? body.difficulty.trim().toLowerCase() : "";
     if (!["normal","vanish","gobble","reverse"].includes(rule)) throw new HttpError(400,"対戦ルールが正しくありません。");
     if (!["easy","normal","hard"].includes(difficulty)) throw new HttpError(400,"CPU難易度が正しくありません。");
-    const {error:expireError} = await admin.from("game_verification_sessions").update({status:"expired"})
-      .eq("game_id",game.id).eq("user_id",user.id).eq("game_type","tictactoe").eq("status","active");
-    if (expireError) throw new HttpError(500,"前の〇✕ゲームセッションを終了できませんでした。");
+    await requestD1VerificationSession("expire_active", {
+      game_id: game.id, user_id: user.id, game_type: "tictactoe"
+    });
     const state:TttState = {
       rule,difficulty,board:Array(9).fill(null),
       moveHistory:{O:[],X:[]},
       pieceStock:{O:{"1":2,"2":2,"3":2},X:{"1":2,"2":2,"3":2}},
       currentPlayer:"O",
     };
-    const {data,error} = await admin.from("game_verification_sessions").insert({
-      game_id:game.id,user_id:user.id,game_type:"tictactoe",mode:rule,state,status:"active",
-    }).select("id,nonce").single();
-    if (error?.code === "23505") throw new HttpError(409,"別の対局が同時に開始されました。画面を再読み込みしてからお試しください。");
-    if (error || !data) throw new HttpError(500,"対戦認証を開始できませんでした。");
+    const created = await requestD1VerificationSession("create", {
+      game_id: game.id, user_id: user.id, game_type: "tictactoe", mode: rule, state, status: "active"
+    });
+    const data = created.session as Record<string, any> | null;
+    if (!data) throw new HttpError(503, "対戦認証を開始できませんでした。");
     return reply(200,{ok:true,sessionId:data.id,nonce:data.nonce});
   }
 
