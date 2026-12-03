@@ -11,7 +11,7 @@ async function auth(request,env){
  if(!r.ok)throw Object.assign(new Error("Supabase認証に失敗しました"),{status:401});
  const u=await r.json();if(!u.id)throw Object.assign(new Error("ユーザー情報を確認できません"),{status:401});
  const meta=u.user_metadata||{};
- return{id:String(u.id),email:u.email||"",name:String(meta.name||meta.full_name||u.email||"ユーザー"),handle:String(meta.handle||u.id.slice(0,8)),avatar:meta.avatar_url||meta.avatar||"",bio:meta.bio||"",link:meta.website||""};
+ return{id:String(u.id),_accessToken:token,email:u.email||"",name:String(meta.name||meta.full_name||u.email||"ユーザー"),handle:String(meta.handle||u.id.slice(0,8)),avatar:meta.avatar_url||meta.avatar||"",bio:meta.bio||"",link:meta.website||""};
 }
 const stmt=(db,sql,...args)=>db.prepare(sql).bind(...args);
 const all=async s=>(await s.all()).results||[];
@@ -26,7 +26,13 @@ async function route(request,env,u){
  const url=new URL(request.url),p=url.pathname.replace(/^\/api/,"").replace(/\/$/,"")||"/",m=request.method;
  if(p==="/health")return json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"});
  if(p==="/me"&&m==="GET")return json(profile(u));
- if(p==="/me"&&m==="PATCH"){const b=await body(request);const updated={...u,name:String(b.name||u.name).slice(0,60),bio:String(b.bio||"").slice(0,160),link:String(b.link||"").slice(0,500),avatar:String(b.avatar||"")};return json(updated);}
+ if(p==="/me"&&m==="PATCH"){
+  const b=await body(request),metadata={...(u.user_metadata||{}),name:String(b.name||u.name).slice(0,60),bio:String(b.bio||"").slice(0,160),website:String(b.link||"").slice(0,500),avatar_url:String(b.avatar||"")};
+  const response=await fetch(env.SUPABASE_URL.replace(/\\/$/,"")+"/auth/v1/user",{method:"PUT",headers:{apikey:env.SUPABASE_ANON_KEY,authorization:"Bearer "+u._accessToken,"content-type":"application/json"},body:JSON.stringify({data:metadata})});
+  if(!response.ok)return bad("Supabaseプロフィールを更新できませんでした",502);
+  const result=await response.json(),meta=result.user_metadata||metadata;
+  return json({id:u.id,name:meta.name||u.name,handle:meta.handle||u.handle,avatar:meta.avatar_url||"",bio:meta.bio||"",link:meta.website||""});
+ }
  if(p==="/posts"&&m==="GET"){
   const limit=Math.min(50,Math.max(1,Number(url.searchParams.get("limit")||20))),cursor=Number(url.searchParams.get("cursor")||0),author=url.searchParams.get("author"),q=url.searchParams.get("q")||"",tab=url.searchParams.get("tab");
   const rows=await all(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE parent_id IS NULL AND (?='' OR author_id=?) AND (?='' OR body LIKE ?) ORDER BY created_at DESC LIMIT ? OFFSET ?",author||"",author||"",q,"%"+q+"%",limit+1,cursor));
@@ -71,6 +77,9 @@ async function route(request,env,u){
  if(x&&m==="GET"){const rows=await all(stmt(env.DB_COMMUNITY,"SELECT user_id,role_id FROM community_members WHERE community_id=?",x[1]));return json(rows.map(r=>({id:r.user_id,name:r.user_id===u.id?u.name:"ユーザー",handle:"",role:r.role_id||"member",online:false})));}
  x=p.match(/^\/communities\/([^/]+)\/messages$/);
  if(x&&m==="GET"){const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",x[1],u.id));if(!member)return bad("権限がありません",403);const rows=await all(stmt(env.DB_COMMUNITY,"SELECT * FROM community_messages WHERE channel_id=? AND deleted_at IS NULL ORDER BY created_at ASC LIMIT 200",url.searchParams.get("channel")||""));return json(rows.map(r=>({id:r.id,uid:r.author_id,name:r.author_id===u.id?u.name:"ユーザー",text:r.body,ts:r.created_at,mine:r.author_id===u.id})));}
+ x=p.match(/^\\/channels\\/([^/]+)\\/messages$/);
+ if(x&&m==="GET"){const channelId=x[1],member=await first(stmt(env.DB_COMMUNITY,"SELECT cm.community_id,cr.permissions_json FROM community_channels cc JOIN community_members cm ON cm.community_id=cc.community_id LEFT JOIN community_roles cr ON cr.id=cm.role_id WHERE cc.id=? AND cm.user_id=?",channelId,u.id));if(!member)return bad("チャンネルに参加していません",403);const rows=await all(stmt(env.DB_COMMUNITY,"SELECT * FROM community_messages WHERE channel_id=? AND deleted_at IS NULL ORDER BY created_at ASC LIMIT 200",channelId));return json(rows.map(r=>({id:r.id,uid:r.author_id,name:r.author_id===u.id?u.name:"ユーザー",handle:"",text:r.body,img:JSON.parse(r.media_json||"[]")[0]||"",ts:r.created_at,mine:r.author_id===u.id,replyTo:r.reply_to||null}))); }
+ if(x&&m==="POST"){const channelId=x[1],member=await first(stmt(env.DB_COMMUNITY,"SELECT cm.community_id,cr.permissions_json FROM community_channels cc JOIN community_members cm ON cm.community_id=cc.community_id LEFT JOIN community_roles cr ON cr.id=cm.role_id WHERE cc.id=? AND cm.user_id=?",channelId,u.id));if(!member)return bad("チャンネルに参加していません",403);const perms=JSON.parse(member.permissions_json||"{}");if(perms.sendMessages===false)return bad("送信権限がありません",403);const b=await body(request),mid=id(),ts=now();await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_messages(id,channel_id,author_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",mid,channelId,u.id,String(b.text||"").slice(0,5000),JSON.stringify(b.img?[b.img]:[]),b.replyTo||null,"{}",ts));return json({id:mid,uid:u.id,name:u.name,handle:u.handle,text:b.text||"",img:b.img||"",ts,mine:true},201);}
  if(p==="/notifications"&&m==="GET"){const rows=await all(stmt(env.DB_SOCIAL,"SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100",u.id));return json(rows.map(r=>({id:r.id,text:r.body,ts:r.created_at,read:!!r.read_at,kind:r.kind,...JSON.parse(r.payload||"{}")})));}
  if(p==="/notifications/read"&&m==="POST"){await run(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL",now(),u.id));return json({ok:true});}
  x=p.match(/^\/users\/([^/]+)\/follow$/);
