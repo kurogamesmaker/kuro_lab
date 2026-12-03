@@ -44,8 +44,8 @@ test("Supabase cleanup keeps sync allowlist aligned with retained table routes",
   const retiredTables = new Set([...retiredBlock[1].matchAll(/"([^"]+)"/g)].map(match => match[1]));
 
   for (const table of droppedTables) {
-    assert.ok(retiredTables.has(table), \`dropped Supabase table must be acknowledged as retired: \${table}\`);
-    assert.ok(!targetTables.includes(table), \`dropped Supabase table must not receive a live D1 route: \${table}\`);
+    assert.ok(retiredTables.has(table), "dropped Supabase table must be acknowledged as retired: " + table);
+    assert.ok(!targetTables.includes(table), "dropped Supabase table must not receive a live D1 route: " + table);
   }
 });
 
