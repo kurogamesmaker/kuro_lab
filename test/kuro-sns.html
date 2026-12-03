@@ -1553,7 +1553,7 @@ const RemoteAPI={
   me:()=>token?R('GET','/me').catch(()=>null):Promise.resolve(null),
   login:async b=>{
     if(!REMOTE_API_ENABLED)throw new Error('Supabase接続設定がありません');
-    const response=await fetch(KURO_CONFIG.supabaseUrl.replace(/\\/$/,'')+'/auth/v1/token?grant_type=password',{
+    const response=await fetch(KURO_SUPABASE_URL+'/auth/v1/token?grant_type=password',{
       method:'POST',headers:{'Content-Type':'application/json',apikey:KURO_CONFIG.supabaseAnonKey},
       body:JSON.stringify({email:String(b.handle||'').trim(),password:String(b.password||'')})
     });
@@ -1563,7 +1563,7 @@ const RemoteAPI={
     return R('GET','/me');
   },
   logout:async()=>{
-    if(token&&REMOTE_API_ENABLED)try{await fetch(KURO_CONFIG.supabaseUrl.replace(/\\/$/,'')+'/auth/v1/logout',{method:'POST',headers:{apikey:KURO_CONFIG.supabaseAnonKey,authorization:'Bearer '+token}})}catch(_){}
+    if(token&&REMOTE_API_ENABLED)try{await fetch(KURO_SUPABASE_URL+'/auth/v1/logout',{method:'POST',headers:{apikey:KURO_CONFIG.supabaseAnonKey,authorization:'Bearer '+token}})}catch(_){}
     token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}
   },
   updateMe:b=>R('PATCH','/me',b),
