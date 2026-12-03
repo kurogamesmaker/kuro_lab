@@ -1582,283 +1582,37 @@ async function handle(req: Request) {
       throw new HttpError(400, "UNONのランキングは勝利回数のみです。");
     }
     const limit = Math.max(1, Math.min(100, Number.isFinite(Number(body.limit)) ? Math.floor(Number(body.limit)) : 20));
-
-    if (D1_WIN_COUNT_RANKING_GAME_IDS.has(game.id)) {
-      try {
-        const rankingUrl = new URL("https://kurolab.cc.cd/api/kuro-d1/leaderboard");
-        rankingUrl.searchParams.set("gameId", game.id);
-        rankingUrl.searchParams.set("mode", mode);
-        rankingUrl.searchParams.set("limit", String(limit));
-        const d1Response = await fetch(rankingUrl.toString(), {
-          method: "GET",
-          headers: {
-            "Accept": "application/json",
-            "Authorization": req.headers.get("authorization") || "",
-          },
-          cache: "no-store",
-          signal: AbortSignal.timeout(8000),
-        });
-        const d1Payload = await d1Response.json().catch(() => null);
-        if (d1Response.ok && d1Payload && Array.isArray(d1Payload.scores)) {
-          return reply(200, { ...d1Payload, source: "cloudflare-d1" });
-        }
-        if (d1Response.status > 0 && d1Response.status < 500) {
-          throw new HttpError(d1Response.status, "Cloudflare D1のランキングを取得できませんでした。");
-        }
-        console.warn("[kurogames-online] D1 win-count leaderboard unavailable; using verified Supabase projection", {
-          gameId: game.id, mode, status: d1Response.status,
-        });
-      } catch (error) {
-        if (error instanceof HttpError) throw error;
-        console.error("[kurogames-online] D1 win-count leaderboard request failed; using verified Supabase projection", error);
-      }
+    if (game.id === NUMBER_GAME_ID && !(KNOWN_RANKING_MODES[game.id] ?? []).includes(mode)) {
+      throw new HttpError(400, "数字当てのランキングモードが正しくありません。");
+    }
+    if (game.id === TICTACTOE_GAME_ID && !["normal", "vanish", "gobble", "reverse"].includes(mode)) {
+      throw new HttpError(400, "ランキングルールが正しくありません。");
     }
 
-    // Time rankings use lower measured values as better results.
-    const isTimeRanking = /(^|[_-])(time|duration|elapsed|seconds?|milliseconds?|ms|fastest|clear_time)([_-]|$)/i.test(mode);
-    if (game.id === NUMBER_GAME_ID) {
-      if (!(KNOWN_RANKING_MODES[game.id] ?? []).includes(mode)) {
-        throw new HttpError(400, "数字当てのランキングモードが正しくありません。");
-      }
-      const rankingViewer = await getOptionalUser(req);
-      if (rankingViewer) await reconcilePendingVerifiedSessions(rankingViewer.id, game.id);
-    }
-    if (game.id === TICTACTOE_GAME_ID || game.id === PRIME_GAME_ID) {
-      const rankingViewer = await getOptionalUser(req);
-      if (rankingViewer) await reconcilePendingVerifiedSessions(rankingViewer.id, game.id);
-    }
-
-    // Tic-Tac-Toe win rankings use the shared user/game/mode aggregate.
-    // The dedicated verified stats table remains the source for streak and win-rate views.
-    // 〇✕ゲームはCPU最強（HARD）でサーバー確定した対局だけを公開ランキングへ集計する。
-    if (game.id === TICTACTOE_GAME_ID) {
-      if (!["normal", "vanish", "gobble", "reverse"].includes(mode)) {
-        throw new HttpError(400, "ランキングルールが正しくありません。");
-      }
-      const aggregates = await loadHardTictactoeStats(game.id, mode);
-      const ranked = aggregates
-        .filter((row) => row.wins > 0)
-        .sort((a, b) => b.wins - a.wins || String(a.updated_at).localeCompare(String(b.updated_at)))
-        .slice(0, limit);
-      const ids = Array.from(new Set(ranked.map((row) => row.user_id)));
-      const profileMap = new Map<string, { kuro_id: string; username: string; avatar_url: string | null }>();
-      if (ids.length) {
-        const { data: profiles, error: profileError } = await admin.from("profiles")
-          .select("id,kuro_id,username,avatar_url")
-          .in("id", ids);
-        if (profileError) throw new HttpError(500, "ランキング参加者のプロフィールを取得できませんでした。");
-        for (const profile of profiles ?? []) {
-          profileMap.set(profile.id, {
-            kuro_id: profile.kuro_id ?? "",
-            username: profile.username ?? "プレイヤー",
-            avatar_url: profile.avatar_url ?? null,
-          });
-        }
-      }
-      return reply(200, {
-        mode,
-        metric: "wins",
-        cpuDifficulty: "HARD",
-        scores: ranked.map((row, index) => {
-          const profile = profileMap.get(row.user_id) ?? { kuro_id: "", username: "プレイヤー", avatar_url: null };
-          return {
-            rank: index + 1,
-            userId: row.user_id,
-            score: row.wins,
-            mode,
-            metric: "wins",
-            createdAt: row.updated_at,
-            recordType: "verified-hard-cpu",
-            user: {
-              kuroId: profile.kuro_id || null,
-              username: profile.username,
-              display_name: profile.username,
-              avatar_url: profile.avatar_url,
-            },
-          };
-        }),
+    const rankingUrl = new URL("https://kurolab.cc.cd/api/kuro-d1/leaderboard");
+    rankingUrl.searchParams.set("gameId", game.id);
+    rankingUrl.searchParams.set("mode", mode);
+    rankingUrl.searchParams.set("limit", String(limit));
+    let d1Response: Response;
+    try {
+      d1Response = await fetch(rankingUrl.toString(), {
+        method: "GET",
+        headers: {
+          "Accept": "application/json",
+          "Authorization": req.headers.get("authorization") || "",
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000),
       });
+    } catch (_) {
+      throw new HttpError(503, "Cloudflare D1のランキングを取得できませんでした。");
     }
-
-    if (game.id === UNON_GAME_ID && mode === "wins-solo") {
-      const hardScores = await loadHardUnonSoloScores(game.id, limit);
-      const ids = Array.from(new Set(hardScores.map((row) => row.user_id)));
-      const profileMap = new Map<string, { kuro_id: string; username: string; avatar_url: string | null }>();
-      if (ids.length) {
-        const { data: profiles, error: profileError } = await admin.from("profiles")
-          .select("id,kuro_id,username,avatar_url")
-          .in("id", ids);
-        if (profileError) throw new HttpError(500, "ランキング参加者のプロフィールを取得できませんでした。");
-        for (const profile of profiles ?? []) {
-          profileMap.set(profile.id, {
-            kuro_id: profile.kuro_id ?? "",
-            username: profile.username ?? "プレイヤー",
-            avatar_url: profile.avatar_url ?? null,
-          });
-        }
-      }
-      return reply(200, {
-        mode,
-        metric: "wins",
-        cpuDifficulty: "hard",
-        scores: hardScores.map((row, index) => {
-          const profile = profileMap.get(row.user_id) ?? { kuro_id: "", username: "プレイヤー", avatar_url: null };
-          return {
-            rank: index + 1,
-            userId: row.user_id,
-            score: row.score,
-            mode,
-            metric: "wins",
-            createdAt: row.created_at,
-            recordType: "hard-cpu",
-            user: {
-              kuroId: profile.kuro_id || null,
-              username: profile.username,
-              display_name: profile.username,
-              avatar_url: profile.avatar_url,
-            },
-          };
-        }),
-      });
+    const d1Payload = await d1Response.json().catch(() => null);
+    if (!d1Response.ok || !d1Payload || !Array.isArray(d1Payload.scores)) {
+      throw new HttpError(d1Response.status >= 500 ? 503 : (d1Response.status || 503),
+        d1Payload?.error || "Cloudflare D1のランキングを取得できませんでした。");
     }
-
-
-    let scores:any[] = [];
-    if (game.id === NUMBER_GAME_ID) {
-      // Number Guess time rankings read only server-verified best times from the common aggregate.
-      const { data: verifiedScores, error: verifiedError } = await admin.from("kuro_game_user_stats")
-        .select("user_id, mode, best_time_us, last_played_at, updated_at")
-        .eq("game_id", game.id)
-        .eq("mode", mode)
-        .contains("metadata", { verifiedRanking: "number-guess-v1" })
-        .gte("best_time_us", 400000)
-        .lte("best_time_us", 3600000000)
-        .order("best_time_us", { ascending: true })
-        .limit(limit);
-      if (verifiedError) throw new HttpError(500, "検証済みランキングを取得できませんでした。");
-      scores = (verifiedScores ?? []).map((row) => ({
-        user_id: row.user_id,
-        score: Number(row.best_time_us),
-        mode: row.mode,
-        metric: "time_us",
-        created_at: row.last_played_at || row.updated_at,
-        recordType: "verified",
-      }));
-    } else {
-      // Normal rankings are read from the single aggregate row per user/game/mode.
-      // The verified TicTacToe and Number Guess branches above intentionally retain
-      // their specialized trusted sources and validation rules.
-      let metricQuery = admin.from("kuro_game_user_stats")
-        .select("metric")
-        .eq("game_id", game.id)
-        .eq("mode", mode)
-        .limit(5000);
-      if (game.id === PRIME_GAME_ID) {
-        metricQuery = metricQuery.contains("metadata", {
-          source: "prime-factor-server",
-          serverVerified: "prime-breaker-v1",
-        });
-      } else if (game.id === SUSHI_GAME_ID) {
-        metricQuery = metricQuery.contains("metadata", {
-          source: "sushi-typing-server",
-          serverVerified: "sushi-typing-v1",
-        });
-      }
-      const { data: metricRows, error: metricError } = await metricQuery;
-      if (metricError) throw new HttpError(500, "ランキング指標を取得できませんでした。");
-
-      const metricCounts = new Map<string, number>();
-      for (const row of metricRows ?? []) {
-        const metric = ["wins", "score", "time"].includes(String(row.metric)) ? String(row.metric) : "score";
-        metricCounts.set(metric, (metricCounts.get(metric) || 0) + 1);
-      }
-      // A mode has one metric. Legacy rows with conflicting metrics are excluded
-      // rather than comparing wins, scores and milliseconds in the same ranking.
-      const preferredMetric = isTimeRanking ? "time" : "";
-      const metricOrder = ["score", "wins", "time"];
-      const canonicalMetric = preferredMetric || Array.from(metricCounts.entries())
-        .sort((a, b) => b[1] - a[1] || metricOrder.indexOf(a[0]) - metricOrder.indexOf(b[0]))[0]?.[0] || "score";
-      if (metricCounts.size > 1) {
-        console.warn("[kurogames-online] mixed legacy ranking metrics; excluded non-canonical rows", {
-          gameId: game.id, mode, canonicalMetric, metrics: Object.fromEntries(metricCounts),
-        });
-      }
-
-      let rankingQuery = admin.from("kuro_game_user_stats")
-        .select("user_id,mode,metric,wins,best_score,best_time_ms,last_played_at,created_at,updated_at,metadata")
-        .eq("game_id", game.id)
-        .eq("mode", mode)
-        .eq("metric", canonicalMetric);
-      if (game.id === PRIME_GAME_ID) {
-        rankingQuery = rankingQuery.contains("metadata", {
-          source: "prime-factor-server",
-          serverVerified: "prime-breaker-v1",
-        });
-      } else if (game.id === SUSHI_GAME_ID) {
-        rankingQuery = rankingQuery.contains("metadata", {
-          source: "sushi-typing-server",
-          serverVerified: "sushi-typing-v1",
-        });
-      }
-      const orderColumn = canonicalMetric === "wins" ? "wins"
-        : canonicalMetric === "time" ? "best_time_ms"
-        : "best_score";
-      if (canonicalMetric === "wins") rankingQuery = rankingQuery.gt("wins", 0);
-      else rankingQuery = rankingQuery.not(orderColumn, "is", null);
-      const { data, error } = await rankingQuery
-        .order(orderColumn, { ascending: canonicalMetric === "time" })
-        .order("updated_at", { ascending: true })
-        .limit(limit);
-      if (error) throw new HttpError(500, "集計ランキングを取得できませんでした。");
-
-      scores = (data ?? []).map((row: any) => ({
-        user_id: row.user_id,
-        score: Number(canonicalMetric === "wins" ? row.wins
-          : canonicalMetric === "time" ? row.best_time_ms
-          : row.best_score),
-        mode: row.mode,
-        metric: canonicalMetric,
-        created_at: row.last_played_at || row.updated_at || row.created_at,
-      })).filter((row: any) => Number.isFinite(row.score) && (canonicalMetric !== "wins" || row.score > 0));
-    }
-
-    const userIds = Array.from(new Set((scores ?? []).map((row) => row.user_id)));
-    let profileMap = new Map<string, { kuro_id: string; username: string; avatar_url: string | null }>();
-    if (userIds.length) {
-      const { data: profiles, error: profileError } = await admin
-        .from("profiles")
-        .select("id, kuro_id, username, avatar_url")
-        .in("id", userIds);
-      if (profileError) throw new HttpError(500, "ランキング参加者のプロフィールを取得できませんでした。");
-      profileMap = new Map((profiles ?? []).map((profile) => [profile.id, {
-        kuro_id: profile.kuro_id ?? "",
-        username: profile.username ?? "",
-        avatar_url: profile.avatar_url ?? null,
-      }]));
-    }
-
-    return reply(200, {
-      mode,
-      metric: (scores ?? [])[0]?.metric || (isTimeRanking ? "time" : "score"),
-      scores: (scores ?? []).map((row, index) => {
-        const profile = profileMap.get(row.user_id) ?? { kuro_id: "", username: "プレイヤー", avatar_url: null };
-        return {
-          rank: index + 1,
-          userId: row.user_id,
-          score: row.score,
-          mode: row.mode,
-          metric: row.metric || (isTimeRanking ? "time" : "score"),
-          createdAt: row.created_at,
-          ...(game.id === NUMBER_GAME_ID ? { recordType: row.recordType } : {}),
-          user: {
-            kuroId: profile.kuro_id || null,
-            username: profile.username,
-            display_name: profile.username,
-            avatar_url: profile.avatar_url,
-          },
-        };
-      }),
-    });
+    return reply(200, { ...d1Payload, source: "cloudflare-d1" });
   }
 
   if (action === "tictactoe_leaderboard") {
