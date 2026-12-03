@@ -28,7 +28,7 @@ async function route(request,env,u){
  if(p==="/me"&&m==="GET")return json(profile(u));
  if(p==="/me"&&m==="PATCH"){
   const b=await body(request),metadata={...(u.user_metadata||{}),name:String(b.name||u.name).slice(0,60),bio:String(b.bio||"").slice(0,160),website:String(b.link||"").slice(0,500),avatar_url:String(b.avatar||"")};
-  const response=await fetch(env.SUPABASE_URL.replace(/\\/$/,"")+"/auth/v1/user",{method:"PUT",headers:{apikey:env.SUPABASE_ANON_KEY,authorization:"Bearer "+u._accessToken,"content-type":"application/json"},body:JSON.stringify({data:metadata})});
+  const response=await fetch(env.SUPABASE_URL.replace(/\/$/,"")+"/auth/v1/user",{method:"PUT",headers:{apikey:env.SUPABASE_ANON_KEY,authorization:"Bearer "+u._accessToken,"content-type":"application/json"},body:JSON.stringify({data:metadata})});
   if(!response.ok)return bad("Supabaseプロフィールを更新できませんでした",502);
   const result=await response.json(),meta=result.user_metadata||metadata;
   return json({id:u.id,name:meta.name||u.name,handle:meta.handle||u.handle,avatar:meta.avatar_url||"",bio:meta.bio||"",link:meta.website||""});
