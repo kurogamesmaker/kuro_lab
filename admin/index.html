@@ -4245,8 +4245,9 @@ $("#opsAiMonitorRefresh").addEventListener("click",()=>loadOpsAiMonitor().catch(
 $("#opsAiMonitorRange").addEventListener("change",event=>{opsAiMonitorRange=event.target.value;loadOpsAiMonitor().catch(()=>{});});
 setInterval(()=>{
  if(document.visibilityState!=="visible"||!$("#opsAiView")||$("#opsAiView").hidden)return;
+ // AI release jobs / permanent-pool counts are expensive D1 reads.
+ // Refresh them only when the administrator opens Agents or presses Refresh.
  if(opsAiTab==="dashboard"||opsAiTab==="settings")loadOpsAi().catch(()=>{});
- else if(opsAiTab==="agents")loadOpsAiReleaseJobs().catch(()=>{});
  else if(opsAiTab==="monitor"){
   loadOpsAi().catch(()=>{});
  }
