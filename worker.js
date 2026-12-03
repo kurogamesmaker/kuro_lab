@@ -1880,12 +1880,8 @@ async function handleKuroD1OnlineRoom(request, env) {
   if (action.startsWith("world_") && gameId !== KURO_SHARED_WORLD_GAME_ID) {
     return json({ error: "world_game_not_supported" }, 404);
   }
-  // Daifugo and Werewolf now use the authenticated D1 engine for gameplay.
-  // UNON gameplay stays on its existing native handler path.
-  if (KURO_D1_ONLINE_NATIVE_GAMES.has(gameId) && gameId !== daifugoGameId && gameId !== werewolfGameId &&
-      !isNativeMatchmaking && !isSevensGameAction && !isSevensRoomAction) {
-    return json({ useLegacy: true, source: "supabase-native" });
-  }
+  // All supported native-game room and matchmaking operations are D1-backed.
+  // UNON board gameplay still uses its dedicated endpoint, but room lifecycle is D1-owned.
 
   const authorization = request.headers.get("Authorization") || "";
   const token = authorization.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || "";
@@ -2422,6 +2418,105 @@ async function handleKuroD1OnlineRoom(request, env) {
         await attachKuroAiReleaseParticipants(queue, gameId, queueRoomId, playerIds, queueNow);
         return { room: materialized.room, members: materialized.members };
       };
+
+      if (queueAction === "materialize") {
+        if (kind !== "unon") return json({ error: "unsupported_matchmaking_action" }, 400);
+        const queueRoomId = String(body.roomId || "");
+        const requestedPlayerIds = Array.isArray(body.playerIds) ? body.playerIds.map(String) : [];
+        const requestedRule = body.ruleMode === "local" || body.ruleMode === "official" ? body.ruleMode : "";
+        if (!validQueueRoomId(queueRoomId) || !requestedRule ||
+            requestedPlayerIds.length < 2 || requestedPlayerIds.length > 4 ||
+            new Set(requestedPlayerIds).size !== requestedPlayerIds.length ||
+            requestedPlayerIds.some(id => !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) ||
+            !requestedPlayerIds.includes(userId)) {
+          return json({ error: "matchmaking_reservation_incomplete" }, 409);
+        }
+        const reservedPlayerIds = await getQueuePlayersForRule(queueRoomId, requestedRule);
+        const canonical = ids => ids.slice().sort().join("|");
+        if (reservedPlayerIds.length !== requestedPlayerIds.length ||
+            canonical(reservedPlayerIds) !== canonical(requestedPlayerIds)) {
+          return json({ error: "matchmaking_reservation_incomplete" }, 409);
+        }
+
+        const existing = await queue.prepare(
+          "SELECT id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data " +
+          "FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+        ).bind(queueRoomId, gameId).first();
+        if (existing) {
+          const existingData = parseKuroD1OnlineJson(existing.game_data, {});
+          const actualMembers = await queue.prepare(
+            "SELECT user_id FROM game_online_room_members WHERE room_id=? ORDER BY joined_at,user_id"
+          ).bind(queueRoomId).all();
+          const actualIds = (Array.isArray(actualMembers?.results) ? actualMembers.results : []).map(row => String(row.user_id));
+          if (existing.status === "closed" || existingData?.ruleMode !== requestedRule ||
+              canonical(actualIds) !== canonical(reservedPlayerIds)) {
+            return json({ status: "cancelled", source: "cloudflare-d1" }, 409);
+          }
+          await attachKuroAiReleaseParticipants(queue, gameId, queueRoomId, reservedPlayerIds, queueNow);
+          return json({
+            status: "matched",
+            room: { ...existing, game_data: existingData },
+            members: await getKuroD1OnlineRoomMembers(queue, queueRoomId, true),
+            source: "cloudflare-d1"
+          });
+        }
+
+        const profilePlaceholders = reservedPlayerIds.map(() => "?").join(",");
+        const profileRows = await queue.prepare(
+          "SELECT id FROM profiles WHERE id IN (" + profilePlaceholders + ")"
+        ).bind(...reservedPlayerIds).all();
+        const profileIds = new Set((Array.isArray(profileRows?.results) ? profileRows.results : []).map(row => String(row.id)));
+        // AI release accounts may be represented by runtime profiles instead of human profile rows.
+        const missingHumanProfiles = reservedPlayerIds.filter(id =>
+          !profileIds.has(id) && !isKuroAiReleasePlayerId(id)
+        );
+        if (missingHumanProfiles.length) return json({ error: "matchmaking_profile_missing" }, 409);
+
+        const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+        const hostPlayerId = reservedPlayerIds.find(id => !isKuroAiReleasePlayerId(id)) || reservedPlayerIds[0];
+        let roomCode = "";
+        let created = false;
+        for (let attempt = 0; attempt < 8 && !created; attempt++) {
+          const bytes = new Uint8Array(6);
+          crypto.getRandomValues(bytes);
+          roomCode = Array.from(bytes, byte => alphabet[byte % alphabet.length]).join("");
+          try {
+            await queue.batch([
+              queue.prepare(
+                "INSERT INTO game_online_rooms(id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data) " +
+                "VALUES(?,?,?,?,?,?,'waiting',?,?,?)"
+              ).bind(queueRoomId, gameId, roomCode, hostPlayerId, 4, reservedPlayerIds.length,
+                queueNow, expiresAt, JSON.stringify({ kind: "unon-random-match", ruleMode: requestedRule })),
+              ...reservedPlayerIds.map(playerId => queue.prepare(
+                "INSERT INTO game_online_room_members(room_id,user_id,joined_at,last_seen_at) VALUES(?,?,?,?)"
+              ).bind(queueRoomId, playerId, queueNow, queueNow))
+            ]);
+            created = true;
+          } catch (error) {
+            const roomExists = await queue.prepare(
+              "SELECT id FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+            ).bind(queueRoomId, gameId).first();
+            if (roomExists) break;
+            if (attempt === 7) {
+              console.error("KURO D1 UNON room materialization failed", error?.message || error);
+              return json({ error: "matchmaking_room_create_failed" }, 503);
+            }
+          }
+        }
+        const room = await queue.prepare(
+          "SELECT id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data " +
+          "FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+        ).bind(queueRoomId, gameId).first();
+        if (!room || room.status === "closed") return json({ error: "matchmaking_room_create_failed" }, 503);
+        await attachKuroAiReleaseParticipants(queue, gameId, queueRoomId, reservedPlayerIds, queueNow);
+        return json({
+          status: "matched",
+          room: { ...room, game_data: parseKuroD1OnlineJson(room.game_data, null) },
+          members: await getKuroD1OnlineRoomMembers(queue, queueRoomId, true),
+          source: "cloudflare-d1"
+        });
+      }
 
       if (queueAction === "leave") {
         const queueRoomId = String(body.roomId || "");
@@ -3021,14 +3116,14 @@ async function handleKuroD1OnlineRoom(request, env) {
         "ORDER BY r.created_at DESC LIMIT 20"
       ).bind(gameId, now).all();
       const rooms = Array.isArray(rows?.results) ? rows.results : [];
-      const isD1AuthoritativeGame = gameId === daifugoGameId || gameId === werewolfGameId || gameId === sevensGameId;
+      const isD1AuthoritativeGame = gameId === unonGameId || gameId === daifugoGameId || gameId === werewolfGameId || gameId === sevensGameId;
       return rooms.length || isD1AuthoritativeGame
         ? json({ rooms, source: "cloudflare-d1" })
         : fallback();
     }
 
     if (action === "room_create") {
-      const maxAllowed = gameId === sevensGameId ? 4 : (gameId === daifugoGameId ? 2 : 35);
+      const maxAllowed = gameId === sevensGameId || gameId === unonGameId ? 4 : (gameId === daifugoGameId ? 2 : 35);
       const maxPlayers = Math.max(2, Math.min(maxAllowed, Math.floor(Number(body.maxPlayers) || 4)));
       const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
       const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
