@@ -125,7 +125,8 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 
 .rightcol{width:340px;flex:none;padding:20px 20px 20px 24px;overflow-y:auto;height:100vh;display:flex;flex-direction:column;gap:16px}
 .search{height:48px;border-radius:24px;background:#fff;border:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 16px;color:var(--muted)}
-.search input{flex:1;border:0;outline:none;font-size:14px;background:transparent;color:var(--ink)}
+.search input{flex:1;min-width:0;border:0;outline:none;font-size:14px;background:transparent;color:var(--ink)}
+.right-search-row{display:flex;align-items:center;gap:8px}.right-search-row .search{flex:1;min-width:0}.right-search-row .btn{height:44px;padding:0 14px;white-space:nowrap;font-size:12px}
 .panel{background:#fff;border:1px solid var(--line);border-radius:18px;overflow:hidden}
 .panel h2{margin:0;padding:14px 16px 6px;font-size:16px;font-weight:900}
 .voiceroom{display:flex;align-items:center;gap:12px;padding:12px 16px}
@@ -494,16 +495,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .safety-user{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .safety-user span{flex:1;min-width:0;font-size:13px}
 .safety-user button{font-size:12px;color:var(--accent);font-weight:700}
-.toolhub-scroll{flex:1;min-height:0;overflow:auto;padding:18px}
-.toolhub-intro{font-size:13px;color:var(--muted);line-height:1.7;margin:6px 0 18px}
-.toolhub-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.toolcard{width:100%;min-height:126px;display:flex;flex-direction:column;gap:9px;padding:16px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);text-align:left}
-.toolcard:hover{border-color:var(--accent);transform:translateY(-1px)}
-.toolcard-head{display:flex;align-items:center;gap:9px;font-weight:800}
-.toolcard-head .tool-icon{width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:11px;background:var(--accent-soft);color:var(--accent)}
-.toolcard p{margin:0;font-size:12px;color:var(--muted);line-height:1.6}
-.toolcard small{margin-top:auto;font-size:11px;color:var(--accent);font-weight:700}
-.toolhub-note{margin-top:16px;padding:12px 14px;border:1px dashed var(--line);border-radius:12px;color:var(--muted);font-size:12px;line-height:1.7}
+.settings-prototype-note{margin-top:16px;padding:12px 14px;border:1px dashed var(--line);border-radius:12px;color:var(--muted);font-size:12px;line-height:1.7}
 .settings-view{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bg);height:100vh}
 .settings-scroll{flex:1;min-height:0;overflow-y:auto;padding:20px;max-width:900px;width:100%;margin:0 auto}
 .settings-intro{margin:6px 0 18px;color:var(--muted);font-size:13px;line-height:1.7}
@@ -533,13 +525,6 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .tool-entry-actions button{font-size:11px;color:var(--accent);font-weight:700;padding:5px}
 .tool-choice{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:13px}
 .tool-choice input{accent-color:var(--accent)}
-.tool-stat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
-.tool-stat{padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
-.tool-stat strong{display:block;font-size:23px;font-weight:900}
-.tool-stat span{font-size:11px;color:var(--muted)}
-.tool-bar-row{display:grid;grid-template-columns:76px 1fr 38px;gap:8px;align-items:center;margin:10px 0;font-size:12px}
-.tool-bar{height:9px;background:var(--bg);border-radius:10px;overflow:hidden}
-.tool-bar i{display:block;height:100%;background:var(--accent);border-radius:10px}
 .profile-list-card{padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--card);margin-bottom:10px}
 .profile-list-card b{display:block;font-size:14px}
 .profile-list-card small{display:block;color:var(--muted);font-size:12px;margin-top:5px;line-height:1.6}
@@ -627,7 +612,6 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
   <button type="button" class="navitem" data-go="discover" aria-label="つながり" title="つながり"><svg class="i"><use href="#users"/></svg><span class="l">つながり</span></button>
   <button type="button" class="navitem" data-go="chat" aria-label="トーク" title="トーク"><svg class="i"><use href="#reply"/></svg><span class="l">トーク</span><span class="badge" id="navchat" style="display:none"></span></button>
   <button type="button" class="navitem" data-go="notif" aria-label="通知" title="通知"><svg class="i"><use href="#bell"/></svg><span class="l">通知</span><span class="badge" id="navnotif" style="display:none"></span></button>
-  <button type="button" class="navitem" data-go="tools" aria-label="機能ラボ" title="機能ラボ"><svg class="i"><use href="#grid"/></svg><span class="l">機能ラボ</span></button>
   <button type="button" class="navitem" data-go="profile" aria-label="プロフィール" title="プロフィール"><svg class="i"><use href="#user"/></svg><span class="l">プロフィール</span></button>
   <button type="button" class="navitem" id="setbtn" data-go="settings" aria-label="設定" title="設定"><svg class="i"><use href="#settings"/></svg><span class="l">設定</span></button>
   <button class="btn post-btn" data-go="home" data-focus="1"><span>投稿する</span></button>
@@ -642,7 +626,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
         <label class="sr" for="composer">投稿内容</label>
         <textarea id="composer" maxlength="200" placeholder="いまどうしてる?(Ctrl+Enterで投稿)"></textarea>
         <div class="prev" id="prev"></div>
-        <div class="bar"><div class="tools"><button type="button" class="iconbtn" id="imgbtn" aria-label="写真を添付"><svg class="i"><use href="#image"/></svg></button><button type="button" class="post-tool" id="draft-shortcut">下書き</button><button type="button" class="post-tool" id="schedule-shortcut">予約</button><button type="button" class="post-tool" id="poll-shortcut">投票</button></div>
+        <div class="bar"><div class="tools"><button type="button" class="iconbtn" id="imgbtn" aria-label="写真を添付"><svg class="i"><use href="#image"/></svg></button><button type="button" class="post-tool" id="draft-shortcut">下書き</button><button type="button" class="post-tool" id="schedule-shortcut">予約投稿</button><button type="button" class="post-tool" id="poll-shortcut">投票を作成</button></div>
         <div style="display:flex;align-items:center;gap:12px"><span id="cnt2" role="status" aria-live="polite" aria-label="投稿文字数" style="font-size:12px;color:var(--muted)">0/200</span><button class="btn" id="postbtn" disabled>投稿</button></div></div>
       </div></div>
       <div class="stories" id="stories" aria-label="ストーリー"></div>
@@ -652,7 +636,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
       <div style="height:24px"></div>
     </div>
   </div>
-  <aside class="rightcol"><label class="search"><svg class="i" style="width:20px;height:20px"><use href="#search"/></svg><span class="sr">検索</span><input type="text" id="q" placeholder="投稿を検索( / で移動)"></label>
+  <aside class="rightcol"><div class="right-search-row"><label class="search"><svg class="i" style="width:20px;height:20px"><use href="#search"/></svg><span class="sr">検索</span><input type="text" id="q" placeholder="投稿を検索( / で移動)"></label><button type="button" class="btn ghost" id="advanced-search" aria-label="投稿を詳しく検索">詳細検索</button></div>
   <div class="panel"><h2>トレンド</h2><div id="trends"></div><div style="height:6px"></div></div>
   <div class="panel"><h2>おすすめユーザー</h2><div id="sugg"></div><button class="trend" data-go="discover">つながりをもっと見る</button><div style="height:6px"></div></div>
   <div style="font-size:12px;color:var(--muted);line-height:1.9;padding:0 6px">ショートカット<br>/ 検索 ・ N 投稿 ・ 1〜7 画面移動 ・ Esc 閉じる</div></aside>
@@ -719,15 +703,6 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
     <div id="nlist" style="flex:1;overflow-y:auto"></div>
   </div>
 </section>
-<section class="view" id="view-tools">
-  <div class="feedcol" style="max-width:900px">
-    <div class="feedhead"><h1>機能ラボ</h1><p class="discover-intro">API連携前の機能試作です。操作や画面構成を確認でき、一部のデータはこのブラウザ内に保存されます。</p></div>
-    <div class="toolhub-scroll">
-      <div class="toolhub-grid" id="toolhub-grid"></div>
-      <div class="toolhub-note">予約投稿・イベント・投票・リストなどの機能を試作・確認できます。操作したデータはこのブラウザ内に保存されます。</div>
-    </div>
-  </div>
-</section>
 <section class="view" id="view-profile">
   <div class="profwrap"><div class="prof">
     <div class="banner"><i style="left:6%;top:30%;width:120px;height:120px;border-radius:50%;background:#FFD9A8"></i><i style="left:30%;top:-30px;width:200px;height:200px;border-radius:50%;background:#4B5BFF;opacity:.9"></i><i style="right:12%;top:36px;width:140px;height:140px;border-radius:24px;background:#FFC9D9"></i></div>
@@ -750,7 +725,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
       <div class="settings-card"><h2>通知・ミュート</h2><p>通知カテゴリやミュートするキーワードを設定します。</p><div class="settings-actions"><button type="button" class="btn" id="settings-notifications">通知・ミュート設定を開く</button></div></div>
       <div class="settings-card"><h2>安全・プライバシー</h2><p>ブロック中のユーザーを確認し、必要に応じて解除できます。</p><div id="settings-blocked"><small class="hint">ブロック一覧を読み込んでいます…</small></div></div>
       <div class="settings-card"><h2>アカウント</h2><p>プロフィールやアカウントの操作を管理します。</p><div class="settings-actions"><button type="button" class="btn ghost" id="settings-profile">プロフィールを開く</button><button type="button" class="btn ghost" id="settings-account">アカウントの詳細設定</button><button type="button" class="btn ghost" id="settings-logout">ログアウト</button></div></div>
-      <div class="toolhub-note">この画面は現在のブラウザ内で動作する試作版です。通信・認証・複数端末同期はまだ有効化されていません。</div>
+      <div class="settings-prototype-note">この画面は現在のブラウザ内で動作する試作版です。通信・認証・複数端末同期はまだ有効化されていません。</div>
     </div>
   </div>
 </section>
@@ -1158,7 +1133,7 @@ function runNavigationLoad(name,key,force){
   const loaders={
     home:()=>Promise.all([loadFeed(),loadUsers(),loadTrends(),loadStories()]),
     community:loadComms,discover:loadDiscover,chat:loadConvs,notif:loadNotifs,
-    profile:loadProfile,thread:loadThread,tools:loadToolHub,settings:loadSettingsPage
+    profile:loadProfile,thread:loadThread,settings:loadSettingsPage
   };
   const loader=loaders[name];if(!loader)return Promise.resolve();
   const startedAt=performance.now(),entry={loadedAt:now,promise:null};navigationLoads.set(key,entry);
@@ -1227,7 +1202,7 @@ function refreshAll(){
   navigationLoads.clear();
   const active=$('.view.active');if(!active)return;
   const v=active.id.slice(5);
-  ({home:()=>{$('#feed').scrollTop>80?toast('新しい投稿があります'):loadFeed();loadStories()},community:loadComms,discover:loadDiscover,chat:()=>{loadConvs();conv&&loadMsgs()},notif:loadNotifs,profile:loadProfile,thread:loadThread,tools:loadToolHub})[v]?.();
+  ({home:()=>{$('#feed').scrollTop>80?toast('新しい投稿があります'):loadFeed();loadStories()},community:loadComms,discover:loadDiscover,chat:()=>{loadConvs();conv&&loadMsgs()},notif:loadNotifs,profile:loadProfile,thread:loadThread})[v]?.();
   badges(true);
 }
 window.Kuro={refresh:refreshAll,get api(){return API},get me(){return ME},get remote(){return REMOTE},getDiagnostics:getKuroDiagnostics,openProfile:handle=>{viewHandle=handle===ME?.handle?null:handle;go('profile')},setReplyParent:id=>{replyParentId=id?String(id):null;const input=$('#rtext');if(input)input.placeholder=replyParentId?'この返信に返信しています':'返信を投稿'}};
@@ -1253,6 +1228,7 @@ pb.onclick=async()=>{
   finally{ta.disabled=false;$('#imgbtn').disabled=false;pb.removeAttribute('aria-busy');pb.textContent='投稿';upd()}
 };
 let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{feed.q=e.target.value.trim();loadFeed();loadUsers()},250)});
+$('#advanced-search').onclick=()=>openFeatureModal('search');
 $('#more').onclick=()=>loadFeed(false);
 let feedRequestId=0,feedMoreBusy=false;
 async function loadFeed(reset=true){
@@ -1951,7 +1927,7 @@ function loadSettingsPage(){
     densityActions.appendChild(button);
   });
   densityRow.append(densityCopy,densityActions);densityBox.appendChild(densityRow);
-  $('#settings-notifications').onclick=()=>openToolModule('preferences');
+  $('#settings-notifications').onclick=()=>openFeatureModal('preferences');
   $('#settings-profile').onclick=()=>{viewHandle=null;go('profile')};
   $('#settings-account').onclick=openSettings;
   $('#settings-logout').onclick=()=>$('#logoutbtn').click();
@@ -1976,32 +1952,8 @@ function loadSettingsPage(){
 }
 
 
-/* ---------- 機能ラボ（ローカル試作） ---------- */
-const TOOL_MODULES=[
-  {id:'drafts',icon:'edit',title:'投稿の下書き',desc:'書きかけの投稿を保存し、あとから編集して投稿できます。'},
-  {id:'scheduled',icon:'settings',title:'予約投稿',desc:'投稿予定を登録し、一覧から内容を確認・編集できます。'}, 
-  {id:'polls',icon:'list',title:'アンケート・投票',desc:'選択肢つき投票の画面とローカル集計を試せます。'},
-  {id:'lists',icon:'users',title:'カスタムリスト',desc:'ユーザーをテーマ別のリストにまとめる画面です。'},
-  {id:'events',icon:'grid',title:'イベント',desc:'開催日時・場所・説明を登録するイベント管理の試作です。'},
-  {id:'search',icon:'search',title:'高度な検索',desc:'キーワード・投稿者・ハッシュタグ・日付で絞り込みます。'},
-  {id:'insights',icon:'grid',title:'アナリティクス',desc:'投稿数・反応数など、ローカルデータから簡易集計します。'},
-  {id:'preferences',icon:'settings',title:'通知・ミュート設定',desc:'通知カテゴリとミュートワードを設定できます。'}
-];
-async function loadToolHub(){
-  if(!ME)return;
-  const data=await API.prototypeData(),grid=$('#toolhub-grid');if(!grid)return;
-  grid.innerHTML='';
-  const counts={drafts:data.drafts.length,scheduled:data.scheduled.length,polls:data.polls.length,lists:data.lists.length,events:data.events.length};
-  TOOL_MODULES.forEach(module=>{
-    const card=h('button','toolcard'),head=h('div','toolcard-head'),symbol=h('span','tool-icon');symbol.appendChild(ic(module.icon));
-    head.append(symbol,h('span',null,module.title));
-    card.append(head,h('p',null,module.desc));
-    const count=counts[module.id];
-    const meta=module.id==='preferences'?'設定を確認する':module.id==='search'?'検索を開く':module.id==='insights'?'集計を表示する':String(count||0)+'件・ローカル保存';
-    card.appendChild(h('small',null,meta));card.onclick=()=>openToolModule(module.id);grid.appendChild(card);
-  });
-}
-async function openToolModule(kind){
+/* ---------- 画面別の管理機能 ---------- */
+async function openFeatureModal(kind){
   const data=await API.prototypeData();
   if(kind==='drafts'){
     dlg('下書き管理',(box,close)=>{
@@ -2011,7 +1963,7 @@ async function openToolModule(kind){
         const text=editor.value.trim();if(!text)return toast('下書きの内容を入力してください');
         if(editingId){const item=data.drafts.find(x=>String(x.id)===String(editingId));if(item){item.text=text;item.updatedAt=Date.now()}}
         else data.drafts.push({id:uid(),text,updatedAt:Date.now()});
-        await API.savePrototypeData({drafts:data.drafts});editingId=null;editor.value='';saveButton.textContent='下書きを保存';draw();await loadToolHub();toast('下書きを保存しました');
+        await API.savePrototypeData({drafts:data.drafts});editingId=null;editor.value='';saveButton.textContent='下書きを保存';draw();toast('下書きを保存しました');
       });
       const draw=()=>{
         saved.innerHTML='';
@@ -2019,7 +1971,7 @@ async function openToolModule(kind){
           const entry=h('div','tool-entry'),main=h('div','tool-entry-main');
           main.append(h('b',null,(item.text||'').slice(0,48)||'(空の下書き)'),h('small',null,new Date(item.updatedAt||0).toLocaleString('ja-JP')));
           const actions=h('div','tool-entry-actions');
-          actions.append(bx('編集','ghost',()=>{editingId=item.id;editor.value=item.text||'';saveButton.textContent='変更を保存';editor.focus()}),bx('使う','ghost',()=>{ta.value=item.text||'';upd();close();go('home',true);ta.focus()}),bx('削除','ghost',async()=>{if(!await ask('この下書きを削除しますか？',false))return;data.drafts=data.drafts.filter(x=>String(x.id)!==String(item.id));if(String(editingId)===String(item.id)){editingId=null;editor.value='';saveButton.textContent='下書きを保存'}await API.savePrototypeData({drafts:data.drafts});draw();await loadToolHub()}));
+          actions.append(bx('編集','ghost',()=>{editingId=item.id;editor.value=item.text||'';saveButton.textContent='変更を保存';editor.focus()}),bx('使う','ghost',()=>{ta.value=item.text||'';upd();close();go('home',true);ta.focus()}),bx('削除','ghost',async()=>{if(!await ask('この下書きを削除しますか？',false))return;data.drafts=data.drafts.filter(x=>String(x.id)!==String(item.id));if(String(editingId)===String(item.id)){editingId=null;editor.value='';saveButton.textContent='下書きを保存'}await API.savePrototypeData({drafts:data.drafts});draw();}));
           entry.append(main,actions);saved.appendChild(entry);
         });
         if(!saved.children.length)saved.appendChild(h('div','hint','保存した下書きはありません'));
@@ -2038,14 +1990,14 @@ async function openToolModule(kind){
         if(!text||!Number.isFinite(at)||at<=Date.now())return toast('内容と未来の日時を入力してください');
         if(editingId){const item=data.scheduled.find(x=>String(x.id)===String(editingId));if(item){item.text=text;item.at=at;item.updatedAt=Date.now()}}
         else data.scheduled.push({id:uid(),text,at,createdAt:Date.now()});
-        await API.savePrototypeData({scheduled:data.scheduled});editingId=null;editor.value='';date.value='';saveButton.textContent='予定を登録';draw();await loadToolHub();toast('投稿予定を保存しました（自動投稿はしません）');
+        await API.savePrototypeData({scheduled:data.scheduled});editingId=null;editor.value='';date.value='';saveButton.textContent='予定を登録';draw();toast('投稿予定を保存しました（自動投稿はしません）');
       });
       const draw=()=>{
         saved.innerHTML='';
         data.scheduled.slice().sort((a,b)=>(a.at||0)-(b.at||0)).forEach(item=>{
           const entry=h('div','tool-entry'),main=h('div','tool-entry-main'),actions=h('div','tool-entry-actions');
           main.append(h('b',null,(item.text||'').slice(0,48)),h('small',null,new Date(item.at).toLocaleString('ja-JP')+' ・手動投稿待ち'));
-          actions.append(bx('編集','ghost',()=>{editingId=item.id;editor.value=item.text||'';date.value=new Date(item.at-new Date(item.at).getTimezoneOffset()*60000).toISOString().slice(0,16);saveButton.textContent='予定を更新';editor.focus()}),bx('今すぐ投稿','ghost',async()=>{if(!await ask('この内容を今すぐ投稿しますか？',false))return;try{await API.createPost({text:item.text});data.scheduled=data.scheduled.filter(x=>String(x.id)!==String(item.id));await API.savePrototypeData({scheduled:data.scheduled});draw();await loadToolHub();await loadFeed();toast('投稿しました')}catch(error){toast(error.message||'投稿できませんでした。予約内容は保持されています')}}),bx('取り消し','ghost',async()=>{if(!await ask('この予約を取り消しますか？',false))return;data.scheduled=data.scheduled.filter(x=>String(x.id)!==String(item.id));if(String(editingId)===String(item.id)){editingId=null;editor.value='';date.value='';saveButton.textContent='予定を登録'}await API.savePrototypeData({scheduled:data.scheduled});draw();await loadToolHub();toast('予約を取り消しました')}));
+          actions.append(bx('編集','ghost',()=>{editingId=item.id;editor.value=item.text||'';date.value=new Date(item.at-new Date(item.at).getTimezoneOffset()*60000).toISOString().slice(0,16);saveButton.textContent='予定を更新';editor.focus()}),bx('今すぐ投稿','ghost',async()=>{if(!await ask('この内容を今すぐ投稿しますか？',false))return;try{await API.createPost({text:item.text});data.scheduled=data.scheduled.filter(x=>String(x.id)!==String(item.id));await API.savePrototypeData({scheduled:data.scheduled});draw();await loadFeed();toast('投稿しました')}catch(error){toast(error.message||'投稿できませんでした。予約内容は保持されています')}}),bx('取り消し','ghost',async()=>{if(!await ask('この予約を取り消しますか？',false))return;data.scheduled=data.scheduled.filter(x=>String(x.id)!==String(item.id));if(String(editingId)===String(item.id)){editingId=null;editor.value='';date.value='';saveButton.textContent='予定を登録'}await API.savePrototypeData({scheduled:data.scheduled});draw();toast('予約を取り消しました')}));
           entry.append(main,actions);saved.appendChild(entry);
         });
         if(!saved.children.length)saved.appendChild(h('div','hint','予約はまだありません'));
@@ -2055,7 +2007,7 @@ async function openToolModule(kind){
     return;
   }
   if(kind==='polls'){
-    dlg('アンケート・投票（試作）',(box,close)=>{
+    dlg('アンケート・投票',(box,close)=>{
       const question=inp('',100,'質問を入力'),options=[inp('',50,'選択肢1'),inp('',50,'選択肢2')],list=h('div','tool-entry-list');
       const draw=()=>{
         list.innerHTML='';
@@ -2066,7 +2018,7 @@ async function openToolModule(kind){
           const total=poll.votes.reduce((sum,value)=>sum+(Number(value)||0),0);
           poll.options.forEach((option,index)=>{
             const votes=Number(poll.votes[index])||0,percent=total?Math.round(votes/total*100):0;
-            const vote=bx('','',async()=>{if(poll.voted)return toast('この試作投票には回答済みです');poll.votes[index]=votes+1;poll.voted=true;poll.votedIndex=index;await API.savePrototypeData({polls:data.polls});draw();await loadToolHub()});
+            const vote=bx('','',async()=>{if(poll.voted)return toast('この試作投票には回答済みです');poll.votes[index]=votes+1;poll.voted=true;poll.votedIndex=index;await API.savePrototypeData({polls:data.polls});draw();});
             vote.className='tool-poll-choice';vote.setAttribute('aria-pressed',String(poll.voted&&Number(poll.votedIndex)===index));vote.disabled=!!poll.voted;
             const meter=h('span','tool-poll-meter');meter.style.width=percent+'%';vote.append(meter,h('span','tool-poll-label',option),h('b',null,votes+'票 · '+percent+'%'));card.appendChild(vote);
           });
@@ -2076,7 +2028,7 @@ async function openToolModule(kind){
       };
       box.append(fld('質問',question),sec('選択肢'),...options.map((option,index)=>fld('選択肢 '+(index+1),option)),row(bx('キャンセル','ghost',close),bx('アンケートを作成','',async()=>{
         const q=question.value.trim(),opts=options.map(x=>x.value.trim()).filter(Boolean);if(!q||opts.length<2)return toast('質問と2つ以上の選択肢が必要です');
-        data.polls.push({id:uid(),question:q,options:opts,votes:opts.map(()=>0),voted:false,votedIndex:null,createdAt:Date.now()});await API.savePrototypeData({polls:data.polls});question.value='';options.forEach(x=>x.value='');draw();await loadToolHub();toast('アンケートを作成しました');
+        data.polls.push({id:uid(),question:q,options:opts,votes:opts.map(()=>0),voted:false,votedIndex:null,createdAt:Date.now()});await API.savePrototypeData({polls:data.polls});question.value='';options.forEach(x=>x.value='');draw();toast('アンケートを作成しました');
       })),list);draw();
     },true);
     return;
@@ -2090,14 +2042,14 @@ async function openToolModule(kind){
         const ids=[...new Set(handles.value.split(/[\n,]+/).map(x=>x.trim().replace(/^@/,'')).filter(Boolean))];
         if(editingId){const item=data.lists.find(x=>String(x.id)===String(editingId));if(item){item.name=title;item.handles=ids;item.updatedAt=Date.now()}}
         else data.lists.push({id:uid(),name:title,handles:ids,createdAt:Date.now()});
-        await API.savePrototypeData({lists:data.lists});editingId=null;name.value='';handles.value='';saveButton.textContent='リストを作成';draw();await loadToolHub();toast('リストを保存しました');
+        await API.savePrototypeData({lists:data.lists});editingId=null;name.value='';handles.value='';saveButton.textContent='リストを作成';draw();toast('リストを保存しました');
       });
       const draw=()=>{
         list.innerHTML='';
         data.lists.slice().reverse().forEach(item=>{
           const entry=h('div','tool-entry'),main=h('div','tool-entry-main');main.append(h('b',null,item.name),h('small',null,(item.handles||[]).map(x=>'@'+x).join(' ・ ')||'メンバー未設定'));
           const actions=h('div','tool-entry-actions');
-          actions.append(bx('編集','ghost',()=>{editingId=item.id;name.value=item.name||'';handles.value=(item.handles||[]).join('\n');saveButton.textContent='リストを更新';name.focus()}),bx('削除','ghost',async()=>{if(!await ask('「'+item.name+'」を削除しますか？',false))return;data.lists=data.lists.filter(x=>String(x.id)!==String(item.id));if(String(editingId)===String(item.id)){editingId=null;name.value='';handles.value='';saveButton.textContent='リストを作成'}await API.savePrototypeData({lists:data.lists});draw();await loadToolHub();toast('リストを削除しました')}));
+          actions.append(bx('編集','ghost',()=>{editingId=item.id;name.value=item.name||'';handles.value=(item.handles||[]).join('\n');saveButton.textContent='リストを更新';name.focus()}),bx('削除','ghost',async()=>{if(!await ask('「'+item.name+'」を削除しますか？',false))return;data.lists=data.lists.filter(x=>String(x.id)!==String(item.id));if(String(editingId)===String(item.id)){editingId=null;name.value='';handles.value='';saveButton.textContent='リストを作成'}await API.savePrototypeData({lists:data.lists});draw();toast('リストを削除しました')}));
           entry.append(main,actions);list.appendChild(entry);
         });
         if(!list.children.length)list.appendChild(h('div','hint','リストはまだありません。上から新しいリストを作成できます。'));
@@ -2107,17 +2059,17 @@ async function openToolModule(kind){
     return;
   }
   if(kind==='events'){
-    dlg('イベント管理（試作）',(box,close)=>{
+    dlg('イベント管理',(box,close)=>{
       const title=inp('',80,'イベント名'),date=h('input','tool-field');date.type='datetime-local';
       const place=inp('',100,'場所・オンラインURL'),description=h('textarea','tool-textarea');description.placeholder='イベントの説明や参加方法';
       const list=h('div','tool-entry-list');
-      const draw=()=>{list.innerHTML='';data.events.slice().sort((a,b)=>a.at-b.at).forEach(event=>{const entry=h('div','tool-entry'),main=h('div','tool-entry-main');main.append(h('b',null,event.title),h('small',null,new Date(event.at).toLocaleString('ja-JP')+' ・ '+event.place));entry.append(main,bx('削除','ghost',async()=>{data.events=data.events.filter(x=>x.id!==event.id);await API.savePrototypeData({events:data.events});draw();await loadToolHub()}));list.appendChild(entry)});if(!list.children.length)list.appendChild(h('div','hint','イベントはまだありません'))};
-      box.append(fld('イベント名',title),fld('開催日時',date),fld('場所',place),fld('説明',description),row(bx('キャンセル','ghost',close),bx('イベントを保存','',async()=>{const at=new Date(date.value).getTime();if(!title.value.trim()||!Number.isFinite(at)||!place.value.trim())return toast('イベント名・日時・場所を入力してください');data.events.push({id:uid(),title:title.value.trim(),at,place:place.value.trim(),description:description.value.trim()});await API.savePrototypeData({events:data.events});draw();await loadToolHub();toast('イベントを保存しました')})),list);draw();
+      const draw=()=>{list.innerHTML='';data.events.slice().sort((a,b)=>a.at-b.at).forEach(event=>{const entry=h('div','tool-entry'),main=h('div','tool-entry-main');main.append(h('b',null,event.title),h('small',null,new Date(event.at).toLocaleString('ja-JP')+' ・ '+event.place));entry.append(main,bx('削除','ghost',async()=>{data.events=data.events.filter(x=>x.id!==event.id);await API.savePrototypeData({events:data.events});draw();}));list.appendChild(entry)});if(!list.children.length)list.appendChild(h('div','hint','イベントはまだありません'))};
+      box.append(fld('イベント名',title),fld('開催日時',date),fld('場所',place),fld('説明',description),row(bx('キャンセル','ghost',close),bx('イベントを保存','',async()=>{const at=new Date(date.value).getTime();if(!title.value.trim()||!Number.isFinite(at)||!place.value.trim())return toast('イベント名・日時・場所を入力してください');data.events.push({id:uid(),title:title.value.trim(),at,place:place.value.trim(),description:description.value.trim()});await API.savePrototypeData({events:data.events});draw();toast('イベントを保存しました')})),list);draw();
     },true);
     return;
   }
   if(kind==='search'){
-    dlg('高度な検索（ローカル投稿）',(box,close)=>{
+    dlg('投稿を詳しく検索',(box,close)=>{
       const query=inp('',100,'キーワード'),author=inp('',40,'投稿者名またはID'),tag=inp('',40,'ハッシュタグ'),after=h('input','tool-field'),before=h('input','tool-field'),sort=h('select','tool-field'),media=h('input');
       after.type=before.type='date';media.type='checkbox';
       [['latest','新しい順'],['popular','人気順']].forEach(([value,label])=>{const option=h('option',null,label);option.value=value;sort.appendChild(option)});
@@ -2132,18 +2084,6 @@ async function openToolModule(kind){
         results.innerHTML='';status.textContent=items.length+'件が一致しました（検索対象は最新のローカル投稿最大20件）';items.forEach(post=>results.appendChild(postEl(post,false)));if(!items.length)results.appendChild(h('div','hint','条件に一致する投稿はありません'));
       };
       box.append(fld('キーワード',query),fld('投稿者名・ID',author),fld('ハッシュタグ',tag),fld('投稿日（開始）',after),fld('投稿日（終了）',before),fld('並び順',sort),mediaLabel,row(bx('検索','',run),reset,bx('閉じる','ghost',close)),status,results);
-    },true);
-    return;
-  }
-  if(kind==='insights'){
-    const d=window.KuroLocalDB.read(),posts=(d?.posts||[]).filter(post=>String(post.uid)===String(ME.id)&&!post.parent),likes=posts.reduce((sum,post)=>sum+(post.likes||0),0),reposts=posts.reduce((sum,post)=>sum+(post.reposts||0),0),replies=posts.reduce((sum,post)=>sum+(post.replies||0),0),maximum=Math.max(1,likes,reposts,replies);
-    dlg('アナリティクス（ローカル集計）',(box,close)=>{
-      box.appendChild(h('div','toolhub-note','集計対象はこのブラウザの保存データのみです。サーバー側の閲覧数や他端末の情報は含みません。'));
-      const stats=h('div','tool-stat-grid');
-      [[posts.length,'投稿数'],[likes,'いいね合計'],[reposts,'リポスト合計'],[replies,'返信合計']].forEach(([value,label])=>{const stat=h('div','tool-stat');stat.append(h('strong',null,value),h('span',null,label));stats.appendChild(stat)});
-      box.appendChild(stats);
-      [['いいね',likes],['リポスト',reposts],['返信',replies]].forEach(([label,value])=>{const chartRow=h('div','tool-bar-row');chartRow.append(h('span',null,label));const bar=h('div','tool-bar'),fill=h('i');fill.style.width=(value/maximum*100)+'%';bar.appendChild(fill);chartRow.append(bar,h('b',null,value));box.appendChild(chartRow)});
-      box.appendChild(row(bx('閉じる','ghost',close)));
     },true);
     return;
   }
@@ -2167,17 +2107,17 @@ async function openToolModule(kind){
       const addButton=bx('追加','ghost',addWord);wordInput.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();addWord()}});
       box.append(sec('ミュートワード'),fld('キーワード',wordInput),row(addButton),wordCount,wordList,row(bx('キャンセル','ghost',close),bx('設定を保存','',async()=>{
         const notificationPrefs={...data.notificationPrefs};checks.forEach(([key,check])=>notificationPrefs[key]=check.checked);
-        await API.savePrototypeData({notificationPrefs,mutedWords});close();await loadToolHub();await Promise.all([loadFeed(),loadNotifs()]);toast('通知設定を保存しました');
+        await API.savePrototypeData({notificationPrefs,mutedWords});close();await Promise.all([loadNotifs(),badges(true)]);toast('通知設定を保存しました');
       })));
       drawWords();
     },true);
   }
 }
 
-$('#draft-shortcut').onclick=()=>openToolModule('drafts');
-$('#schedule-shortcut').onclick=()=>openToolModule('scheduled');
-$('#poll-shortcut').onclick=()=>openToolModule('polls');
-$('#comm-events-shortcut').onclick=()=>openToolModule('events');
+$('#draft-shortcut').onclick=()=>openFeatureModal('drafts');
+$('#schedule-shortcut').onclick=()=>openFeatureModal('scheduled');
+$('#poll-shortcut').onclick=()=>openFeatureModal('polls');
+$('#comm-events-shortcut').onclick=()=>openFeatureModal('events');
 
 /* ---------- トーク ---------- */
 let conv=null,chatReplyTarget=null;
@@ -2582,12 +2522,12 @@ async function loadProfile(){
   r.items.forEach(p=>{pb2.appendChild(postEl(p));const x=safeImg(p.img);if(x){const t=h('div','tile'),i=h('img');i.src=x;t.appendChild(i);g.appendChild(t)}});
   if(!r.items.length)pb2.appendChild(h('div','hint','まだ投稿がありません'));
   if(u.isMe&&!REMOTE){
-    const localData=await API.prototypeData(),head=h('div','profile-list-head'),manage=bx('リストを管理','ghost',()=>openToolModule('lists'));
+    const localData=await API.prototypeData(),head=h('div','profile-list-head'),manage=bx('リストを管理','ghost',()=>openFeatureModal('lists'));
     head.append(h('span',null,'自分で作成したカスタムリスト'),manage);listsBox.appendChild(head);
     (localData.lists||[]).forEach(item=>{
       const card=h('div','profile-list-card');card.appendChild(h('b',null,item.name));
       card.appendChild(h('small',null,(item.handles||[]).map(handle=>'@'+handle).join(' ・ ')||'メンバー未設定'));
-      card.onclick=()=>{viewHandle=null;go('tools');openToolModule('lists')};card.style.cursor='pointer';listsBox.appendChild(card);
+      card.onclick=()=>openFeatureModal('lists');card.style.cursor='pointer';listsBox.appendChild(card);
     });
     if(!localData.lists.length)listsBox.appendChild(h('div','hint','カスタムリストはまだありません。「リストを管理」から作成できます。'));
   }else listsBox.appendChild(h('div','hint','他のユーザーのリスト表示は、今後の公開範囲設定とAPI対応後に利用できます。'));
@@ -2620,7 +2560,7 @@ try{matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{if(
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){if(!$('#storyviewer').hidden){closeStoryViewer();return}if(!$('#ask').hidden){$('#acancel').click();return}if(!$('#dlg').hidden){$('#dlg').hidden=true;return}$('#edit').hidden=true;document.activeElement.blur();return}
   if(!ME||e.ctrlKey||e.metaKey||e.altKey||/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
-  const v=['home','community','discover','chat','notif','tools','profile','settings'][+e.key-1];
+  const v=['home','community','discover','chat','notif','profile','settings'][+e.key-1];
   if(v){go(v);return}
   if(e.key==='/'){e.preventDefault();go('home');$('#q').focus()}
   if(e.key==='n'){e.preventDefault();go('home');ta.focus()}
