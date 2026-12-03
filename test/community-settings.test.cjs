@@ -75,3 +75,11 @@ test("community notifications support channel overrides and permission-gated des
 test("analytics dashboard is not added to community settings", () => {
   assert.doesNotMatch(html, /\['analytics'/);
 });
+
+
+test("local community messages keep their author and respect moderation permissions", () => {
+  assert.match(html, /chMessages:async i=>\{/);
+  assert.match(html, /const mine=m\.uid!=null\?String\(m\.uid\)===String\(d\.user\.id\):String\(m\.handle\|\|'\'\)===String\(d\.user\.handle\|\|'\''\)/);
+  assert.match(html, /canDelete:mine\|\|canModerate/);
+  assert.match(html, /sendChMessage:async\(i,b\)=>mut\(d=>\{\(d\.chm\[i\]=d\.chm\[i\]\|\|\[\]\)\.push\(\{id:uid\(\),uid:d\.user\.id/);
+});
