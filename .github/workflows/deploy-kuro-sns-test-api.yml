@@ -57,9 +57,9 @@ jobs:
         run: npx --yes wrangler@4 deploy --config wrangler.toml
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: "26d934dfcbc80a69e522e16d108c1fb6"
       - name: Retire the empty D1 profile cache
         run: npx --yes wrangler@4 d1 execute kuro-sns-social --remote --file=cloudflare/migrations/social/0008_retire_d1_user_profiles.sql --config wrangler.toml
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: "26d934dfcbc80a69e522e16d108c1fb6"
