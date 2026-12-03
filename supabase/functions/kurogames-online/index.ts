@@ -1965,14 +1965,10 @@ async function handle(req: Request) {
     // A previous finish request can complete the session successfully and then
     // fail while writing the aggregate. Allow the same authenticated owner to
     // retry that completed session; the submission id makes score writes idempotent.
-    const {data:existingSession,error:existingError} = await admin.from("game_verification_sessions")
-      .select("*")
-      .eq("id",sessionId)
-      .eq("game_id",game.id)
-      .eq("user_id",user.id)
-      .eq("game_type","prime_factor")
-      .maybeSingle();
-    if (existingError) throw new HttpError(500,"素因数分解の完了状態を確認できませんでした。");
+    const existingResult = await requestD1VerificationSession("get", {
+      id: sessionId, game_id: game.id, user_id: user.id, game_type: "prime_factor"
+    });
+    const existingSession = existingResult.session as Record<string, any> | null;
     if (!existingSession) throw new HttpError(404,"ゲームセッションが見つかりません。");
 
     if (existingSession.status === "completed" && existingSession.result === "completed") {
