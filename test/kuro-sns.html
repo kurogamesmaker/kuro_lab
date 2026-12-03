@@ -1322,9 +1322,8 @@ const LocalAPI={
       const collectionMatch=!collectionId||(collectionId==='__uncategorized__'?!assigned:assigned===String(collectionId));
       return !p.parent&&!blocked.has(String(p.uid))&&!mutedTerms.some(term=>(p.text||'').toLowerCase().includes(term))&&(!author||String(p.uid)===String(author))&&(tab!=='saved'||p.saved)&&(tab!=='following'||String(p.uid)===String(d.user.id)||(d.following||[]).map(String).includes(String(p.uid)))&&(!query||(p.text||'').toLowerCase().includes(query))&&collectionMatch;
     });
-    if(tab==='latest'||tab==='saved')a.sort((x,y)=>(y.ts||0)-(x.ts||0));
-    else if(tab==='popular')a.sort((x,y)=>((y.likes||0)+(y.reposts||0)*2+(y.replies||0)*2)-((x.likes||0)+(x.reposts||0)*2+(x.replies||0)*2)||(y.ts||0)-(x.ts||0));
-    else a.sort((x,y)=>(((y.likes||0)+(y.reposts||0)*2+(y.replies||0)*2)+Math.max(0,7-(Date.now()-(y.ts||0))/86400000))-(((x.likes||0)+(x.reposts||0)*2+(x.replies||0)*2)+Math.max(0,7-(Date.now()-(x.ts||0))/86400000))||(y.ts||0)-(x.ts||0));
+    // X形式：ホーム・フォロー中・人気を含め、投稿は常に新着順で表示する。
+    a.sort((x,y)=>(Number(y.ts)||0)-(Number(x.ts)||0));
     return{items:a.slice(i,i+20).map(p=>({...p,avatar:String(p.uid)===String(d.user.id)?d.user.avatar:(d.users||[]).find(u=>String(u.id)===String(p.uid))?.avatar||'',mine:String(p.uid)===String(d.user.id),collectionId:String(collectionMap[p.id]||''),collectionName:collectionNames.get(String(collectionMap[p.id]||''))||''})),next:a.length>i+20?String(i+20):null}
   },
   createPost:async b=>mut(d=>{d.posts.push({id:uid(),uid:d.user.id,name:d.user.name,handle:d.user.handle,text:b.text||'',img:b.img||'',ts:Date.now(),likes:0,reposts:0,liked:false,reposted:false,parent:b.parent||null,replies:0});if(b.parent){const q=d.posts.find(x=>x.id===b.parent);if(q)q.replies++}}),
@@ -1694,7 +1693,9 @@ async function loadFeed(reset=true){
     const r=await API.feed({q:query,cursor,tab,collectionId});
     if(requestId!==feedRequestId||query!==feed.q||tab!==feed.tab||collectionId!==(feed.tab==='saved'?savedCollectionFilter:''))return;
     if(reset)box.innerHTML='';
-    (r.items||[]).forEach(p=>box.appendChild(postEl(p)));
+    // APIの返却順に依存せず、表示中の投稿も新しい順に統一する。
+    const items=(r.items||[]).slice().sort((a,b)=>(Number(b.ts)||0)-(Number(a.ts)||0));
+    items.forEach(p=>box.appendChild(postEl(p)));
     feed.cursor=r.next;
     more.style.display=r.next?'':'none';$('#empty').style.display=box.children.length?'none':'block';
   }catch(error){
