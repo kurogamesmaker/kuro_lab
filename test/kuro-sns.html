@@ -981,11 +981,8 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
         <button type="button" class="auth-primary" data-submit>ログイン</button>
       </div>
       <div id="llocalform" class="auth-form" hidden>
-        <label for="local-lname">名前
-          <input id="local-lname" required maxlength="20" autocomplete="name" placeholder="表示名">
-        </label>
-        <label for="local-lhandle">ID（@なし・スペース不可）
-          <input id="local-lhandle" required maxlength="20" autocomplete="username" placeholder="kuro_user">
+        <label for="local-lidentifier">IDまたは名前
+          <input id="local-lidentifier" type="text" required maxlength="40" autocomplete="username" placeholder="IDまたは表示名">
         </label>
         <label for="local-lpass">パスワード
           <input id="local-lpass" type="password" required minlength="6" autocomplete="current-password" placeholder="パスワード（6文字以上）">
@@ -1481,15 +1478,18 @@ const LocalAPI={
     return {...story,reactions:Object.fromEntries(Object.entries(story.reactions).map(([key,ids])=>[key,ids.slice()]))};
   }),
 
-  login:async({name,handle,password})=>{
+  login:async({identifier,password})=>{
     let d=db();
-    if(!d)d={user:{id:uid(),name,handle,bio:'',link:''},posts:[],stories:[],comms:[{id:uid(),name:'はじめてのコミュニティ',channels:[{id:uid(),name:'雑談'}]}],chm:{},convs:[],msgs:{},notifs:[{id:uid(),text:'Kuro SNS へようこそ!',ts:Date.now(),read:false}]};
+    const value=String(identifier||'').trim().replace(/^@/,'');
+    if(!value)throw friendly('IDまたは名前を入力してください');
+    if(!d)d={user:{id:uid(),name:value,handle:value.toLowerCase().replace(/[^a-z0-9_]/g,'_').slice(0,20)||'kuro_user',bio:'',link:''},posts:[],stories:[],comms:[{id:uid(),name:'はじめてのコミュニティ',channels:[{id:uid(),name:'雑談'}]}],chm:{},convs:[],msgs:{},notifs:[{id:uid(),text:'Kuro SNS へようこそ!',ts:Date.now(),read:false}]};
+    else if(d.user&&!([d.user.id,d.user.handle,d.user.name].some(v=>String(v||'').toLowerCase()===value.toLowerCase())))throw friendly('IDまたは名前が一致しません');
     if(!password||password.length<6)throw friendly('パスワードは6文字以上で入力してください');
     const salt=d.localAuth&&d.localAuth.salt?d.localAuth.salt:(()=>{const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')})();
     const digest=await hashLocalPassword(password,salt);
     if(d.localAuth&&d.localAuth.hash&&d.localAuth.hash!==digest)throw friendly('パスワードが正しくありません');
     d.localAuth={salt,hash:digest};
-    d.user.name=name;d.user.handle=handle;d.out=false;ensureDemoData(d);put(d);return d.user
+    d.out=false;ensureDemoData(d);put(d);return d.user
   },
   logout:async()=>{const d=db();if(d){d.out=true;put(d)}},
   updateMe:async b=>mut(d=>{Object.assign(d.user,b);d.posts.forEach(p=>{if(p.uid===d.user.id)p.name=d.user.name});return d.user}),
@@ -4303,11 +4303,11 @@ sub('#lform',async()=>{
   catch(err){console.error(err);toast('ログインに失敗しました: '+err.message)}
 });
 sub('#llocalform',async()=>{
-  const handle=$('#local-lhandle').value.trim().replace(/^@/,''),name=$('#local-lname').value.trim(),password=$('#local-lpass').value;
-  if(!name||!handle||/\s/.test(handle))return toast('名前とID（スペースなし）を入力してください');
+  const identifier=$('#local-lidentifier').value.trim(),password=$('#local-lpass').value;
+  if(!identifier)return toast('IDまたは名前を入力してください');
   if(!password||password.length<6)return toast('パスワードは6文字以上で入力してください');
-  try{ME=await API.login({name,handle,password});enter()}
-  catch(err){console.error(err);toast('開始できませんでした: '+err.message)}
+  try{ME=await API.login({identifier,password});enter()}
+  catch(err){console.error(err);toast('ログインに失敗しました: '+err.message)}
 });
 function generateAutoHandle(){
   const alphabet='abcdefghijklmnopqrstuvwxyz0123456789';
