@@ -25,6 +25,8 @@ button{font-family:inherit;cursor:pointer;border:0;background:transparent;color:
 input,textarea{font-family:inherit}
 svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.skip-link{position:fixed;z-index:300;top:8px;left:8px;transform:translateY(-160%);padding:10px 16px;border-radius:10px;background:var(--ink);color:#fff;font-size:14px;font-weight:700;box-shadow:0 4px 18px #0003}
+.skip-link:focus{transform:translateY(0)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .avatar{border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--ink);flex:none}
 .c1{background:#FFD9A8}.c2{background:#C9D2FF}.c3{background:#BFEBD7}.c4{background:#FFC9D9}.c5{background:#E4D4FF}
@@ -35,11 +37,11 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .btn:hover{filter:brightness(1.08)}
 
 /* ===== layout ===== */
-.shell{display:flex;height:100vh;min-width:900px}
+.shell{display:flex;height:100vh;min-width:0}
 .nav{width:260px;flex:none;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:20px 14px}
 .logo{display:flex;align-items:center;gap:10px;font-size:24px;font-weight:900;padding:0 10px 20px}
 .logo b{width:36px;height:36px;border-radius:12px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:19px}
-.navitem{height:52px;border-radius:14px;padding:0 14px;display:flex;align-items:center;gap:14px;font-size:16px;font-weight:500;color:var(--ink);width:100%;position:relative}
+.navitem{height:52px;min-width:0;border-radius:14px;padding:0 14px;display:flex;align-items:center;gap:14px;font-size:16px;font-weight:500;color:var(--ink);width:100%;position:relative}
 .navitem:hover{background:#F4F4FA}
 .navitem.active{background:var(--accent-soft);color:var(--accent);font-weight:700}
 .navitem .badge{margin-left:auto}
@@ -349,10 +351,11 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .modal>div{width:min(380px,92vw)}
 @media(max-width:760px){
  .shell{flex-direction:column-reverse;min-width:0;height:100dvh}
- .nav{width:100%;height:60px;flex:none;flex-direction:row;padding:0 4px;border-right:0;border-top:1px solid var(--line);justify-content:space-around}
+ .nav{width:100%;height:calc(64px + env(safe-area-inset-bottom));flex:none;flex-direction:row;padding:0 4px env(safe-area-inset-bottom);border-right:0;border-top:1px solid var(--line);justify-content:space-around;gap:0}
  .logo,.post-btn,.me{display:none}
- .navitem{width:auto;flex:1;justify-content:center;padding:0;height:56px}
- .navitem .badge{position:absolute;top:6px;right:calc(50% - 24px);margin:0}
+ .navitem{width:auto;min-width:0;max-width:84px;flex:1;justify-content:center;padding:0;height:58px}
+ .navitem svg.i{width:21px;height:21px}
+ .navitem .badge{position:absolute;top:4px;right:calc(50% - 23px);margin:0}
  .main{min-height:0}.view{min-height:0}
  .feedcol,.rightcol,.chpanel,.msgpane,.convlist,.chatpane,.profwrap{height:auto;min-height:0}
  .feedcol{border:0}.rightcol{display:none}
@@ -497,6 +500,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 </style>
 </head>
 <body>
+<a class="skip-link" href="#main-content">本文へ移動</a>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
 <defs>
 <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
@@ -567,18 +571,18 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 <div class="shell">
 <nav class="nav" aria-label="メインメニュー">
   <div class="logo"><b>K</b><span>Kuro</span></div>
-  <button class="navitem active" data-go="home"><svg class="i"><use href="#home"/></svg><span class="l">ホーム</span></button>
-  <button class="navitem" data-go="community"><svg class="i"><use href="#hash"/></svg><span class="l">コミュニティ</span></button>
-  <button class="navitem" data-go="discover"><svg class="i"><use href="#users"/></svg><span class="l">つながり</span></button>
-  <button class="navitem" data-go="chat"><svg class="i"><use href="#reply"/></svg><span class="l">トーク</span><span class="badge" id="navchat" style="display:none"></span></button>
-  <button class="navitem" data-go="notif"><svg class="i"><use href="#bell"/></svg><span class="l">通知</span><span class="badge" id="navnotif" style="display:none"></span></button>
-  <button class="navitem" data-go="tools"><svg class="i"><use href="#grid"/></svg><span class="l">機能ラボ</span></button>
-  <button class="navitem" data-go="profile"><svg class="i"><use href="#user"/></svg><span class="l">プロフィール</span></button>
-  <button class="navitem" id="setbtn"><svg class="i"><use href="#settings"/></svg><span class="l">設定</span></button>
+  <button type="button" class="navitem active" data-go="home" aria-label="ホーム" title="ホーム" aria-current="page"><svg class="i"><use href="#home"/></svg><span class="l">ホーム</span></button>
+  <button type="button" class="navitem" data-go="community" aria-label="コミュニティ" title="コミュニティ"><svg class="i"><use href="#hash"/></svg><span class="l">コミュニティ</span></button>
+  <button type="button" class="navitem" data-go="discover" aria-label="つながり" title="つながり"><svg class="i"><use href="#users"/></svg><span class="l">つながり</span></button>
+  <button type="button" class="navitem" data-go="chat" aria-label="トーク" title="トーク"><svg class="i"><use href="#reply"/></svg><span class="l">トーク</span><span class="badge" id="navchat" style="display:none"></span></button>
+  <button type="button" class="navitem" data-go="notif" aria-label="通知" title="通知"><svg class="i"><use href="#bell"/></svg><span class="l">通知</span><span class="badge" id="navnotif" style="display:none"></span></button>
+  <button type="button" class="navitem" data-go="tools" aria-label="機能ラボ" title="機能ラボ"><svg class="i"><use href="#grid"/></svg><span class="l">機能ラボ</span></button>
+  <button type="button" class="navitem" data-go="profile" aria-label="プロフィール" title="プロフィール"><svg class="i"><use href="#user"/></svg><span class="l">プロフィール</span></button>
+  <button type="button" class="navitem" id="setbtn" aria-label="設定" title="設定"><svg class="i"><use href="#settings"/></svg><span class="l">設定</span></button>
   <button class="btn post-btn" data-go="home" data-focus="1"><span>投稿する</span></button>
   <button class="me" data-go="profile"><span id="navav"></span><div class="t"><b id="navname"></b><span id="navid"></span></div></button>
 </nav>
-<main class="main">
+<main class="main" id="main-content" tabindex="-1">
 <section class="view active" id="view-home">
   <div class="feedcol">
     <div class="feedhead"><h1>ホーム</h1><div class="tabs" id="feedtabs"><button class="on">おすすめ</button><button>フォロー中</button><button>最新</button><button>人気</button><button>保存</button></div></div>
@@ -600,7 +604,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
   <aside class="rightcol"><label class="search"><svg class="i" style="width:20px;height:20px"><use href="#search"/></svg><span class="sr">検索</span><input type="text" id="q" placeholder="投稿を検索( / で移動)"></label>
   <div class="panel"><h2>トレンド</h2><div id="trends"></div><div style="height:6px"></div></div>
   <div class="panel"><h2>おすすめユーザー</h2><div id="sugg"></div><button class="trend" data-go="discover">つながりをもっと見る</button><div style="height:6px"></div></div>
-  <div style="font-size:12px;color:var(--muted);line-height:1.9;padding:0 6px">ショートカット<br>/ 検索 ・ N 投稿 ・ 1〜6 画面移動 ・ Esc 閉じる</div></aside>
+  <div style="font-size:12px;color:var(--muted);line-height:1.9;padding:0 6px">ショートカット<br>/ 検索 ・ N 投稿 ・ 1〜7 画面移動 ・ Esc 閉じる</div></aside>
 </section>
 <section class="view" id="view-discover">
   <div class="feedcol discover-feed">
@@ -1082,18 +1086,26 @@ function runNavigationLoad(name,key,force){
     navigationLoads.delete(key);return Promise.reject(error);
   }
 }
+function syncNavigation(n){
+  $('.navitem[data-go]').forEach(item=>{
+    const active=item.dataset.go===n;
+    item.classList.toggle('active',active);
+    if(active)item.setAttribute('aria-current','page');
+    else item.removeAttribute('aria-current');
+  });
+}
 function go(n,force=false){
   const target=$('#view-'+n);if(!target)return false;
   const cur=$('.view.active'),key=navigationRouteKey(n);
   if(cur===target&&activeNavigationKey===key&&!force){
-    $$('.navitem[data-go]').forEach(x=>x.classList.toggle('active',x.dataset.go===n));
+    syncNavigation(n);
     return false;
   }
   if(cur&&cur.id!=='view-'+n&&cur.id!=='view-thread')lastView=cur.id.slice(5);
   $$('.view').forEach(v=>v.classList.toggle('active',v===target));
   $$('.navitem[data-go]').forEach(x=>x.classList.toggle('active',x.dataset.go===n));
   activeNavigationKey=key;
-  runNavigationLoad(n,key,force).catch(error=>{console.error('画面の読み込みに失敗しました:',n,error);});
+  runNavigationLoad(n,key,force).catch(error=>{console.error('画面の読み込みに失敗しました:',n,error);toast('画面の読み込みに失敗しました。再度お試しください');});
   badges().catch(error=>console.warn('通知バッジの更新に失敗しました',error));
   return true;
 }
@@ -2135,7 +2147,7 @@ try{matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{if(
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){if(!$('#storyviewer').hidden){closeStoryViewer();return}if(!$('#ask').hidden){$('#acancel').click();return}if(!$('#dlg').hidden){$('#dlg').hidden=true;return}$('#edit').hidden=true;document.activeElement.blur();return}
   if(!ME||e.ctrlKey||e.metaKey||e.altKey||/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
-  const v=['home','community','discover','chat','notif','profile'][+e.key-1];
+  const v=['home','community','discover','chat','notif','tools','profile'][+e.key-1];
   if(v){go(v);return}
   if(e.key==='/'){e.preventDefault();go('home');$('#q').focus()}
   if(e.key==='n'){e.preventDefault();go('home');ta.focus()}
