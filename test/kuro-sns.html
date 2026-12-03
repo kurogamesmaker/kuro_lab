@@ -2594,9 +2594,6 @@ function communityMessageMentionsMe(text){
   }
   return false;
 }
-function notifyCommunityMessageUpdates(messages,community,channel){');
-  return new RegExp('(^|[^A-Za-z0-9_.-])@'+handle+'(?![A-Za-z0-9_.-])','i').test(String(text||''));
-}
 function notifyCommunityMessageUpdates(messages,community,channel){
   if(!community||!channel||!Array.isArray(messages))return;
   const key=String(community.id)+':'+String(channel.id),seen=communityMessageSeenIds.get(key),current=new Set(messages.map(message=>String(message.id)));
