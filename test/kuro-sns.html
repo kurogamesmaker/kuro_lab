@@ -2324,8 +2324,8 @@ $('#dlg').addEventListener('mousedown',e=>{if(e.target.id==='dlg')e.target.hidde
 let C={list:[],cid:null,chs:[],chid:null,mem:[],mq:''};
 let communityListRequestId=0,channelListRequestId=0,memberListRequestId=0,communityMessageRequestId=0,communitySearchRequestId=0,communitySendBusy=false;
 const cur=()=>C.list.find(x=>String(x.id)===String(C.cid));
-const isAdmin=c=>!!c&&(c.role==='owner'||c.role==='admin'||c.role==='moderator');
-const canManageCommunity=c=>!!c&&(c.role==='owner'||c.role==='admin');
+const isAdmin=c=>!!c&&(c.role==='owner'||c.role==='admin'||c.role==='moderator'||['manageChannels','manageMembers','moderateMessages'].some(permission=>typeof hasCommunityPermission==='function'&&hasCommunityPermission(c,permission)));
+const canManageCommunity=c=>!!c&&(c.role==='owner'||c.role==='admin'||(typeof hasCommunityPermission==='function'&&hasCommunityPermission(c,'manageMembers')));
 const RL={owner:'オーナー',admin:'管理者',moderator:'モデレーター',member:'メンバー'},RK={owner:4,admin:3,moderator:2,member:1};
 function updateCommunityComposer(channel=cur()&&C.chs.find(x=>String(x.id)===String(C.chid))){
   const community=cur(),enabled=!!channel&&!!community&&hasCommunityPermission(community,'sendMessages'),input=$('#cinput');
@@ -2548,7 +2548,7 @@ const COMMUNITY_ROLE_DEFAULTS={
 };
 function readCommunitySettings(community){
   const id=String(community&&community.id||'');
-  const defaults={categories:['一般'],rolePermissions:{},bannedWords:[],slowModeSeconds:0,blockLinks:false,mentionLimit:5,welcome:'',rules:'',auditLog:[],lastSentAt:0,notificationMode:'all',channelNotifications:{},desktopNotifications:false};
+  const defaults={categories:['一般'],rolePermissions:{},customRoles:[],memberCustomRoles:{},bannedWords:[],slowModeSeconds:0,blockLinks:false,mentionLimit:5,welcome:'',rules:'',lastSentAt:0,notificationMode:'all',channelNotifications:{},desktopNotifications:false};
   if(!id)return defaults;
   let stored=null;
   try{stored=JSON.parse(localStorage.getItem(COMMUNITY_SETTINGS_KEY+':'+id)||'null')}catch(_){}
@@ -2556,8 +2556,9 @@ function readCommunitySettings(community){
   const settings={...defaults,...stored};
   settings.categories=Array.isArray(settings.categories)&&settings.categories.length?settings.categories:['一般'];
   settings.bannedWords=Array.isArray(settings.bannedWords)?settings.bannedWords:[];
-  settings.auditLog=Array.isArray(settings.auditLog)?settings.auditLog:[];
   settings.rolePermissions=settings.rolePermissions&&typeof settings.rolePermissions==='object'?settings.rolePermissions:{};
+  settings.customRoles=Array.isArray(settings.customRoles)?settings.customRoles.filter(role=>role&&typeof role==='object'&&role.id&&String(role.name||'').trim()).slice(0,50):[];
+  settings.memberCustomRoles=settings.memberCustomRoles&&typeof settings.memberCustomRoles==='object'?settings.memberCustomRoles:{};
   settings.notificationMode=['all','mentions','none'].includes(settings.notificationMode)?settings.notificationMode:'all';
   settings.channelNotifications=settings.channelNotifications&&typeof settings.channelNotifications==='object'?settings.channelNotifications:{};
   settings.desktopNotifications=settings.desktopNotifications===true;
@@ -2568,82 +2569,20 @@ function writeCommunitySettings(community,settings){
   communitySettingsMemory[id]=settings;
   try{localStorage.setItem(COMMUNITY_SETTINGS_KEY+':'+id,JSON.stringify(settings))}catch(_){toast('ブラウザの保存容量を確認してください')}
 }
-function communityAuditCategory(action){
-  const value=String(action||'');
-  if(/BAN|キック|禁止|モデレーション|投稿制限/.test(value))return 'moderation';
-  if(/メンバー|役職|オーナー|招待/.test(value))return 'members';
-  if(/チャンネル|カテゴリ/.test(value))return 'channels';
-  return 'settings';
-}
-function recordCommunityAudit(community,action,detail,category){
-  const settings=readCommunitySettings(community);
-  settings.auditLog.unshift({
-    id:uid(),action:String(action||'操作'),detail:String(detail||'').slice(0,500),
-    actor:ME&&ME.name||'自分',actorId:ME&&ME.id!=null?String(ME.id):'',
-    actorHandle:ME&&ME.handle||'',category:category||communityAuditCategory(action),
-    source:'community-settings',ts:Date.now()
-  });
-  settings.auditLog=settings.auditLog.slice(0,1000);
-  writeCommunitySettings(community,settings);
-}
-function createCommunityBackupData(community){
-  if(REMOTE)throw new Error('現在はローカル版のみバックアップに対応しています');
-  const source=db(),stored=(source&&source.comms||[]).find(item=>String(item.id)===String(community&&community.id));
-  if(!stored)throw new Error('バックアップ対象のコミュニティが見つかりません');
-  const channels=JSON.parse(JSON.stringify(Array.isArray(stored.channels)?stored.channels:[])),messages={};
-  channels.forEach(channel=>{messages[String(channel.id)]=JSON.parse(JSON.stringify(Array.isArray(source.chm&&source.chm[channel.id])?source.chm[channel.id]:[]))});
-  return {format:'kuro-community-backup',version:1,exportedAt:Date.now(),community:{id:String(stored.id),name:String(stored.name||''),desc:String(stored.desc||'')},channels,messages,settings:readCommunitySettings(community)};
-}
-function restoreCommunityBackupData(community,backup){
-  if(REMOTE)throw new Error('現在はローカル版のみバックアップを復元できます');
-  if(!backup||backup.format!=='kuro-community-backup'||backup.version!==1||!backup.community||String(backup.community.id)!==String(community&&community.id))throw new Error('このコミュニティ用のバックアップではありません');
-  if(!Array.isArray(backup.channels)||backup.channels.length<1||backup.channels.length>200)throw new Error('チャンネルデータが不正です');
-  const ids=new Set(),channels=backup.channels.map(channel=>{
-    if(!channel||channel.id==null||!String(channel.name||'').trim())throw new Error('チャンネル情報が不正です');
-    const id=String(channel.id);if(ids.has(id))throw new Error('重複したチャンネルIDがあります');ids.add(id);
-    return {...JSON.parse(JSON.stringify(channel)),id,name:String(channel.name).trim().slice(0,30),topic:String(channel.topic||'').slice(0,100)};
-  });
-  const messageMap={};let totalMessages=0;
-  channels.forEach(channel=>{
-    const rows=backup.messages&&backup.messages[String(channel.id)];
-    if(rows!=null&&!Array.isArray(rows))throw new Error('メッセージデータが不正です');
-    const list=rows||[];if(list.length>10000)throw new Error('1チャンネルのメッセージが多すぎます');
-    totalMessages+=list.length;if(totalMessages>50000)throw new Error('バックアップのメッセージ件数が上限を超えています');
-    messageMap[String(channel.id)]=list.map(message=>{
-      if(!message||typeof message!=='object')throw new Error('メッセージ情報が不正です');
-      const safe={};['id','name','handle','text','img','ts','avatar','edited'].forEach(key=>{if(message[key]!=null)safe[key]=message[key]});
-      safe.id=String(safe.id||uid());safe.name=String(safe.name||'ユーザー');safe.text=String(safe.text||'');safe.ts=Number(safe.ts)||Date.now();
-      return safe;
-    });
-  });
-  const source=db();if(!source||!Array.isArray(source.comms))throw new Error('復元先のローカルデータがありません');
-  const index=source.comms.findIndex(item=>String(item.id)===String(community.id));if(index<0)throw new Error('復元先のコミュニティが見つかりません');
-  const next=JSON.parse(JSON.stringify(source)),target=next.comms[index],oldIds=(target.channels||[]).map(channel=>String(channel.id));
-  oldIds.forEach(id=>{delete next.chm[id]});target.channels=channels;
-  target.name=String(backup.community.name||target.name).slice(0,30);target.desc=String(backup.community.desc||'').slice(0,200);
-  Object.keys(messageMap).forEach(id=>{next.chm[id]=messageMap[id]});put(next);
-  community.name=target.name;community.desc=target.desc;
-  const incoming=backup.settings&&typeof backup.settings==='object'?backup.settings:{},settings=readCommunitySettings(community);
-  settings.categories=Array.isArray(incoming.categories)&&incoming.categories.length?incoming.categories.map(value=>String(value).slice(0,24)).filter(Boolean).slice(0,50):['一般'];
-  settings.rolePermissions=incoming.rolePermissions&&typeof incoming.rolePermissions==='object'?incoming.rolePermissions:{};
-  settings.bannedWords=Array.isArray(incoming.bannedWords)?incoming.bannedWords.map(String).slice(0,100):[];
-  settings.slowModeSeconds=[0,5,10,30,60].includes(Number(incoming.slowModeSeconds))?Number(incoming.slowModeSeconds):0;
-  settings.blockLinks=incoming.blockLinks===true;settings.mentionLimit=Number.isInteger(Number(incoming.mentionLimit))?Math.max(0,Math.min(20,Number(incoming.mentionLimit))):5;
-  settings.welcome=String(incoming.welcome||'').slice(0,1000);settings.rules=String(incoming.rules||'').slice(0,2000);
-  settings.notificationMode=['all','mentions','none'].includes(incoming.notificationMode)?incoming.notificationMode:'all';
-  settings.channelNotifications=incoming.channelNotifications&&typeof incoming.channelNotifications==='object'?incoming.channelNotifications:{};
-  settings.desktopNotifications=incoming.desktopNotifications===true;
-  settings.auditLog=Array.isArray(incoming.auditLog)?incoming.auditLog.filter(entry=>entry&&typeof entry==='object').slice(0,1000):[];
-  writeCommunitySettings(community,settings);
-  recordCommunityAudit(community,'バックアップを復元','チャンネル・メッセージ・コミュニティ設定');
-  return {channels:channels.length,messages:totalMessages};
+function recordCommunityAudit(){/* 監査ログ機能は廃止 */}
+function settingsHasCustomRoles(community){return readCommunitySettings(community).customRoles.length>0}
+function getCommunityCustomRoles(community,memberId){
+  const settings=readCommunitySettings(community),ids=settings.memberCustomRoles[String(memberId==null?'':memberId)]||[];
+  return settings.customRoles.filter(role=>ids.includes(String(role.id)));
 }
 function hasCommunityPermission(community,permission){
   if(!community)return false;
   if(community.role==='owner')return true;
-  const defaults=COMMUNITY_ROLE_DEFAULTS[community.role]||COMMUNITY_ROLE_DEFAULTS.member;
-  const settings=readCommunitySettings(community),roleSettings=settings.rolePermissions[community.role]||{};
-  return Object.prototype.hasOwnProperty.call(roleSettings,permission)?roleSettings[permission]===true:defaults[permission]===true;
+  const settings=readCommunitySettings(community),base=community.role||'member';
+  const defaults=COMMUNITY_ROLE_DEFAULTS[base]||COMMUNITY_ROLE_DEFAULTS.member,roleSettings=settings.rolePermissions[base]||{};
+  if(Object.prototype.hasOwnProperty.call(roleSettings,permission)?roleSettings[permission]===true:defaults[permission]===true)return true;
+  const memberId=ME&&ME.id!=null?ME.id:community.memberId;
+  return getCommunityCustomRoles(community,memberId).some(role=>role.permissions&&role.permissions[permission]===true);
 }
 function canManageChannels(community){return isAdmin(community)&&hasCommunityPermission(community,'manageChannels')}
 function openCommSettings(){
@@ -2660,11 +2599,9 @@ function openCommSettings(){
       ['invites','招待','招待コードの管理'],
       ['moderation','モデレーション','禁止ワード・投稿制限'],
       ['notifications','通知','チャンネルごとの通知方法'],
-      ['audit','監査ログ','検索・分類・書き出し'],
-      ['backup','バックアップ','コミュニティデータの保存・復元'],
       ['danger','危険な操作','退出・削除']
     ];
-    const icons={overview:'◎',channels:'#',roles:'◇',members:'♙',invites:'↗',moderation:'⚑',notifications:'♧',audit:'≡',backup:'▣',danger:'!'};
+    const icons={overview:'◎',channels:'#',roles:'◇',members:'♙',invites:'↗',moderation:'⚑',notifications:'♧',danger:'!'};
     let activeSection='overview';
     const navButtons={};
     sections.forEach(([key,label,sub])=>{
@@ -2759,10 +2696,9 @@ function openCommSettings(){
       categoryInfo.append(h('div','community-settings-note',categories.join(' ・ ')));main.appendChild(categoryInfo);
     }
     function renderRoles(){
-      const settings=readCommunitySettings(c),box=card('役職ごとの権限','既存の「オーナー・管理者・モデレーター・メンバー」の役職を維持し、管理者が操作できる範囲を調整します。');
-      if(!isOwner){
-        box.append(h('div','community-settings-note','役職の権限を変更できるのはオーナーだけです。'));main.appendChild(box);return;
-      }
+      const settings=readCommunitySettings(c),box=card('ロール管理','既存の標準ロールに加えて、独自ロールを作成できます。ロールは色・権限を自由に設定でき、1人に複数付与できます。');
+      if(!isOwner){box.append(h('div','community-settings-note','ロールの作成・編集・削除はオーナーのみ可能です。'));main.appendChild(box);return}
+      const standard=card('標準ロール','既存の管理者・モデレーター・メンバーの権限設定も引き続き利用できます。');
       const grid=h('div','community-settings-rolegrid');
       ['admin','moderator','member'].forEach(role=>{
         const item=h('section','community-settings-role');item.appendChild(h('h3',null,RL[role]));
@@ -2771,17 +2707,56 @@ function openCommSettings(){
           const label=h('label','community-settings-permission'),checkbox=h('input');checkbox.type='checkbox';checkbox.checked=values[permission.id]===true;
           inputs[permission.id]=checkbox;label.append(checkbox,h('span',null,permission.label));item.appendChild(label);
         });
-        grid.appendChild(item);
-        item._permissionInputs=inputs;item._role=role;
+        grid.appendChild(item);item._permissionInputs=inputs;item._role=role;
       });
-      const save=settingButton('権限を保存','',()=>{
+      const saveStandard=settingButton('標準ロールの権限を保存','ghost',()=>{
         grid.querySelectorAll('.community-settings-role').forEach(item=>{
           settings.rolePermissions[item._role]=Object.fromEntries(COMMUNITY_PERMISSION_ITEMS.map(permission=>[permission.id,item._permissionInputs[permission.id].checked]));
         });
-        writeCommunitySettings(c,settings);recordCommunityAudit(c,'役職権限を更新','管理者・モデレーター・メンバー');toast('役職の権限を保存しました');
+        writeCommunitySettings(c,settings);toast('標準ロールの権限を保存しました');
       });
-      box.append(grid,row(save));box.append(h('div','community-settings-note','この権限設定はテストページ内の表示・操作制御に使われます。サーバー接続時の安全な権限制御には、API側の検証とデータ移行が別途必要です。'));
-      main.appendChild(box);
+      standard.append(grid,row(saveStandard));box.appendChild(standard);
+      const custom=card('オリジナルロール','ロール名と色を決め、必要な権限だけを付与します。例：開発チーム、デザイナー、イベント運営、VIP。');
+      const roleList=h('div','community-settings-rolegrid');
+      const paintCustom=()=>{
+        roleList.replaceChildren();
+        settings.customRoles.forEach(role=>{
+          const item=h('section','community-settings-role'),heading=h('div','community-settings-listrow'),name=h('strong',null,role.name);
+          name.style.color=role.color||'var(--ink)';heading.append(name);
+          const color=h('input');color.type='color';color.value=/^#[0-9a-f]{6}$/i.test(role.color||'')?role.color:'#64748b';color.setAttribute('aria-label','ロールの色');
+          const nameInput=inp(role.name,24,'ロール名'),inputs={},permissions=h('div');
+          COMMUNITY_PERMISSION_ITEMS.forEach(permission=>{
+            const label=h('label','community-settings-permission'),checkbox=h('input');checkbox.type='checkbox';checkbox.checked=!!(role.permissions&&role.permissions[permission.id]);
+            inputs[permission.id]=checkbox;label.append(checkbox,h('span',null,permission.label));permissions.appendChild(label);
+          });
+          const save=settingButton('変更を保存','ghost',()=>{
+            const nextName=nameInput.value.trim();if(!nextName){toast('ロール名を入力してください');return}
+            if(settings.customRoles.some(other=>other.id!==role.id&&other.name.toLowerCase()===nextName.toLowerCase())){toast('同じ名前のロールがあります');return}
+            role.name=nextName;role.color=color.value;role.permissions=Object.fromEntries(COMMUNITY_PERMISSION_ITEMS.map(permission=>[permission.id,inputs[permission.id].checked]));
+            writeCommunitySettings(c,settings);toast('ロールを更新しました');renderSection('roles');
+          });
+          const remove=settingButton('削除','danger',async()=>{
+            if(!await ask('「'+role.name+'」を削除しますか？付与されているメンバーからも外れます。',false))return;
+            settings.customRoles=settings.customRoles.filter(other=>other.id!==role.id);
+            Object.keys(settings.memberCustomRoles).forEach(memberId=>{settings.memberCustomRoles[memberId]=(settings.memberCustomRoles[memberId]||[]).filter(id=>id!==role.id)});
+            writeCommunitySettings(c,settings);toast('ロールを削除しました');renderSection('roles');
+          });
+          item.append(heading,field('ロール名',nameInput),field('ロールカラー',color),permissions,row(save,remove));roleList.appendChild(item);
+        });
+        if(!settings.customRoles.length)roleList.appendChild(h('div','community-settings-empty','オリジナルロールはまだありません。'));
+      };
+      const createName=inp('',24,'例：開発チーム'),createColor=h('input');createColor.type='color';createColor.value='#64748b';
+      const create=settingButton('＋ オリジナルロールを作成','',()=>{
+        const name=createName.value.trim();if(!name){toast('ロール名を入力してください');return}
+        if(settings.customRoles.length>=50){toast('作成できるロールは50個までです');return}
+        if(settings.customRoles.some(role=>role.name.toLowerCase()===name.toLowerCase())){toast('同じ名前のロールがあります');return}
+        settings.customRoles.push({id:uid(),name:name.slice(0,24),color:createColor.value,permissions:Object.fromEntries(COMMUNITY_PERMISSION_ITEMS.map(permission=>[permission.id,false]))});
+        writeCommunitySettings(c,settings);toast('オリジナルロールを作成しました');renderSection('roles');
+      });
+      custom.append(field('新しいロール名',createName),field('ロールカラー',createColor),row(create),roleList);
+      box.appendChild(custom);
+      box.append(h('div','community-settings-note','カスタムロールとメンバーへの複数付与は、このテストページのブラウザ内に保存されます。複数ユーザーで共有するには、Supabase/TiDB側にロール・割当データとAPI権限検証を追加する必要があります。'));
+      main.appendChild(box);paintCustom();
     }
     async function renderMembers(){
       const box=card('メンバー管理','参加中のメンバーを検索し、役職を確認・変更できます。メンバーを選ぶと既存の詳細操作を開きます。');
@@ -2796,6 +2771,23 @@ function openCommSettings(){
           identity.append(av(member.name||'ユーザー',36,member.avatar));
           info.append(h('strong',null,member.name||'ユーザー'),h('small',null,'@'+(member.handle||'')+' ・ '+(RL[member.role]||RL.member)));
           identity.appendChild(info);item.appendChild(identity);
+          const assigned=(readCommunitySettings(c).memberCustomRoles[String(member.id)]||[]);
+          if(isOwner&&settingsHasCustomRoles(c)){
+            const rolePicker=h('div','community-settings-roleassign');
+            rolePicker.appendChild(h('small',null,'追加ロール'));
+            const roleSettings=readCommunitySettings(c);
+            roleSettings.customRoles.forEach(role=>{
+              const label=h('label','community-settings-permission'),checkbox=h('input');checkbox.type='checkbox';checkbox.checked=assigned.includes(String(role.id));
+              label.append(checkbox,h('span',null,role.name));rolePicker.appendChild(label);
+              checkbox.onchange=()=>{
+                const latest=readCommunitySettings(c),current=new Set(latest.memberCustomRoles[String(member.id)]||[]);
+                if(checkbox.checked)current.add(String(role.id));else current.delete(String(role.id));
+                latest.memberCustomRoles[String(member.id)]=Array.from(current);writeCommunitySettings(c,latest);
+                toast((member.name||'メンバー')+' のロールを更新しました');
+              };
+            });
+            item.appendChild(rolePicker);
+          }
           if(isOwner&&String(member.id)!==String(ME.id)&&member.role!=='owner'){
             const select=h('select','community-settings-select');
             [['member','メンバー'],['moderator','モデレーター'],['admin','管理者']].forEach(([value,label])=>{const option=h('option',null,label);option.value=value;select.appendChild(option)});
@@ -2903,76 +2895,6 @@ function openCommSettings(){
       box.append(h('div','community-settings-note','デスクトップ通知はページが開いている間に、そのチャンネルの新着メッセージを受信した場合に表示します。ページを閉じた状態でのプッシュ通知や、サーバーを介した通知配信は未対応です。'));
       main.appendChild(box);
     }
-    function renderAudit(){
-      const settings=readCommunitySettings(c),box=card('監査ログ','このブラウザで記録した管理操作を最大1,000件保存します。検索・分類・JSON/CSV書き出しに対応します。');
-      const categoryLabels={all:'すべて',settings:'設定',channels:'チャンネル',members:'メンバー・招待',moderation:'モデレーション',notifications:'通知'};
-      const tools=h('div','community-audit-tools'),search=inp('',80,'操作・内容・実行者を検索'),filter=h('select');
-      Object.entries(categoryLabels).forEach(([value,label])=>{const option=h('option',null,label);option.value=value;filter.appendChild(option)});
-      const count=h('div','community-settings-note'),list=h('div','community-settings-list');
-      const exportData=(format)=>{
-        const entries=settings.auditLog.slice().sort((a,b)=>(Number(b.ts)||0)-(Number(a.ts)||0));let content,type,extension;
-        if(format==='csv'){
-          const quote=value=>'"'+String(value==null?'':value).replace(/"/g,'""')+'"';
-          content='\uFEFF'+[['日時','操作','分類','内容','実行者','ユーザーID'],...entries.map(entry=>[new Date(Number(entry.ts)||0).toLocaleString('ja-JP'),entry.action,categoryLabels[entry.category]||entry.category,entry.detail,entry.actor,entry.actorId])].map(row=>row.map(quote).join(',')).join('\r\n');
-          type='text/csv;charset=utf-8';extension='csv';
-        }else{content=JSON.stringify({format:'kuro-community-audit',version:1,communityId:c.id,exportedAt:Date.now(),entries},null,2);type='application/json';extension='json'}
-        const url=URL.createObjectURL(new Blob([content],{type})),anchor=h('a');anchor.href=url;anchor.download='kuro-community-audit-'+new Date().toISOString().slice(0,10)+'.'+extension;anchor.click();URL.revokeObjectURL(url);
-      };
-      const paint=()=>{
-        list.replaceChildren();const q=search.value.trim().toLocaleLowerCase(),kind=filter.value;
-        const entries=settings.auditLog.slice().sort((a,b)=>(Number(b.ts)||0)-(Number(a.ts)||0)).filter(entry=>{
-          const category=entry.category||communityAuditCategory(entry.action),text=[entry.action,entry.detail,entry.actor,entry.actorHandle,entry.actorId].join(' ').toLocaleLowerCase();
-          return (kind==='all'||category===kind)&&(!q||text.includes(q));
-        });
-        count.textContent=entries.length+'件を表示 / 全'+settings.auditLog.length+'件（最大1,000件）';
-        if(!entries.length){list.appendChild(h('div','community-settings-empty',settings.auditLog.length?'条件に一致する履歴はありません。':'まだ操作履歴はありません。'));return}
-        entries.forEach(entry=>{
-          const item=h('div','community-settings-listrow'),info=h('div','community-settings-rowmain'),category=entry.category||communityAuditCategory(entry.action),meta=h('div','community-audit-entry-meta');
-          meta.append(h('span','community-audit-tag',categoryLabels[category]||'その他'),h('span',null,(entry.actor||'不明')+(entry.actorHandle?' · @'+entry.actorHandle:'')),h('span',null,new Date(Number(entry.ts)||0).toLocaleString('ja-JP')));
-          info.append(h('strong',null,entry.action||'操作'),h('small',null,entry.detail||'詳細なし'),meta);item.appendChild(info);list.appendChild(item);
-        });
-      };
-      search.addEventListener('input',paint);filter.addEventListener('change',paint);
-      tools.append(search,filter,settingButton('JSONを書き出す','ghost',()=>exportData('json')),settingButton('CSVを書き出す','ghost',()=>exportData('csv')));
-      if(isOwner)tools.appendChild(settingButton('履歴を消去','danger',async()=>{
-        if(!await ask('このブラウザに保存された操作履歴をすべて消去しますか？',false))return;
-        settings.auditLog=[];writeCommunitySettings(c,settings);paint();toast('監査ログを消去しました');
-      }));
-      box.append(tools,count,list);main.appendChild(box);paint();
-    }
-    function renderBackup(){
-      const box=card('コミュニティのバックアップ','チャンネル・メッセージ・コミュニティ設定をJSONファイルに保存します。分析データや集計データは作成しません。');
-      if(REMOTE){box.append(h('div','community-settings-note','現在のテストページはローカルモード専用です。サーバー接続後のバックアップAPIは未対応です。'));main.appendChild(box);return}
-      const info=h('div','community-backup-drop');
-      info.append(h('strong',null,'バックアップに含まれるもの'),h('small',null,'コミュニティ名・説明、チャンネル、チャンネルメッセージ、カテゴリ・役職権限・モデレーション・通知設定・監査ログ。画像は保存済みURLを記録します。'));
-      info.append(h('small',null,'メンバー一覧・BAN一覧・招待コード・アカウント情報は復元対象に含めません。復元時は現在の参加メンバーと招待コードを維持します。'));
-      const exportButton=settingButton('バックアップをダウンロード','',()=>{
-        try{
-          recordCommunityAudit(c,'バックアップを書き出し','コミュニティデータ');
-          const data=createCommunityBackupData(c),blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),anchor=h('a');
-          anchor.href=url;anchor.download='kuro-community-backup-'+String(c.id).replace(/[^a-zA-Z0-9_-]/g,'_')+'.json';anchor.click();URL.revokeObjectURL(url);toast('バックアップを書き出しました');
-        }catch(error){toast(error.message||'バックアップを作成できませんでした')}
-      });
-      box.append(info,row(exportButton));
-      if(isOwner){
-        const importInfo=h('div','community-backup-drop'),file=h('input');file.type='file';file.accept='.json,application/json';
-        importInfo.append(h('strong',null,'バックアップを復元'),h('small',null,'同じコミュニティIDのバックアップのみ復元できます。現在のチャンネル・メッセージ・コミュニティ設定は置き換わります。復元前に現状のバックアップを保存してください。'),file);
-        const restore=settingButton('選択したバックアップを復元','danger',()=>file.click());
-        file.addEventListener('change',async()=>{
-          const selected=file.files&&file.files[0];if(!selected)return;
-          try{
-            if(selected.size>50*1024*1024)throw new Error('バックアップファイルは50MB以下にしてください');
-            const backup=JSON.parse(await selected.text());
-            if(!await ask('このコミュニティのチャンネル・メッセージ・設定をバックアップ内容で置き換えますか？',false))return;
-            const result=restoreCommunityBackupData(c,backup);await loadComms();await loadChs();renderSection('backup');
-            toast('バックアップを復元しました（'+result.channels+'チャンネル・'+result.messages+'メッセージ）');
-          }catch(error){toast(error.message||'バックアップを復元できませんでした')}
-          finally{file.value=''}
-        });
-        importInfo.appendChild(row(restore));box.appendChild(importInfo);
-      }else box.append(h('div','community-settings-note','バックアップの復元はオーナーのみ実行できます。'));
-      box.append(h('div','community-settings-note','バックアップファイルは端末にダウンロードされます。安全な場所に保管し、他人と共有する場合は内容を確認してください。'));main.appendChild(box);
-    }
     function renderDanger(){
       const box=card('コミュニティの退出','退出すると、このコミュニティのチャンネルが一覧から表示されなくなります。');
       if(c.role!=='owner'||Number(c.members||0)>1){
@@ -2996,7 +2918,7 @@ function openCommSettings(){
     function renderSection(key){
       activeSection=key;main.replaceChildren();
       Object.entries(navButtons).forEach(([section,button])=>button.setAttribute('aria-current',String(section===key?'page':'false')));
-      const renderer={overview:renderOverview,channels:renderChannels,roles:renderRoles,members:renderMembers,invites:renderInvites,moderation:renderModeration,notifications:renderNotifications,audit:renderAudit,backup:renderBackup,danger:renderDanger}[key]||renderOverview;
+      const renderer={overview:renderOverview,channels:renderChannels,roles:renderRoles,members:renderMembers,invites:renderInvites,moderation:renderModeration,notifications:renderNotifications,danger:renderDanger}[key]||renderOverview;
       Promise.resolve(renderer()).catch(error=>{console.error('コミュニティ設定の表示に失敗しました',error);main.replaceChildren(h('div','community-settings-note','設定を表示できませんでした。画面を開き直してください。'))});
     }
     renderSection(activeSection);
