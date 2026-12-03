@@ -2528,14 +2528,28 @@ async function handle(req: Request) {
     if (new TextEncoder().encode(JSON.stringify(metadata)).length > 8192) {
       throw new HttpError(400, "追加データは8KB以内にしてください。");
     }
-    const { count, error: countError } = await admin
-      .from("game_scores")
-      .select("id", { count: "exact", head: true })
-      .eq("game_id", game.id)
-      .eq("user_id", user.id)
-      .gte("created_at", new Date(Date.now() - 30000).toISOString());
-    if (countError) throw new HttpError(500, "送信回数を確認できませんでした。");
-    if ((count ?? 0) >= 10) throw new HttpError(429, "短時間のスコア送信回数が上限に達しました。");
+    let recentScoreCountResponse: Response;
+    try {
+      const countUrl = new URL("https://kurolab.cc.cd/api/kuro-d1/recent-score-count");
+      countUrl.searchParams.set("gameId", game.id);
+      recentScoreCountResponse = await fetch(countUrl.toString(), {
+        method: "GET",
+        headers: {
+          "Authorization": req.headers.get("Authorization") || "",
+          "Accept": "application/json"
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000)
+      });
+    } catch (_) {
+      throw new HttpError(503, "スコア送信回数をCloudflare D1で確認できません。");
+    }
+    const recentScoreCount = await recentScoreCountResponse.json().catch(() => ({}));
+    if (!recentScoreCountResponse.ok || !Number.isFinite(Number(recentScoreCount?.count))) {
+      throw new HttpError(recentScoreCountResponse.status >= 500 ? 503 : (recentScoreCountResponse.status || 503),
+        recentScoreCount?.error || "送信回数を確認できませんでした。");
+    }
+    if (Number(recentScoreCount.count) >= 10) throw new HttpError(429, "短時間のスコア送信回数が上限に達しました。");
 
     const submissionId = typeof body.submissionId === "string" && UUID_RE.test(body.submissionId)
       ? body.submissionId
