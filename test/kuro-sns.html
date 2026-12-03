@@ -1088,7 +1088,8 @@ let activeNavigationKey='';
 const KURO_PERF_LIMIT=80;
 const kuroPerfSamples=[];
 function recordKuroPerf(label,startedAt,details={}){
-  const sample={label,durationMs:Math.round((performance.now()-startedAt)*100)/100,at:Date.now(),...details};
+  const heap=performance&&performance.memory?performance.memory.usedJSHeapSize:null;
+  const sample={label,durationMs:Math.round((performance.now()-startedAt)*100)/100,at:Date.now(),...(heap==null?{}:{heapUsedBytes:heap}),...details};
   kuroPerfSamples.push(sample);
   if(kuroPerfSamples.length>KURO_PERF_LIMIT)kuroPerfSamples.splice(0,kuroPerfSamples.length-KURO_PERF_LIMIT);
   return sample;
