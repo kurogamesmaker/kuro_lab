@@ -4621,6 +4621,10 @@ export default {
         const actionBody = request.method === "POST"
           ? await request.clone().json().catch(() => ({}))
           : {};
+        // Emergency stop: block manual ticks too, until an explicit code-level re-enable.
+        if (request.method === "POST" && String(actionBody?.action || "") === "tick") {
+          return json({ error: "AI LABは緊急停止中です。管理者による再開まで実験処理は実行できません。" }, 423);
+        }
         const result = await handleKuroAiLab(request, env);
         // Emergency stop: creating/resuming an experiment must not start background work.
         // Use the explicit manual "tick" action only when an administrator intentionally requests progress.
