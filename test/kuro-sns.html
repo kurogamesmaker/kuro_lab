@@ -2585,7 +2585,16 @@ const communityMessageSeenIds=new Map();
 let communityMessageDisplayCount=100,communityMessageDisplayKey='',communityLastMessageKey='',communityLastMessageSignature='',communityMessagesCache=[];
 function communityMessageMentionsMe(text){
   if(!ME||!ME.handle)return false;
-  const handle=String(ME.handle).replace(/[-[\]{}()*+?.,\\^$|#\s]/g,'\\function notifyCommunityMessageUpdates(messages,community,channel){');
+  const value=String(text||'').toLowerCase(),mention='@'+String(ME.handle).toLowerCase();
+  let index=value.indexOf(mention);
+  while(index>=0){
+    const following=value[index+mention.length]||'';
+    if(!/[A-Za-z0-9_.-]/.test(following))return true;
+    index=value.indexOf(mention,index+mention.length);
+  }
+  return false;
+}
+function notifyCommunityMessageUpdates(messages,community,channel){');
   return new RegExp('(^|[^A-Za-z0-9_.-])@'+handle+'(?![A-Za-z0-9_.-])','i').test(String(text||''));
 }
 function notifyCommunityMessageUpdates(messages,community,channel){
