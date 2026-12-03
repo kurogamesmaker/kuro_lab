@@ -1192,7 +1192,8 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
  *   例) const ws=new WebSocket('wss://...'); ws.onmessage=()=>Kuro.refresh();
  * ===================================================================== */
 const KURO_CONFIG = window.KURO_SNS_CONFIG || {};
-const API_BASE = String(KURO_CONFIG.apiBase || '/api').replace(/\\/$/, '');
+const API_BASE_RAW = String(KURO_CONFIG.apiBase || '/api');
+const API_BASE = API_BASE_RAW.endsWith('/') ? API_BASE_RAW.slice(0,-1) : API_BASE_RAW;
 const REMOTE_API_ENABLED = !!(KURO_CONFIG.apiBase && KURO_CONFIG.supabaseUrl && KURO_CONFIG.supabaseAnonKey);
 
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
