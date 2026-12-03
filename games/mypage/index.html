@@ -385,9 +385,12 @@ async function loadForUser(user){
  var fresh=await db.auth.getUser();
  if(fresh.error||!fresh.data||!fresh.data.user||fresh.data.user.id!==user.id)throw new Error("ログイン状態を確認できません。再ログインしてください。");
  var uid=fresh.data.user.id;
+ var currentSession=await db.auth.getSession();
+ var accessToken=currentSession.data&&currentSession.data.session&&currentSession.data.session.access_token;
+ if(currentSession.error||!accessToken)throw new Error("ログインセッションを取得できませんでした。再ログインしてください。");
  var results=await Promise.all([
   db.from("profiles").select("username,kuro_id,avatar_url,bio").eq("id",uid).maybeSingle(),
-  fetch("/api/kuro-d1/player-game-stats?userId="+encodeURIComponent(uid),{credentials:"same-origin",headers:{Accept:"application/json"}}).then(async function(response){
+  fetch("/api/kuro-d1/player-game-stats?userId="+encodeURIComponent(uid),{credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json",Authorization:"Bearer "+accessToken}}).then(async function(response){
    var payload=await response.json().catch(function(){return {};});
    return response.ok?{data:Array.isArray(payload.stats)?payload.stats:[],error:null}:{data:null,error:new Error(payload.error||"ゲーム記録を取得できませんでした。")};
   }).catch(function(error){return {data:null,error:error};}),
