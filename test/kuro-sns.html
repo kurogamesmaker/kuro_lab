@@ -486,6 +486,13 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .tool-bar-row{display:grid;grid-template-columns:76px 1fr 38px;gap:8px;align-items:center;margin:10px 0;font-size:12px}
 .tool-bar{height:9px;background:var(--bg);border-radius:10px;overflow:hidden}
 .tool-bar i{display:block;height:100%;background:var(--accent);border-radius:10px}
+.profile-list-card{padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--card);margin-bottom:10px}
+.profile-list-card b{display:block;font-size:14px}
+.profile-list-card small{display:block;color:var(--muted);font-size:12px;margin-top:5px;line-height:1.6}
+.profile-list-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.profile-list-head span{font-size:12px;color:var(--muted)}
+.composer .tools{align-items:center;flex-wrap:wrap;gap:4px}
+.composer .tools .post-tool{white-space:nowrap}
 @media(max-width:680px){.discover-card{padding:14px 12px}.discover-card>.avatar{width:42px;height:42px}.discover-card-head{flex-wrap:wrap}.toolhub-grid{grid-template-columns:1fr}.toolhub-scroll{padding:12px}.toolcard{min-height:110px}}
 </style>
 </head>
@@ -581,7 +588,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
         <label class="sr" for="composer">投稿内容</label>
         <textarea id="composer" maxlength="200" placeholder="いまどうしてる?(Ctrl+Enterで投稿)"></textarea>
         <div class="prev" id="prev"></div>
-        <div class="bar"><div class="tools"><button type="button" class="iconbtn" id="imgbtn" aria-label="写真を添付"><svg class="i"><use href="#image"/></svg></button></div>
+        <div class="bar"><div class="tools"><button type="button" class="iconbtn" id="imgbtn" aria-label="写真を添付"><svg class="i"><use href="#image"/></svg></button><button type="button" class="post-tool" id="draft-shortcut">下書き</button><button type="button" class="post-tool" id="schedule-shortcut">予約</button><button type="button" class="post-tool" id="poll-shortcut">投票</button></div>
         <div style="display:flex;align-items:center;gap:12px"><span id="cnt2" style="font-size:12px;color:var(--muted)">0/200</span><button class="btn" id="postbtn" disabled>投稿</button></div></div>
       </div></div>
       <div class="stories" id="stories" aria-label="ストーリー"></div>
@@ -617,7 +624,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 </section>
 <section class="view" id="view-community">
   <aside class="rail" id="rail" aria-label="コミュニティ一覧"></aside>
-  <div class="chpanel"><div class="chhead"><button class="row" id="cheadbtn" aria-label="コミュニティの設定"><span id="cname"></span><svg class="i" style="width:18px;height:18px;color:var(--muted)"><use href="#settings"/></svg></button></div><div class="chlist" id="chlist"></div></div>
+  <div class="chpanel"><div class="chhead"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><button class="row" id="cheadbtn" aria-label="コミュニティの設定" style="min-width:0"><span id="cname"></span><svg class="i" style="width:18px;height:18px;color:var(--muted)"><use href="#settings"/></svg></button><button type="button" class="post-tool" id="comm-events-shortcut">イベント</button></div></div><div class="chlist" id="chlist"></div></div>
   <div class="msgpane">
     <div class="msghead"><span style="color:var(--muted);font-size:22px;font-weight:500">#</span><span id="chtitle"></span><small id="chtopic" style="display:none"></small><span style="flex:1"></span>
       <label class="search sm"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">このコミュニティ内を検索</span><input type="text" id="cq" placeholder="メッセージを検索"></label>
@@ -676,8 +683,8 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
       <p id="pbio" style="white-space:pre-wrap"></p><div id="plink" style="margin-top:10px;font-size:13px;color:#44445C"></div>
       <div class="pstats" id="pstats"></div><div id="prelation" class="profile-relation-info"></div>
     </div>
-    <div class="ptabs" id="ptabs" style="margin-top:16px"><button class="on"><svg class="i"><use href="#list"/></svg>投稿</button><button><svg class="i"><use href="#grid"/></svg>写真</button></div>
-    <div id="pbody"></div><div class="grid" id="grid" style="display:none"></div>
+    <div class="ptabs" id="ptabs" style="margin-top:16px"><button class="on"><svg class="i"><use href="#list"/></svg>投稿</button><button><svg class="i"><use href="#grid"/></svg>写真</button><button><svg class="i"><use href="#users"/></svg>リスト</button></div>
+    <div id="pbody"></div><div class="grid" id="grid" style="display:none"></div><div id="profile-lists" style="display:none;padding:18px 32px"></div>
   </div></div>
 </section>
 </main></div>
@@ -1725,8 +1732,8 @@ async function openToolModule(kind){
       const date=h('input','tool-field');date.type='datetime-local';date.min=new Date(Date.now()+60000).toISOString().slice(0,16);
       const saved=h('div','tool-entry-list');
       const draw=()=>{saved.innerHTML='';data.scheduled.slice().sort((a,b)=>a.at-b.at).forEach(item=>{
-        const entry=h('div','tool-entry'),main=h('div','tool-entry-main');main.append(h('b',null,item.text.slice(0,48)),h('small',null,new Date(item.at).toLocaleString('ja-JP')+' ・手動投稿待ち'));
-        entry.append(main,bx('取消','ghost',async()=>{data.scheduled=data.scheduled.filter(x=>x.id!==item.id);await API.savePrototypeData({scheduled:data.scheduled});draw();await loadToolHub()}));saved.appendChild(entry);
+        const entry=h('div','tool-entry'),main=h('div','tool-entry-main'),actions=h('div','tool-entry-actions');main.append(h('b',null,item.text.slice(0,48)),h('small',null,new Date(item.at).toLocaleString('ja-JP')+' ・手動投稿待ち'));
+        actions.append(bx('今すぐ投稿','ghost',async()=>{await API.createPost({text:item.text});data.scheduled=data.scheduled.filter(x=>x.id!==item.id);await API.savePrototypeData({scheduled:data.scheduled});draw();await loadToolHub();loadFeed();toast('投稿しました') }),bx('取消','ghost',async()=>{data.scheduled=data.scheduled.filter(x=>x.id!==item.id);await API.savePrototypeData({scheduled:data.scheduled});draw();await loadToolHub()}));entry.append(main,actions);saved.appendChild(entry);
       });if(!saved.children.length)saved.appendChild(h('div','hint','予約はまだありません'))};
       box.append(fld('投稿内容',editor),fld('投稿予定日時',date),row(bx('キャンセル','ghost',close),bx('予定を登録','',async()=>{const text=editor.value.trim(),at=new Date(date.value).getTime();if(!text||!Number.isFinite(at)||at<=Date.now())return toast('内容と未来の日時を入力してください');data.scheduled.push({id:uid(),text,at,createdAt:Date.now()});await API.savePrototypeData({scheduled:data.scheduled});editor.value='';draw();await loadToolHub();toast('投稿予定を保存しました（自動投稿はしません）')})),saved);draw();
     },true);
@@ -1813,6 +1820,11 @@ async function openToolModule(kind){
     },true);
   }
 }
+
+$('#draft-shortcut').onclick=()=>openToolModule('drafts');
+$('#schedule-shortcut').onclick=()=>openToolModule('scheduled');
+$('#poll-shortcut').onclick=()=>openToolModule('polls');
+$('#comm-events-shortcut').onclick=()=>openToolModule('events');
 
 /* ---------- トーク ---------- */
 let conv=null,chatReplyTarget=null;
@@ -2078,12 +2090,22 @@ async function loadProfile(){
   if(requestId!==profileLoadId||!$('#view-profile').classList.contains('active'))return;
   const st=$('#pstats');st.innerHTML='';
   [['投稿',u.posts,'posts'],['フォロワー',u.followers,'followers'],['フォロー中',u.following,'following']].forEach(([l,n,key])=>{if(n==null)return;const clickable=key!=='posts'&&typeof API.relationships==='function',s=h(clickable?'button':'span',clickable?'pstat-action':'');if(clickable){s.type='button';s.onclick=()=>window.KuroFeatures?.showRelationships(u.handle,key)}s.append(h('b',null,n),document.createTextNode(' '+l));st.appendChild(s)});
-  const pb2=$('#pbody'),g=$('#grid');pb2.innerHTML='';g.innerHTML='';
+  const pb2=$('#pbody'),g=$('#grid'),listsBox=$('#profile-lists');pb2.innerHTML='';g.innerHTML='';listsBox.innerHTML='';
   r.items.forEach(p=>{pb2.appendChild(postEl(p));const x=safeImg(p.img);if(x){const t=h('div','tile'),i=h('img');i.src=x;t.appendChild(i);g.appendChild(t)}});
   if(!r.items.length)pb2.appendChild(h('div','hint','まだ投稿がありません'));
-  pb2.style.display=ptab?'none':'';g.style.display=ptab?'':'none';
+  if(u.isMe&&!REMOTE){
+    const localData=await API.prototypeData(),head=h('div','profile-list-head'),manage=bx('リストを管理','ghost',()=>openToolModule('lists'));
+    head.append(h('span',null,'自分で作成したカスタムリスト'),manage);listsBox.appendChild(head);
+    (localData.lists||[]).forEach(item=>{
+      const card=h('div','profile-list-card');card.appendChild(h('b',null,item.name));
+      card.appendChild(h('small',null,(item.handles||[]).map(handle=>'@'+handle).join(' ・ ')||'メンバー未設定'));
+      card.onclick=()=>{viewHandle=null;go('tools');openToolModule('lists')};card.style.cursor='pointer';listsBox.appendChild(card);
+    });
+    if(!localData.lists.length)listsBox.appendChild(h('div','hint','カスタムリストはまだありません。「リストを管理」から作成できます。'));
+  }else listsBox.appendChild(h('div','hint','他のユーザーのリスト表示は、今後の公開範囲設定とAPI対応後に利用できます。'));
+  pb2.style.display=ptab===0?'':'none';g.style.display=ptab===1?'':'none';listsBox.style.display=ptab===2?'':'none';
 }
-$$('#ptabs button').forEach((b,i)=>b.addEventListener('click',()=>{$$('#ptabs button').forEach(x=>x.classList.toggle('on',x===b));ptab=i;$('#pbody').style.display=i?'none':'';$('#grid').style.display=i?'':'none'}));
+$('#ptabs button').forEach((b,i)=>b.addEventListener('click',()=>{$('#ptabs button').forEach(x=>x.classList.toggle('on',x===b));ptab=i;$('#pbody').style.display=i===0?'':'none';$('#grid').style.display=i===1?'':'none';$('#profile-lists').style.display=i===2?'':'none'}));
 let eav='';
 $('#eavatar').onclick=async()=>{const u=await pickUpload();if(u){eav=u;toast('アイコンを選びました(保存で反映)')}};
 $('#editbtn').onclick=()=>{const links=ME.socials||{};eav=ME.avatar||'';$('#ename').value=ME.name;$('#ebio').value=ME.bio||'';$('#elink').value=ME.link||'';$('#esx').value=links.x||'';$('#esinstagram').value=links.instagram||'';$('#esdiscord').value=links.discord||'';$('#esline').value=links.line||'';$('#edit').hidden=false;$('#ename').focus()};
