@@ -1,0 +1,63 @@
+name: Deploy KURO SNS test API
+
+on:
+  pull_request:
+    paths:
+      - "test/kuro-sns-worker.js"
+      - "test/kuro-sns-worker.test.mjs"
+      - "test/wrangler.toml"
+      - "test/cloudflare/migrations/social/0008_retire_d1_user_profiles.sql"
+      - ".github/workflows/deploy-kuro-sns-test-api.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "test/kuro-sns-worker.js"
+      - "test/kuro-sns-worker.test.mjs"
+      - "test/wrangler.toml"
+      - "test/cloudflare/migrations/social/0008_retire_d1_user_profiles.sql"
+      - ".github/workflows/deploy-kuro-sns-test-api.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kuro-sns-test-api-deploy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test KURO SNS API
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: test
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Check Worker syntax and API tests
+        run: |
+          node --check kuro-sns-worker.js
+          node --test kuro-sns-worker.test.mjs
+
+  deploy:
+    name: Deploy KURO SNS API and retire D1 profile cache
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: test
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Deploy KURO SNS API Worker
+        run: npx --yes wrangler@4 deploy --config wrangler.toml
+        env:
+          CLOUDFLARE_API_TOKEN: \${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CF_ACCOUNT_ID }}
+      - name: Retire the empty D1 profile cache
+        run: npx --yes wrangler@4 d1 execute kuro-sns-social --remote --file=cloudflare/migrations/social/0008_retire_d1_user_profiles.sql --config wrangler.toml
+        env:
+          CLOUDFLARE_API_TOKEN: \${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CF_ACCOUNT_ID }}
