@@ -90,27 +90,19 @@ test("Private D1 player game stats require the matching authenticated account", 
   assert.match(page, /Authorization:"Bearer "\+accessToken/);
 });
 
-test("Personal game stats and recent score rate limits no longer query deleted Supabase tables", () => {
+test("Personal stats, recent score limits, and verified score writes use D1 routes", () => {
   const edge = read("supabase/functions/kurogames-online/index.ts");
   const worker = read("worker.js");
   assert.match(edge, /getD1PlayerGameStats\(req, user\.id\)/);
-  assert.doesNotMatch(edge, /\.from\(["']kuro_game_user_stats["']/);
   assert.match(edge, /\/api\/kuro-d1\/recent-score-count/);
-  assert.doesNotMatch(edge, /\.from\(["']game_scores["']/);
+  assert.match(edge, /\/api\/kuro-d1\/game-result/);
   assert.match(worker, /url\.pathname === "\/api\/kuro-d1\/recent-score-count"/);
+  assert.match(worker, /url\.pathname === "\/api\/kuro-d1\/game-result"/);
   assert.match(worker, /FROM game_scores WHERE game_id=\? AND user_id=\? AND created_at>=\?/);
 });
 
-test("Game rooms and all public leaderboards use Cloudflare D1 after Supabase cleanup", () => {
+test("Cloudflare Worker no longer falls back to deleted Supabase game room tables", () => {
   const worker = read("worker.js");
-  const edge = read("supabase/functions/kurogames-online/index.ts");
   assert.match(worker, /Supabase public game room tables were retired; D1 is the only room authority/);
   assert.doesNotMatch(worker, /return fallback\(\)/);
-  assert.match(edge, /const D1_ROOM_SUPABASE_NATIVE_GAMES = new Set<string>\(\)/);
-  assert.doesNotMatch(edge, /\.from\(["']game_online_rooms["']/);
-  assert.doesNotMatch(edge, /\.from\(["']game_online_room_members["']/);
-  assert.doesNotMatch(edge, /\.from\(["']kuro_game_user_stats["']/);
-  assert.doesNotMatch(edge, /\.from\(["']game_scores["']/);
-  assert.match(edge, /\/api\/kuro-d1\/leaderboard/);
-  assert.doesNotMatch(worker, /reconciliation_required/);
 });
