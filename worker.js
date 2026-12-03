@@ -4209,9 +4209,9 @@ async function recordKuroD1GameEvent(env, input) {
 
     db.prepare(
       "INSERT INTO game_scores(id,game_id,user_id,mode,score,submission_id,metadata,created_at,level,cpu_difficulty) " +
-      "SELECT ?,?,?,?,?,?,?,?,?,? WHERE " + gate
+      "SELECT ?,?,?,?,?,?,?,?,?,? WHERE " + gate + " AND ?=1"
     ).bind(crypto.randomUUID(), gameId, userId, mode, score ?? 0, submissionId, receiptMetadata, now,
-      level, cpuDifficulty, ...gateValues),
+      level, cpuDifficulty, ...gateValues, input.write_score === true || operation === "submit_score" || operation === "submit_number_time" ? 1 : 0),
 
     db.prepare(
       "INSERT INTO kuro_game_play_events(id,submission_id,user_id,game_id,mode,result,score,duration_ms,metadata,created_at) " +
@@ -4259,6 +4259,37 @@ async function recordKuroD1GameEvent(env, input) {
     ).bind(crypto.randomUUID(), gameId, userId, mode, submissionId, now, level, cpuDifficulty,
       ...gateValues, result)
   ];
+
+  if (String(input.game_type || "") === "tictactoe") {
+    statements.push(
+      db.prepare(
+        "INSERT OR IGNORE INTO game_tictactoe_verified_events(" +
+        "id,game_id,user_id,submission_id,rule,result,cpu_difficulty,created_at" +
+        ") SELECT ?,?,?,?,?,?,?,? WHERE " + gate
+      ).bind(submissionId, gameId, userId, submissionId, mode, result, cpuDifficulty || "NORMAL", now, ...gateValues),
+      db.prepare(
+        "INSERT INTO game_tictactoe_verified_stats(" +
+        "game_id,user_id,rule,played,wins,losses,draws,current_streak,best_streak,updated_at" +
+        ") SELECT ?,?,?,1,?,?,?,?,?,? WHERE " + gate + " " +
+        "ON CONFLICT(game_id,user_id,rule) DO UPDATE SET " +
+        "played=game_tictactoe_verified_stats.played+1," +
+        "wins=game_tictactoe_verified_stats.wins+excluded.wins," +
+        "losses=game_tictactoe_verified_stats.losses+excluded.losses," +
+        "draws=game_tictactoe_verified_stats.draws+excluded.draws," +
+        "current_streak=CASE WHEN excluded.wins=1 THEN game_tictactoe_verified_stats.current_streak+1 ELSE 0 END," +
+        "best_streak=MAX(game_tictactoe_verified_stats.best_streak,CASE WHEN excluded.wins=1 THEN game_tictactoe_verified_stats.current_streak+1 ELSE 0 END)," +
+        "updated_at=excluded.updated_at"
+      ).bind(
+        gameId, userId, mode,
+        result === "win" ? 1 : 0,
+        result === "loss" ? 1 : 0,
+        result === "draw" ? 1 : 0,
+        result === "win" ? 1 : 0,
+        result === "win" ? 1 : 0,
+        now, ...gateValues
+      )
+    );
+  }
 
   const batchResult = await db.batch(statements);
   const receiptResult = batchResult?.[0];
@@ -4398,27 +4429,6 @@ async function handleKuroD1GameResult(request, env) {
           !["NORMAL", "HARD", "EXPERT"].includes(cpuDifficulty)) {
         return json({ error: "invalid_verified_tictactoe_result" }, 409);
       }
-      const now = new Date().toISOString();
-      const eventId = submissionId;
-      await db.batch([
-        db.prepare(
-          "INSERT OR IGNORE INTO game_tictactoe_verified_events(id,game_id,user_id,submission_id,rule,result,cpu_difficulty,created_at) " +
-          "VALUES(?,?,?,?,?,?,?,?)"
-        ).bind(eventId, gameId, userId, submissionId, rule, result, cpuDifficulty, now),
-        db.prepare(
-          "INSERT INTO game_tictactoe_verified_stats(game_id,user_id,rule,played,wins,losses,draws,current_streak,best_streak,updated_at) " +
-          "VALUES(?,?,?,1,?,?,?, ?, ?, ?) ON CONFLICT(game_id,user_id,rule) DO UPDATE SET " +
-          "played=game_tictactoe_verified_stats.played+1," +
-          "wins=game_tictactoe_verified_stats.wins+excluded.wins," +
-          "losses=game_tictactoe_verified_stats.losses+excluded.losses," +
-          "draws=game_tictactoe_verified_stats.draws+excluded.draws," +
-          "current_streak=CASE WHEN excluded.wins=1 THEN game_tictactoe_verified_stats.current_streak+1 ELSE 0 END," +
-          "best_streak=MAX(game_tictactoe_verified_stats.best_streak,CASE WHEN excluded.wins=1 THEN game_tictactoe_verified_stats.current_streak+1 ELSE 0 END)," +
-          "updated_at=excluded.updated_at"
-        ).bind(gameId, userId, rule, result === "win" ? 1 : 0, result === "loss" ? 1 : 0,
-          result === "draw" ? 1 : 0, result === "win" ? 1 : 0,
-          result === "win" ? 1 : 0, now)
-      ]);
       const event = await recordKuroD1GameEvent(env, {
         operation: "record_tictactoe", game_id: gameId, user_id: userId, mode: rule,
         submission_id: submissionId, game_type: "tictactoe", result,
