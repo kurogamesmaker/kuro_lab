@@ -552,42 +552,33 @@ async function persistDaifugoCompletedResults(completedResults: unknown) {
   // KURO AI is a synthetic server participant, not an auth.users account.
   // Persist only the human player's outcome, in a mode selected from the server-owned room result.
   if (isPersistableDaifugoResultUserId(winnerId)) {
-    const { error: winError } = await admin.rpc("kuro_submit_game_score", {
-      p_game_id: DAIFUGO_GAME_ID,
-      p_user_id: winnerId,
-      p_mode: rankingMode,
-      p_score: 1,
-      p_submission_id: roomId,
-      p_metadata: {
+    await requestD1GameResult("submit_score", {
+      game_id: DAIFUGO_GAME_ID,
+      user_id: winnerId,
+      mode: rankingMode,
+      score: 1,
+      submission_id: roomId,
+      game_type: "daifugo",
+      result: "win",
+      metadata: {
         metric: "wins", source: "daifugo-server", serverVerified: true,
         game: "daifugo", opponentMode: hasAiOpponent ? "ai" : "online", roomId
-      },
-      p_level: null,
-      p_cpu_difficulty: null
+      }
     });
-    if (winError && winError.code !== "23505") {
-      console.error("[kurogames-online] Daifugo winner result sink failed", winError);
-      throw new HttpError(503, "大富豪の勝利数を確定できませんでした。");
-    }
   }
   if (isPersistableDaifugoResultUserId(loserId)) {
-    const { error: lossError } = await admin.rpc("kuro_record_user_game_event", {
-      p_submission_id: roomId,
-      p_user_id: loserId,
-      p_game_id: DAIFUGO_GAME_ID,
-      p_mode: rankingMode,
-      p_result: "loss",
-      p_score: null,
-      p_duration_ms: null,
-      p_metadata: {
+    await requestD1GameResult("record_event", {
+      game_id: DAIFUGO_GAME_ID,
+      user_id: loserId,
+      mode: rankingMode,
+      submission_id: roomId,
+      game_type: "daifugo",
+      result: "loss",
+      metadata: {
         source: "daifugo-server", serverVerified: true,
         metric: "wins", opponentMode: hasAiOpponent ? "ai" : "online", roomId
       }
     });
-    if (lossError && lossError.code !== "23505") {
-      console.error("[kurogames-online] Daifugo loser result sink failed", lossError);
-      throw new HttpError(503, "大富豪の敗北数を確定できませんでした。");
-    }
   }
 }
 
@@ -608,41 +599,27 @@ async function persistWerewolfCompletedResults(completedResults: unknown) {
   const winnerMode = winner === "werewolves" ? "werewolf_wolf_wins" : "werewolf_villager_wins";
   const loserMode = winner === "werewolves" ? "werewolf_villager_wins" : "werewolf_wolf_wins";
   for (const userId of winningUserIds as string[]) {
-    const { error } = await admin.rpc("kuro_submit_game_score", {
-      p_game_id: "903a4c45-37bb-4a4b-a259-a5a8245de998",
-      p_user_id: userId,
-      p_mode: winnerMode,
-      p_score: 1,
-      p_submission_id: roundId,
-      p_metadata: { source: "server-validated-werewolf" },
-      p_level: null,
-      p_cpu_difficulty: null
+    await requestD1GameResult("submit_score", {
+      game_id: "903a4c45-37bb-4a4b-a259-a5a8245de998",
+      user_id: userId,
+      mode: winnerMode,
+      score: 1,
+      submission_id: roundId,
+      game_type: "werewolf",
+      result: "win",
+      metadata: { metric: "wins", source: "server-validated-werewolf", serverVerified: true, roundId }
     });
-    if (error && error.code !== "23505") {
-      console.error("[kurogames-online] Werewolf winner result sink failed", error);
-      throw new HttpError(503, "人狼の勝利数を確定できませんでした。");
-    }
   }
   for (const userId of losingUserIds as string[]) {
-    const { error } = await admin.rpc("kuro_record_user_game_event", {
-      p_submission_id: roundId,
-      p_user_id: userId,
-      p_game_id: "903a4c45-37bb-4a4b-a259-a5a8245de998",
-      p_mode: loserMode,
-      p_result: "loss",
-      p_score: null,
-      p_duration_ms: null,
-      p_metadata: {
-        metric: "wins",
-        source: "werewolf-server",
-        serverVerified: true,
-        roundId
-      }
+    await requestD1GameResult("record_event", {
+      game_id: "903a4c45-37bb-4a4b-a259-a5a8245de998",
+      user_id: userId,
+      mode: loserMode,
+      submission_id: roundId,
+      game_type: "werewolf",
+      result: "loss",
+      metadata: { metric: "wins", source: "werewolf-server", serverVerified: true, roundId }
     });
-    if (error && error.code !== "23505") {
-      console.error("[kurogames-online] Werewolf loser result sink failed", error);
-      throw new HttpError(503, "人狼の敗北数を確定できませんでした。");
-    }
   }
 }
 
