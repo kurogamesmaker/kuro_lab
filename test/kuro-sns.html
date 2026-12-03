@@ -458,7 +458,35 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .safety-user{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .safety-user span{flex:1;min-width:0;font-size:13px}
 .safety-user button{font-size:12px;color:var(--accent);font-weight:700}
-@media(max-width:680px){.discover-card{padding:14px 12px}.discover-card>.avatar{width:42px;height:42px}.discover-card-head{flex-wrap:wrap}}
+.toolhub-scroll{flex:1;min-height:0;overflow:auto;padding:18px}
+.toolhub-intro{font-size:13px;color:var(--muted);line-height:1.7;margin:6px 0 18px}
+.toolhub-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.toolcard{width:100%;min-height:126px;display:flex;flex-direction:column;gap:9px;padding:16px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);text-align:left}
+.toolcard:hover{border-color:var(--accent);transform:translateY(-1px)}
+.toolcard-head{display:flex;align-items:center;gap:9px;font-weight:800}
+.toolcard-head .tool-icon{width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:11px;background:var(--accent-soft);color:var(--accent)}
+.toolcard p{margin:0;font-size:12px;color:var(--muted);line-height:1.6}
+.toolcard small{margin-top:auto;font-size:11px;color:var(--accent);font-weight:700}
+.toolhub-note{margin-top:16px;padding:12px 14px;border:1px dashed var(--line);border-radius:12px;color:var(--muted);font-size:12px;line-height:1.7}
+.tool-textarea{width:100%;min-height:110px;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg);color:var(--ink);font:inherit;resize:vertical}
+.tool-field{width:100%;height:40px;border:1px solid var(--line);border-radius:9px;padding:0 10px;background:var(--bg);color:var(--ink);font:inherit}
+.tool-entry-list{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.tool-entry{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:10px}
+.tool-entry-main{flex:1;min-width:0}
+.tool-entry-main b{display:block;font-size:13px;overflow-wrap:anywhere}
+.tool-entry-main small{display:block;color:var(--muted);font-size:11px;margin-top:3px}
+.tool-entry-actions{display:flex;gap:6px;flex-wrap:wrap}
+.tool-entry-actions button{font-size:11px;color:var(--accent);font-weight:700;padding:5px}
+.tool-choice{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:13px}
+.tool-choice input{accent-color:var(--accent)}
+.tool-stat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.tool-stat{padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.tool-stat strong{display:block;font-size:23px;font-weight:900}
+.tool-stat span{font-size:11px;color:var(--muted)}
+.tool-bar-row{display:grid;grid-template-columns:76px 1fr 38px;gap:8px;align-items:center;margin:10px 0;font-size:12px}
+.tool-bar{height:9px;background:var(--bg);border-radius:10px;overflow:hidden}
+.tool-bar i{display:block;height:100%;background:var(--accent);border-radius:10px}
+@media(max-width:680px){.discover-card{padding:14px 12px}.discover-card>.avatar{width:42px;height:42px}.discover-card-head{flex-wrap:wrap}.toolhub-grid{grid-template-columns:1fr}.toolhub-scroll{padding:12px}.toolcard{min-height:110px}}
 </style>
 </head>
 <body>
@@ -537,6 +565,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
   <button class="navitem" data-go="discover"><svg class="i"><use href="#users"/></svg><span class="l">つながり</span></button>
   <button class="navitem" data-go="chat"><svg class="i"><use href="#reply"/></svg><span class="l">トーク</span><span class="badge" id="navchat" style="display:none"></span></button>
   <button class="navitem" data-go="notif"><svg class="i"><use href="#bell"/></svg><span class="l">通知</span><span class="badge" id="navnotif" style="display:none"></span></button>
+  <button class="navitem" data-go="tools"><svg class="i"><use href="#grid"/></svg><span class="l">機能ラボ</span></button>
   <button class="navitem" data-go="profile"><svg class="i"><use href="#user"/></svg><span class="l">プロフィール</span></button>
   <button class="navitem" id="themebtn" aria-label="ダークモード切替"><svg class="i"><use href="#smile"/></svg><span class="l">ダークモード</span></button>
   <button class="navitem" id="setbtn"><svg class="i"><use href="#settings"/></svg><span class="l">設定</span></button>
@@ -626,6 +655,15 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
   <div class="feedcol" style="background:#fff">
     <div class="feedhead" style="display:flex;align-items:center;justify-content:space-between;padding-right:16px"><h1 style="padding-bottom:14px">通知</h1><button class="btn ghost" id="readall" style="height:36px;padding:0 16px;font-size:13px">すべて既読にする</button></div>
     <div id="nlist" style="flex:1;overflow-y:auto"></div>
+  </div>
+</section>
+<section class="view" id="view-tools">
+  <div class="feedcol" style="max-width:900px">
+    <div class="feedhead"><h1>機能ラボ</h1><p class="discover-intro">API連携前の機能試作です。操作や画面構成を確認でき、一部のデータはこのブラウザ内に保存されます。</p></div>
+    <div class="toolhub-scroll">
+      <div class="toolhub-grid" id="toolhub-grid"></div>
+      <div class="toolhub-note">ここにある予約投稿・イベント・投票・リストなどはローカル試作です。外部ユーザーへの公開、通知配信、予約時刻の自動投稿、複数端末同期はまだ行いません。</div>
+    </div>
   </div>
 </section>
 <section class="view" id="view-profile">
@@ -778,6 +816,11 @@ function ensureDemoData(d){
   });
   d.reports=Array.isArray(d.reports)?d.reports:[];
   d.blockedUsers=Array.isArray(d.blockedUsers)?d.blockedUsers:[];
+  const prototypeDefaults={drafts:[],scheduled:[],polls:[],lists:[],events:[],mutedWords:[],notificationPrefs:{follow:true,mention:true,reply:true,like:false,dm:true,community:true}};
+  d.prototypes=d.prototypes&&typeof d.prototypes==='object'?d.prototypes:{};
+  Object.keys(prototypeDefaults).forEach(key=>{if(d.prototypes[key]==null)d.prototypes[key]=prototypeDefaults[key]});
+  ['drafts','scheduled','polls','lists','events','mutedWords'].forEach(key=>{if(!Array.isArray(d.prototypes[key]))d.prototypes[key]=[]});
+  d.prototypes.notificationPrefs={...prototypeDefaults.notificationPrefs,...(d.prototypes.notificationPrefs||{})};
   d.chm=d.chm&&typeof d.chm==='object'?d.chm:{};
   if(!d.demoSeeded){
     const now=Date.now();
@@ -816,7 +859,8 @@ const LocalAPI={
   updateMe:async b=>mut(d=>{Object.assign(d.user,b);d.posts.forEach(p=>{if(p.uid===d.user.id)p.name=d.user.name});return d.user}),
   feed:async({q,cursor,author,tab})=>{
     const d=db(),i=+cursor||0,blocked=new Set((d.blockedUsers||[]).map(String)),query=(q||'').toLowerCase();
-    let a=d.posts.filter(p=>!p.parent&&!blocked.has(String(p.uid))&&(!author||String(p.uid)===String(author))&&(tab!=='saved'||p.saved)&&(tab!=='following'||p.uid===d.user.id||(d.following||[]).includes(p.uid))&&(!query||(p.text||'').toLowerCase().includes(query)));
+    const mutedTerms=(d.prototypes?.mutedWords||[]).map(term=>String(term).trim().toLowerCase()).filter(Boolean);
+    let a=d.posts.filter(p=>!p.parent&&!blocked.has(String(p.uid))&&!mutedTerms.some(term=>(p.text||'').toLowerCase().includes(term))&&(!author||String(p.uid)===String(author))&&(tab!=='saved'||p.saved)&&(tab!=='following'||p.uid===d.user.id||(d.following||[]).includes(p.uid))&&(!query||(p.text||'').toLowerCase().includes(query)));
     if(tab==='latest'||tab==='saved')a.sort((x,y)=>(y.ts||0)-(x.ts||0));
     else if(tab==='popular')a.sort((x,y)=>((y.likes||0)+(y.reposts||0)*2+(y.replies||0)*2)-((x.likes||0)+(x.reposts||0)*2+(x.replies||0)*2)||(y.ts||0)-(x.ts||0));
     else a.sort((x,y)=>(((y.likes||0)+(y.reposts||0)*2+(y.replies||0)*2)+Math.max(0,7-(Date.now()-(y.ts||0))/86400000))-(((x.likes||0)+(x.reposts||0)*2+(x.replies||0)*2)+Math.max(0,7-(Date.now()-(x.ts||0))/86400000))||(y.ts||0)-(x.ts||0));
@@ -947,6 +991,8 @@ const LocalAPI={
   },
   notifs:async()=>db().notifs.slice().reverse(),
   readNotifs:async()=>mut(d=>{d.notifs.forEach(n=>n.read=true)}),
+  prototypeData:async()=>{const d=db();return JSON.parse(JSON.stringify(d.prototypes||{drafts:[],scheduled:[],polls:[],lists:[],events:[],mutedWords:[],notificationPrefs:{}}))},
+  savePrototypeData:async patch=>mut(d=>{d.prototypes=d.prototypes||{};Object.entries(patch||{}).forEach(([key,value])=>{d.prototypes[key]=Array.isArray(value)?value.slice():value&&typeof value==='object'?{...value}:value});return d.prototypes}),
   upload:f=>new Promise((res,rej)=>{const i=new Image(),u=URL.createObjectURL(f);i.onload=()=>{const k=Math.min(1,900/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.8))};i.onerror=()=>rej(new Error('image'));i.src=u})
 };
 
@@ -1010,7 +1056,7 @@ function runNavigationLoad(name,key,force){
   const loaders={
     home:()=>Promise.all([loadFeed(),loadUsers(),loadTrends(),loadStories()]),
     community:loadComms,discover:loadDiscover,chat:loadConvs,notif:loadNotifs,
-    profile:loadProfile,thread:loadThread
+    profile:loadProfile,thread:loadThread,tools:loadToolHub
   };
   const loader=loaders[name];if(!loader)return Promise.resolve();
   const entry={loadedAt:now,promise:null};navigationLoads.set(key,entry);
