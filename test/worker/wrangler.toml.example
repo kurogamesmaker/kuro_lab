@@ -1,0 +1,16 @@
+name = "kuro-sns-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-03"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+CORS_ORIGIN = "https://kurogamesmaker.github.io"
+
+# Create a Hyperdrive configuration in Cloudflare and replace the placeholder ID.
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "REPLACE_WITH_HYPERDRIVE_ID"
+
+# Set secrets with: wrangler secret put SUPABASE_URL
+# SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, CLOUDINARY_CLOUD_NAME,
+# CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET must be configured as secrets/vars.
