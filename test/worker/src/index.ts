@@ -568,14 +568,19 @@ async function handleChannels(request:Request,env:Env,user:AuthUser,url:URL):Pro
 async function handleConversations(request:Request,env:Env,user:AuthUser,url:URL):Promise<Response>{
  const path=url.pathname.replace(/^\/v1\/conversations\/?/,""),parts=path.split("/").filter(Boolean),id=parts[0],action=parts[1],messageId=parts[2];
  if(request.method==="GET"&&!id)return withDb(env,async db=>{
-  const [rows]=await db.execute("SELECT c.id,c.is_group AS group_chat,c.title,c.created_by AS createdBy,MAX(m.created_at) AS lastAt,(SELECT body FROM messages lm WHERE lm.conversation_id=c.id AND lm.deleted_at IS NULL ORDER BY lm.created_at DESC LIMIT 1) AS lastMessage,(SELECT COUNT(*) FROM messages um WHERE um.conversation_id=c.id AND um.sender_id<>? AND um.created_at>COALESCE(cm.last_read_at,'1970-01-01') AND um.deleted_at IS NULL) AS unread,cm.muted FROM conversation_members cm JOIN conversations c ON c.id=cm.conversation_id LEFT JOIN messages m ON m.conversation_id=c.id AND m.deleted_at IS NULL WHERE cm.user_id=? GROUP BY c.id,c.is_group,c.title,c.created_by,cm.last_read_at,cm.muted ORDER BY lastAt DESC",[user.id,user.id]);
-  return json((rows as Record<string,unknown>[]).map(r=>({...r,name:r.title||"ダイレクトメッセージ",last:r.lastMessage||"",ts:r.lastAt?new Date(r.lastAt as string).getTime():0,unread:Number(r.unread||0),group:!!r.group_chat})));
+  const [rows]=await db.execute("SELECT c.id,c.is_group AS group_chat,c.title,c.created_by AS createdBy,MAX(m.created_at) AS lastAt,(SELECT body FROM messages lm WHERE lm.conversation_id=c.id AND lm.deleted_at IS NULL ORDER BY lm.created_at DESC LIMIT 1) AS lastMessage,(SELECT COUNT(*) FROM messages um WHERE um.conversation_id=c.id AND um.sender_id<>? AND um.created_at>COALESCE(cm.last_read_at,'1970-01-01') AND um.deleted_at IS NULL) AS unread,cm.muted,(SELECT u.display_name FROM conversation_members peer JOIN users u ON u.id=peer.user_id WHERE peer.conversation_id=c.id AND peer.user_id<>? ORDER BY peer.joined_at LIMIT 1) AS partnerName,(SELECT u.handle FROM conversation_members peer JOIN users u ON u.id=peer.user_id WHERE peer.conversation_id=c.id AND peer.user_id<>? ORDER BY peer.joined_at LIMIT 1) AS handle,(SELECT u.avatar_url FROM conversation_members peer JOIN users u ON u.id=peer.user_id WHERE peer.conversation_id=c.id AND peer.user_id<>? ORDER BY peer.joined_at LIMIT 1) AS avatar,(SELECT JSON_ARRAYAGG(peer.user_id) FROM conversation_members peer WHERE peer.conversation_id=c.id) AS participants FROM conversation_members cm JOIN conversations c ON c.id=cm.conversation_id LEFT JOIN messages m ON m.conversation_id=c.id AND m.deleted_at IS NULL WHERE cm.user_id=? GROUP BY c.id,c.is_group,c.title,c.created_by,cm.last_read_at,cm.muted ORDER BY lastAt DESC",[user.id,user.id,user.id,user.id,user.id]);
+  return json((rows as Record<string,unknown>[]).map(r=>{
+   let participants=r.participants;if(typeof participants==="string"){try{participants=JSON.parse(participants)}catch{participants=[]}}
+   return {...r,name:r.title||r.partnerName||"ダイレクトメッセージ",last:r.lastMessage||"",ts:r.lastAt?new Date(r.lastAt as string).getTime():0,unread:Number(r.unread||0),group:!!r.group_chat,participants:Array.isArray(participants)?participants:[]};
+  }));
  });
  if(request.method==="POST"&&!id){
   const body=await request.json() as Record<string,unknown>,handle=String(body.handle||"").replace(/^@/,"");
   return withDb(env,async db=>{
    const [users]=await db.execute("SELECT id,display_name AS name,handle,avatar_url AS avatar FROM users WHERE handle=? LIMIT 1",[handle]);
-   const target=(users as {id:string;name:string;handle:string;avatar:string}[])[0];if(!target)return json({error:"ユーザーが見つかりません"},404);
+   const target=(users as {id:string;name:string;handle:string;avatar:string}[])[0];if(!target||target.id===user.id)return json({error:"相手のユーザーが見つからないか、自分自身は指定できません"},404);
+   const [blocks]=await db.execute("SELECT id FROM sns_edges WHERE kind='block' AND ((from_user_id=? AND to_user_id=?) OR (from_user_id=? AND to_user_id=?)) LIMIT 1",[user.id,target.id,target.id,user.id]);
+   if((blocks as unknown[]).length)return json({error:"ブロック関係があるためトークを開始できません"},403);
    const [existing]=await db.execute("SELECT c.id FROM conversations c JOIN conversation_members a ON a.conversation_id=c.id AND a.user_id=? JOIN conversation_members b ON b.conversation_id=c.id AND b.user_id=? WHERE c.is_group=FALSE LIMIT 1",[user.id,target.id]);
    let cid=(existing as {id:number|string}[])[0]?.id;
    if(!cid){const [r]=await db.execute("INSERT INTO conversations (is_group,title,created_by) VALUES (FALSE,NULL,?)",[user.id]);cid=(r as {insertId:number|string}).insertId;await db.execute("INSERT INTO conversation_members (conversation_id,user_id) VALUES (?,?),(?,?)",[cid,user.id,cid,target.id]);}
@@ -586,12 +591,21 @@ async function handleConversations(request:Request,env:Env,user:AuthUser,url:URL
   const body=await request.json() as Record<string,unknown>,handles=Array.isArray(body.handles)?body.handles.map(x=>String(x).replace(/^@/,"")):[];
   if(!handles.length)return json({error:"グループに追加するメンバーを選んでください"},400);
   return withDb(env,async db=>{
-   const [users]=await db.execute("SELECT id,display_name AS name,handle FROM users WHERE handle IN ("+handles.map(()=>"?").join(",")+")",handles);
-   const selected=users as {id:string;name:string;handle:string}[];if(!selected.length)return json({error:"グループに追加するメンバーを選んでください"},400);
-   const [r]=await db.execute("INSERT INTO conversations (is_group,title,created_by) VALUES (TRUE,?,?)",[String(body.name||"").slice(0,100)||selected.slice(0,2).map(u=>u.name).join("・")+" グループ",user.id]);
-   const cid=(r as {insertId:number|string}).insertId;
-   for(const uid of [...new Set([user.id,...selected.map(u=>u.id)])])await db.execute("INSERT INTO conversation_members (conversation_id,user_id) VALUES (?,?)",[cid,uid]);
-   return json({id:String(cid),name:body.name||"グループ",group:true,createdBy:user.id,participants:[user.id,...selected.map(u=>u.id)]},201);
+   const uniqueHandles=[...new Set(handles)].filter(handle=>handle.length>0);
+   const [users]=await db.execute("SELECT id,display_name AS name,handle FROM users WHERE handle IN ("+uniqueHandles.map(()=>"?").join(",")+")",uniqueHandles);
+   const selected=(users as {id:string;name:string;handle:string}[]).filter(person=>person.id!==user.id);if(!selected.length)return json({error:"自分以外のメンバーを1人以上選んでください"},400);
+   const selectedIds=selected.map(person=>person.id);
+   const [blocks]=await db.execute("SELECT id FROM sns_edges WHERE kind='block' AND ((from_user_id=? AND to_user_id IN ("+selectedIds.map(()=>"?").join(",")+")) OR (to_user_id=? AND from_user_id IN ("+selectedIds.map(()=>"?").join(",")+"))) LIMIT 1",[user.id,...selectedIds,user.id,...selectedIds]);
+   if((blocks as unknown[]).length)return json({error:"ブロック関係のあるユーザーを含むグループは作成できません"},403);
+   const title=String(body.name||"").trim().slice(0,100)||selected.slice(0,2).map(person=>person.name).join("・")+" グループ";
+   await db.beginTransaction();
+   try{
+    const [r]=await db.execute("INSERT INTO conversations (is_group,title,created_by) VALUES (TRUE,?,?)",[title,user.id]);
+    const cid=(r as {insertId:number|string}).insertId;
+    for(const uid of [user.id,...selectedIds])await db.execute("INSERT INTO conversation_members (conversation_id,user_id) VALUES (?,?)",[cid,uid]);
+    await db.commit();
+    return json({id:String(cid),name:title,group:true,createdBy:user.id,participants:[user.id,...selectedIds]},201);
+   }catch(error){await db.rollback();throw error;}
   });
  }
  if(!id)return json({error:"Not found"},404);
@@ -599,12 +613,25 @@ async function handleConversations(request:Request,env:Env,user:AuthUser,url:URL
   const [membership]=await db.execute("SELECT muted FROM conversation_members WHERE conversation_id=? AND user_id=?",[id,user.id]);
   if(!(membership as unknown[]).length)return json({error:"トークにアクセスできません"},403);
   if(action==="messages"&&!messageId&&request.method==="GET"){
-   const [rows]=await db.execute("SELECT m.id,m.sender_id AS uid,u.display_name AS name,u.handle,m.body AS text,m.image_url AS img,UNIX_TIMESTAMP(m.created_at)*1000 AS ts,m.edited_at IS NOT NULL AS edited,(m.sender_id=?) AS mine,(m.sender_id=?) AS canDelete,m.reply_to_id AS replyTo FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? AND m.deleted_at IS NULL ORDER BY m.created_at ASC LIMIT 500",[user.id,user.id,id]);return json(rows);
+   const [rows]=await db.execute("SELECT m.id,m.sender_id AS uid,u.display_name AS name,u.handle,m.body AS text,m.image_url AS img,UNIX_TIMESTAMP(m.created_at)*1000 AS ts,m.edited_at IS NOT NULL AS edited,(m.sender_id=?) AS mine,(m.sender_id=?) AS canDelete,m.reply_to_id AS replyTo FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? AND m.deleted_at IS NULL ORDER BY m.created_at ASC LIMIT 500",[user.id,user.id,id]);
+   const messages=rows as Record<string,unknown>[];
+   if(messages.length){
+    const ids=messages.map(message=>String(message.id));
+    const [reactionRows]=await db.execute("SELECT message_id AS messageId,user_id AS userId,reaction FROM message_reactions WHERE message_id IN ("+ids.map(()=>"?").join(",")+")",ids);
+    const reactions=new Map<string,Record<string,string[]>>();
+    for(const reaction of reactionRows as {messageId:number|string;userId:string;reaction:string}[]){
+     const key=String(reaction.messageId);if(!reactions.has(key))reactions.set(key,{});
+     const item=reactions.get(key)!;if(!item[reaction.reaction])item[reaction.reaction]=[];item[reaction.reaction].push(String(reaction.userId));
+    }
+    messages.forEach(message=>{message.reactions=reactions.get(String(message.id))||{};});
+   }
+   return json(messages);
   }
   if(action==="messages"&&!messageId&&request.method==="POST"){
    const body=await request.json() as Record<string,unknown>,text=String(body.text||"").slice(0,10000);
    if(!text.trim()&&!body.img)return json({error:"メッセージが必要です"},400);
    const replyTo=body.replyTo&&typeof body.replyTo==="object"?(body.replyTo as Record<string,unknown>).id:null;
+   if(replyTo){const [target]=await db.execute("SELECT id FROM messages WHERE id=? AND conversation_id=? AND deleted_at IS NULL",[replyTo,id]);if(!(target as unknown[]).length)return json({error:"返信先メッセージが見つかりません"},404);}
    const [r]=await db.execute("INSERT INTO messages (conversation_id,sender_id,body,image_url,reply_to_id) VALUES (?,?,?,?,?)",[id,user.id,text,body.img?String(body.img).slice(0,2048):null,replyTo||null]);
    await db.execute("INSERT INTO conversation_members (conversation_id,user_id) VALUES (?,?) ON DUPLICATE KEY UPDATE last_read_at=CURRENT_TIMESTAMP(3)",[id,user.id]);
    return json({id:(r as {insertId:number|string}).insertId,uid:user.id,text,img:body.img||"",mine:true,ts:Date.now(),delivery:"sent"},201);
@@ -637,7 +664,8 @@ async function handleConversations(request:Request,env:Env,user:AuthUser,url:URL
     await db.execute("DELETE FROM conversation_members WHERE conversation_id=? AND user_id<>?"+(selectedIds.length?" AND user_id NOT IN ("+selectedIds.map(()=>"?").join(",")+")":""),[id,user.id,...selectedIds]);
     for(const person of users as {id:string}[])await db.execute("INSERT IGNORE INTO conversation_members (conversation_id,user_id) VALUES (?,?)",[id,person.id]);
    }
-   return json({ok:true});
+   const [members]=await db.execute("SELECT user_id FROM conversation_members WHERE conversation_id=?",[id]);
+   return json({ok:true,id:String(id),name:body.name||"グループ",group:true,participants:(members as {user_id:string}[]).map(member=>member.user_id)});
   }
   if(action==="mute"&&request.method==="POST"){
    const body=await request.json() as Record<string,unknown>;
@@ -645,6 +673,8 @@ async function handleConversations(request:Request,env:Env,user:AuthUser,url:URL
   }
   if(action==="messages"&&messageId&&(request.method==="PUT"||request.method==="DELETE")){
    const body=await request.json().catch(()=>({})) as Record<string,unknown>;
+   const [targetMessage]=await db.execute("SELECT id FROM messages WHERE id=? AND conversation_id=? AND deleted_at IS NULL LIMIT 1",[messageId,id]);
+   if(!(targetMessage as unknown[]).length)return json({error:"メッセージが見つかりません"},404);
    if(request.method==="PUT"){
     const emoji=String(body.emoji||"like").slice(0,24);
     const [current]=await db.execute("SELECT reaction FROM message_reactions WHERE message_id=? AND user_id=? LIMIT 1",[messageId,user.id]);
