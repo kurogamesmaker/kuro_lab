@@ -1085,6 +1085,29 @@ const pickUpload=async()=>{const f=await pick();return f?API.upload(f):''};
 const NAVIGATION_CACHE_MS=1800;
 const navigationLoads=new Map();
 let activeNavigationKey='';
+const KURO_PERF_LIMIT=80;
+const kuroPerfSamples=[];
+function recordKuroPerf(label,startedAt,details={}){
+  const sample={label,durationMs:Math.round((performance.now()-startedAt)*100)/100,at:Date.now(),...details};
+  kuroPerfSamples.push(sample);
+  if(kuroPerfSamples.length>KURO_PERF_LIMIT)kuroPerfSamples.splice(0,kuroPerfSamples.length-KURO_PERF_LIMIT);
+  return sample;
+}
+function getKuroDiagnostics(){
+  const memory=performance&&performance.memory?{
+    usedJSHeapSize:performance.memory.usedJSHeapSize,
+    totalJSHeapSize:performance.memory.totalJSHeapSize,
+    jsHeapSizeLimit:performance.memory.jsHeapSizeLimit
+  }:null;
+  return {
+    samples:kuroPerfSamples.slice(),
+    domNodeCount:document.querySelectorAll('*').length,
+    memory,
+    navigationCacheEntries:navigationLoads.size,
+    activeNavigationKey,
+    timestamp:new Date().toISOString()
+  };
+}
 function navigationRouteKey(name){
   let detail='';
   if(name==='home')detail=(feed.q||'')+'|'+(feed.tab||'');
@@ -1097,27 +1120,35 @@ function navigationRouteKey(name){
 function runNavigationLoad(name,key,force){
   const now=Date.now(),previous=navigationLoads.get(key);
   if(previous&&previous.promise)return previous.promise;
-  if(!force&&previous&&now-previous.loadedAt<NAVIGATION_CACHE_MS)return Promise.resolve();
+  if(!force&&previous&&now-previous.loadedAt<NAVIGATION_CACHE_MS){
+    recordKuroPerf('navigation-cache:'+name,performance.now(),{cached:true});
+    return Promise.resolve();
+  }
   const loaders={
     home:()=>Promise.all([loadFeed(),loadUsers(),loadTrends(),loadStories()]),
     community:loadComms,discover:loadDiscover,chat:loadConvs,notif:loadNotifs,
     profile:loadProfile,thread:loadThread,tools:loadToolHub
   };
   const loader=loaders[name];if(!loader)return Promise.resolve();
-  const entry={loadedAt:now,promise:null};navigationLoads.set(key,entry);
+  const startedAt=performance.now(),entry={loadedAt:now,promise:null};navigationLoads.set(key,entry);
   try{
     const result=loader();
     if(result&&typeof result.then==='function'){
-      entry.promise=Promise.resolve(result).then(()=>{
+      entry.promise=Promise.resolve(result).then(value=>{
+        recordKuroPerf('navigation-load:'+name,startedAt,{success:true});
         if(navigationLoads.get(key)===entry){entry.loadedAt=Date.now();entry.promise=null;}
+        return value;
       },error=>{
+        recordKuroPerf('navigation-load:'+name,startedAt,{success:false,error:String(error&&error.message||error)});
         if(navigationLoads.get(key)===entry)navigationLoads.delete(key);
         throw error;
       });
       return entry.promise;
     }
+    recordKuroPerf('navigation-load:'+name,startedAt,{success:true});
     entry.loadedAt=Date.now();return Promise.resolve(result);
   }catch(error){
+    recordKuroPerf('navigation-load:'+name,startedAt,{success:false,error:String(error&&error.message||error)});
     navigationLoads.delete(key);return Promise.reject(error);
   }
 }
@@ -1130,16 +1161,18 @@ function syncNavigation(n){
   });
 }
 function go(n,force=false){
-  const target=$('#view-'+n);if(!target)return false;
+  const startedAt=performance.now(),target=$('#view-'+n);if(!target)return false;
   const cur=$('.view.active'),key=navigationRouteKey(n);
   if(cur===target&&activeNavigationKey===key&&!force){
     syncNavigation(n);
+    recordKuroPerf('navigation-dom:'+n,startedAt,{changed:false});
     return false;
   }
   if(cur&&cur.id!=='view-'+n&&cur.id!=='view-thread')lastView=cur.id.slice(5);
-  $$('.view').forEach(v=>v.classList.toggle('active',v===target));
+  $('.view').forEach(v=>v.classList.toggle('active',v===target));
   syncNavigation(n);
   activeNavigationKey=key;
+  recordKuroPerf('navigation-dom:'+n,startedAt,{changed:true});
   runNavigationLoad(n,key,force).catch(error=>{console.error('画面の読み込みに失敗しました:',n,error);toast('画面の読み込みに失敗しました。再度お試しください');});
   badges().catch(error=>console.warn('通知バッジの更新に失敗しました',error));
   return true;
@@ -1166,7 +1199,7 @@ function refreshAll(){
   ({home:()=>{$('#feed').scrollTop>80?toast('新しい投稿があります'):loadFeed();loadStories()},community:loadComms,discover:loadDiscover,chat:()=>{loadConvs();conv&&loadMsgs()},notif:loadNotifs,profile:loadProfile,thread:loadThread,tools:loadToolHub})[v]?.();
   badges(true);
 }
-window.Kuro={refresh:refreshAll,get api(){return API},get me(){return ME},get remote(){return REMOTE},openProfile:handle=>{viewHandle=handle===ME?.handle?null:handle;go('profile')},setReplyParent:id=>{replyParentId=id?String(id):null;const input=$('#rtext');if(input)input.placeholder=replyParentId?'この返信に返信しています':'返信を投稿'}};
+window.Kuro={refresh:refreshAll,get api(){return API},get me(){return ME},get remote(){return REMOTE},getDiagnostics:getKuroDiagnostics,openProfile:handle=>{viewHandle=handle===ME?.handle?null:handle;go('profile')},setReplyParent:id=>{replyParentId=id?String(id):null;const input=$('#rtext');if(input)input.placeholder=replyParentId?'この返信に返信しています':'返信を投稿'}};
 addEventListener('storage',e=>{if(e.key===KEY){invalidateDBCache();refreshAll()}});
 
 /* ---------- ホーム ---------- */
@@ -1701,7 +1734,7 @@ async function loadChMsgs(){
   if(!ch){box.appendChild(h('div','community-empty','チャンネルを選択してください'));return}
   if($('#cq').value.trim())return runSearch();
   box.appendChild(h('div','hint','メッセージを読み込み中…'));
-  try{const messages=await API.chMessages(channelId);if(requestId!==communityMessageRequestId||String(C.cid)!==String(communityId)||String(C.chid)!==String(channelId)||$('#cq').value.trim()!==searchQuery)return;box.innerHTML='';if(!messages.length)box.appendChild(h('div','community-empty','#'+ch.name+' の最初のメッセージを送ってみましょう。'));messages.forEach(message=>box.appendChild(msgEl(message,ch)));bottom(box)}
+  try{const messages=await API.chMessages(channelId);if(requestId!==communityMessageRequestId||String(C.cid)!==String(communityId)||String(C.chid)!==String(channelId)||$('#cq').value.trim()!==searchQuery)return;box.innerHTML='';if(!messages.length)box.appendChild(h('div','community-empty','#'+ch.name+' の最初のメッセージを送ってみましょう。'));const visibleMessages=messages.slice(-100);if(messages.length>visibleMessages.length)box.appendChild(h('div','hint','表示負荷を抑えるため、最新100件を表示しています（全 '+messages.length+' 件）'));visibleMessages.forEach(message=>box.appendChild(msgEl(message,ch)));bottom(box)}
   catch(error){if(requestId===communityMessageRequestId&&String(C.cid)===String(communityId)&&String(C.chid)===String(channelId)){box.innerHTML='';box.appendChild(h('div','community-empty','メッセージを読み込めませんでした。'));toast(error.message||'メッセージを読み込めませんでした')}}
 }
 let cqt;$('#cq').addEventListener('input',()=>{clearTimeout(cqt);cqt=setTimeout(runSearch,300)});
@@ -2188,7 +2221,12 @@ async function loadMsgs(){
   if(!selectedConversationId){setChatSelectionControls(false);body.appendChild(chatEmptyState('トークを選んでください','左側の一覧から会話を選ぶと、ここにメッセージが表示されます。'));return;}
   setChatSelectionControls(true);
   body.appendChild(h('div','hint','メッセージを読み込み中…'));
-  const response=await API.messages(selectedConversationId);
+  let response;
+  try{response=await API.messages(selectedConversationId)}
+  catch(error){
+    if(requestId===chatMessageLoadId){console.warn('メッセージの読み込みに失敗しました',error);body.replaceChildren(h('div','hint','メッセージを読み込めませんでした。再度お試しください'));toast(error.message||'メッセージを読み込めませんでした')}
+    return;
+  }
   if(requestId!==chatMessageLoadId||!conv||String(conv.id)!==String(selectedConversationId)||!$('#view-chat').classList.contains('active'))return;
   const messages=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
   messages.forEach(message=>{
@@ -2200,7 +2238,9 @@ async function loadMsgs(){
   $('#msgsearchcount').textContent=query?filtered.length+'件 / '+messages.length+'件':'';
   if(query&&!filtered.length)body.appendChild(h('div','hint','一致するメッセージがありません'));
   else if(!filtered.length)body.appendChild(chatEmptyState('まだメッセージがありません','下の入力欄から最初のメッセージを送って会話を始めましょう。'));
-  filtered.forEach(m=>{
+  const visibleMessages=filtered.slice(-100);
+  if(filtered.length>visibleMessages.length)body.appendChild(h('div','hint','表示負荷を抑えるため、最新100件を表示しています（検索一致 '+filtered.length+' 件）'));
+  visibleMessages.forEach(m=>{
     const row=h('div','msg'+(m.mine?' me':''));row.dataset.messageId=m.id||'';
     const stamp=h('div','stamp',null);stamp.appendChild(h('span',null,tm(m.ts)));
     if(m.mine){
