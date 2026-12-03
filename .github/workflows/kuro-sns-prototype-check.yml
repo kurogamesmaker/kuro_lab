@@ -35,7 +35,8 @@ jobs:
           new Function(inlineScripts[0][2]);
 
           const requiredMarkers = [
-            'const REMOTE_API_ENABLED = false;',
+            'const REMOTE_API_ENABLED = !!(KURO_CONFIG.apiBase && KURO_SUPABASE_URL && KURO_CONFIG.supabaseAnonKey);',
+            'id="auth-tab-signup"',
             'id="view-home"',
             'id="view-community"',
             'id="view-chat"',
@@ -55,5 +56,5 @@ jobs:
             seen.add(id);
           }
           if (duplicates.size) throw new Error("Duplicate SNS element IDs: " + [...duplicates].join(", "));
-          console.log("KURO SNS inline application syntax, local-only mode, and ID checks passed");
+          console.log("KURO SNS inline application syntax, configured API mode, signup entry, and ID checks passed");
           NODE
