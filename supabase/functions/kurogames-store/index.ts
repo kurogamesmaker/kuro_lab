@@ -110,21 +110,9 @@ Deno.serve(async (req: Request) => {
     if (d1StudioActions.has(action)) {
       const user = await resolveUser(req, true);
       if (action === "studio_set_member") {
-        // D1 is the permission source of truth. The Postgres row below is only
-        // a compatibility shadow for the existing Supabase Storage RLS policy.
+        // D1 is the sole permission source of truth; no Supabase shadow table remains.
         const d1Result = await callD1Store(req, body, true);
-        const target = d1Result?.profile;
-        const member = d1Result?.member;
-        if (!target?.id || !member) throw new HttpError(503, "D1のメンバー更新結果を確認できませんでした。");
-        const { error: shadowError } = await admin.from("kuro_store_studio_members").upsert({
-          user_id: target.id,
-          role: member.role,
-          is_active: member.is_active === true,
-          created_at: member.created_at || new Date().toISOString(),
-          updated_at: member.updated_at || new Date().toISOString()
-        }, { onConflict: "user_id" });
-        if (shadowError) throw new HttpError(503, "D1では権限を更新しましたが、Storage用の権限情報の同期に失敗しました。管理画面から再確認してください。");
-        return reply(200, { result: d1Result.result, profile: target, source: "cloudflare-d1" });
+        return reply(200, d1Result);
       }
       const result = await callD1Store(req, body, true);
       return reply(200, result);
