@@ -124,8 +124,8 @@ main{padding:32px 0 60px}
  <h1>管理者ログイン</h1>
  <p>KUROGamesの管理者アカウントでログインしてください。管理者権限を確認してから管理ハブを開きます。</p>
  <form id="loginForm" autocomplete="off">
-  <div class="field"><label for="email">メールアドレス</label><input id="email" name="admin-login-identity" type="text" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" readonly required></div>
-  <div class="field"><label for="password">パスワード</label><input id="password" name="admin-login-secret" type="password" autocomplete="new-password" readonly required></div>
+  <div class="field"><label for="email">メールアドレス</label><input id="email" name="admin-login-identity" type="text" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" readonly required></div>
+  <div class="field"><label for="password">パスワード</label><input id="password" name="admin-login-secret" type="password" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" readonly required></div>
   <button class="login-submit" id="loginButton" type="submit">ログイン</button>
   <div class="login-error" id="loginError" role="alert"></div>
  </form>
