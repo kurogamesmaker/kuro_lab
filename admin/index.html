@@ -1111,7 +1111,7 @@
   <section class="panel ops-analytics-panel" id="opsAiLabPanel" data-ai-section="lab" hidden>
    <div class="toolbar">
     <div><strong>KURO AI LAB</strong><div class="sns-muted">本番マッチング・本番ルーム・ランキングから独立した実験環境です。実験結果はLAB内だけに保存されます。</div></div>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="sns-muted" id="opsAiLabStatus">実験データを読み込みます。</span><button class="btn" id="opsAiLabRefresh" type="button">更新</button></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="sns-muted" id="opsAiLabStatus">完全停止中：D1へのアクセスなし</span><button class="btn" id="opsAiLabRefresh" type="button">更新</button></div>
    </div>
    <div class="ops-form-actions" style="margin:10px 0 6px;gap:10px;align-items:center;flex-wrap:wrap">
     <label class="ops-check"><input id="opsAiLabAutoRunEnabled" type="checkbox"> AI LABの自動実行を許可</label>
@@ -1119,7 +1119,7 @@
     <button class="btn primary" id="opsAiLabRunOnce" type="button">手動で1回進める</button>
     <span class="sns-muted" id="opsAiLabAutoRunStatus">初期状態：OFF</span>
    </div>
-   <div class="sns-muted" style="margin-bottom:14px">自動実行は初期状態OFFです。OFFにすると実行中の実験を一時停止し、ONに戻しても停止中の実験は自動再開しません。手動進行はOFF中でも利用できます。</div>
+   <div class="sns-muted" style="margin-bottom:14px">緊急停止中：実験の新規作成・再開・手動進行・一覧取得・結果取得・定期ポーリングを完全遮断しています。停止解除まで操作できません。</div>
    <div class="ops-ai-lab-grid">
     <section class="panel" style="margin:0">
      <div class="toolbar"><div><strong>新しい実験</strong><div class="sns-muted">UNON・七ならべ・大富豪のAIを2〜4体選び、難易度と戦略バージョンを組み合わせて試合数を指定します。</div></div><span class="ops-status">SANDBOX</span></div>
@@ -3519,52 +3519,21 @@ function setOpsAiTab(tab, refresh = true) {
 
 let opsAiLabAutoRunLoaded=false;
 let opsAiLabAutoRunEnabled=false;
-async function opsAiLabSettingsRequest(method="GET",settings=null) {
- const session=await db.auth.getSession();
- if(session.error)throw session.error;
- const accessToken=session.data?.session?.access_token;
- if(!accessToken)throw new Error("管理者セッションを確認できません。");
- const response=await fetch("/api/kuro-d1/ai-admin-settings",{
-  method,credentials:"same-origin",cache:"no-store",
-  headers:{Authorization:"Bearer "+accessToken,Accept:"application/json",...(settings?{"Content-Type":"application/json"}:{})},
-  body:settings?JSON.stringify({settings}):undefined
- });
- const data=await response.json().catch(()=>({}));
- if(!response.ok||data?.error)throw new Error(data?.error||"AI LAB設定を保存できませんでした。");
- return data;
+async function opsAiLabSettingsRequest() {
+ throw new Error("AI LABは完全停止中です。設定APIへのアクセスは遮断されています。");
 }
 async function loadOpsAiLabAutoRunSetting() {
- if(opsAiLabAutoRunLoaded)return;
+ opsAiLabAutoRunEnabled=false;
+ opsAiLabAutoRunLoaded=true;
  const status=$("#opsAiLabAutoRunStatus");
- try{
-  const data=await opsAiLabSettingsRequest("GET");
-  opsAiLabAutoRunEnabled=data.settings?.labAutoRunEnabled===true;
-  $("#opsAiLabAutoRunEnabled").checked=opsAiLabAutoRunEnabled;
-  status.textContent=opsAiLabAutoRunEnabled?"自動実行：ON":"自動実行：OFF";
-  opsAiLabAutoRunLoaded=true;
- }catch(error){
-  status.textContent="自動実行設定を取得できません："+error.message;
- }
+ if(status)status.textContent="完全停止中：AI LABの設定取得も停止";
+ const checkbox=$("#opsAiLabAutoRunEnabled");
+ if(checkbox){checkbox.checked=false;checkbox.disabled=true;}
 }
 async function saveOpsAiLabAutoRunSetting() {
- const button=$("#opsAiLabAutoRunSave"),status=$("#opsAiLabAutoRunStatus");
- const enabled=$("#opsAiLabAutoRunEnabled").checked===true;
- button.disabled=true;status.textContent="保存中…";
- try{
-  const current=await opsAiLabSettingsRequest("GET");
-  const settings={...(current.settings||{}),labAutoRunEnabled:enabled};
-  const saved=await opsAiLabSettingsRequest("PUT",settings);
-  opsAiLabAutoRunEnabled=saved.settings?.labAutoRunEnabled===true;
-  opsAiLabAutoRunLoaded=true;
-  $("#opsAiLabAutoRunEnabled").checked=opsAiLabAutoRunEnabled;
-  status.textContent=opsAiLabAutoRunEnabled
-   ?"自動実行：ON（新規・再開した実験が定期進行します）"
-   :"自動実行：OFF（実行中の実験を一時停止しました）";
-  await loadOpsAiLab();
- }catch(error){
-  status.textContent="保存に失敗しました："+error.message;
-  throw error;
- }finally{button.disabled=false;}
+ const status=$("#opsAiLabAutoRunStatus");
+ if(status)status.textContent="完全停止中：設定変更は遮断されています";
+ throw new Error("AI LABは完全停止中です。再開操作は受け付けていません。");
 }
 async function runOpsAiLabOnce() {
  const button=$("#opsAiLabRunOnce"),status=$("#opsAiLabAutoRunStatus");
@@ -3579,19 +3548,8 @@ async function runOpsAiLabOnce() {
   throw error;
  }finally{button.disabled=false;}
 }
-async function opsAiLabRequest(method="GET", body=null) {
- const session=await db.auth.getSession();
- if(session.error)throw session.error;
- const accessToken=session.data?.session?.access_token;
- if(!accessToken)throw new Error("管理者セッションを確認できません。");
- const response=await fetch("/api/kuro-d1/ai-lab",{
-  method,credentials:"same-origin",cache:"no-store",
-  headers:{Authorization:"Bearer "+accessToken,Accept:"application/json",...(body?{"Content-Type":"application/json"}:{})},
-  body:body?JSON.stringify(body):undefined
- });
- const data=await response.json().catch(()=>({}));
- if(!response.ok||data?.error)throw new Error(data?.error||"AI LAB APIに接続できません。");
- return data;
+async function opsAiLabRequest() {
+ throw new Error("AI LABは完全停止中です。実験APIへのアクセスは遮断されています。");
 }
 function renderOpsAiLab(data) {
  const experiments=Array.isArray(data.experiments)?data.experiments:[];
@@ -3632,18 +3590,16 @@ function renderOpsAiLab(data) {
  $("#opsAiLabStatus").textContent=experiments.length?"実験 "+experiments.length+" 件 · "+new Date(data.checkedAt||Date.now()).toLocaleTimeString("ja-JP")+" 更新":"実験はまだありません。";
 }
 async function loadOpsAiLab() {
- if(opsAiLabLoading)return;
- opsAiLabLoading=true;
- try{
-  const data=await opsAiLabRequest("GET");
-  await loadOpsAiLabAutoRunSetting();
-  opsAiLabLastData=data;
-  opsAiLabLastLoadedAt=Date.now();
-  renderOpsAiLab(data);
- }catch(error){
-  $("#opsAiLabStatus").textContent="取得失敗："+error.message;
-  throw error;
- }finally{opsAiLabLoading=false;}
+ // Hard stop: no list/status/result fetches from the AI LAB page.
+ opsAiLabLastLoadedAt=Date.now();
+ opsAiLabAutoRunEnabled=false;
+ opsAiLabAutoRunLoaded=true;
+ const status=$("#opsAiLabStatus");
+ if(status)status.textContent="完全停止中：AI LABのD1読み取り・書き込み・実験実行はすべて遮断";
+ const autoStatus=$("#opsAiLabAutoRunStatus");
+ if(autoStatus)autoStatus.textContent="完全停止中：自動実行・手動実行・設定取得を停止";
+ const rows=$("#opsAiLabExperiments");
+ if(rows)rows.innerHTML='<tr><td colspan="6">完全停止中のため実験データを読み込みません。</td></tr>';
 }
 async function createOpsAiLab() {
  const button=$("#opsAiLabCreate"),status=$("#opsAiLabCreateStatus");
@@ -4254,6 +4210,10 @@ $("#opsAiNav").addEventListener("click",event=>{
  if(button)setOpsAiTab(button.dataset.aiTab);
 });
 setOpsAiTab("dashboard",false);
+ // Stop every AI LAB control in the admin UI; no polling or API access is allowed.
+ document.querySelectorAll("#opsAiLabPanel button,#opsAiLabPanel input,#opsAiLabPanel select,#opsAiLabPanel textarea").forEach(control=>{control.disabled=true;});
+ $("#opsAiLabStatus").textContent="完全停止中：AI LABのD1読み取り・書き込み・実験実行はすべて遮断";
+ $("#opsAiLabAutoRunStatus").textContent="完全停止中：自動実行・手動実行・設定取得を停止";
 $("#opsAiTestStart").addEventListener("click",()=>createOpsAiRelease("test").catch(error=>alert("テストAIの投入に失敗しました："+error.message)));
 $("#opsAiLabCreate").addEventListener("click",()=>createOpsAiLab().catch(error=>alert("AI LAB実験を開始できませんでした："+error.message)));
 $("#opsAiLabRefresh").addEventListener("click",()=>loadOpsAiLab().catch(()=>{}));
@@ -4302,7 +4262,6 @@ setInterval(()=>{
 setInterval(()=>{
  if(document.visibilityState!=="visible"||!$("#opsAiView")||$("#opsAiView").hidden)return;
  if(opsAiTab==="monitor")loadOpsAiMonitor().catch(()=>{});
- else if(opsAiTab==="lab" && Date.now()-opsAiLabLastLoadedAt>=15000)loadOpsAiLab().catch(()=>{});
 },5000);
 $("#opsAiReleaseJobs").addEventListener("click",e=>{const b=e.target.closest("[data-ai-release-action]");if(!b)return;opsAiReleaseAction(b.dataset.aiReleaseAction,b.dataset.aiReleaseJob,b).catch(error=>alert("AI放出ジョブを更新できません："+error.message));});
 $("#opsAiPermanentGame").addEventListener("change",()=>selectOpsAiPermanentPool($("#opsAiPermanentGame").value));
