@@ -1712,7 +1712,7 @@ $('#tback').onclick=()=>go(lastView);
 $('#rtext').addEventListener('input',e=>{$('#rbtn').disabled=!e.target.value.trim()});
 $('#rbtn').onclick=async()=>{const t=$('#rtext'),text=t.value.trim();if(!text||!tid)return;t.value='';$('#rbtn').disabled=true;const parent=replyParentId||tid;try{await API.createPost({text,parent});replyParentId=null;t.placeholder='返信を投稿';await loadThread()}finally{$('#rbtn').disabled=!t.value.trim()}};
 let savedCollectionFilter='';
-$('#feedtabs button').forEach((b,i)=>{b.setAttribute('role','tab');b.setAttribute('aria-selected',String(i===0));b.tabIndex=i===0?0:-1;b.addEventListener('click',async()=>{$('#feedtabs button').forEach(x=>{const active=x===b;x.classList.toggle('on',active);x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});feed.tab=['','following','latest','popular','saved'][i];await refreshSavedCollectionControls();loadFeed()})});
+$$('#feedtabs button').forEach((b,i)=>{b.setAttribute('role','tab');b.setAttribute('aria-selected',String(i===0));b.tabIndex=i===0?0:-1;b.addEventListener('click',async()=>{$$('#feedtabs button').forEach(x=>{const active=x===b;x.classList.toggle('on',active);x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});feed.tab=['','following','latest','popular','saved'][i];await refreshSavedCollectionControls();loadFeed()})});
 $('#saved-collection-filter').addEventListener('change',()=>{savedCollectionFilter=$('#saved-collection-filter').value;loadFeed()});
 $('#saved-collections-manage').onclick=()=>openSavedCollections();
 const FEED_DENSITY_KEY='kuro-feed-density-v1';let compactFeed=false;
@@ -2184,7 +2184,7 @@ function loadSettingsPage(){
   densityRow.append(densityCopy,densityActions);densityBox.appendChild(densityRow);
   $('#settings-notifications').onclick=()=>openFeatureModal('preferences');
   const search=$('#settings-search');
-  if(search){search.value='';search.oninput=()=>{const q=search.value.trim().toLowerCase();let shown=0;$('[data-settings-group]').forEach(group=>{let count=0;group.querySelectorAll('[data-settings-entry]').forEach(entry=>{const visible=!q||entry.dataset.settingsEntry.toLowerCase().includes(q)||entry.textContent.toLowerCase().includes(q);entry.hidden=!visible;if(visible)count++});group.hidden=count===0;if(count)shown+=count});$('#settings-no-results').hidden=shown!==0;};}
+  if(search){search.value='';search.oninput=()=>{const q=search.value.trim().toLowerCase();let shown=0;$$('[data-settings-group]').forEach(group=>{let count=0;group.querySelectorAll('[data-settings-entry]').forEach(entry=>{const visible=!q||entry.dataset.settingsEntry.toLowerCase().includes(q)||entry.textContent.toLowerCase().includes(q);entry.hidden=!visible;if(visible)count++});group.hidden=count===0;if(count)shown+=count});$('#settings-no-results').hidden=shown!==0;};}
   $('#settings-profile').onclick=()=>{viewHandle=null;go('profile')};
   $('#settings-logout').onclick=()=>$('#logoutbtn').click();
   blockedBox.replaceChildren(h('small','hint','ブロック一覧を読み込んでいます…'));
