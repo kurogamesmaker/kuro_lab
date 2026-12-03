@@ -98,7 +98,7 @@ export default {async fetch(request,env){
  if(url.pathname==="/api/health")return cors(json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1"}),origin);
  try{
   const user=await auth(request,env);
-  const realtime=url.pathname.match(/^\\/api\\/realtime\\/(dm|group|channel):([A-Za-z0-9_-]+)$/);
+  const realtime=url.pathname.match(/^\/api\/realtime\/(dm|group|channel):([A-Za-z0-9_-]+)$/);
   if(realtime){
    const [,kind,roomId]=realtime;
    let allowed=false;
