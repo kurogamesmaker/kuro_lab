@@ -889,12 +889,12 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 <div id="toast" role="status" aria-live="polite"></div>
 <div class="modal" id="login" hidden><div id="lform">
   <h2>Kuro SNS へようこそ</h2>
-  <label id="lemail-wrap" hidden>メールアドレス<input id="lemail" type="email" autocomplete="email"></label>
+  <label id="lemail-wrap">メールアドレス<input id="lemail" type="email" required autocomplete="email"></label>
   <label id="lname-wrap">名前<input id="lname" required maxlength="20" autocomplete="name"></label>
-  <label id="lhandle-wrap">ID(@なし・スペース不可)<input id="lhandle" required maxlength="20" autocomplete="username"></label>
-  <label id="lpl" hidden>パスワード<input id="lpass" type="password" autocomplete="current-password"></label>
-  <button type="button" class="btn" data-submit>はじめる</button>
-  <button type="button" class="btn ghost" id="lauth-toggle" hidden>ログインはこちら</button>
+  <label id="lhandle-wrap">ID（半角英数字・_、3〜24文字）<input id="lhandle" required maxlength="24" autocomplete="username" pattern="[A-Za-z0-9_]{3,24}"></label>
+  <label id="lpl">パスワード<input id="lpass" type="password" required minlength="8" autocomplete="new-password"></label>
+  <button type="button" class="btn" data-submit>アカウントを作成</button>
+  <button type="button" class="btn ghost" id="lauth-toggle">ログインはこちら</button>
   <small id="lmode"></small>
 </div></div>
 <div class="modal" id="dlg" hidden><div id="dbox"></div></div>
@@ -1159,6 +1159,9 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
  *   例) const ws=new WebSocket('wss://...'); ws.onmessage=()=>Kuro.refresh();
  * ===================================================================== */
 const API_BASE = (window.KURO_SNS_API_BASE || '').replace(/\/$/, ''); // WorkerのOrigin。未設定時は同一Origin。
+const SUPABASE_URL = 'https://cprvpphlfpmiegjiutjn.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn';
+const SUPABASE_SESSION_KEY = 'kuro-sns-supabase-session-v1';
 const REMOTE_API_ENABLED = false; // test/kuro-sns はローカル保存のみ
 
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
@@ -1294,6 +1297,103 @@ function ensureDemoData(d){
   return d;
 }
 const needServer=async()=>{throw friendly('この機能はサーバーに接続しているときだけ使えます')};
+const SupabaseAuth=(()=>{
+  let session=null;
+  const read=()=>{try{return JSON.parse(localStorage.getItem(SUPABASE_SESSION_KEY)||'null')}catch(_){return null}};
+  const save=value=>{
+    session=value&&value.access_token?{
+      access_token:value.access_token,
+      refresh_token:value.refresh_token||session?.refresh_token||'',
+      expires_at:Number(value.expires_at)||Math.floor(Date.now()/1000)+Number(value.expires_in||3600)
+    }:null;
+    try{if(session)localStorage.setItem(SUPABASE_SESSION_KEY,JSON.stringify(session));else localStorage.removeItem(SUPABASE_SESSION_KEY)}catch(_){}
+    return session;
+  };
+  async function request(path,{method='GET',body,accessToken,prefer}={}){
+    const headers={apikey:SUPABASE_PUBLISHABLE_KEY,Accept:'application/json'};
+    if(accessToken)headers.Authorization='Bearer '+accessToken;
+    else headers.Authorization='Bearer '+SUPABASE_PUBLISHABLE_KEY;
+    if(body!==undefined)headers['Content-Type']='application/json';
+    if(prefer)headers.Prefer=prefer;
+    const response=await fetch(SUPABASE_URL+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)});
+    const raw=await response.text();let payload=null;
+    try{payload=raw?JSON.parse(raw):null}catch(_){payload={message:raw}}
+    if(!response.ok)throw new Error(payload?.msg||payload?.message||payload?.error_description||payload?.error||('Supabase '+response.status));
+    return payload;
+  }
+  async function profileFor(user){
+    if(!user?.id)throw new Error('Supabaseユーザーを確認できませんでした');
+    const token=session?.access_token;
+    const query='?id=eq.'+encodeURIComponent(user.id)+'&select=id,username,display_name,bio,avatar_url,kuro_id';
+    let rows=await request('/rest/v1/profiles'+query,{accessToken:token});
+    let profile=Array.isArray(rows)?rows[0]:null;
+    const metadata=user.user_metadata||{};
+    const requestedHandle=String(metadata.username||metadata.handle||'').trim();
+    if(!profile){
+      const username=/^[A-Za-z0-9_]{3,24}$/.test(requestedHandle)?requestedHandle:'kuro_'+String(user.id).replace(/-/g,'').slice(0,12);
+      rows=await request('/rest/v1/profiles',{method:'POST',accessToken:token,prefer:'return=representation',body:{id:user.id,username,display_name:String(metadata.display_name||username).slice(0,80),bio:''}});
+      profile=Array.isArray(rows)?rows[0]:null;
+    }
+    if(!profile)throw new Error('プロフィールを読み込めませんでした');
+    return {
+      id:user.id,
+      name:profile.display_name||metadata.display_name||profile.username||user.email||'ユーザー',
+      handle:profile.username||requestedHandle||('kuro_'+String(user.id).replace(/-/g,'').slice(0,12)),
+      bio:profile.bio||'',
+      avatar:profile.avatar_url||'',
+      kuroId:profile.kuro_id||'',
+      email:user.email||'',
+      link:metadata.link||'',
+      socials:metadata.socials||{}
+    };
+  }
+  async function currentProfile(){
+    if(!session?.access_token)return null;
+    const user=await request('/auth/v1/user',{accessToken:session.access_token});
+    return profileFor(user);
+  }
+  async function restore(){
+    session=read();
+    if(!session?.access_token)return null;
+    try{
+      if(!session.expires_at||session.expires_at<=Math.floor(Date.now()/1000)+60){
+        if(!session.refresh_token)throw new Error('セッションの更新情報がありません');
+        const refreshed=await request('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:session.refresh_token}});
+        save(refreshed);
+      }
+      return await currentProfile();
+    }catch(error){save(null);return null}
+  }
+  async function signup({email,password,name,handle}){
+    const result=await request('/auth/v1/signup',{method:'POST',body:{email,password,data:{username:handle,handle,display_name:name}}});
+    if(!result?.access_token){return{requiresEmailConfirmation:true}}
+    save(result);
+    const profile=await currentProfile();
+    if(profile&&profile.name!==name)await updateProfile(profile,{name,bio:profile.bio,avatar:profile.avatar});
+    return profile;
+  }
+  async function login({email,password}){
+    const result=await request('/auth/v1/token?grant_type=password',{method:'POST',body:{email,password}});
+    save(result);
+    return currentProfile();
+  }
+  async function logout(){
+    const accessToken=session?.access_token;
+    try{if(accessToken)await request('/auth/v1/logout',{method:'POST',accessToken})}catch(_){}
+    save(null);
+  }
+  async function updateProfile(profile,values){
+    if(!session?.access_token||!profile?.id)throw new Error('ログイン状態を確認できませんでした');
+    const patch={display_name:String(values.name||profile.name||'ユーザー').slice(0,80),bio:String(values.bio||'').slice(0,160),avatar_url:String(values.avatar||'')};
+    const query='?id=eq.'+encodeURIComponent(profile.id);
+    let rows=await request('/rest/v1/profiles'+query,{method:'PATCH',accessToken:session.access_token,prefer:'return=representation',body:patch});
+    if(!Array.isArray(rows)||!rows.length){
+      rows=await request('/rest/v1/profiles',{method:'POST',accessToken:session.access_token,prefer:'return=representation',body:{id:profile.id,username:profile.handle,...patch}});
+    }
+    return Array.isArray(rows)?rows[0]||null:null;
+  }
+  return{restore,signup,login,logout,updateProfile};
+})();
 const localCommunitySummary=(c,d)=>({id:c.id,name:c.name,desc:c.desc||'',role:(c.members||[]).find(m=>String(m.id)===String(d.user.id))?.role||'member',members:(c.members||[]).length,unread:0,invite:c.invite||''});
 const localCommunityUsers=(d)=>new Map([[String(d.user.id),d.user],...(d.users||[]).map(u=>[String(u.id),u])]);
 const LocalAPI={
@@ -1314,7 +1414,7 @@ const LocalAPI={
     return {...story,reactions:Object.fromEntries(Object.entries(story.reactions).map(([key,ids])=>[key,ids.slice()]))};
   }),
 
-  login:async({name,handle})=>{let d=db();if(!d)d={user:{id:uid(),name,handle,bio:'',link:''},posts:[],stories:[],comms:[{id:uid(),name:'はじめてのコミュニティ',channels:[{id:uid(),name:'雑談'}]}],chm:{},convs:[],msgs:{},notifs:[{id:uid(),text:'Kuro SNS へようこそ!',ts:Date.now(),read:false}]};d.user.name=name;d.user.handle=handle;d.out=false;ensureDemoData(d);put(d);return d.user},
+  login:async({id:authId,name,handle,bio='',avatar='',link='',socials={}})=>{let d=db();if(!d)d={user:{id:authId||uid(),name,handle,bio,avatar,link,socials},posts:[],stories:[],comms:[{id:uid(),name:'はじめてのコミュニティ',channels:[{id:uid(),name:'雑談'}]}],chm:{},convs:[],msgs:{},notifs:[{id:uid(),text:'Kuro SNS へようこそ!',ts:Date.now(),read:false}]};const oldId=String(d.user?.id||''),newId=String(authId||oldId||uid());if(oldId&&oldId!==newId){(d.posts||[]).forEach(p=>{if(String(p.uid)===oldId){p.uid=newId;p.name=name;p.handle=handle}});(d.stories||[]).forEach(s=>{if(String(s.uid)===oldId){s.uid=newId;s.name=name;s.handle=handle;s.avatar=avatar}});(d.comms||[]).forEach(c=>(c.members||[]).forEach(m=>{if(String(m.id)===oldId){m.id=newId;m.name=name;m.handle=handle;m.avatar=avatar}}));(d.convs||[]).forEach(c=>{if(String(c.createdBy)===oldId)c.createdBy=newId;if(Array.isArray(c.participants))c.participants=c.participants.map(id=>String(id)===oldId?newId:id)});['following','blockedUsers'].forEach(key=>{if(Array.isArray(d[key]))d[key]=d[key].map(id=>String(id)===oldId?newId:id)});['followingByUser','followedByUser'].forEach(key=>{const map=d[key]||{};if(Array.isArray(map[oldId])){map[newId]=map[oldId].map(id=>String(id)===oldId?newId:id);delete map[oldId]}Object.keys(map).forEach(owner=>{if(Array.isArray(map[owner]))map[owner]=map[owner].map(id=>String(id)===oldId?newId:id)})});(d.notifs||[]).forEach(n=>{['actorId','recipientId','userId'].forEach(key=>{if(String(n[key])===oldId)n[key]=newId})})}d.user={...(d.user||{}),id:newId,name,handle,bio,avatar,link,socials};d.out=false;ensureDemoData(d);put(d);return d.user},
   logout:async()=>{const d=db();if(d){d.out=true;put(d)}},
   updateMe:async b=>mut(d=>{Object.assign(d.user,b);d.posts.forEach(p=>{if(p.uid===d.user.id)p.name=d.user.name});return d.user}),
   feed:async({q,cursor,author,tab,collectionId})=>{
@@ -3911,6 +4011,7 @@ async function saveProfileEdit(){
   if(!profileEditHasChanges())return;
   const buttons=[$('#esave-top'),$('#esave-bottom')];buttons.forEach(button=>{button.disabled=true;button.textContent='保存中…'});
   try{
+    if(!REMOTE)await SupabaseAuth.updateProfile(ME,values);
     ME=await API.updateMe(values);
     profileEditSnapshot=null;
     toast('プロフィールを保存しました');
@@ -3939,7 +4040,7 @@ $('#esave-top').onclick=saveProfileEdit;
 sub('#eform',saveProfileEdit);
 window.addEventListener('beforeunload',event=>{if(profileEditHasChanges()){event.preventDefault();event.returnValue=''}});
 
-$('#logoutbtn').onclick=async()=>{if(es){es.close();es=null}await API.logout();ME=null;$('#login').hidden=false};
+$('#logoutbtn').onclick=async()=>{if(es){es.close();es=null}if(!REMOTE)await SupabaseAuth.logout();await API.logout();ME=null;$('#login').hidden=false};
 
 /* ---------- ログイン / キー操作 / 起動 ---------- */
 let remoteAuthMode='signup';
@@ -3949,26 +4050,33 @@ $('#lauth-toggle').onclick=()=>{
   $('#lauth-toggle').textContent=remoteAuthMode==='signup'?'ログインはこちら':'新規登録はこちら';
   $('#lform [data-submit]').textContent=remoteAuthMode==='signup'?'アカウントを作成':'ログイン';
   $('#lpass').autocomplete=remoteAuthMode==='signup'?'new-password':'current-password';
+  $('#lhandle').required=remoteAuthMode==='signup';$('#lname').required=remoteAuthMode==='signup';
 };
 sub('#lform',async()=>{
+  const email=$('#lemail').value.trim(),password=$('#lpass').value;
   const handle=$('#lhandle').value.trim().replace(/^@/,''),name=$('#lname').value.trim();
-  if(REMOTE){
-    const email=$('#lemail').value.trim(),password=$('#lpass').value;
-    if(!email||!$('#lemail').validity.valid)return toast('有効なメールアドレスを入力してください');
-    if(password.length<8)return toast('パスワードは8文字以上にしてください');
-    if(remoteAuthMode==='signup'&&(!name||!handle||/\s/.test(handle)))return toast('名前とID(スペースなし)を入力してください');
-    try{
+  if(!email||!$('#lemail').validity.valid)return toast('有効なメールアドレスを入力してください');
+  if(password.length<8)return toast('パスワードは8文字以上にしてください');
+  if(remoteAuthMode==='signup'&&(!name||!/^[A-Za-z0-9_]{3,24}$/.test(handle)))return toast('名前とID（半角英数字・_、3〜24文字）を入力してください');
+  try{
+    if(REMOTE){
       if(remoteAuthMode==='signup'){
         const result=await API.signup({email,password,name,handle});
         if(!result.session?.access_token)return toast('確認メールを送信しました。メール認証後にログインしてください。');
         ME=await API.me();
       }else ME=await API.login({email,password});
-      if(ME)enter();
-    }catch(err){console.error(err);toast((remoteAuthMode==='signup'?'登録':'ログイン')+'に失敗しました: '+err.message)}
-    return;
-  }
-  if(!name||!handle||/\s/.test(handle))return toast('名前とID(スペースなし)を入力してください');
-  try{ME=await API.login({name,handle,password:$('#lpass').value});enter()}catch(err){console.error(err);toast('ログインに失敗しました: '+err.message)}
+    }else{
+      if(remoteAuthMode==='signup'){
+        const result=await SupabaseAuth.signup({email,password,name,handle});
+        if(result?.requiresEmailConfirmation)return toast('確認メールを送信しました。メール認証後にログインしてください。');
+        ME=await API.login(result);
+      }else{
+        const profile=await SupabaseAuth.login({email,password});
+        ME=await API.login(profile);
+      }
+    }
+    if(ME)enter();
+  }catch(err){console.error(err);toast((remoteAuthMode==='signup'?'登録':'ログイン')+'に失敗しました: '+err.message)}
 });
 let es=null,evt;
 function startEvents(){return; // Workerのリアルタイム配信は未実装。接続エラーの再試行を防ぐ。
@@ -3991,9 +4099,11 @@ document.addEventListener('keydown',e=>{
 (async()=>{
   if(REMOTE_API_ENABLED){try{const r=await fetch(API_BASE+'/health',{cache:'no-store'});REMOTE=r.ok&&(await r.json()).app==='kuro-sns'}catch(e){}}
   if(REMOTE)API=RemoteAPI;window.dispatchEvent(new Event('kuro-sns-api-ready'));
-  $('#lmode').textContent=REMOTE?'サーバーに接続中。初めてのIDは新規登録されます。':ls?'ローカルモード:データはこのブラウザ内にのみ保存されます。':'この環境ではブラウザ保存が使えないため、ページを閉じるとデータは消えます。';
-  $('#lpl').hidden=!REMOTE;$('#lemail-wrap').hidden=!REMOTE;$('#lauth-toggle').hidden=!REMOTE;
-  ME=await API.me();if(ME)enter();else{$('#login').hidden=false;$('#lname').focus()}
+  $('#lmode').textContent=REMOTE?'サーバーAPIに接続中です。ログインはSupabase、SNSデータはTiDBを使用します。':'ログイン・プロフィールはSupabaseに保存されます。投稿・チャットなどのSNSデータはWorker/TiDB接続までこのブラウザ内に保存されます。';
+  $('#lpl').hidden=false;$('#lemail-wrap').hidden=false;$('#lauth-toggle').hidden=false;
+  $('#lhandle').required=remoteAuthMode==='signup';$('#lname').required=remoteAuthMode==='signup';
+  ME=REMOTE?await API.me():await (async()=>{const profile=await SupabaseAuth.restore();return profile?API.login(profile):null})();
+  if(ME)enter();else{$('#login').hidden=false;$('#lemail').focus()}
 })();
 </script>
 
