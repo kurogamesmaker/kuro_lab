@@ -898,10 +898,13 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 <div id="toast" role="status" aria-live="polite"></div>
 <div class="modal" id="login" hidden><div id="lform">
   <h2>Kuro SNS へようこそ</h2>
-  <label>名前<input id="lname" required maxlength="20" autocomplete="name"></label>
-  <label>ID(@なし・スペース不可)<input id="lhandle" required maxlength="20" autocomplete="username"></label>
+  <label id="lemail-wrap" hidden>メールアドレス<input id="lemail" type="email" autocomplete="email"></label>
+  <label id="lname-wrap">名前<input id="lname" required maxlength="20" autocomplete="name"></label>
+  <label id="lhandle-wrap">ID(@なし・スペース不可)<input id="lhandle" required maxlength="20" autocomplete="username"></label>
   <label id="lpl" hidden>パスワード<input id="lpass" type="password" autocomplete="current-password"></label>
-  <button type="button" class="btn" data-submit>はじめる</button><small id="lmode"></small>
+  <button type="button" class="btn" data-submit>はじめる</button>
+  <button type="button" class="btn ghost" id="lauth-toggle" hidden>ログインはこちら</button>
+  <small id="lmode"></small>
 </div></div>
 <div class="modal" id="dlg" hidden><div id="dbox"></div></div>
 <div class="modal" id="ask" hidden><div><h2 id="atitle"></h2><input id="ainput" maxlength="40"><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn ghost" id="acancel">キャンセル</button><button type="button" class="btn" id="aok">OK</button></div></div></div>
@@ -1164,7 +1167,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
  *  リアルタイム: WebSocket 等で受信したら  Kuro.refresh()  を呼ぶと表示中の画面が更新されます。
  *   例) const ws=new WebSocket('wss://...'); ws.onmessage=()=>Kuro.refresh();
  * ===================================================================== */
-const API_BASE = '/api'; // 別サーバー向け互換定義。現在の試作では使用しません。
+const API_BASE = (window.KURO_SNS_API_BASE || '').replace(/\/$/, ''); // WorkerのOrigin。未設定時は同一Origin。
 const REMOTE_API_ENABLED = false; // test/kuro-sns はローカル保存のみ
 
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
@@ -1510,33 +1513,84 @@ const LocalAPI={
 /* ---------- RemoteAPI (REST) ---------- */
 let token=''; try{token=localStorage.getItem('kuro-sns-token')||''}catch(e){}
 const R=(m,p,b)=>fetch(API_BASE+p,{method:m,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:b?JSON.stringify(b):undefined}).then(async r=>{if(!r.ok){if(r.status===401&&token&&p!=='/login'){token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}ME=null;$('#login').hidden=false}let m='';try{m=(await r.json()).error}catch(e){}throw Object.assign(new Error(m||r.status),{friendly:!!m})}return r.status===204?null:r.json()});
+const remoteRecords=async(kind,parentId)=>{
+  const params=new URLSearchParams({kind});if(parentId!=null)params.set('parentId',String(parentId));
+  const rows=await R('GET','/v1/records?'+params);
+  return (rows||[]).map(row=>({...((typeof row.data==='string'?(()=>{try{return JSON.parse(row.data)}catch(e){return {}}})():row.data)||{}),id:row.id,ownerId:row.ownerId,parentId:row.parentId,createdAt:row.createdAt}));
+};
+const remoteCreateRecord=(kind,data,parentId,visibility='private')=>R('POST','/v1/records?kind='+encodeURIComponent(kind),{data,parentId:parentId==null?null:String(parentId),visibility});
+const remoteSettings=()=>R('GET','/v1/settings');
+const remoteSaveSettings=async patch=>{const current=await remoteSettings();return R('PATCH','/v1/settings',{...current,...patch})};
+const remoteEdges=kind=>R('GET','/v1/edges?kind='+encodeURIComponent(kind));
+const remoteAddEdge=(kind,toUserId,data={})=>R('POST','/v1/edges?kind='+encodeURIComponent(kind),{toUserId:String(toUserId),data});
+const remoteDeleteEdge=(kind,toUserId)=>R('DELETE','/v1/edges?kind='+encodeURIComponent(kind)+'&toUserId='+encodeURIComponent(toUserId));
 const RemoteAPI={
-  me:()=>token?R('GET','/me').catch(()=>null):Promise.resolve(null),
-  login:b=>R('POST','/login',b).then(r=>{token=r.token;try{localStorage.setItem('kuro-sns-token',token)}catch(e){}return r.user}),
-  logout:async()=>{token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}},
-  updateMe:b=>R('PATCH','/me',b),
-  feed:o=>R('GET','/posts?'+new URLSearchParams(Object.fromEntries(Object.entries(o).filter(([,v])=>v)))),
-  createPost:b=>R('POST','/posts',b),deletePost:id=>R('DELETE','/posts/'+id),
-  react:(id,k,on)=>R(on?'PUT':'DELETE','/posts/'+id+'/'+k),
-  stories:()=>R('GET','/stories'),createStory:b=>R('POST','/stories',b),deleteStory:id=>R('DELETE','/stories/'+id),
-  communities:()=>R('GET','/communities'),createCommunity:(n,desc)=>R('POST','/communities',{name:n,desc}),
-  joinCommunity:code=>R('POST','/communities/join',{code}),updateCommunity:(id,b)=>R('PATCH','/communities/'+id,b),deleteCommunity:id=>R('DELETE','/communities/'+id),
-  leaveCommunity:id=>R('POST','/communities/'+id+'/leave'),resetInvite:id=>R('POST','/communities/'+id+'/invite'),
-  members:id=>R('GET','/communities/'+id+'/members'),setRole:(c,u,role)=>R('PUT','/communities/'+c+'/members/'+u,{role}),
-  kick:(c,u,ban)=>R('DELETE','/communities/'+c+'/members/'+u+(ban?'?ban=1':'')),
-  bans:c=>R('GET','/communities/'+c+'/bans'),unban:(c,u)=>R('DELETE','/communities/'+c+'/bans/'+u),
-  searchComm:(c,q)=>R('GET','/communities/'+c+'/search?q='+encodeURIComponent(q)),
-  channels:c=>R('GET','/communities/'+c+'/channels'),createChannel:(c,n)=>R('POST','/communities/'+c+'/channels',{name:n}),
-  updateChannel:(id,b)=>R('PATCH','/channels/'+id,b),deleteChannel:id=>R('DELETE','/channels/'+id),
-  editChMessage:(c,m,t)=>R('PATCH','/channels/'+c+'/messages/'+m,{text:t}),deleteChMessage:(c,m)=>R('DELETE','/channels/'+c+'/messages/'+m),
-  changePassword:(o,n)=>R('POST','/me/password',{old:o,new:n}),deleteAccount:pw=>R('DELETE','/me',{password:pw}),
-  chMessages:i=>R('GET','/channels/'+i+'/messages'),sendChMessage:(i,b)=>R('POST','/channels/'+i+'/messages',b),
-  convs:()=>R('GET','/conversations').then(list=>list.map(c=>({...c,muted:readChatPrefs()[c.id]?.muted===true}))),createConv:hd=>R('POST','/conversations',{handle:hd.replace(/^@/,'')}),
-  messages:i=>R('GET','/conversations/'+i+'/messages'),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
-  setConvMuted:(id,muted)=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return Promise.resolve(true)},
-  notifs:()=>R('GET','/notifications'),readNotifs:()=>R('POST','/notifications/read'),
-  trends:()=>R('GET','/trends'),post:id=>R('GET','/posts/'+id),user:h=>R('GET','/users/'+encodeURIComponent(h)),follow:(h,on)=>R(on?'PUT':'DELETE','/users/'+encodeURIComponent(h)+'/follow'),users:q=>R('GET','/users?q='+encodeURIComponent(q||'')),
-  upload:async f=>{const r=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});if(!r.ok)throw new Error(r.status);return (await r.json()).url}
+  me:()=>token?R('GET','/v1/me').catch(()=>null):Promise.resolve(null),
+  signup:b=>R('POST','/v1/auth/signup',b).then(r=>{if(r.session?.access_token){token=r.session.access_token;try{localStorage.setItem('kuro-sns-token',token)}catch(e){}}return r}),
+  login:b=>R('POST','/v1/auth/login',{email:b.email,password:b.password}).then(r=>{token=r.session?.access_token||'';if(token)try{localStorage.setItem('kuro-sns-token',token)}catch(e){}return R('GET','/v1/me')}),
+  logout:async()=>{try{if(token)await R('POST','/v1/auth/logout',{})}finally{token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}}},
+  updateMe:b=>R('PATCH','/v1/me',b),
+  feed:o=>{const params=new URLSearchParams();Object.entries(o||{}).forEach(([key,value])=>{if(value==null||value==='')return;params.set(key==='cursor'?'offset':key,String(value))});return R('GET','/v1/posts?'+params)},
+  createPost:b=>R('POST','/v1/posts',b),editPost:(id,text)=>R('PATCH','/v1/posts/'+encodeURIComponent(id),{text}),deletePost:id=>R('DELETE','/v1/posts/'+encodeURIComponent(id)),
+  react:(id,k,on)=>R(on?'PUT':'DELETE','/v1/posts/'+encodeURIComponent(id)+'/'+(k==='save'?'bookmark':k)),
+  setPinnedPost:id=>remoteSaveSettings({pinnedPostId:id==null?null:String(id)}),
+  setPostCollection:async(id,collectionId)=>{
+    const rows=await remoteRecords('post_collection',id);for(const row of rows)await R('DELETE','/v1/records/'+encodeURIComponent(row.id));
+    return collectionId?remoteCreateRecord('post_collection',{collectionId:String(collectionId)},id):{ok:true};
+  },
+  stories:()=>R('GET','/v1/stories'),createStory:b=>R('POST','/v1/stories',b),deleteStory:id=>R('DELETE','/v1/stories/'+encodeURIComponent(id)),
+  reactStory:async(id,emoji)=>{
+    const rows=await remoteRecords('story_reaction',id);for(const row of rows)await R('DELETE','/v1/records/'+encodeURIComponent(row.id));
+    return rows.some(row=>row.emoji===emoji)?{ok:true}:remoteCreateRecord('story_reaction',{emoji},id);
+  },
+  communities:()=>R('GET','/v1/communities'),createCommunity:(name,desc)=>R('POST','/v1/communities',{name,desc}),
+  joinCommunity:code=>R('POST','/v1/communities/join',{code}),updateCommunity:(id,b)=>R('PATCH','/v1/communities/'+id,b),deleteCommunity:id=>R('DELETE','/v1/communities/'+id),
+  leaveCommunity:id=>R('POST','/v1/communities/'+id+'/leave',{}),resetInvite:id=>R('POST','/v1/communities/'+id+'/invite',{}),
+  members:id=>R('GET','/v1/communities/'+id+'/members'),setRole:(c,u,role)=>R('PUT','/v1/communities/'+c+'/members/'+u,{role}),
+  kick:(c,u,ban)=>R('DELETE','/v1/communities/'+c+'/members/'+u+(ban?'?ban=1':'')),
+  bans:c=>R('GET','/v1/communities/'+c+'/bans'),unban:(c,u)=>R('DELETE','/v1/communities/'+c+'/bans/'+u),
+  searchComm:(c,q)=>R('GET','/v1/communities/'+c+'/search?q='+encodeURIComponent(q)),
+  channels:c=>R('GET','/v1/communities/'+c+'/channels'),createChannel:(c,n)=>R('POST','/v1/communities/'+c+'/channels',{name:n}),
+  updateChannel:(id,b)=>R('PATCH','/v1/channels/'+id,b),deleteChannel:id=>R('DELETE','/v1/channels/'+id),
+  chMessages:i=>R('GET','/v1/channels/'+i+'/messages'),sendChMessage:(i,b)=>R('POST','/v1/channels/'+i+'/messages',b),
+  editChMessage:(c,m,t)=>R('PATCH','/v1/channels/'+c+'/messages/'+m,{text:t}),deleteChMessage:(c,m)=>R('DELETE','/v1/channels/'+c+'/messages/'+m),
+  changePassword:(oldPassword,newPassword)=>R('POST','/v1/auth/password',{old:oldPassword,new:newPassword}),
+  deleteAccount:password=>R('DELETE','/v1/me',{password}),
+  convs:()=>R('GET','/v1/conversations'),createConv:handle=>R('POST','/v1/conversations',{handle:String(handle).replace(/^@/,'')}),
+  createGroupConv:(name,handles)=>R('POST','/v1/conversations/group',{name,handles}),
+  updateGroupConv:(id,patch)=>R('PATCH','/v1/conversations/'+encodeURIComponent(id),patch),
+  leaveGroupConv:id=>R('POST','/v1/conversations/'+encodeURIComponent(id)+'/leave',{}),
+  messages:id=>R('GET','/v1/conversations/'+encodeURIComponent(id)+'/messages'),
+  sendMessage:(id,b)=>R('POST','/v1/conversations/'+encodeURIComponent(id)+'/messages',b),
+  editMessage:(id,messageId,text)=>R('PATCH','/v1/conversations/'+encodeURIComponent(id)+'/messages/'+encodeURIComponent(messageId),{text}),
+  deleteMessage:(id,messageId)=>R('DELETE','/v1/conversations/'+encodeURIComponent(id)+'/messages/'+encodeURIComponent(messageId)),
+  reactMessage:(id,messageId,emoji)=>R('PUT','/v1/conversations/'+encodeURIComponent(id)+'/messages/'+encodeURIComponent(messageId),{emoji}),
+  markRead:id=>R('POST','/v1/conversations/'+encodeURIComponent(id)+'/read',{}),
+  setConvMuted:(id,muted)=>R('POST','/v1/conversations/'+encodeURIComponent(id)+'/mute',{muted}),
+  post:id=>R('GET','/v1/posts/'+encodeURIComponent(id)),
+  user:handle=>R('GET','/v1/users/'+encodeURIComponent(handle)),
+  follow:(handle,on)=>R(on?'PUT':'DELETE','/v1/users/'+encodeURIComponent(handle)+'/follow'),
+  users:q=>R('GET','/v1/users?q='+encodeURIComponent(q||'')),
+  reportPost:(id,reason)=>remoteCreateRecord('report',{postId:String(id),reason:String(reason||'その他'),status:'received'}),
+  blockUser:id=>remoteAddEdge('block',id),
+  blockedUsers:()=>remoteEdges('block').then(rows=>rows.filter(row=>String(row.fromUserId)===String(ME.id)).map(row=>({id:row.toUserId,name:row.name,handle:row.handle,avatar:row.avatar||''}))),
+  unblockUser:id=>remoteDeleteEdge('block',id),
+  reports:()=>remoteRecords('report'),
+  relationships:handle=>R('GET','/v1/relationships/'+encodeURIComponent(handle)),
+  interests:async()=>(await remoteSettings()).interests||[],
+  setInterests:tags=>remoteSaveSettings({interests:[...new Set((Array.isArray(tags)?tags:[]).map(x=>String(x).replace(/^#/,'').trim().toLowerCase()).filter(x=>/^[\p{L}\p{N}_-]{1,24}$/u.test(x)))].slice(0,8)}),
+  discoverUsers:async()=>{const [users,selectedInterests]=await Promise.all([R('GET','/v1/users'),RemoteAPI.interests()]);return{users:users.map(u=>({...u,isFollowing:!!u.isFollowing,score:0,reasons:[]})),interestOptions:[],selectedInterests}},
+  simulateIncomingFollow:async()=>null,
+  trends:()=>R('GET','/v1/trends'),
+  notifs:()=>R('GET','/v1/notifications'),readNotif:id=>R('PATCH','/v1/notifications/'+encodeURIComponent(id),{}),readNotifs:()=>R('POST','/v1/notifications',{}),
+  prototypeData:async()=>{const settings=await remoteSettings();return settings.prototypes||{drafts:[],scheduled:[],polls:[],lists:[],events:[],mutedWords:[],notificationPrefs:{},savedCollections:[],postCollectionMap:{}}},
+  savePrototypeData:async patch=>{const settings=await remoteSettings();return remoteSaveSettings({prototypes:{...(settings.prototypes||{}),...(patch||{})}})},
+  upload:async file=>{
+    const signature=await R('POST','/v1/uploads/signature',{});
+    const form=new FormData();form.append('file',file);form.append('api_key',signature.apiKey);form.append('timestamp',String(signature.timestamp));form.append('folder',signature.folder);form.append('signature',signature.signature);
+    const response=await fetch(signature.uploadUrl,{method:'POST',body:form});if(!response.ok)throw new Error('Cloudinary upload failed: '+response.status);
+    const result=await response.json();if(!result.secure_url)throw new Error('Cloudinary did not return a secure URL');return result.secure_url;
+  }
 };
 const CHAT_PREFS_KEY='kuro-sns-chat-prefs-v1';
 function chatPrefsStorageKey(){return CHAT_PREFS_KEY+':'+(ME&&ME.id?String(ME.id):'guest')}
@@ -3869,14 +3923,37 @@ window.addEventListener('beforeunload',event=>{if(profileEditHasChanges()){event
 $('#logoutbtn').onclick=async()=>{if(es){es.close();es=null}await API.logout();ME=null;$('#login').hidden=false};
 
 /* ---------- ログイン / キー操作 / 起動 ---------- */
+let remoteAuthMode='signup';
+$('#lauth-toggle').onclick=()=>{
+  remoteAuthMode=remoteAuthMode==='signup'?'login':'signup';
+  $('#lname-wrap').hidden=remoteAuthMode==='login';$('#lhandle-wrap').hidden=remoteAuthMode==='login';
+  $('#lauth-toggle').textContent=remoteAuthMode==='signup'?'ログインはこちら':'新規登録はこちら';
+  $('#lform [data-submit]').textContent=remoteAuthMode==='signup'?'アカウントを作成':'ログイン';
+  $('#lpass').autocomplete=remoteAuthMode==='signup'?'new-password':'current-password';
+};
 sub('#lform',async()=>{
   const handle=$('#lhandle').value.trim().replace(/^@/,''),name=$('#lname').value.trim();
+  if(REMOTE){
+    const email=$('#lemail').value.trim(),password=$('#lpass').value;
+    if(!email||!$('#lemail').validity.valid)return toast('有効なメールアドレスを入力してください');
+    if(password.length<8)return toast('パスワードは8文字以上にしてください');
+    if(remoteAuthMode==='signup'&&(!name||!handle||/\s/.test(handle)))return toast('名前とID(スペースなし)を入力してください');
+    try{
+      if(remoteAuthMode==='signup'){
+        const result=await API.signup({email,password,name,handle});
+        if(!result.session?.access_token)return toast('確認メールを送信しました。メール認証後にログインしてください。');
+        ME=await API.me();
+      }else ME=await API.login({email,password});
+      if(ME)enter();
+    }catch(err){console.error(err);toast((remoteAuthMode==='signup'?'登録':'ログイン')+'に失敗しました: '+err.message)}
+    return;
+  }
   if(!name||!handle||/\s/.test(handle))return toast('名前とID(スペースなし)を入力してください');
-  if(REMOTE&&$('#lpass').value.length<6)return toast('パスワードは6文字以上です');
   try{ME=await API.login({name,handle,password:$('#lpass').value});enter()}catch(err){console.error(err);toast('ログインに失敗しました: '+err.message)}
 });
 let es=null,evt;
-function startEvents(){if(!REMOTE||es||!token)return;es=new EventSource(API_BASE+'/events?token='+encodeURIComponent(token));es.onmessage=()=>{clearTimeout(evt);evt=setTimeout(refreshAll,300)}}
+function startEvents(){return; // Workerのリアルタイム配信は未実装。接続エラーの再試行を防ぐ。
+}
 function enter(){$('#login').hidden=true;paintMe();upd();startEvents();window.dispatchEvent(new Event('kuro-sns-ready'));go('home')}
 let themeMode='s';
 try{const savedTheme=localStorage.getItem('kuro-theme');if(['l','d','s'].includes(savedTheme))themeMode=savedTheme}catch(e){}
@@ -3896,7 +3973,7 @@ document.addEventListener('keydown',e=>{
   if(REMOTE_API_ENABLED){try{const r=await fetch(API_BASE+'/health',{cache:'no-store'});REMOTE=r.ok&&(await r.json()).app==='kuro-sns'}catch(e){}}
   if(REMOTE)API=RemoteAPI;window.dispatchEvent(new Event('kuro-sns-api-ready'));
   $('#lmode').textContent=REMOTE?'サーバーに接続中。初めてのIDは新規登録されます。':ls?'ローカルモード:データはこのブラウザ内にのみ保存されます。':'この環境ではブラウザ保存が使えないため、ページを閉じるとデータは消えます。';
-  $('#lpl').hidden=!REMOTE;
+  $('#lpl').hidden=!REMOTE;$('#lemail-wrap').hidden=!REMOTE;$('#lauth-toggle').hidden=!REMOTE;
   ME=await API.me();if(ME)enter();else{$('#login').hidden=false;$('#lname').focus()}
 })();
 </script>
