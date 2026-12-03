@@ -82,7 +82,7 @@ test("Daifugo and Werewolf win-count leaderboard reads prefer Cloudflare D1", ()
   assert.match(edge, /api\/kuro-d1\/game-settings/);
   assert.match(edge, /D1_WIN_COUNT_RANKING_GAME_IDS/);
   assert.match(edge, /api\/kuro-d1\/leaderboard/);
-  assert.match(edge, /d1Response\.ok && d1Payload && Array\.isArray\(d1Payload\.scores\)/);
+  assert.match(edge, /!d1Response\.ok \|\| !d1Payload \|\| !Array\.isArray\(d1Payload\.scores\)/);
   assert.match(edge, /\.\.\.d1Payload, source: "cloudflare-d1"/);
   assert.match(worker, /KURO_RANKING_WEREWOLF_ID/);
   assert.match(worker, /isWinCountRanking \? "wins"/);
@@ -216,10 +216,9 @@ test("server-owned AI release descriptors survive client lobby updates", () => {
 
 test("UNON room lifecycle and matchmaking materialization are Cloudflare D1-owned", () => {
   assert.match(worker, /if \(queueAction === "materialize"\)/);
-  assert.match(worker, /if \(queueAction === "materialize"\)/);
   assert.match(worker, /INSERT INTO game_online_rooms\(id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data\)/);
-  assert.match(worker, /gameId === unonGameId \|\| gameId === daifugoGameId \|\| gameId === werewolfGameId \|\| gameId === sevensGameId/);
-  assert.match(worker, /gameId === sevensGameId \|\| gameId === unonGameId/);
+  assert.match(worker, /const maxAllowed = gameId === sevensGameId \|\| gameId === unonGameId \? 4/);
+  assert.match(worker, /if \(gameId === sevensGameId \|\| gameId === unonGameId\)/);
   assert.match(edge, /const D1_ROOM_SUPABASE_NATIVE_GAMES = new Set<string>\(\)/);
   assert.match(edge, /"materialize"/);
   assert.match(edge, /req, game\.id, "unon", "materialize"/);
