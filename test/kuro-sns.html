@@ -236,6 +236,10 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .cm{display:flex;gap:14px}
 .cm{cursor:pointer;border-radius:12px;padding:5px;margin:-5px;transition:background .12s}
 .cm:hover{background:rgba(120,120,150,.06)}
+.community-mention{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);border-radius:4px;padding:0 2px;font-weight:700}
+.community-reply-quote{display:block;width:100%;text-align:left;border-left:3px solid var(--accent);padding:6px 9px;margin:0 0 7px;background:var(--bg);border-radius:0 7px 7px 0;color:var(--muted);font-size:12px;cursor:pointer}
+.community-reply-quote:hover{background:var(--line)}
+.community-message-highlight{outline:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 9%,transparent)!important}
 .community-reply-preview{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px;border-top:1px solid var(--line);background:var(--card);font-size:12px}
 .community-reply-preview[hidden]{display:none}
 .community-reply-preview span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
@@ -2498,6 +2502,17 @@ function openCommunityMessageMenu(message,event,ch){
 }
 document.addEventListener('click',event=>{const menu=$('#communitymessagemenu');if(menu&&!menu.hidden&&!menu.contains(event.target)&&!event.target.closest('.cm'))closeCommunityMessageMenu()});
 document.addEventListener('keydown',event=>{if(event.key==='Escape')closeCommunityMessageMenu()});
+function highlightCommunityMentions(container,text){
+  const value=String(text||''),pattern=/@[A-Za-z0-9_.\u3040-\u30ff\u4e00-\u9fff]+/g;
+  let cursor=0,match;while((match=pattern.exec(value))){if(match.index>cursor)container.appendChild(document.createTextNode(value.slice(cursor,match.index)));container.appendChild(h('span','community-mention',match[0]));cursor=pattern.lastIndex}
+  if(cursor<value.length)container.appendChild(document.createTextNode(value.slice(cursor)));
+}
+function jumpToCommunityMessage(messageId){
+  const target=$('#cmsgs').querySelector('[data-community-message-id="'+CSS.escape(String(messageId))+'"]');
+  if(!target){toast('返信元は現在の表示範囲にありません');return}
+  target.scrollIntoView({behavior:'smooth',block:'center'});target.classList.add('community-message-highlight');
+  setTimeout(()=>target.classList.remove('community-message-highlight'),1400);
+}
 function appendCommunityReactions(message,target,ch){
   const reactions=message.reactions||{},bar=h('div','msg-reactions');
   Object.entries(reactions).forEach(([emoji,raw])=>{const users=Array.isArray(raw)?raw.map(String):[];if(!users.length)return;const active=users.includes(String(ME&&ME.id));const b=h('button','msg-reaction'+(active?' on':''),emoji+' '+users.length);b.type='button';b.setAttribute('aria-pressed',String(active));b.onclick=async event=>{event.stopPropagation();try{await API.reactChMessage(ch.id,message.id,emoji);await loadChMsgs()}catch(error){toast(error.message||'リアクションできませんでした')}};bar.appendChild(b)});
@@ -2511,8 +2526,8 @@ function msgEl(m,ch){
   if(m.mine&&m.text)acts.appendChild(ib('edit','編集',async()=>{const t=await ask('メッセージを編集',true,m.text,1000);if(t){await API.editChMessage(ch.id,m.id,t);loadChMsgs()}}));
   if(m.canDelete)acts.appendChild(ib('trash','削除',async()=>{if(!await ask('このメッセージを削除しますか?',false))return;await API.deleteChMessage(ch.id,m.id);if(!m.mine){const community=cur();if(community)recordCommunityAudit(community,'メッセージを削除','#'+ch.name+' / '+(m.name||'ユーザー'),'moderation')}loadChMsgs()}));
   if(acts.children.length)nm.appendChild(acts);
-  if(m.replyTo){const quote=h('div','msg-reply-quote');quote.textContent=(m.replyTo.name||'返信先')+'：'+(m.replyTo.text||'メッセージ');w.appendChild(quote)}
-  const tx=h('div','tx');rich(tx,m.text||'');w.append(nm,tx);
+  if(m.replyTo){const quote=h('button','community-reply-quote');quote.type='button';quote.textContent=(m.replyTo.name||'返信先')+'：'+(m.replyTo.text||'メッセージ');quote.title='返信元メッセージへ移動';quote.onclick=event=>{event.stopPropagation();if(m.replyTo.id)jumpToCommunityMessage(m.replyTo.id)};w.appendChild(quote)}
+  const tx=h('div','tx');highlightCommunityMentions(tx,m.text||'');w.append(nm,tx);
   const u=safeImg(m.img);if(u){const i=h('img','pimg');i.src=u;w.appendChild(i)}
   appendCommunityReactions(m,w,ch);
   d.setAttribute('role','button');d.tabIndex=0;d.setAttribute('aria-label','メッセージの操作を開く');
