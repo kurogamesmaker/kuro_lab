@@ -341,7 +341,7 @@ async function requestNativeD1Matchmaking(
   req: Request,
   gameId: string,
   kind: "unon" | "sevens",
-  operation: "join" | "status" | "cancel" | "ack" | "clear" | "lobby_close" | "lobby_open" | "heartbeat" | "leave",
+  operation: "join" | "status" | "cancel" | "ack" | "clear" | "lobby_close" | "lobby_open" | "heartbeat" | "leave" | "materialize",
   details: Record<string, unknown> = {}
 ) {
   let upstream: Response;
@@ -3014,57 +3014,24 @@ async function handle(req: Request) {
           throw new HttpError(503, "UNONのマッチング予約を確認できませんでした。");
         }
 
-        const { data: materialized, error: materializeError } = await admin.rpc(
-          "kuro_d1_native_match_materialize_room",
-          {
-            p_game_id: game.id,
-            p_room_id: queueResult.roomId,
-            p_player_ids: playerIds,
-            p_match_rule: matchedRule
-          }
+        if (matchedRule !== ruleMode) {
+          await requestNativeD1Matchmaking(req, game.id, "unon", "clear", { roomId: queueResult.roomId });
+          return reply(200, { status: "cancelled" });
+        }
+        const materialized = await requestNativeD1Matchmaking(
+          req, game.id, "unon", "materialize",
+          { roomId: queueResult.roomId, playerIds, ruleMode: matchedRule }
         );
-        if (materializeError || !materialized) {
-          console.error("[kurogames-online] D1 UNON room materialization failed", materializeError);
+        if (materialized.status === "cancelled") {
+          await requestNativeD1Matchmaking(req, game.id, "unon", "clear", { roomId: queueResult.roomId });
+          return reply(200, { status: "cancelled" });
+        }
+        if (materialized.status !== "matched" || !materialized.room ||
+            !Array.isArray(materialized.members)) {
           throw new HttpError(503, "UNONの対戦ルームを作成できませんでした。再試行してください。");
         }
-        if (materialized.status === "conflict" || materialized.status === "cancelled") {
-          await requestNativeD1Matchmaking(req, game.id, "unon", "clear", { roomId: queueResult.roomId });
-          return reply(200, { status: "cancelled" });
-        }
-        if (materialized.status !== "matched") {
-          throw new HttpError(503, "UNONのルーム状態を確認できませんでした。");
-        }
-
-        const { data: room, error: roomError } = await admin.from("game_online_rooms")
-          .select("id, game_id, room_code, host_user_id, max_players, player_count, status, created_at, game_data")
-          .eq("id", queueResult.roomId).eq("game_id", game.id).maybeSingle();
-        const roomData = room?.game_data && typeof room.game_data === "object"
-          ? room.game_data as Record<string, unknown> : {};
-        if (roomError || !room) {
-          throw new HttpError(503, "UNONの対戦ルームを取得できませんでした。");
-        }
-        if (roomData.ruleMode !== ruleMode) {
-          if (room.status === "waiting") {
-            const { data: closed, error: closeError } = await admin.rpc(
-              "kuro_d1_native_match_close_room",
-              { p_game_id: game.id, p_room_id: queueResult.roomId, p_user_id: user.id }
-            );
-            if (closeError) throw new HttpError(503, "UNONの待機ルームを終了できませんでした。");
-            if (closed === true) {
-              await requestNativeD1Matchmaking(req, game.id, "unon", "clear", { roomId: queueResult.roomId });
-            }
-          } else if (room.status === "closed") {
-            await requestNativeD1Matchmaking(req, game.id, "unon", "clear", { roomId: queueResult.roomId });
-          }
-          return reply(200, { status: "cancelled" });
-        }
-        const roomJoinable = room.status === "waiting" || room.status === "playing";
-        if (!roomJoinable) {
-          await requestNativeD1Matchmaking(req, game.id, "unon", "clear", { roomId: queueResult.roomId });
-          return reply(200, { status: "cancelled" });
-        }
-
-        const members = await getRoomMembers(String(room.id), true);
+        const room = materialized.room as Record<string, unknown>;
+        const members = materialized.members as Array<Record<string, unknown>>;
         if (members.length < 2 || members.length > 4 ||
             members.length !== playerIds.length ||
             members.some((member) => !playerIds.includes(String(member.userId)))) {
