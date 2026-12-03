@@ -141,3 +141,9 @@ test("community mention notifications match the complete account handle", () => 
   assert.match(html, /function communityMessageMentionsMe\(text\)/);
   assert.match(html, /communityMessageMentionsMe\(message\.text\)/);
 });
+
+
+test("silent direct-message refresh replaces the old message DOM before rendering changed results", () => {
+  assert.match(html, /if\(silent\)body\.innerHTML=''/);
+  assert.match(html, /lastChatMessageSignature=chatSignature/);
+});
