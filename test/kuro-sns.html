@@ -708,7 +708,7 @@ const db=()=>{
 };
 const put=d=>{
   if(!ls){mem=JSON.parse(JSON.stringify(d));dbCache=mem;dbCacheReady=true}
-  else{const serialized=JSON.stringify(d);localStorage.setItem(KEY,serialized);dbCache=d;dbCacheReady=true}
+  else{const serialized=JSON.stringify(d);localStorage.setItem(KEY,serialized);dbCache=JSON.parse(serialized);dbCacheReady=true}
   dbVersion++;discoverCache=null;trendsCache=null;clearPostCache();
 };
 window.KuroLocalDB={read:db,write:put,invalidate:invalidateDBCache,get version(){return dbVersion}};
