@@ -154,14 +154,25 @@ async function getGame(gameId: unknown) {
   if (typeof gameId !== "string" || !UUID_RE.test(gameId)) {
     throw new HttpError(400, "有効なgameIdを指定してください。");
   }
-  const { data, error } = await admin
-    .from("game_studio_games")
-    .select("id, owner_id, title, slug, status")
-    .eq("id", gameId)
-    .maybeSingle();
-  if (error) throw new HttpError(500, "ゲーム情報を取得できませんでした。");
-  if (!data) throw new HttpError(404, "ゲームが見つかりません。");
-  return data;
+  let upstream: Response;
+  try {
+    const url = new URL("https://kurolab.cc.cd/api/kuro-d1/game-catalog-item");
+    url.searchParams.set("gameId", gameId);
+    upstream = await fetch(url.toString(), {
+      headers: { "Accept": "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000)
+    });
+  } catch (_) {
+    throw new HttpError(503, "Cloudflare D1のゲーム情報に接続できません。");
+  }
+  const result = await upstream.json().catch(() => ({}));
+  if (!upstream.ok || !result?.game) {
+    if (upstream.status === 404) throw new HttpError(404, "ゲームが見つかりません。");
+    throw new HttpError(upstream.status >= 500 ? 503 : upstream.status,
+      result?.error || "ゲーム情報を取得できませんでした。");
+  }
+  return result.game as { id: string; title: string; slug: string; status: string };
 }
 
 async function getFeatures(gameId: string) {
