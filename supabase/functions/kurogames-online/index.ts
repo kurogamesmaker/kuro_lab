@@ -735,42 +735,63 @@ function cloneGameState<T>(value: T): T {
   return JSON.parse(JSON.stringify(value));
 }
 
+async function requestD1VerificationSession(action: string, payload: Record<string, unknown>) {
+  let response: Response;
+  try {
+    response = await fetch("https://kurolab.cc.cd/api/kuro-d1/verification-session", {
+      method: "POST",
+      headers: {
+        "x-kuro-service-key": SERVICE_ROLE_KEY,
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      body: JSON.stringify({ action, ...payload }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000)
+    });
+  } catch (_) {
+    throw new HttpError(503, "Cloudflare D1のゲーム認証状態に接続できません。");
+  }
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const status = response.status >= 500 ? 503 : response.status;
+    throw new HttpError(status, result?.error || "ゲーム認証状態を更新できませんでした。");
+  }
+  return result as Record<string, unknown>;
+}
+
 async function loadVerifiedSession(userId: string, sessionId: unknown, nonce: unknown, gameId: string, gameType: string) {
   if (typeof sessionId !== "string" || !UUID_RE.test(sessionId) ||
       typeof nonce !== "string" || !UUID_RE.test(nonce)) {
     throw new HttpError(400, "ゲーム認証情報が正しくありません。");
   }
-  const { data, error } = await admin.from("game_verification_sessions")
-    .select("*")
-    .eq("id", sessionId)
-    .eq("game_id", gameId)
-    .eq("user_id", userId)
-    .eq("game_type", gameType)
-    .maybeSingle();
-  if (error) throw new HttpError(500, "ゲーム認証状態を取得できませんでした。");
+  const result = await requestD1VerificationSession("get", {
+    id: sessionId, game_id: gameId, user_id: userId, game_type: gameType
+  });
+  const data = result.session as Record<string, any> | null;
   if (!data) throw new HttpError(404, "ゲームセッションが見つかりません。");
   if (data.status !== "active") throw new HttpError(409, "このゲームセッションは終了しています。");
   if (data.nonce !== nonce) throw new HttpError(409, "認証情報が更新されています。画面を再読み込みしてください。");
   const ageMs = Date.now() - Date.parse(data.started_at);
   if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs > 60 * 60 * 1000) {
-    await admin.from("game_verification_sessions").update({status:"expired"}).eq("id",data.id).eq("nonce",data.nonce);
+    await requestD1VerificationSession("update", {
+      id: sessionId, game_id: gameId, user_id: userId, game_type: gameType,
+      expected_nonce: data.nonce, patch: { status: "expired" }
+    }).catch(() => null);
     throw new HttpError(410, "ゲームセッションの有効期限が切れました。");
   }
   return data;
 }
 
 async function saveVerifiedSession(session: Record<string, any>, patch: Record<string, unknown>) {
-  const nextNonce = crypto.randomUUID();
-  const { data, error } = await admin.from("game_verification_sessions")
-    .update({...patch, nonce:nextNonce, last_action_at:new Date().toISOString()})
-    .eq("id",session.id)
-    .eq("nonce",session.nonce)
-    .eq("status","active")
-    .select("id")
-    .maybeSingle();
-  if (error) throw new HttpError(500, "ゲーム状態を更新できませんでした。");
-  if (!data) throw new HttpError(409, "この操作は既に処理済みです。もう一度画面を確認してください。");
-  return nextNonce;
+  const result = await requestD1VerificationSession("update", {
+    id: session.id, game_id: session.game_id, user_id: session.user_id,
+    game_type: session.game_type, expected_nonce: session.nonce, patch
+  });
+  if (result.ok !== true || typeof result.nonce !== "string") {
+    throw new HttpError(409, "この操作は既に処理済みです。もう一度画面を確認してください。");
+  }
+  return result.nonce;
 }
 
 type TttCell = null | "O" | "X" | {player:"O"|"X";size:number};
