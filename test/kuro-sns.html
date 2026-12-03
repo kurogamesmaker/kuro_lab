@@ -1329,10 +1329,39 @@ let discoverCache=null,trendsCache=null;
 window.KuroPostCache=window.KuroPostCache||new Map();
 function clearPostCache(){if(window.KuroPostCache&&typeof window.KuroPostCache.clear==='function')window.KuroPostCache.clear()}
 function invalidateDBCache(){dbCache=null;dbCacheReady=false;dbVersion++;discoverCache=null;trendsCache=null;clearPostCache()}
+const createLocalDBFromCurrentUser=()=>({
+  user:{...ME},
+  posts:[],stories:[],comms:[],chm:{},convs:[],msgs:{},notifs:[],
+  mutedConversations:{},reports:[],blockedUsers:[],interests:[],
+  following:[],followingByUser:{},followedByUser:{},prototypes:{}
+});
 const db=()=>{
-  if(!ls)return mem;
-  if(dbCacheReady)return dbCache;
-  try{const raw=localStorage.getItem(KEY);dbCache=raw?JSON.parse(raw):null;dbCacheReady=true;return dbCache}catch(e){return null}
+  if(!ls){
+    if(!mem&&ME&&ME.id){
+      mem=createLocalDBFromCurrentUser();
+      ensureDemoData(mem);
+      dbCache=mem;dbCacheReady=true;
+    }
+    return mem;
+  }
+  if(dbCacheReady&&dbCache)return dbCache;
+  if(dbCacheReady&&!dbCache&&!(ME&&ME.id))return null;
+  try{
+    const raw=localStorage.getItem(KEY);
+    dbCache=raw?JSON.parse(raw):null;
+    dbCacheReady=true;
+    // ログイン済みなのに保存データが null / 消失している場合は、
+    // 現在のユーザー情報を基に空のローカルDBを復旧する。
+    if(!dbCache&&ME&&ME.id){
+      dbCache=createLocalDBFromCurrentUser();
+      ensureDemoData(dbCache);
+      put(dbCache);
+    }
+    return dbCache;
+  }catch(e){
+    dbCacheReady=false;
+    return null;
+  }
 };
 const put=d=>{
   if(!ls){mem=JSON.parse(JSON.stringify(d));dbCache=mem;dbCacheReady=true}
