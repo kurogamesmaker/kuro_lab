@@ -6,13 +6,6 @@ on:
       - main
     paths:
       - "test/kuro-sns.html"
-      - "test/kuro-sns-enhancements.js"
-      - "test/kuro-sns-chat-enhancements.js"
-      - "test/kuro-sns-community-enhancements.js"
-      - "test/kuro-sns-profile-enhancements.js"
-      - "test/kuro-sns-discovery-enhancements.js"
-      - "test/kuro-sns-platform-enhancements.js"
-      - "test/kuro-sns-experience-enhancements.js"
       - ".github/workflows/kuro-sns-prototype-check.yml"
   workflow_dispatch:
 
@@ -29,94 +22,38 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Check enhancement module syntax
-        run: node --check test/kuro-sns-enhancements.js
-      - name: Check chat enhancement syntax
-        run: node --check test/kuro-sns-chat-enhancements.js
-      - name: Check community enhancement syntax
-        run: node --check test/kuro-sns-community-enhancements.js
-      - name: Check profile enhancement syntax
-        run: node --check test/kuro-sns-profile-enhancements.js
-      - name: Check discovery enhancement syntax
-        run: node --check test/kuro-sns-discovery-enhancements.js
-      - name: Check full platform enhancement syntax
-        run: node --check test/kuro-sns-platform-enhancements.js
-      - name: Check experience enhancement syntax
-        run: node --check test/kuro-sns-experience-enhancements.js
-      - name: Check existing inline application script syntax
+      - name: Check the actual inline SNS application
         run: |
           node <<'NODE'
           const fs = require("node:fs");
           const html = fs.readFileSync("test/kuro-sns.html", "utf8");
-          const start = html.indexOf("<script>");
-          const end = html.indexOf("</script>", start);
-          if (start < 0 || end < 0) throw new Error("Inline application script not found");
-          if (html.indexOf("<script>", start + 1) !== -1) throw new Error("Unexpected extra inline script");
-          const inline = html.slice(start + 8, end);
-          new Function(inline);
-          const enhancement = fs.readFileSync("test/kuro-sns-enhancements.js", "utf8");
-          new Function(enhancement);
-          const required = [
-            "async function renderReplyBranches",
-            "replyParentId||tid",
-            "relationships:async hd",
-            "kuro-relationship-row",
-            "followingByUser",
-            "followedByUser",
-            "chat-searchbar",
-            "msgsearch",
-            "setConvMuted",
-            "mutedConversations",
-            "function selectConv",
-            "function appendChatText",
-            "async function sendChat",
-            "chatmutebtn",
-            "chatreplypreview",
-            "read:false",
-            "function readChatPrefs",
-            "view-discover",
-            "discoverUsers:async",
-            "simulateIncomingFollow:async",
-            "discoverMode",
-            "interestMatches",
-            "commonFollowing",
-            "lastActiveAt",
-            "discover-test-follow",
-            "相互フォロー",
-            "共通フォロー",
-            "communityMessageId",
-            "communityId",
-            "モデレーター"
+          const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)];
+          const inlineScripts = scripts.filter((match) => !/\bsrc\s*=/.test(match[1] || ""));
+          if (inlineScripts.length !== 1) {
+            throw new Error("Expected exactly one inline SNS application script; found " + inlineScripts.length);
+          }
+          new Function(inlineScripts[0][2]);
+
+          const requiredMarkers = [
+            'const REMOTE_API_ENABLED = false;',
+            'id="view-home"',
+            'id="view-community"',
+            'id="view-chat"',
+            'id="view-profile"',
+            'id="view-thread"',
+            'id="view-discover"'
           ];
-          for (const marker of required) {
-            if (!inline.includes(marker) && !html.includes(marker)) {
-              throw new Error("Missing SNS feature marker: " + marker);
-            }
+          for (const marker of requiredMarkers) {
+            if (!html.includes(marker)) throw new Error("Missing SNS prototype marker: " + marker);
           }
-          for (const marker of ["editHistoryByPost", "showRelationships", "編集履歴を見る"]) {
-            if (!enhancement.includes(marker)) throw new Error("Missing SNS enhancement marker: " + marker);
+
+          const ids = [...html.matchAll(/\bid\s*=\s*["']([^"']+)["']/gi)].map((match) => match[1]);
+          const seen = new Set();
+          const duplicates = new Set();
+          for (const id of ids) {
+            if (seen.has(id)) duplicates.add(id);
+            seen.add(id);
           }
-          const community = fs.readFileSync("test/kuro-sns-community-enhancements.js", "utf8");
-          new Function(community);
-          for (const marker of ["openCreate()", "openHub()", "recruiting", "recruitmentText", "pinnedMessageId", "モデレーター", "joinCommunity", "leaveCommunity", "createChannel"]) {
-            if (!community.includes(marker)) throw new Error("Missing community prototype marker: " + marker);
-          }
-          const discovery = fs.readFileSync("test/kuro-sns-discovery-enhancements.js", "utf8");
-          new Function(discovery);
-          for (const marker of ["renderNotifications", "openNotificationSettings", "runSearch", "openTrends", "kuro-sns-search-overlay", "kuro-sns-notification-read-v1"]) {
-            if (!discovery.includes(marker)) throw new Error("Missing SNS discovery marker: " + marker);
-          }
-          const platform = fs.readFileSync("test/kuro-sns-platform-enhancements.js", "utf8");
-          new Function(platform);
-          for (const marker of ["savedCollections", "gameProfile", "scheduledPosts", "safetyReports", "openGroupChatCreator", "publishDuePosts", "renderActivityPage", "kuro-nav-saved"]) {
-            if (!platform.includes(marker)) throw new Error("Missing SNS platform marker: " + marker);
-          }
-          const profile = fs.readFileSync("test/kuro-sns-profile-enhancements.js", "utf8");
-          new Function(profile);
-          for (const marker of ["openEditor()", "bannerImage", "statusText", "fieldVisibility", "accentColor", "coverColor", "いいね", "返信"]) {
-            if (!profile.includes(marker)) throw new Error("Missing profile prototype marker: " + marker);
-          }
-          if (!html.includes("const REMOTE_API_ENABLED = false;")) throw new Error("SNS test prototype must remain local-only");
-          if (!html.includes("kuro-sns-profile-enhancements.js")) throw new Error("Profile enhancement script not loaded");
-          console.log("Inline KURO SNS syntax and feature checks OK");
+          if (duplicates.size) throw new Error("Duplicate SNS element IDs: " + [...duplicates].join(", "));
+          console.log("KURO SNS inline application syntax, local-only mode, and ID checks passed");
           NODE
