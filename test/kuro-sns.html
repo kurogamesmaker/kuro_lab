@@ -884,6 +884,45 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 
 
 }
+
+/* ===== KURO SNS authentication screen ===== */
+#login.auth-screen{z-index:200;inset:0;display:flex;align-items:center;justify-content:center;overflow-y:auto;padding:28px 18px;background:radial-gradient(ellipse at 15% 10%,rgba(112,105,255,.18),transparent 42%),radial-gradient(ellipse at 90% 90%,rgba(74,92,210,.12),transparent 40%),#f4f4fa}
+#login.auth-screen[hidden]{display:none}
+#login.auth-screen>div.auth-card{display:flex;flex-direction:column;gap:18px;width:min(440px,100%);max-height:calc(100vh - 40px);overflow-y:auto;padding:30px;border:1px solid rgba(230,230,239,.95);border-radius:24px;background:#fff;box-shadow:0 24px 80px rgba(29,29,70,.13)}
+.auth-brand{display:flex;align-items:center;gap:12px}
+.auth-brand-mark{width:46px;height:46px;display:flex;align-items:center;justify-content:center;border-radius:15px;background:var(--accent);color:#fff;font-size:23px;font-weight:900}
+.auth-brand strong{display:block;font-size:19px;font-weight:900;letter-spacing:.04em}
+.auth-brand small{display:block;margin-top:2px;color:var(--muted);font-size:11px}
+.auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:4px;border-radius:13px;background:#f2f2f8}
+.auth-tab{height:42px;border-radius:10px;color:var(--muted);font-size:13px;font-weight:800;text-align:center}
+.auth-tab.active{background:#fff;color:var(--accent);box-shadow:0 2px 8px rgba(20,20,43,.08)}
+.auth-panel{display:flex;flex-direction:column;gap:12px}
+.auth-panel[hidden],.auth-form[hidden]{display:none}
+.auth-panel h2{margin:2px 0 0;font-size:23px;letter-spacing:-.02em}
+.auth-description{margin:-7px 0 4px;color:var(--muted);font-size:13px;line-height:1.7}
+.auth-form{display:flex;flex-direction:column;gap:13px}
+.auth-form label{display:flex;flex-direction:column;gap:7px;color:#33334e;font-size:12px;font-weight:800}
+.auth-form input{width:100%;height:46px;padding:0 13px;border:1px solid #dedee9;border-radius:11px;background:#fff;color:var(--ink);font:inherit;font-size:14px}
+.auth-form input:focus{border-color:var(--accent);outline:3px solid rgba(79,70,229,.10)}
+.auth-primary{width:100%;height:48px;margin-top:3px;border-radius:12px;background:var(--accent);color:#fff;font-size:14px;font-weight:900;text-align:center;box-shadow:0 5px 14px rgba(79,70,229,.18)}
+.auth-primary:hover{filter:brightness(1.07)}
+.auth-primary:disabled,.auth-social-btn:disabled{opacity:.6;cursor:wait}
+.auth-switch{margin:2px 0 0;color:var(--muted);font-size:12px;text-align:center}
+.auth-switch button{color:var(--accent);font-weight:900;text-decoration:underline;text-underline-offset:3px}
+.auth-divider{display:flex;align-items:center;gap:12px;color:#9292a6;font-size:11px}
+.auth-divider::before,.auth-divider::after{content:"";height:1px;flex:1;background:var(--line)}
+.auth-socials{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.auth-social-btn{height:46px;display:flex;align-items:center;justify-content:center;gap:9px;border:1px solid var(--line);border-radius:12px;background:#fff;color:#292940;font-size:12px;font-weight:800;text-align:center}
+.auth-social-btn:hover{background:#f8f8fc;border-color:#c9c9dc}
+.auth-google-mark{font-size:18px;font-weight:900;color:#4285f4}
+.auth-apple-mark{font-size:17px;color:#111}
+.auth-note{min-height:18px;margin:-4px 0 0;color:var(--muted);font-size:11px;line-height:1.6;text-align:center}
+@media(max-width:520px){
+  #login.auth-screen{padding:12px}
+  #login.auth-screen>div.auth-card{max-height:calc(100vh - 24px);padding:22px 18px;border-radius:20px;gap:15px}
+  .auth-panel h2{font-size:21px}
+}
+
 </style>
 </head>
 <body>
@@ -922,13 +961,67 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 </defs>
 </svg>
 <div id="toast" role="status" aria-live="polite"></div>
-<div class="modal" id="login" hidden><div id="lform">
-  <h2>Kuro SNS へようこそ</h2>
-  <label>名前<input id="lname" required maxlength="20" autocomplete="name"></label>
-  <label>ID(@なし・スペース不可)<input id="lhandle" required maxlength="20" autocomplete="username"></label>
-  <label id="lpl" hidden>パスワード<input id="lpass" type="password" autocomplete="current-password"></label>
-  <button type="button" class="btn" data-submit>はじめる</button><small id="lmode"></small>
-</div></div>
+<div class="modal auth-screen" id="login" hidden>
+  <div class="auth-card">
+    <div class="auth-brand"><span class="auth-brand-mark">K</span><div><strong>KURO SNS</strong><small>つながりを、もっと自由に。</small></div></div>
+    <div class="auth-tabs" id="auth-tabs" role="tablist" aria-label="認証方法">
+      <button type="button" class="auth-tab active" id="auth-tab-login" role="tab" aria-selected="true" aria-controls="auth-login-panel">ログイン</button>
+      <button type="button" class="auth-tab" id="auth-tab-signup" role="tab" aria-selected="false" aria-controls="auth-signup-panel">新規登録</button>
+    </div>
+    <section id="auth-login-panel" class="auth-panel" aria-labelledby="auth-tab-login">
+      <h2>おかえりなさい</h2>
+      <p class="auth-description">アカウントにログインして、KURO SNSを続けましょう。</p>
+      <div id="lform" class="auth-form" hidden>
+        <label for="lhandle">メールアドレス
+          <input id="lhandle" type="email" required autocomplete="email" placeholder="name@example.com">
+        </label>
+        <label for="lpass">パスワード
+          <input id="lpass" type="password" required autocomplete="current-password" placeholder="パスワード">
+        </label>
+        <button type="button" class="auth-primary" data-submit>ログイン</button>
+      </div>
+      <div id="llocalform" class="auth-form" hidden>
+        <label for="local-lname">名前
+          <input id="local-lname" required maxlength="20" autocomplete="name" placeholder="表示名">
+        </label>
+        <label for="local-lhandle">ID（@なし・スペース不可）
+          <input id="local-lhandle" required maxlength="20" autocomplete="username" placeholder="kuro_user">
+        </label>
+        <button type="button" class="auth-primary" data-submit>はじめる</button>
+      </div>
+      <p class="auth-switch">アカウントをお持ちでない方は <button type="button" id="auth-to-signup">新規登録</button></p>
+    </section>
+    <section id="auth-signup-panel" class="auth-panel" aria-labelledby="auth-tab-signup" hidden>
+      <h2>アカウントを作成</h2>
+      <p class="auth-description">必要な情報を入力してKURO SNSを始めましょう。</p>
+      <div id="signupform" class="auth-form">
+        <label for="signup-name">表示名
+          <input id="signup-name" required maxlength="30" autocomplete="name" placeholder="表示名">
+        </label>
+        <label for="signup-handle">ユーザーID（3〜20文字・英数字と _）
+          <input id="signup-handle" required minlength="3" maxlength="20" autocomplete="username" placeholder="kuro_user">
+        </label>
+        <label for="signup-email">メールアドレス
+          <input id="signup-email" type="email" required autocomplete="email" placeholder="name@example.com">
+        </label>
+        <label for="signup-password">パスワード（6文字以上）
+          <input id="signup-password" type="password" required minlength="6" autocomplete="new-password" placeholder="パスワード">
+        </label>
+        <label for="signup-password-confirm">パスワード（確認）
+          <input id="signup-password-confirm" type="password" required minlength="6" autocomplete="new-password" placeholder="もう一度入力">
+        </label>
+        <button type="button" class="auth-primary" data-submit>メールアドレスで登録</button>
+      </div>
+      <p class="auth-switch">すでにアカウントをお持ちの方は <button type="button" id="auth-to-login">ログイン</button></p>
+    </section>
+    <div class="auth-divider" id="auth-social-divider"><span>または</span></div>
+    <div class="auth-socials" id="auth-socials">
+      <button type="button" class="auth-social-btn" data-oauth-provider="google"><span class="auth-google-mark" aria-hidden="true">G</span>Googleで続ける</button>
+      <button type="button" class="auth-social-btn" data-oauth-provider="apple"><span class="auth-apple-mark" aria-hidden="true">●</span>Appleで続ける</button>
+    </div>
+    <p class="auth-note" id="lmode" aria-live="polite"></p>
+  </div>
+</div>
 <div class="modal" id="dlg" hidden><div id="dbox"></div></div>
 <div class="modal" id="ask" hidden><div><h2 id="atitle"></h2><input id="ainput" maxlength="40"><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn ghost" id="acancel">キャンセル</button><button type="button" class="btn" id="aok">OK</button></div></div></div>
 <input type="file" id="file" accept="image/*" hidden>
@@ -1162,6 +1255,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 </main></div>
 
 <script src="./kuro-sns-config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
 <script>
 /* =====================================================================
  *  Kuro SNS — 接続設定
@@ -1548,22 +1642,59 @@ let token=''; try{
     try{const session=JSON.parse(localStorage.getItem(key)||'{}');if(session.access_token){token=session.access_token;break}}catch(_){}
   }
 }catch(e){}
-const R=(m,p,b)=>fetch(API_BASE+p,{method:m,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:b?JSON.stringify(b):undefined}).then(async r=>{if(!r.ok){if(r.status===401&&token&&p!=='/login'){token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}ME=null;$('#login').hidden=false}let m='';try{m=(await r.json()).error}catch(e){}throw Object.assign(new Error(m||r.status),{friendly:!!m})}return r.status===204?null:r.json()});
+const supabaseAuth = REMOTE_API_ENABLED && window.supabase && typeof window.supabase.createClient==='function'
+  ? window.supabase.createClient(KURO_SUPABASE_URL,KURO_CONFIG.supabaseAnonKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}})
+  : null;
+function storeAuthSession(session){
+  if(!session||!session.access_token)return;
+  token=session.access_token;
+  try{localStorage.setItem('kuro-sns-token',token)}catch(e){}
+}
+if(supabaseAuth){
+  supabaseAuth.auth.onAuthStateChange((event,session)=>{
+    if(session)storeAuthSession(session);
+    else if(event==='SIGNED_OUT'){token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}}
+  });
+}
+const R=(m,p,b)=>fetch(API_BASE+p,{method:m,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:b?JSON.stringify(b):undefined}).then(async r=>{if(!r.ok){if(r.status===401&&token&&p!=='/login'){token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}ME=null;$('#login').hidden=false;showAuthMode('login')}let m='';try{m=(await r.json()).error}catch(e){}throw Object.assign(new Error(m||r.status),{friendly:!!m})}return r.status===204?null:r.json()});
 const RemoteAPI={
   me:()=>token?R('GET','/me').catch(()=>null):Promise.resolve(null),
   login:async b=>{
     if(!REMOTE_API_ENABLED)throw new Error('Supabase接続設定がありません');
-    const response=await fetch(KURO_SUPABASE_URL+'/auth/v1/token?grant_type=password',{
-      method:'POST',headers:{'Content-Type':'application/json',apikey:KURO_CONFIG.supabaseAnonKey},
-      body:JSON.stringify({email:String(b.handle||'').trim(),password:String(b.password||'')})
+    if(supabaseAuth){
+      const {data,error}=await supabaseAuth.auth.signInWithPassword({email:String(b.email||b.handle||'').trim(),password:String(b.password||'')});
+      if(error)throw error;
+      if(!data.session)throw new Error('ログインセッションを取得できませんでした');
+      storeAuthSession(data.session);
+    }else{
+      const response=await fetch(KURO_SUPABASE_URL+'/auth/v1/token?grant_type=password',{
+        method:'POST',headers:{'Content-Type':'application/json',apikey:KURO_CONFIG.supabaseAnonKey},
+        body:JSON.stringify({email:String(b.email||b.handle||'').trim(),password:String(b.password||'')})
+      });
+      const session=await response.json();
+      if(!response.ok||!session.access_token)throw new Error(session.msg||session.message||session.error_description||'Supabaseログインに失敗しました');
+      storeAuthSession(session);
+    }
+    return R('GET','/me');
+  },
+  signup:async b=>{
+    if(!supabaseAuth)throw new Error('Supabase Auth SDKを読み込めませんでした。ページを再読み込みしてください');
+    const {data,error}=await supabaseAuth.auth.signUp({
+      email:String(b.email||'').trim(),
+      password:String(b.password||''),
+      options:{
+        data:{name:String(b.name||'').trim(),handle:String(b.handle||'').trim()},
+        emailRedirectTo:window.location.origin+window.location.pathname
+      }
     });
-    const session=await response.json();
-    if(!response.ok||!session.access_token)throw new Error(session.msg||session.message||session.error_description||'Supabaseログインに失敗しました');
-    token=session.access_token;try{localStorage.setItem('kuro-sns-token',token)}catch(e){}
+    if(error)throw error;
+    if(!data.session||!data.session.access_token)return {requiresEmailConfirmation:true};
+    storeAuthSession(data.session);
     return R('GET','/me');
   },
   logout:async()=>{
-    if(token&&REMOTE_API_ENABLED)try{await fetch(KURO_SUPABASE_URL+'/auth/v1/logout',{method:'POST',headers:{apikey:KURO_CONFIG.supabaseAnonKey,authorization:'Bearer '+token}})}catch(_){}
+    if(supabaseAuth){const {error}=await supabaseAuth.auth.signOut();if(error)throw error}
+    else if(token&&REMOTE_API_ENABLED)try{await fetch(KURO_SUPABASE_URL+'/auth/v1/logout',{method:'POST',headers:{apikey:KURO_CONFIG.supabaseAnonKey,authorization:'Bearer '+token}})}catch(_){}
     token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}
   },
   updateMe:b=>R('PATCH','/me',b),
@@ -4086,14 +4217,73 @@ $('#esave-top').onclick=saveProfileEdit;
 sub('#eform',saveProfileEdit);
 window.addEventListener('beforeunload',event=>{if(profileEditHasChanges()){event.preventDefault();event.returnValue=''}});
 
-$('#logoutbtn').onclick=async()=>{if(es){es.close();es=null}await API.logout();ME=null;$('#login').hidden=false};
+$('#logoutbtn').onclick=async()=>{if(es){es.close();es=null}await API.logout();ME=null;showAuthMode('login');$('#login').hidden=false};
 
-/* ---------- ログイン / キー操作 / 起動 ---------- */
+/* ---------- ログイン / 新規登録 / OAuth / 起動 ---------- */
+let authMode='login';
+function showAuthMode(mode='login'){
+  if(mode==='signup'&&!REMOTE)mode='login';
+  authMode=mode;
+  $('#auth-login-panel').hidden=mode!=='login';
+  $('#auth-signup-panel').hidden=mode!=='signup';
+  $('#auth-tab-login').classList.toggle('active',mode==='login');
+  $('#auth-tab-signup').classList.toggle('active',mode==='signup');
+  $('#auth-tab-login').setAttribute('aria-selected',String(mode==='login'));
+  $('#auth-tab-signup').setAttribute('aria-selected',String(mode==='signup'));
+}
+$('#auth-tab-login').onclick=()=>showAuthMode('login');
+$('#auth-tab-signup').onclick=()=>showAuthMode('signup');
+$('#auth-to-signup').onclick=()=>showAuthMode('signup');
+$('#auth-to-login').onclick=()=>showAuthMode('login');
+
 sub('#lform',async()=>{
-  const handle=$('#lhandle').value.trim().replace(/^@/,''),name=$('#lname').value.trim();
-  if(!name||!handle||/\s/.test(handle))return toast('名前とID(スペースなし)を入力してください');
-  if(REMOTE&&$('#lpass').value.length<6)return toast('パスワードは6文字以上です');
-  try{ME=await API.login({name,handle,password:$('#lpass').value});enter()}catch(err){console.error(err);toast('ログインに失敗しました: '+err.message)}
+  const email=$('#lhandle').value.trim(),password=$('#lpass').value;
+  if(!email||!$('#lhandle').checkValidity())return toast('正しいメールアドレスを入力してください');
+  if(!password)return toast('パスワードを入力してください');
+  try{ME=await API.login({email,password});enter()}
+  catch(err){console.error(err);toast('ログインに失敗しました: '+err.message)}
+});
+sub('#llocalform',async()=>{
+  const handle=$('#local-lhandle').value.trim().replace(/^@/,''),name=$('#local-lname').value.trim();
+  if(!name||!handle||/\\s/.test(handle))return toast('名前とID（スペースなし）を入力してください');
+  try{ME=await API.login({name,handle});enter()}
+  catch(err){console.error(err);toast('開始できませんでした: '+err.message)}
+});
+sub('#signupform',async()=>{
+  const name=$('#signup-name').value.trim();
+  const handle=$('#signup-handle').value.trim().replace(/^@/,'').toLowerCase();
+  const email=$('#signup-email').value.trim();
+  const password=$('#signup-password').value;
+  const confirmation=$('#signup-password-confirm').value;
+  if(name.length<1)return toast('表示名を入力してください');
+  if(!/^[a-z0-9_]{3,20}$/.test(handle))return toast('ユーザーIDは英数字と _ の3〜20文字で入力してください');
+  if(!email||!$('#signup-email').checkValidity())return toast('正しいメールアドレスを入力してください');
+  if(password.length<6)return toast('パスワードは6文字以上で入力してください');
+  if(password!==confirmation)return toast('確認用パスワードが一致しません');
+  if(!REMOTE)return toast('サーバー接続が確認できないため、現在は新規登録できません');
+  try{
+    const result=await API.signup({name,handle,email,password});
+    if(result&&result.requiresEmailConfirmation){
+      $('#lhandle').value=email;
+      showAuthMode('login');
+      toast('確認メールを送信しました。メール内のリンクから認証してください');
+      return;
+    }
+    ME=result;enter();
+  }catch(err){console.error(err);toast('新規登録に失敗しました: '+err.message)}
+});
+async function startOAuth(provider){
+  if(!REMOTE||!supabaseAuth)return toast('Supabase認証の準備ができていません。設定と通信状態を確認してください');
+  try{
+    const {error}=await supabaseAuth.auth.signInWithOAuth({
+      provider,
+      options:{redirectTo:window.location.origin+window.location.pathname}
+    });
+    if(error)throw error;
+  }catch(error){console.error(error);toast((provider==='google'?'Google':'Apple')+'ログインに失敗しました: '+(error.message||'認証エラー'))}
+}
+$('[data-oauth-provider]',$('#login')).forEach(button=>{
+  button.addEventListener('click',()=>startOAuth(button.dataset.oauthProvider));
 });
 let es=null,evt;
 function startEvents(){
@@ -4121,15 +4311,27 @@ document.addEventListener('keydown',e=>{
 (async()=>{
   if(REMOTE_API_ENABLED){try{const r=await fetch(API_BASE+'/health',{cache:'no-store'});REMOTE=r.ok&&(await r.json()).app==='kuro-sns'}catch(e){}}
   if(REMOTE)API=RemoteAPI;window.dispatchEvent(new Event('kuro-sns-api-ready'));
-  $('#lmode').textContent=REMOTE?'サーバーに接続中。初めてのIDは新規登録されます。':ls?'ローカルモード:データはこのブラウザ内にのみ保存されます。':'この環境ではブラウザ保存が使えないため、ページを閉じるとデータは消えます。';
-  $('#lpl').hidden=!REMOTE;
-  if(REMOTE_API_ENABLED){
-    const handleLabel=$('#lhandle').parentElement;
-    if(handleLabel&&handleLabel.firstChild)handleLabel.firstChild.textContent='Supabase登録メールアドレス';
-    $('#lhandle').type='email';$('#lhandle').autocomplete='email';
-    $('#lmode').textContent='Supabase Authでログインします。';
+  $('#lform').hidden=!REMOTE;
+  $('#llocalform').hidden=REMOTE;
+  $('#auth-tabs').hidden=!REMOTE;
+  $('#auth-tab-signup').hidden=!REMOTE;
+  $('#auth-social-divider').hidden=!REMOTE;
+  $('#auth-socials').hidden=!REMOTE;
+  $('#auth-to-signup').hidden=!REMOTE;
+  $('#lmode').textContent=REMOTE?'Supabase Authでログイン・新規登録できます。':ls?'ローカルモード:データはこのブラウザ内にのみ保存されます。':'この環境ではブラウザ保存が使えないため、ページを閉じるとデータは消えます。';
+  showAuthMode('login');
+  if(REMOTE_API_ENABLED&&supabaseAuth){
+    try{
+      const {data,error}=await supabaseAuth.auth.getSession();
+      if(error)console.warn('Supabase session restore:',error.message);
+      if(data&&data.session)storeAuthSession(data.session);
+    }catch(error){console.warn('Supabase session restore failed:',error)}
   }
-  ME=await API.me();if(ME)enter();else{$('#login').hidden=false;$('#lname').focus()}
+  const authError=new URLSearchParams(window.location.search).get('error_description')||new URLSearchParams(window.location.hash.replace(/^#/,'')).get('error_description');
+  if(authError)toast('認証に失敗しました: '+decodeURIComponent(authError.replace(/\\+/g,' ')));
+  ME=await API.me();
+  if(ME)enter();
+  else{$('#login').hidden=false;(REMOTE?$('#lhandle'):$('#local-lname')).focus()}
 })();
 </script>
 
