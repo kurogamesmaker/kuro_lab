@@ -178,6 +178,17 @@ async function callD1AdminContent(req: Request, payload: Record<string, unknown>
   return result;
 }
 
+async function writeSupabaseAdminAudit(admin: any, actorUserId: string, action: string, targetUserId: string | null = null, metadata: Record<string, unknown> = {}) {
+  const { error } = await admin.from("admin_audit_logs").insert({
+    actor_user_id: actorUserId,
+    action,
+    target_user_id: targetUserId,
+    metadata,
+    created_at: new Date().toISOString()
+  });
+  if (error) console.warn("[admin-console] Supabase audit log insert failed", error.message);
+}
+
 async function writeD1AdminAudit(req: Request, payload: Record<string, unknown>) {
   try {
     const result = await callD1AdminActivity(req, {
@@ -229,34 +240,12 @@ Deno.serve(async (req: Request) => {
     const admin = createClient(url, service, {
       auth: { autoRefreshToken: false, persistSession: false }
     });
-    // The browser performs the risk-based Security Gate before displaying KURO Admin.
-    // This Edge Function is a server-to-server hop through Supabase, where browser
-    // Origin, User-Agent and client IP headers may be absent or describe the proxy.
-    // Re-validate the caller's Auth identity and ADMIN D1 role for every privileged
-    // action without misclassifying the Supabase Edge Runtime as a new device.
-    let adminCheckResponse: Response;
-    try {
-      adminCheckResponse = await fetch("https://kurolab.cc.cd/api/kuro-d1/admin-check", {
-        method: "GET",
-        headers: {
-          "Authorization": authHeader,
-          "Accept": "application/json"
-        },
-        cache: "no-store",
-        signal: AbortSignal.timeout(10000)
-      });
-    } catch (_) {
-      return reply({ error: "Cloudflare D1の管理者確認に接続できません。" }, 503, origin);
-    }
-    const adminCheck = await adminCheckResponse.json().catch(() => ({}));
-    if (!adminCheckResponse.ok || adminCheck?.isAdmin !== true || adminCheck?.userId !== callerId) {
-      const status = adminCheckResponse.status >= 500
-        ? 503
-        : (adminCheckResponse.status === 401 ? 401 : 403);
-      return reply({
-        error: adminCheck?.error || "このアカウントには管理者権限がありません。"
-      }, status, origin);
-    }
+    // Authorization is checked against Supabase's canonical admin_users table.
+    // Cloudflare D1 only receives a read projection through the sync worker.
+    const { data: callerRole, error: callerRoleError } = await admin.from("admin_users")
+      .select("user_id,role").eq("user_id", callerId).maybeSingle();
+    if (callerRoleError) throw callerRoleError;
+    if (!callerRole) return reply({ error: "このアカウントには管理者権限がありません。" }, 403, origin);
 
     const body = await req.json().catch(() => ({}));
     const action = typeof body?.action === "string" ? body.action : "";
@@ -1687,35 +1676,34 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "set_admin_role") {
+      if (callerRole.role !== "owner") return reply({ error: "管理者権限の変更はオーナーのみ実行できます。" }, 403, origin);
       const targetUserId = typeof body.userId === "string" ? body.userId.trim() : "";
       const role = body.role === "admin" ? "admin" : "none";
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(targetUserId) || targetUserId === caller.id) {
         return reply({ error: "対象ユーザーを確認してください。" }, 400, origin);
       }
+      const { data: target, error: targetError } = await admin.auth.admin.getUserById(targetUserId);
+      if (targetError || !target?.user || target.user.is_anonymous) return reply({ error: "対象アカウントが見つかりません。" }, 404, origin);
+      const { data: previousRole, error: previousRoleError } = await admin.from("admin_users")
+        .select("user_id,role,added_by,created_at").eq("user_id", targetUserId).maybeSingle();
+      if (previousRoleError) throw previousRoleError;
+      if (previousRole?.role === "owner") return reply({ error: "オーナー権限はこの画面から変更できません。" }, 409, origin);
+
       if (role === "admin") {
-        const { data: target, error: targetError } = await admin.auth.admin.getUserById(targetUserId);
-        if (targetError || !target?.user || target.user.is_anonymous) return reply({ error: "対象アカウントが見つかりません。" }, 404, origin);
-        const { data: previousRole, error: previousRoleError } = await admin.from("admin_users")
-          .select("user_id,role,added_by,created_at").eq("user_id", targetUserId).maybeSingle();
-        if (previousRoleError) throw previousRoleError;
-        if (previousRole?.role === "owner") return reply({ error: "オーナー権限はこの画面から変更できません。" }, 409, origin);
-        const { error: shadowError } = await admin.from("admin_users").upsert({
-          user_id: targetUserId, role: "admin", added_by: caller.id, created_at: previousRole?.created_at || new Date().toISOString()
+        const { error } = await admin.from("admin_users").upsert({
+          user_id: targetUserId,
+          role: "admin",
+          added_by: caller.id,
+          created_at: previousRole?.created_at || new Date().toISOString()
         }, { onConflict: "user_id" });
-        if (shadowError) throw shadowError;
-        try {
-          await callD1AdminActivity(req, { action: "admin-role-set", userId: targetUserId, role: "admin" });
-        } catch (error) {
-          if (previousRole) await admin.from("admin_users").upsert(previousRole, { onConflict: "user_id" });
-          else await admin.from("admin_users").delete().eq("user_id", targetUserId).neq("role", "owner");
-          throw error;
-        }
-      } else {
-        await callD1AdminActivity(req, { action: "admin-role-set", userId: targetUserId, role: "none" });
-        const { error: shadowError } = await admin.from("admin_users").delete().eq("user_id", targetUserId).neq("role", "owner");
-        if (shadowError) throw new Error("D1では管理者権限を解除しましたが、旧DBへの反映に失敗しました。");
+        if (error) throw error;
+      } else if (previousRole) {
+        const { error } = await admin.from("admin_users").delete()
+          .eq("user_id", targetUserId).neq("role", "owner");
+        if (error) throw error;
       }
-      return reply({ ok: true, userId: targetUserId, role, source: "cloudflare-d1" }, 200, origin);
+      await writeSupabaseAdminAudit(admin, caller.id, role === "admin" ? "admin.role.grant" : "admin.role.revoke", targetUserId, { role });
+      return reply({ ok: true, userId: targetUserId, role, source: "supabase" }, 200, origin);
     }
 
     if (action === "list_users") {
@@ -1726,21 +1714,26 @@ Deno.serve(async (req: Request) => {
 
       const users = data.users || [];
       const ids = users.map((u) => u.id);
-      const [profilesResult, prefsResult, suspensionsData] = ids.length ? await Promise.all([
+      const [profilesResult, prefsResult, suspensionsResult, rolesResult] = ids.length ? await Promise.all([
         admin.from("profiles").select("id,username,display_name,avatar_url").in("id", ids),
         admin.from("portal_preferences").select("user_id,preferences").in("user_id", ids),
-        callD1AdminActivity(req, { action: "user-suspensions", userIds: ids })
+        admin.from("account_suspensions")
+          .select("id,user_id,starts_at,ends_at,reason,revoked_at")
+          .in("user_id", ids).is("revoked_at", null).gt("ends_at", new Date().toISOString())
+          .order("starts_at", { ascending: false }),
+        admin.from("admin_users").select("user_id,role")
       ]) : [
         { data: [], error: null },
         { data: [], error: null },
-        { suspensions: [] }
+        { data: [], error: null },
+        { data: [], error: null }
       ];
 
-      if (profilesResult.error) throw profilesResult.error;
-      if (prefsResult.error) throw prefsResult.error;
-      const suspensionsRows = Array.isArray(suspensionsData.suspensions) ? suspensionsData.suspensions : [];
-      const roleData = await callD1AdminActivity(req, { action: "admin-role-list" });
-      const adminRoles = new Map((Array.isArray(roleData.roles) ? roleData.roles : []).map((row: any) => [row.user_id, row.role]));
+      for (const result of [profilesResult, prefsResult, suspensionsResult, rolesResult]) {
+        if (result.error) throw result.error;
+      }
+      const suspensionsRows = Array.isArray(suspensionsResult.data) ? suspensionsResult.data : [];
+      const adminRoles = new Map((rolesResult.data || []).map((row: any) => [row.user_id, row.role]));
 
       let activityRows: Array<{user_id:string;last_activity_at:string;last_page_key:string|null;activity_source:string}> = [];
       const activitySource = "cloudflare-d1";
@@ -1788,7 +1781,7 @@ Deno.serve(async (req: Request) => {
         };
       });
 
-      return reply({ users: result, page, perPage, total: Number(data.total) || null, hasMore: users.length === perPage, activity_source: activitySource, can_manage_admins: roleData.canManageAdmins === true }, 200, origin);
+      return reply({ users: result, page, perPage, total: Number(data.total) || null, hasMore: users.length === perPage, activity_source: activitySource, can_manage_admins: callerRole.role === "owner" }, 200, origin);
     }
 
     if (action === "set_ban") {
@@ -1826,7 +1819,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "set_account_suspension") {
-      const targetUserId = typeof body.userId === "string" ? body.userId : "";
+      const targetUserId = typeof body.userId === "string" ? body.userId.trim() : "";
       const startsAt = kuroSecretDate(body.startsAt);
       const endsAt = kuroSecretDate(body.endsAt);
       const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 1000) : "";
@@ -1842,101 +1835,170 @@ Deno.serve(async (req: Request) => {
         return reply({ error: "一時停止期間は未来の終了日時を指定し、最長365日以内にしてください。" }, 400, origin);
       }
       if (targetUserId === caller.id) return reply({ error: "管理者自身のアカウントは変更できません。" }, 409, origin);
-
-      const { data: targetAdmin, error: targetAdminError } = await admin
-        .from("admin_users").select("user_id").eq("user_id", targetUserId).maybeSingle();
+      const { data: targetAdmin, error: targetAdminError } = await admin.from("admin_users")
+        .select("user_id").eq("user_id", targetUserId).maybeSingle();
       if (targetAdminError) throw targetAdminError;
       if (targetAdmin) return reply({ error: "管理者アカウントは一時停止できません。" }, 409, origin);
-
       const { data: targetData, error: targetError } = await admin.auth.admin.getUserById(targetUserId);
-      if (targetError || !targetData?.user || targetData.user.is_anonymous) {
-        return reply({ error: "対象アカウントが見つかりません。" }, 404, origin);
-      }
+      if (targetError || !targetData?.user || targetData.user.is_anonymous) return reply({ error: "対象アカウントが見つかりません。" }, 404, origin);
 
-      const result = await callD1AdminActivity(req, { action: "suspension-create", userId: targetUserId, startsAt, endsAt, reason });
-      const suspension = result.suspension;
-      // Keep Postgres shadow rows for the existing storage RLS and older consumers.
+      const revokedAt = new Date().toISOString();
       const { error: revokeError } = await admin.from("account_suspensions")
-        .update({ revoked_at: result.revokedAt, revoked_by: caller.id })
+        .update({ revoked_at: revokedAt, revoked_by: caller.id })
         .eq("user_id", targetUserId).is("revoked_at", null);
-      if (revokeError) throw new Error("D1では停止済みですが、旧DBへの停止状態反映に失敗しました。管理画面から再確認してください。");
-      const { error: insertError } = await admin.from("account_suspensions").upsert({
-        id: suspension.id, user_id: suspension.user_id, starts_at: suspension.starts_at,
-        ends_at: suspension.ends_at, reason: suspension.reason, created_by: caller.id,
-        created_at: suspension.created_at, revoked_at: null, revoked_by: null
-      }, { onConflict: "id" });
-      if (insertError) throw new Error("D1では停止済みですが、旧DBへの停止状態反映に失敗しました。管理画面から再確認してください。");
+      if (revokeError) throw revokeError;
+
+      const suspensionId = crypto.randomUUID();
+      const createdAt = new Date().toISOString();
+      const { data: suspension, error: insertError } = await admin.from("account_suspensions").insert({
+        id: suspensionId,
+        user_id: targetUserId,
+        starts_at: startsAt,
+        ends_at: endsAt,
+        reason,
+        created_by: caller.id,
+        created_at: createdAt,
+        revoked_at: null,
+        revoked_by: null
+      }).select("id,user_id,starts_at,ends_at,reason,created_by,created_at,revoked_at,revoked_by").single();
+      if (insertError || !suspension) throw insertError || new Error("一時停止情報を保存できませんでした。");
+
       const noticeBody = reason
         ? "アカウントが一時停止されました。理由：" + reason + "。解除予定：" + endsAt
         : "アカウントが一時停止されました。解除予定：" + endsAt;
-      const { error: messageShadowError } = await admin.from("admin_messages").upsert({
-        id: result.noticeId, title: "アカウントの一時停止について", body: noticeBody,
-        href: "https://kurolab.cc.cd/account/suspension/", audience: "user",
-        recipient_id: targetUserId, created_by: caller.id, published: true,
-        created_at: result.suspension.created_at, service_scope: "both"
-      }, { onConflict: "id" });
-      if (messageShadowError) throw new Error("一時停止は反映されましたが、通知の旧DB同期に失敗しました。");
-      return reply({ ok: true, suspension, source: "cloudflare-d1" }, 200, origin);
+      const noticeId = crypto.randomUUID();
+      const { error: noticeError } = await admin.from("admin_messages").insert({
+        id: noticeId,
+        title: "アカウントの一時停止について",
+        body: noticeBody,
+        href: "https://kurolab.cc.cd/account/suspension/",
+        audience: "user",
+        recipient_id: targetUserId,
+        created_by: caller.id,
+        published: true,
+        created_at: createdAt,
+        service_scope: "both"
+      });
+      if (noticeError) throw noticeError;
+      await writeSupabaseAdminAudit(admin, caller.id, "account.temporary_suspend", targetUserId, { starts_at: startsAt, ends_at: endsAt, reason });
+      return reply({ ok: true, suspension, source: "supabase" }, 200, origin);
     }
 
     if (action === "revoke_account_suspension") {
-      const suspensionId = typeof body.suspensionId === "string" ? body.suspensionId : "";
+      const suspensionId = typeof body.suspensionId === "string" ? body.suspensionId.trim() : "";
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(suspensionId)) {
         return reply({ error: "一時停止IDが正しくありません。" }, 400, origin);
       }
-      const result = await callD1AdminActivity(req, { action: "suspension-revoke", suspensionId });
-      const suspension = { id: suspensionId, user_id: result.userId };
+      const { data: existing, error: existingError } = await admin.from("account_suspensions")
+        .select("id,user_id").eq("id", suspensionId).is("revoked_at", null).maybeSingle();
+      if (existingError) throw existingError;
+      if (!existing) return reply({ error: "有効な一時停止が見つかりません。" }, 404, origin);
+      const revokedAt = new Date().toISOString();
       const { error: updateError } = await admin.from("account_suspensions")
-        .update({ revoked_at: result.revokedAt, revoked_by: caller.id })
-        .eq("id", suspensionId).is("revoked_at", null);
-      if (updateError) throw new Error("D1では一時停止を解除しましたが、旧DBへの反映に失敗しました。");
-      const { error: messageShadowError } = await admin.from("admin_messages").upsert({
-        id: result.noticeId, title: "アカウントの一時停止が解除されました",
+        .update({ revoked_at: revokedAt, revoked_by: caller.id }).eq("id", suspensionId).is("revoked_at", null);
+      if (updateError) throw updateError;
+      const noticeId = crypto.randomUUID();
+      const { error: noticeError } = await admin.from("admin_messages").insert({
+        id: noticeId,
+        title: "アカウントの一時停止が解除されました",
         body: "管理者により一時停止が解除されました。すべてのサービスを通常どおり利用できます。",
-        href: "https://kurolab.cc.cd/", audience: "user", recipient_id: suspension.user_id,
-        created_by: caller.id, published: true, created_at: result.revokedAt, service_scope: "both"
-      }, { onConflict: "id" });
-      if (messageShadowError) throw new Error("解除は反映されましたが、通知の旧DB同期に失敗しました。");
-      return reply({ ok: true, revoked: true, userId: suspension.user_id, source: "cloudflare-d1" }, 200, origin);
+        href: "https://kurolab.cc.cd/",
+        audience: "user",
+        recipient_id: existing.user_id,
+        created_by: caller.id,
+        published: true,
+        created_at: revokedAt,
+        service_scope: "both"
+      });
+      if (noticeError) throw noticeError;
+      await writeSupabaseAdminAudit(admin, caller.id, "account.temporary_unsuspend", existing.user_id, { suspension_id: suspensionId });
+      return reply({ ok: true, revoked: true, userId: existing.user_id, source: "supabase" }, 200, origin);
     }
 
     if (action === "list_suspension_appeals") {
-      const result = await callD1AdminActivity(req, { action: "admin-list-appeals" });
-      return reply({ appeals: Array.isArray(result.appeals) ? result.appeals : [], source: "cloudflare-d1" }, 200, origin);
+      const { data: appeals, error: appealsError } = await admin.from("account_suspension_appeals")
+        .select("id,user_id,suspension_id,subject,status,created_at,updated_at")
+        .order("updated_at", { ascending: false }).limit(250);
+      if (appealsError) throw appealsError;
+      const rows = appeals || [];
+      const userIds = [...new Set(rows.map((row: any) => row.user_id).filter(Boolean))];
+      const suspensionIds = [...new Set(rows.map((row: any) => row.suspension_id).filter(Boolean))];
+      const appealIds = rows.map((row: any) => row.id);
+      const [profilesResult, suspensionsResult, messagesResult] = await Promise.all([
+        userIds.length ? admin.from("profiles").select("id,username,display_name").in("id", userIds) : Promise.resolve({ data: [], error: null }),
+        suspensionIds.length ? admin.from("account_suspensions").select("id,starts_at,ends_at,reason,revoked_at").in("id", suspensionIds) : Promise.resolve({ data: [], error: null }),
+        appealIds.length ? admin.from("account_suspension_appeal_messages")
+          .select("id,appeal_id,sender_id,sender_role,message,created_at").in("appeal_id", appealIds).order("created_at", { ascending: true })
+          : Promise.resolve({ data: [], error: null })
+      ]);
+      for (const result of [profilesResult, suspensionsResult, messagesResult]) if (result.error) throw result.error;
+      const profiles = new Map((profilesResult.data || []).map((row: any) => [row.id, row]));
+      const suspensions = new Map((suspensionsResult.data || []).map((row: any) => [row.id, row]));
+      const messages = new Map<string, any[]>();
+      for (const row of messagesResult.data || []) {
+        if (!messages.has(row.appeal_id)) messages.set(row.appeal_id, []);
+        messages.get(row.appeal_id)!.push(row);
+      }
+      return reply({
+        appeals: rows.map((row: any) => ({
+          ...row,
+          profile: profiles.get(row.user_id) || null,
+          suspension: suspensions.get(row.suspension_id) || null,
+          messages: messages.get(row.id) || []
+        })),
+        source: "supabase"
+      }, 200, origin);
     }
 
     if (action === "reply_suspension_appeal") {
-      const appealId = typeof body.appealId === "string" ? body.appealId : "";
+      const appealId = typeof body.appealId === "string" ? body.appealId.trim() : "";
       const message = typeof body.message === "string" ? body.message.trim().slice(0, 4000) : "";
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(appealId) || !message) {
         return reply({ error: "問い合わせと返信内容を確認してください。" }, 400, origin);
       }
-      const result = await callD1AdminActivity(req, { action: "admin-appeal-reply", appealId, message });
+      const { data: appeal, error: appealError } = await admin.from("account_suspension_appeals")
+        .select("id,user_id,status").eq("id", appealId).maybeSingle();
+      if (appealError) throw appealError;
+      if (!appeal) return reply({ error: "問い合わせが見つかりません。" }, 404, origin);
+      if (appeal.status === "closed") return reply({ error: "対応完了済みの問い合わせです。" }, 409, origin);
       const now = new Date().toISOString();
-      // Compatibility shadow rows keep the existing notification client working during cutover.
-      const { error: shadowMessageError } = await admin.from("admin_messages").upsert({
-        id: result.noticeId,
+      const { error: messageError } = await admin.from("account_suspension_appeal_messages").insert({
+        id: crypto.randomUUID(), appeal_id: appealId, sender_id: caller.id, sender_role: "admin", message, created_at: now
+      });
+      if (messageError) throw messageError;
+      const { error: statusError } = await admin.from("account_suspension_appeals")
+        .update({ status: "answered", updated_at: now }).eq("id", appealId);
+      if (statusError) throw statusError;
+      const { error: noticeError } = await admin.from("admin_messages").insert({
+        id: crypto.randomUUID(),
         title: "一時停止について管理者から返信が届きました",
         body: "問い合わせBOXを開いて管理者からの返信を確認してください。",
         href: "https://kurolab.cc.cd/account/suspension/",
-        audience: "user", recipient_id: result.userId, created_by: caller.id,
-        published: true, created_at: now, service_scope: "both"
-      }, { onConflict: "id" });
-      if (shadowMessageError) throw shadowMessageError;
-      return reply({ ok: true, source: "cloudflare-d1" }, 200, origin);
+        audience: "user",
+        recipient_id: appeal.user_id,
+        created_by: caller.id,
+        published: true,
+        created_at: now,
+        service_scope: "both"
+      });
+      if (noticeError) throw noticeError;
+      await writeSupabaseAdminAudit(admin, caller.id, "account.suspension_appeal.reply", appeal.user_id, { appeal_id: appealId });
+      return reply({ ok: true, source: "supabase" }, 200, origin);
     }
 
     if (action === "set_suspension_appeal_status") {
-      const appealId = typeof body.appealId === "string" ? body.appealId : "";
+      const appealId = typeof body.appealId === "string" ? body.appealId.trim() : "";
       const status = body.status === "open" || body.status === "answered" || body.status === "closed" ? body.status : "";
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(appealId) || !status) {
         return reply({ error: "問い合わせ状態が正しくありません。" }, 400, origin);
       }
-      await callD1AdminActivity(req, { action: "admin-appeal-status", appealId, status });
-      const { error: shadowError } = await admin.from("account_suspension_appeals")
-        .update({ status, updated_at: new Date().toISOString() }).eq("id", appealId);
-      if (shadowError) throw shadowError;
-      return reply({ ok: true, status, source: "cloudflare-d1" }, 200, origin);
+      const { data, error } = await admin.from("account_suspension_appeals")
+        .update({ status, updated_at: new Date().toISOString() })
+        .eq("id", appealId).select("id,status").maybeSingle();
+      if (error) throw error;
+      if (!data) return reply({ error: "問い合わせが見つかりません。" }, 404, origin);
+      await writeSupabaseAdminAudit(admin, caller.id, "account.suspension_appeal.status", null, { appeal_id: appealId, status });
+      return reply({ ok: true, status, source: "supabase" }, 200, origin);
     }
 
     if (action === "send_password_reset") {
