@@ -160,49 +160,6 @@ async function authorizeStudio(request, env) {
   return { userId, token };
 }
 
-async function mirrorSupabaseCompatibility(token, action, rowOrId, ownerId) {
-  const headers = {
-    apikey: SUPABASE_KEY,
-    authorization: "Bearer " + token,
-    accept: "application/json",
-    "content-type": "application/json",
-    prefer: "return=minimal"
-  };
-  let method = "PATCH";
-  let url = SUPABASE_URL + "/rest/v1/game_studio_games";
-
-  if (action === "delete") {
-    method = "DELETE";
-    url += "?id=eq." + encodeURIComponent(rowOrId) + "&owner_id=eq." + encodeURIComponent(ownerId);
-  } else {
-    if (action === "insert") {
-      method = "POST";
-      url += "?on_conflict=id";
-      headers.prefer = "resolution=merge-duplicates,return=minimal";
-    } else {
-      url += "?id=eq." + encodeURIComponent(rowOrId.id) + "&owner_id=eq." + encodeURIComponent(ownerId);
-    }
-    if (rowOrId && typeof rowOrId === "object") {
-      const pgRow = { ...rowOrId };
-      if (Object.prototype.hasOwnProperty.call(pgRow, "categories")) pgRow.categories = parseArray(pgRow.categories);
-      if (Object.prototype.hasOwnProperty.call(pgRow, "search_aliases")) pgRow.search_aliases = parseArray(pgRow.search_aliases);
-      if (Object.prototype.hasOwnProperty.call(pgRow, "search_only")) pgRow.search_only = Number(pgRow.search_only || 0) === 1;
-      rowOrId = pgRow;
-    }
-  }
-
-  const response = await fetch(url, {
-    method,
-    headers,
-    ...(method === "DELETE" ? {} : { body: JSON.stringify(rowOrId) }),
-    signal: AbortSignal.timeout(12000)
-  });
-  if (!response.ok) {
-    const detail = (await response.text().catch(() => "")).slice(0, 300);
-    throw new Error("Supabase互換データの更新に失敗しました (" + response.status + "): " + detail);
-  }
-}
-
 async function writeGameToD1(gameDb, codeDb, storeDb, row, source) {
   await writeKuroGameCodeToD1(codeDb, row, source);
   const metadataRow = {
@@ -278,14 +235,7 @@ async function handlePublish(body, auth, env) {
   };
 
   await writeGameToD1(gameDb, codeDb, storeDb, row, "studio-publish");
-  let compatibilityMirrorPending = false;
-  try {
-    await mirrorSupabaseCompatibility(auth.token, existing ? "update" : "insert", row, auth.userId);
-  } catch (error) {
-    compatibilityMirrorPending = true;
-    console.error("KURO Studio Supabase compatibility mirror pending", error?.message || error);
-  }
-  return json({ data: { id, slug, updated_at: now }, source: "cloudflare-d1", compatibilityMirrorPending });
+  return json({ data: { id, slug, updated_at: now }, source: "cloudflare-d1" });
 }
 
 async function handleSave(body, auth, env) {
@@ -311,20 +261,7 @@ async function handleSave(body, auth, env) {
   const now = new Date().toISOString();
   const row = { ...existing, html_content: html, shared_js_content: sharedJs, extra_js_content: extraJs, updated_at: now };
   await writeGameToD1(gameDb, codeDb, storeDb, row, "studio-save");
-  let compatibilityMirrorPending = false;
-  try {
-    await mirrorSupabaseCompatibility(auth.token, "update", {
-      html_content: html,
-      shared_js_content: sharedJs,
-      extra_js_content: extraJs,
-      updated_at: now,
-      id
-    }, auth.userId);
-  } catch (error) {
-    compatibilityMirrorPending = true;
-    console.error("KURO Studio Supabase compatibility mirror pending", error?.message || error);
-  }
-  return json({ data: { id, updated_at: now }, source: "cloudflare-d1", compatibilityMirrorPending });
+  return json({ data: { id, updated_at: now }, source: "cloudflare-d1" });
 }
 
 async function handleDelete(body, auth, env) {
@@ -342,14 +279,7 @@ async function handleDelete(body, auth, env) {
   await codeDb.prepare("DELETE FROM game_code WHERE game_id=?").bind(id).run();
   await gameDb.prepare("DELETE FROM game_studio_games WHERE id=? AND owner_id=?").bind(id, auth.userId).run();
   await storeDb.prepare("DELETE FROM game_studio_games WHERE id=? AND owner_id=?").bind(id, auth.userId).run();
-  let compatibilityMirrorPending = false;
-  try {
-    await mirrorSupabaseCompatibility(auth.token, "delete", id, auth.userId);
-  } catch (error) {
-    compatibilityMirrorPending = true;
-    console.error("KURO Studio Supabase compatibility delete pending", error?.message || error);
-  }
-  return json({ data: { id }, source: "cloudflare-d1", compatibilityMirrorPending });
+  return json({ data: { id }, source: "cloudflare-d1" });
 }
 
 
