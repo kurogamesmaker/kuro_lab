@@ -972,8 +972,8 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
       <h2>おかえりなさい</h2>
       <p class="auth-description">アカウントにログインして、KURO SNSを続けましょう。</p>
       <div id="lform" class="auth-form" hidden>
-        <label for="lhandle">メールアドレス
-          <input id="lhandle" type="email" required autocomplete="email" placeholder="name@example.com">
+        <label for="lhandle">ID・メールアドレス・ユーザーネーム
+          <input id="lhandle" type="text" required autocomplete="username" placeholder="ID / メールアドレス / ユーザーネーム">
         </label>
         <label for="lpass">パスワード
           <input id="lpass" type="password" required autocomplete="current-password" placeholder="パスワード">
@@ -997,9 +997,6 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
       <div id="signupform" class="auth-form">
         <label for="signup-name">表示名
           <input id="signup-name" required maxlength="30" autocomplete="name" placeholder="表示名">
-        </label>
-        <label for="signup-handle">ユーザーID（3〜20文字・英数字と _）
-          <input id="signup-handle" required minlength="3" maxlength="20" autocomplete="username" placeholder="kuro_user">
         </label>
         <label for="signup-email">メールアドレス
           <input id="signup-email" type="email" required autocomplete="email" placeholder="name@example.com">
@@ -4265,10 +4262,12 @@ $('#auth-to-signup').onclick=()=>showAuthMode('signup');
 $('#auth-to-login').onclick=()=>showAuthMode('login');
 
 sub('#lform',async()=>{
-  const email=$('#lhandle').value.trim(),password=$('#lpass').value;
-  if(!email||!$('#lhandle').checkValidity())return toast('正しいメールアドレスを入力してください');
+  const identifier=$('#lhandle').value.trim(),password=$('#lpass').value;
+  if(!identifier)return toast('ID・メールアドレス・ユーザーネームを入力してください');
   if(!password)return toast('パスワードを入力してください');
-  try{ME=await API.login({email,password});enter()}
+  const isEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier);
+  if(!isEmail)return toast('現在のSupabase認証APIはメールアドレスでのログインのみ対応しています。ID・ユーザーネームでのログインにはサーバー側の照合APIが必要です');
+  try{ME=await API.login({email:identifier,password});enter()}
   catch(err){console.error(err);toast('ログインに失敗しました: '+err.message)}
 });
 sub('#llocalform',async()=>{
@@ -4277,27 +4276,38 @@ sub('#llocalform',async()=>{
   try{ME=await API.login({name,handle});enter()}
   catch(err){console.error(err);toast('開始できませんでした: '+err.message)}
 });
+function generateAutoHandle(){
+  const alphabet='abcdefghijklmnopqrstuvwxyz0123456789';
+  const bytes=new Uint8Array(15);
+  try{
+    if(window.crypto&&typeof window.crypto.getRandomValues==='function')window.crypto.getRandomValues(bytes);
+    else for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);
+  }catch(_){
+    for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);
+  }
+  return 'kuro_'+Array.from(bytes,value=>alphabet[value%alphabet.length]).join('');
+}
 sub('#signupform',async()=>{
   const name=$('#signup-name').value.trim();
-  const handle=$('#signup-handle').value.trim().replace(/^@/,'').toLowerCase();
   const email=$('#signup-email').value.trim();
   const password=$('#signup-password').value;
   const confirmation=$('#signup-password-confirm').value;
   if(name.length<1)return toast('表示名を入力してください');
-  if(!/^[a-z0-9_]{3,20}$/.test(handle))return toast('ユーザーIDは英数字と _ の3〜20文字で入力してください');
   if(!email||!$('#signup-email').checkValidity())return toast('正しいメールアドレスを入力してください');
   if(password.length<6)return toast('パスワードは6文字以上で入力してください');
   if(password!==confirmation)return toast('確認用パスワードが一致しません');
   if(!REMOTE)return toast('サーバー接続が確認できないため、現在は新規登録できません');
+  const handle=generateAutoHandle();
   try{
     const result=await API.signup({name,handle,email,password});
     if(result&&result.requiresEmailConfirmation){
       $('#lhandle').value=email;
       showAuthMode('login');
-      toast('確認メールを送信しました。メール内のリンクから認証してください');
+      toast('確認メールを送信しました。自動生成IDは @'+handle+' です。メール内のリンクから認証してください');
       return;
     }
     ME=result;enter();
+    toast('登録しました。自動生成IDは @'+handle+' です');
   }catch(err){console.error(err);toast('新規登録に失敗しました: '+err.message)}
 });
 async function startOAuth(provider){
