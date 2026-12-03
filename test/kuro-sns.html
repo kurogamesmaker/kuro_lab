@@ -1075,7 +1075,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 </section>
 <section class="view" id="view-discover">
   <div class="feedcol discover-feed">
-    <div class="feedhead"><h1>つながりを見つける</h1><p class="discover-intro">興味・投稿内容・共通のつながりから、相性のよいユーザーを探せます。</p><div class="discover-tools"><button type="button" id="discover-test-follow">デモのフォロー通知を受け取る</button><small>試作環境の受信テスト用です</small></div></div>
+    <div class="feedhead"><h1>つながりを見つける</h1><p class="discover-intro">興味・投稿内容・共通のつながりから、相性のよいユーザーを探せます。</p></div>
     <div class="feedscroll">
       <section class="discover-interest-panel">
         <div class="discover-section-heading"><div><b>興味のあるテーマ</b><small>選んだテーマはおすすめの順位に反映されます</small></div><button type="button" id="discover-interest-reset">リセット</button></div>
@@ -1375,12 +1375,6 @@ function cachePost(post){
 }
 const mut=f=>{const d=db();const r=f(d);put(d);return r};
 const friendly=m=>Object.assign(new Error(m),{friendly:true});
-const DEMO_USERS=[
-  {id:'demo-user-game',name:'ゲーム開発ノート',handle:'game_note_demo',bio:'ゲームのアイデアや制作メモを投稿するテストアカウントです。',avatar:'',demo:true,followers:18,following:12},
-  {id:'demo-user-pixel',name:'ピクセル工房',handle:'pixel_room_demo',bio:'ドット絵・UI・デザインのテスト投稿をしています。',avatar:'',demo:true,followers:32,following:21},
-  {id:'demo-user-daily',name:'日々のメモ',handle:'daily_log_demo',bio:'日常の小さな発見を共有するサンプルアカウントです。',avatar:'',demo:true,followers:9,following:35},
-  {id:'demo-user-friend',name:'テストフレンド',handle:'test_friend_demo',bio:'フォローやトーク機能を確認するためのサンプルアカウントです。',avatar:'',demo:true,followers:5,following:8}
-];
 function ensureDemoData(d){
   d.posts=Array.isArray(d.posts)?d.posts:[];
   d.stories=Array.isArray(d.stories)?d.stories:[];
@@ -1390,28 +1384,25 @@ function ensureDemoData(d){
   Object.values(d.msgs).forEach(list=>{if(Array.isArray(list))list.forEach(message=>{if(message&&!message.mine&&typeof message.read!=='boolean')message.read=false})});
   d.notifs=Array.isArray(d.notifs)?d.notifs:[];
   d.interests=Array.isArray(d.interests)?d.interests:[];
-  d.users=Array.isArray(d.users)?d.users:JSON.parse(JSON.stringify(DEMO_USERS));
-  d.following=Array.isArray(d.following)?d.following:[DEMO_USERS[0].id];
-  d.followingByUser=d.followingByUser&&typeof d.followingByUser==='object'?d.followingByUser:{
-    'demo-user-game':['demo-user-pixel','demo-user-daily'],
-    'demo-user-pixel':['demo-user-game','demo-user-friend'],
-    'demo-user-daily':['demo-user-game'],
-    'demo-user-friend':['demo-user-game']
-  };
-  d.followedByUser=d.followedByUser&&typeof d.followedByUser==='object'?d.followedByUser:{
-    'demo-user-game':['demo-user-pixel','demo-user-friend'],
-    'demo-user-pixel':['demo-user-game'],
-    'demo-user-daily':['demo-user-game'],
-    'demo-user-friend':['demo-user-pixel']
-  };
-  ['demo-user-game','demo-user-pixel','demo-user-daily','demo-user-friend'].forEach(id=>{
-    if(!Array.isArray(d.followingByUser[id]))d.followingByUser[id]=[];
-    if(!Array.isArray(d.followedByUser[id]))d.followedByUser[id]=[];
-  });
-  if(!Array.isArray(d.followedByUser[d.user.id]))d.followedByUser[d.user.id]=['demo-user-daily','demo-user-friend'];
-  ['demo-user-daily','demo-user-friend'].forEach(id=>{if(d.followedByUser[d.user.id].includes(id)&&!d.followingByUser[id].includes(d.user.id))d.followingByUser[id].push(d.user.id)});
-  if(!d.followedByUser['demo-user-game'].includes(d.user.id))d.followedByUser['demo-user-game'].push(d.user.id);
-  d.followingByUser[d.user.id]=d.following.slice();
+  d.users=Array.isArray(d.users)?d.users:[];
+  const demoUserIds=new Set(['demo-user-game','demo-user-pixel','demo-user-daily','demo-user-friend']);
+  const demoConversationIds=new Set(['demo-conv-pixel']);
+  const demoContentIds=new Set(['demo-post-game-1','demo-post-pixel-1','demo-post-daily-1','demo-reply-pixel-1','demo-reply-game-1','demo-story-game','demo-story-pixel','demo-notif-1','demo-msg-pixel-1']);
+  d.posts=d.posts.filter(item=>!demoContentIds.has(String(item?.id))&&!demoUserIds.has(String(item?.uid))&&!item?.demo);
+  d.stories=d.stories.filter(item=>!demoContentIds.has(String(item?.id))&&!demoUserIds.has(String(item?.uid)));
+  d.notifs=d.notifs.filter(item=>!demoContentIds.has(String(item?.id))&&!item?.demo&&!demoUserIds.has(String(item?.actorId)));
+  d.users=d.users.filter(user=>!demoUserIds.has(String(user?.id))&&!String(user?.handle||'').endsWith('_demo')&&!user?.demo);
+  d.following=Array.isArray(d.following)?d.following.filter(id=>!demoUserIds.has(String(id))):[];
+  d.followingByUser=d.followingByUser&&typeof d.followingByUser==='object'?d.followingByUser:{};
+  d.followedByUser=d.followedByUser&&typeof d.followedByUser==='object'?d.followedByUser:{};
+  for(const map of [d.followingByUser,d.followedByUser]){
+    demoUserIds.forEach(id=>delete map[id]);
+    Object.keys(map).forEach(id=>{if(Array.isArray(map[id]))map[id]=map[id].filter(value=>!demoUserIds.has(String(value)))});
+  }
+  d.convs=d.convs.filter(conversation=>!demoConversationIds.has(String(conversation?.id))&&!String(conversation?.handle||'').endsWith('_demo'));
+  demoConversationIds.forEach(id=>delete d.msgs[id]);
+  Object.keys(d.msgs).forEach(id=>{if(Array.isArray(d.msgs[id]))d.msgs[id]=d.msgs[id].filter(message=>!demoContentIds.has(String(message?.id))&&!demoUserIds.has(String(message?.uid)))});
+  delete d.demoSeeded;
   d.comms=Array.isArray(d.comms)?d.comms:[];
   d.comms.forEach(c=>{
     if(!Array.isArray(c.members)||!c.members.length)c.members=[{id:d.user.id,name:d.user.name,handle:d.user.handle,avatar:d.user.avatar||'',role:'owner',online:true}];
@@ -1427,28 +1418,6 @@ function ensureDemoData(d){
   ['drafts','scheduled','polls','lists','events','mutedWords'].forEach(key=>{if(!Array.isArray(d.prototypes[key]))d.prototypes[key]=[]});
   d.prototypes.notificationPrefs={...prototypeDefaults.notificationPrefs,...(d.prototypes.notificationPrefs||{})};
   d.chm=d.chm&&typeof d.chm==='object'?d.chm:{};
-  if(!d.demoSeeded){
-    const now=Date.now();
-    const samples=[
-      {id:'demo-post-game-1',uid:'demo-user-game',name:'ゲーム開発ノート',handle:'game_note_demo',text:'新しいゲームのUIを調整中。操作したときの反応が気持ちよくなると、完成度がぐっと上がる。 #ゲーム開発 #UI',ts:now-7200000,likes:12,reposts:2,liked:false,reposted:false,parent:null,replies:1,demo:true},
-      {id:'demo-post-pixel-1',uid:'demo-user-pixel',name:'ピクセル工房',handle:'pixel_room_demo',text:'今日のテーマは「小さくても見やすいアイコン」。余白とコントラストを見直しています。 #デザイン',ts:now-3600000,likes:8,reposts:1,liked:false,reposted:false,parent:null,replies:1,demo:true},
-      {id:'demo-post-daily-1',uid:'demo-user-daily',name:'日々のメモ',handle:'daily_log_demo',text:'作業を小さく分けて、一つずつ終わらせる日。進捗が見えると続けやすい。 #日常',ts:now-1500000,likes:5,reposts:0,liked:false,reposted:false,parent:null,replies:0,demo:true},
-      {id:'demo-reply-pixel-1',uid:'demo-user-friend',name:'テストフレンド',handle:'test_friend_demo',text:'色の組み合わせを変えるだけでも印象がかなり変わりますね！',ts:now-3300000,likes:1,reposts:0,liked:false,reposted:false,parent:'demo-post-pixel-1',replies:0,demo:true},
-      {id:'demo-reply-game-1',uid:'demo-user-pixel',name:'ピクセル工房',handle:'pixel_room_demo',text:'操作時のフィードバック、大事ですね。完成が楽しみです！',ts:now-6900000,likes:2,reposts:0,liked:false,reposted:false,parent:'demo-post-game-1',replies:0,demo:true}
-    ];
-    d.posts.push(...samples);
-    d.stories.push(
-      {id:'demo-story-game',uid:'demo-user-game',name:'ゲーム開発ノート',handle:'game_note_demo',avatar:'',text:'テスト用ストーリーです。',img:'',ts:now-1800000,expiresAt:now+82800000},
-      {id:'demo-story-pixel',uid:'demo-user-pixel',name:'ピクセル工房',handle:'pixel_room_demo',avatar:'',text:'新しいデザインを試しています。',img:'',ts:now-900000,expiresAt:now+85500000}
-    );
-    d.notifs.push({id:'demo-notif-1',kind:'follow',text:'テストフレンドさんがあなたをフォローしました（サンプル）',ts:now-600000,read:false,handle:'test_friend_demo',actorId:'demo-user-friend',demo:true});
-    if(!d.convs.some(c=>c.handle==='pixel_room_demo')){
-      const id='demo-conv-pixel';
-      d.convs.push({id,name:'ピクセル工房',handle:'pixel_room_demo',avatar:''});
-      d.msgs[id]=[{id:'demo-msg-pixel-1',mine:false,name:'ピクセル工房',text:'こんにちは！トーク機能のテスト用メッセージです。',ts:now-300000,read:false}];
-    }
-    d.demoSeeded=true;
-  }
   return d;
 }
 const needServer=async()=>{throw friendly('この機能はサーバーに接続しているときだけ使えます')};
@@ -2527,7 +2496,6 @@ function renderDiscover(data){
     chips.appendChild(button);
   });
   if(!options.length)chips.appendChild(h('span','discover-card-reason','投稿にハッシュタグが付くと、選べるテーマが増えます。'));
-  $('#discover-test-follow').hidden=typeof API.simulateIncomingFollow!=='function';
   $$('#discover-tabs button').forEach(button=>button.classList.toggle('on',button.dataset.discoverMode===discoverMode));
   let users=(data.users||[]).slice();
   if(discoverMode==='recommended'){
@@ -2574,15 +2542,7 @@ $('#discover-tabs').addEventListener('click',e=>{
   discoverMode=button.dataset.discoverMode;renderDiscover(discoverSnapshot||{users:[],interestOptions:[],selectedInterests:[]});
 });
 $('#discover-interest-reset').onclick=async()=>{await saveDiscoverInterests([]);await loadDiscover()};
-$('#discover-test-follow').onclick=async()=>{
-  try{
-    const notification=await API.simulateIncomingFollow();
-    if(!notification){toast('テスト用のフォロー候補はありません');return}
-    toast(notification.text);
-    await Promise.all([badges(),loadDiscover()]);
-    if($('.view.active')?.id==='view-notif')loadNotifs();
-  }catch(error){toast(error.message||'フォロー通知を作成できませんでした')}
-};
+
 
 /* ---------- ダイアログ部品 ---------- */
 const fld=(t,el)=>{const l=h('label');l.append(t,el);return l};
