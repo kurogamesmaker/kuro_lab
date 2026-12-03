@@ -1548,7 +1548,7 @@ function renderRail(){
     if(c.unread&&!active)b.appendChild(h('span','badge',c.unread>99?'99+':c.unread));
     b.onclick=()=>{
       if(String(C.cid)===String(c.id))return;
-      C.cid=c.id;C.chid=null;$('#cq').value='';renderRail();
+      communityListRequestId++;C.cid=c.id;C.chid=null;$('#cq').value='';renderRail();
       loadChs().catch(error=>toast(error.message||'コミュニティを開けませんでした'));
     };
     r.appendChild(b);
@@ -1570,7 +1570,7 @@ async function loadChs(){
   let channels=[];
   try{channels=await API.channels(communityId)}catch(error){
     if(requestId!==channelListRequestId||String(C.cid)!==String(communityId))return;
-    list.innerHTML='';list.appendChild(h('div','hint','チャンネルを読み込めませんでした。'));
+    C.chs=[];C.chid=null;list.innerHTML='';list.appendChild(h('div','hint','チャンネルを読み込めませんでした。'));
     const retry=h('button','ch','再読み込み');retry.type='button';retry.onclick=()=>loadChs().catch(e=>toast(e.message||'再読み込みに失敗しました'));list.appendChild(retry);
     updateCommunityComposer(null);toast(error.message||'チャンネルを読み込めませんでした');return;
   }
@@ -1627,13 +1627,13 @@ function msgEl(m,ch){
   d.append(av(m.name,40,m.avatar),w);return d;
 }
 async function loadChMsgs(){
-  const requestId=++communityMessageRequestId,communityId=C.cid,channelId=C.chid,ch=C.chs.find(x=>String(x.id)===String(channelId)),box=$('#cmsgs');box.innerHTML='';
+  const requestId=++communityMessageRequestId,communityId=C.cid,channelId=C.chid,searchQuery=$('#cq').value.trim(),ch=C.chs.find(x=>String(x.id)===String(channelId)),box=$('#cmsgs');box.innerHTML='';
   $('#chtitle').textContent=ch?ch.name:'';const topic=$('#chtopic');topic.textContent=ch&&ch.topic?ch.topic:'';topic.style.display=ch&&ch.topic?'':'none';updateCommunityComposer(ch||null);
   if(!communityId){box.appendChild(h('div','community-empty','コミュニティを選択してください'));return}
   if(!ch){box.appendChild(h('div','community-empty','チャンネルを選択してください'));return}
   if($('#cq').value.trim())return runSearch();
   box.appendChild(h('div','hint','メッセージを読み込み中…'));
-  try{const messages=await API.chMessages(channelId);if(requestId!==communityMessageRequestId||String(C.cid)!==String(communityId)||String(C.chid)!==String(channelId))return;box.innerHTML='';if(!messages.length)box.appendChild(h('div','community-empty','#'+ch.name+' の最初のメッセージを送ってみましょう。'));messages.forEach(message=>box.appendChild(msgEl(message,ch)));bottom(box)}
+  try{const messages=await API.chMessages(channelId);if(requestId!==communityMessageRequestId||String(C.cid)!==String(communityId)||String(C.chid)!==String(channelId)||$('#cq').value.trim()!==searchQuery)return;box.innerHTML='';if(!messages.length)box.appendChild(h('div','community-empty','#'+ch.name+' の最初のメッセージを送ってみましょう。'));messages.forEach(message=>box.appendChild(msgEl(message,ch)));bottom(box)}
   catch(error){if(requestId===communityMessageRequestId&&String(C.cid)===String(communityId)&&String(C.chid)===String(channelId)){box.innerHTML='';box.appendChild(h('div','community-empty','メッセージを読み込めませんでした。'));toast(error.message||'メッセージを読み込めませんでした')}}
 }
 let cqt;$('#cq').addEventListener('input',()=>{clearTimeout(cqt);cqt=setTimeout(runSearch,300)});
