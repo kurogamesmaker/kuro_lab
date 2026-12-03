@@ -77,3 +77,128 @@ test("PATCH /me writes profile fields into Supabase public.profiles",async t=>{
  assert.deepEqual(patch.body.social_links,{instagram:"https://instagram.com/example"});
  assert.equal(calls.some(call=>call.url.pathname==="/auth/v1/user"&&call.method==="PUT"),false);
 });
+
+
+class FakeD1 {
+ constructor({allRows,firstValue}={}){this.calls=[];this.allRows=allRows;this.firstValue=firstValue;}
+ prepare(sql){
+  const owner=this;
+  return {bind(...args){return{
+   run:async()=>{owner.calls.push({sql,args});return{success:true};},
+   all:async()=>({results:typeof owner.allRows==="function"?(owner.allRows(sql,args)||[]):(owner.allRows||[])}),
+   first:async()=>typeof owner.firstValue==="function"?owner.firstValue(sql,args):(owner.firstValue??null)
+  }}};
+ }
+}
+const PEER_ID="22222222-2222-4222-8222-222222222222";
+const peerProfile={id:PEER_ID,username:"peer_user",display_name:"正しい相手の名前",bio:"",avatar_url:"",website:"",social_links:{},kuro_id:"",updated_at:"2026-12-04T00:00:00.000Z"};
+function mockSupabaseProfiles(t){
+ const originalFetch=globalThis.fetch;
+ const calls=[];
+ globalThis.fetch=async(input,init={})=>{
+  const url=new URL(typeof input==="string"?input:input.url);
+  calls.push({url,init});
+  if(url.pathname==="/auth/v1/user")return jsonResponse(authUser);
+  if(url.pathname==="/rest/v1/profiles"){
+   const idFilter=url.searchParams.get("id");
+   const usernameFilter=url.searchParams.get("username");
+   if(usernameFilter)return jsonResponse([peerProfile]);
+   if(idFilter==="eq."+USER_ID)return jsonResponse([profileRow]);
+   if(idFilter==="eq."+PEER_ID)return jsonResponse([peerProfile]);
+   if(idFilter==="in.("+PEER_ID+")")return jsonResponse([peerProfile]);
+   return jsonResponse([]);
+  }
+  throw new Error("Unexpected Supabase request "+url.pathname);
+ };
+ t.after(()=>{globalThis.fetch=originalFetch});
+ return calls;
+}
+
+test("POST /posts stores only UUID and post data, not profile snapshots",async t=>{
+ mockSupabaseProfiles(t);
+ const db=new FakeD1();
+ const response=await worker.fetch(new Request("https://example.test/api/posts",{
+  method:"POST",
+  headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({text:"プロフィールは別DB",img:""})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_POSTS:db});
+ assert.equal(response.status,201);
+ const insert=db.calls.find(call=>call.sql.includes("INSERT INTO posts("));
+ assert.ok(insert);
+ assert.equal(insert.args[1],USER_ID);
+ assert.equal(insert.args[5],"{}");
+ assert.equal(JSON.stringify(insert.args).includes("テストユーザー"),false);
+ assert.equal(JSON.stringify(insert.args).includes("test_user"),false);
+});
+
+test("POST /conversations resolves peer username using Supabase token and stores no profile",async t=>{
+ const calls=mockSupabaseProfiles(t);
+ const db=new FakeD1();
+ const response=await worker.fetch(new Request("https://example.test/api/conversations",{
+  method:"POST",
+  headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({handle:"peer_user",name:"偽の古い表示名"})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:db});
+ assert.equal(response.status,201);
+ const data=await response.json();
+ assert.equal(data.name,"正しい相手の名前");
+ assert.equal(data.handle,"peer_user");
+ const insert=db.calls.find(call=>call.sql.includes("INSERT INTO direct_conversations("));
+ assert.ok(insert);
+ assert.equal(insert.args[2],null);
+ assert.equal(insert.args[6],"{}");
+ const peerLookup=calls.find(call=>call.url.searchParams.has("username"));
+ assert.ok(peerLookup);
+ assert.equal(peerLookup.init.headers.authorization,"Bearer verified-access-token");
+});
+
+
+test("GET /posts hydrates each author from Supabase instead of D1 payload",async t=>{
+ mockSupabaseProfiles(t);
+ const post={id:"post-1",author_id:PEER_ID,parent_id:null,body:"投稿内容",media_json:"[]",payload:"{}",created_at:123};
+ const postsDb=new FakeD1({
+  allRows:sql=>sql.includes("FROM posts WHERE parent_id IS NULL")?[post]:[],
+  firstValue:sql=>sql.includes("COUNT(*)")?{n:2}:null
+ });
+ const response=await worker.fetch(new Request("https://example.test/api/posts",{headers:{authorization:"Bearer verified-access-token"}}),{
+  SUPABASE_URL,SUPABASE_ANON_KEY,DB_POSTS:postsDb,DB_LIKES:new FakeD1(),DB_SOCIAL:new FakeD1()
+ });
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.equal(data.items[0].name,"正しい相手の名前");
+ assert.equal(data.items[0].handle,"peer_user");
+ assert.equal(data.items[0].avatar,"");
+});
+
+test("GET /conversations/:id/messages uses current Supabase profile, not stale message payload",async t=>{
+ mockSupabaseProfiles(t);
+ const message={id:"message-1",sender_id:PEER_ID,body:"DMの本文",media_json:"[]",created_at:456,payload:JSON.stringify({name:"古いD1表示名",handle:"stale_handle",replyTo:{id:"reply-1"}}),reply_to:null};
+ const dmDb=new FakeD1({
+  allRows:sql=>sql.includes("FROM direct_messages")?[message]:[],
+  firstValue:sql=>sql.includes("FROM direct_participants")?{allowed:1}:null
+ });
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages",{headers:{authorization:"Bearer verified-access-token"}}),{
+  SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb
+ });
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.equal(data[0].name,"正しい相手の名前");
+ assert.equal(data[0].handle,"peer_user");
+ assert.equal(data[0].replyTo.id,"reply-1");
+});
+
+test("POST /conversations/group resolves usernames through Supabase with the access token",async t=>{
+ const calls=mockSupabaseProfiles(t);
+ const groupsDb=new FakeD1();
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/group",{
+  method:"POST",
+  headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({handles:["peer_user"],name:"テストグループ"})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_GROUP:groupsDb});
+ assert.equal(response.status,201);
+ const data=await response.json();
+ assert.deepEqual(data.participants,[USER_ID,PEER_ID]);
+ const usernameLookup=calls.find(call=>call.url.searchParams.has("username"));
+ assert.ok(usernameLookup);
+ assert.equal(usernameLookup.init.headers.authorization,"Bearer verified-access-token");
+});
