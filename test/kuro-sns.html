@@ -851,7 +851,7 @@ const LocalAPI={
   convs:async()=>{const d=db();return d.convs.map(c=>{const messages=d.msgs[c.id]||[],m=messages[messages.length-1],unread=messages.filter(x=>!x.mine&&!x.read).length;return{...c,last:m?(m.text||'[画像]'):'',ts:m&&m.ts,unread,muted:!!d.mutedConversations[c.id]}}).sort((a,b)=>(b.ts||0)-(a.ts||0))},
   createConv:async hd=>mut(d=>{hd=hd.replace(/^@/,'');let c=d.convs.find(x=>x.handle===hd&&!x.group);if(!c){const u=(d.users||[]).find(x=>x.handle===hd)||{};c={id:uid(),name:u.name||hd,handle:hd,avatar:u.avatar||'',group:false,participants:[d.user.id,...(u.id?[u.id]:[])]};d.convs.push(c);d.msgs[c.id]=d.msgs[c.id]||[]}return c}),
   createGroupConv:async(name,handles)=>mut(d=>{const selected=[...new Set((handles||[]).map(h=>String(h).replace(/^@/,'')).filter(Boolean))].map(handle=>(d.users||[]).find(u=>u.handle===handle)).filter(Boolean);if(!selected.length)throw friendly('グループに追加するメンバーを選んでください');const c={id:uid(),name:String(name||'').trim()||selected.map(u=>u.name).slice(0,2).join('・')+' グループ',handle:'',avatar:'',group:true,createdBy:d.user.id,participants:[d.user.id,...selected.map(u=>u.id)]};d.convs.push(c);d.msgs[c.id]=[];return c}),
-  updateGroupConv:async(id,patch)=>mut(d=>{const c=d.convs.find(x=>String(x.id)===String(id)&&x.group);if(!c||String(c.createdBy)!==String(d.user.id))throw friendly('このグループを編集する権限がありません');if(patch.name)c.name=String(patch.name).trim().slice(0,40);if(Array.isArray(patch.handles)){const users=patch.handles.map(handle=>(d.users||[]).find(u=>u.handle===String(handle).replace(/^@/,''))).filter(Boolean);c.participants=[...new Set([d.user.id,...users.map(u=>u.id)])]};return c}),
+  updateGroupConv:async(id,patch)=>mut(d=>{const c=d.convs.find(x=>String(x.id)===String(id)&&x.group);if(!c||String(c.createdBy)!==String(d.user.id))throw friendly('このグループを編集する権限がありません');if(patch.name)c.name=String(patch.name).trim().slice(0,40);if(Array.isArray(patch.handles)){const users=patch.handles.map(handle=>(d.users||[]).find(u=>u.handle===String(handle).replace(/^@/,''))).filter(Boolean);if(!users.length)throw friendly('メンバーを1人以上選んでください');c.participants=[...new Set([d.user.id,...users.map(u=>u.id)])]};return c}),
   leaveGroupConv:async id=>mut(d=>{const index=d.convs.findIndex(x=>String(x.id)===String(id)&&x.group);if(index<0)throw friendly('グループが見つかりません');d.convs.splice(index,1);delete d.msgs[id]}),
   messages:async i=>(db().msgs[i]||[]).map(m=>({...m})),
   sendMessage:async(i,b)=>mut(d=>{const c=d.convs.find(x=>String(x.id)===String(i));if(!c)throw friendly('トークが見つかりません');const message={id:uid(),mine:true,name:d.user.name,handle:d.user.handle,text:b.text||'',img:b.img||'',ts:Date.now(),delivery:'sent'};if(b.replyTo)message.replyTo={...b.replyTo};(d.msgs[i]=d.msgs[i]||[]).push(message);return message}),
@@ -860,7 +860,7 @@ const LocalAPI={
   markRead:async i=>mut(d=>{(d.msgs[i]||[]).forEach(m=>{if(!m.mine&&!m.read){m.read=true;m.readAt=Date.now()}})}),
   setConvMuted:async(i,muted)=>mut(d=>{d.mutedConversations[i]=!!muted}),
   post:async id=>{const d=db(),f=p=>{if(!p)return null;const u=p.uid===d.user.id?d.user:(d.users||[]).find(x=>x.id===p.uid)||{};return{...p,avatar:u.avatar||'',mine:p.uid===d.user.id}};return{post:f(d.posts.find(x=>x.id===id)),replies:d.posts.filter(x=>x.parent===id).map(f)}},
-  user:async hd=>{const d=db();if(hd===d.user.handle)return{...d.user,posts:d.posts.filter(p=>p.uid===d.user.id&&!p.parent).length,followers:(d.followedByUser[d.user.id]||[]).length,following:(d.following||[]).length,isMe:true,isMutual:false,commonFollowing:[]};const u=(d.users||[]).find(x=>x.handle===hd);if(!u)throw new Error('ユーザーが見つかりません');const common=(d.following||[]).filter(id=>(d.followingByUser[u.id]||[]).includes(id));return{...u,posts:d.posts.filter(p=>p.uid===u.id&&!p.parent).length,followers:(d.followedByUser[u.id]||[]).length,following:(d.followingByUser[u.id]||[]).length,isFollowing:(d.following||[]).includes(u.id),isMutual:(d.following||[]).includes(u.id)&&(d.followingByUser[u.id]||[]).includes(d.user.id),commonFollowing:common.map(id=>{const person=id===d.user.id?d.user:(d.users||[]).find(x=>x.id===id);return person?{id:person.id,name:person.name,handle:person.handle}:null}).filter(Boolean),isMe:false}},
+  user:async hd=>{const d=db();if(hd===d.user.handle)return{...d.user,posts:d.posts.filter(p=>p.uid===d.user.id&&!p.parent).length,followers:(d.followedByUser[d.user.id]||[]).length,following:(d.following||[]).length,isMe:true,isMutual:false,commonFollowing:[]};const u=(d.users||[]).find(x=>x.handle===hd);if(!u)throw new Error('ユーザーが見つかりません');if((d.blockedUsers||[]).map(String).includes(String(u.id)))throw friendly('ブロック中のユーザーのプロフィールは表示できません');const common=(d.following||[]).filter(id=>(d.followingByUser[u.id]||[]).includes(id));return{...u,posts:d.posts.filter(p=>p.uid===u.id&&!p.parent).length,followers:(d.followedByUser[u.id]||[]).length,following:(d.followingByUser[u.id]||[]).length,isFollowing:(d.following||[]).includes(u.id),isMutual:(d.following||[]).includes(u.id)&&(d.followingByUser[u.id]||[]).includes(d.user.id),commonFollowing:common.map(id=>{const person=id===d.user.id?d.user:(d.users||[]).find(x=>x.id===id);return person?{id:person.id,name:person.name,handle:person.handle}:null}).filter(Boolean),isMe:false}},
   follow:async(hd,on)=>mut(d=>{const u=(d.users||[]).find(x=>x.handle===hd);if(!u)throw new Error('ユーザーが見つかりません');d.following=d.following||[];d.following=d.following.filter(id=>id!==u.id);if(on)d.following.push(u.id);d.followingByUser[d.user.id]=d.following.slice();d.followedByUser[u.id]=d.followedByUser[u.id]||[];d.followedByUser[u.id]=d.followedByUser[u.id].filter(id=>id!==d.user.id);if(on)d.followedByUser[u.id].push(d.user.id)}),
   users:async q=>{const d=db(),query=(q||'').toLowerCase(),blocked=new Set((d.blockedUsers||[]).map(String));return(d.users||[]).filter(u=>u.id!==d.user.id&&!blocked.has(String(u.id))&&(!query||u.handle.toLowerCase().includes(query)||u.name.toLowerCase().includes(query))).map(u=>({...u,isFollowing:(d.following||[]).includes(u.id)}))},
   reportPost:async(id,reason)=>mut(d=>{const p=d.posts.find(x=>String(x.id)===String(id));if(!p)throw friendly('投稿が見つかりません');if(String(p.uid)===String(d.user.id))throw friendly('自分の投稿は報告できません');d.reports=d.reports||[];d.reports.push({id:uid(),postId:p.id,authorId:p.uid,reporterId:d.user.id,reason:String(reason||'その他'),ts:Date.now(),status:'received'});d.notifs.push({id:uid(),text:'報告を受け付けました。ご協力ありがとうございます。',ts:Date.now(),read:false});return true}),
@@ -1166,6 +1166,7 @@ $('#storydelete').onclick=async()=>{
 
 let tid=null,lastView='home',viewHandle=null,replyParentId=null;
 function openPostEditor(post){
+  if(REMOTE){toast('投稿編集のAPI対応は後の工程で追加します');return}
   dlg('投稿を編集',(box,close)=>{
     const editor=h('textarea');editor.maxLength=200;editor.value=post.text||'';
     const history=h('div','kuro-history-list');
@@ -1182,6 +1183,7 @@ function openPostEditor(post){
   },true);
 }
 function openPostSafetyMenu(post){
+  if(REMOTE){toast('報告・ブロックのAPI対応は後の工程で追加します');return}
   dlg('投稿のメニュー',(box,close)=>{
     box.appendChild(h('div','dtext','この投稿や投稿者に対する操作です。'));
     box.appendChild(row(bx('投稿を報告','ghost',()=>{
@@ -1205,7 +1207,7 @@ function postEl(p,full){
   if(p.editedAt)top.appendChild(h('span','kuro-edited-label','編集済み'));
   const tools=h('div','post-tools');
   if(p.mine){
-    const edit=h('button','post-tool','編集');edit.type='button';edit.onclick=()=>openPostEditor(p);
+    if(!REMOTE){const edit=h('button','post-tool','編集');edit.type='button';edit.onclick=()=>openPostEditor(p);tools.appendChild(edit)}
     const del=h('button','del','削除');del.type='button';del.onclick=async e=>{e.stopPropagation();if(!await ask('この投稿を削除しますか?',false))return;await API.deletePost(p.id);toast('削除しました');if(full)go(lastView,true);else{a.remove();loadFeed()}};
     tools.append(edit,del);
   }else{
@@ -1657,7 +1659,7 @@ async function selectConv(c){
   $('#chatsearchtoggle').setAttribute('aria-expanded','false');
   $('#chname').textContent=c.name;
   $('#chav').replaceChildren(av(c.name,44,c.avatar));
-  $('#chatgroupinfo').hidden=!c.group;
+  $('#chatgroupinfo').hidden=!c.group||REMOTE;
   $('#view-chat').classList.add('convopen');
   syncChatHeader();
   try{await API.markRead(c.id)}catch(error){console.warn('トークの既読更新に失敗しました',error)}
@@ -1812,7 +1814,7 @@ $('#chatgroupinfo').onclick=async()=>{
     });
     box.append(fld('グループ名',name),sec('メンバー'),picker,row(
       bx('退出','danger',async()=>{if(!await ask('このグループから退出しますか？履歴もこの端末から削除されます。',false))return;await API.leaveGroupConv(current.id);close();conv=null;$('#view-chat').classList.remove('convopen');await loadConvs();toast('グループから退出しました')}),
-      bx('保存','',async()=>{const handles=$('input[type="checkbox"]',picker).filter(check=>check.checked).map(check=>check.value);const updated=await API.updateGroupConv(current.id,{name:name.value,handles});conv=updated;close();await loadConvs();syncChatHeader();toast('グループ情報を更新しました')})
+      bx('保存','',async()=>{const handles=$('input[type="checkbox"]',picker).filter(check=>check.checked).map(check=>check.value);if(!handles.length)return toast('メンバーを1人以上選んでください');const updated=await API.updateGroupConv(current.id,{name:name.value,handles});conv=updated;close();await loadConvs();syncChatHeader();toast('グループ情報を更新しました')})
     ));
   },true);
 };
