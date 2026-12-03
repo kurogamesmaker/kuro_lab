@@ -184,6 +184,10 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .composer2{flex:none;padding:0 20px 20px}
 .composer2 .field{height:48px;border-radius:14px;background:#F0F0F8;display:flex;align-items:center;padding:0 6px 0 16px}
 .composer2 input{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:15px;color:var(--ink)}
+.composer2 .send{width:42px;height:42px;flex:none}
+.composer2 button:disabled{opacity:.42;cursor:not-allowed}
+.community-empty{margin:auto;padding:28px 20px;text-align:center;color:var(--muted);font-size:14px;line-height:1.8}
+.community-empty strong{display:block;margin-bottom:6px;color:var(--ink);font-size:16px}
 .members{width:240px;flex:none;background:#fff;border-left:1px solid var(--line);overflow-y:auto;height:100vh;padding:16px 10px}
 .members .mem{height:44px}
 .members .mem .avatar{width:32px;height:32px;font-size:13px}
@@ -637,7 +641,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
       <label class="search sm"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">このコミュニティ内を検索</span><input type="text" id="cq" placeholder="メッセージを検索"></label>
       <button class="iconbtn" id="mtoggle" aria-label="メンバー一覧"><svg class="i"><use href="#users"/></svg></button></div>
     <div class="msgs" id="cmsgs"></div>
-    <div class="composer2" id="cform"><div class="field"><label class="sr" for="cinput">メッセージ</label><input id="cinput" type="text" autocomplete="off" maxlength="1000"><button type="button" class="iconbtn" id="cimg" aria-label="写真を送る"><svg class="i"><use href="#image"/></svg></button></div></div>
+    <div class="composer2" id="cform" aria-label="コミュニティのメッセージ入力"><div class="field"><label class="sr" for="cinput">メッセージ</label><input id="cinput" type="text" autocomplete="off" maxlength="1000" placeholder="チャンネルを選択してください" disabled><button type="button" class="iconbtn" id="cimg" aria-label="写真を送る" disabled><svg class="i"><use href="#image"/></svg></button><button type="button" class="send" id="csend" data-submit aria-label="メッセージを送信" disabled><svg class="i" style="width:18px;height:18px"><use href="#send"/></svg></button></div></div>
   </div>
   <aside class="members" id="members"><label class="search"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">メンバーを検索</span><input type="text" id="mq" placeholder="メンバーを検索"></label><div id="mlist"></div></aside>
 </section>
@@ -1106,8 +1110,8 @@ function go(n,force=false){
     return false;
   }
   if(cur&&cur.id!=='view-'+n&&cur.id!=='view-thread')lastView=cur.id.slice(5);
-  $$('.view').forEach(v=>v.classList.toggle('active',v===target));
-  $$('.navitem[data-go]').forEach(x=>x.classList.toggle('active',x.dataset.go===n));
+  $('.view').forEach(v=>v.classList.toggle('active',v===target));
+  syncNavigation(n);
   activeNavigationKey=key;
   runNavigationLoad(n,key,force).catch(error=>{console.error('画面の読み込みに失敗しました:',n,error);toast('画面の読み込みに失敗しました。再度お試しください');});
   badges().catch(error=>console.warn('通知バッジの更新に失敗しました',error));
@@ -1513,51 +1517,102 @@ $('#dlg').addEventListener('mousedown',e=>{if(e.target.id==='dlg')e.target.hidde
 
 /* ---------- コミュニティ ---------- */
 let C={list:[],cid:null,chs:[],chid:null,mem:[],mq:''};
-const cur=()=>C.list.find(x=>x.id===C.cid);
+let communityListRequestId=0,channelListRequestId=0,memberListRequestId=0,communityMessageRequestId=0,communitySearchRequestId=0,communitySendBusy=false;
+const cur=()=>C.list.find(x=>String(x.id)===String(C.cid));
 const isAdmin=c=>!!c&&(c.role==='owner'||c.role==='admin'||c.role==='moderator');
+const canManageCommunity=c=>!!c&&(c.role==='owner'||c.role==='admin');
 const RL={owner:'オーナー',admin:'管理者',moderator:'モデレーター',member:'メンバー'},RK={owner:4,admin:3,moderator:2,member:1};
+function updateCommunityComposer(channel=cur()&&C.chs.find(x=>String(x.id)===String(C.chid))){
+  const enabled=!!channel&&!!cur(),input=$('#cinput');
+  input.disabled=!enabled||communitySendBusy;$('#cimg').disabled=!enabled||communitySendBusy;
+  $('#csend').disabled=!enabled||communitySendBusy||!input.value.trim();
+  input.placeholder=enabled?'#'+channel.name+' へメッセージを送る':'チャンネルを選択してください';
+  $('#cform').setAttribute('aria-label',enabled?'#'+channel.name+' のメッセージ入力':'チャンネル未選択');
+}
 async function loadComms(){
-  C.list=await API.communities();if(!cur())C.cid=C.list[0]?C.list[0].id:null;
-  renderRail();await loadChs();
+  const requestId=++communityListRequestId,selectedId=C.cid,list=await API.communities();
+  if(requestId!==communityListRequestId)return;
+  C.list=Array.isArray(list)?list:[];
+  const selected=C.list.find(item=>String(item.id)===String(selectedId)),next=selected||C.list[0]||null;
+  if(!next||String(next.id)!==String(selectedId))C.chid=null;
+  C.cid=next?next.id:null;renderRail();await loadChs();
 }
 function renderRail(){
   const r=$('#rail');r.innerHTML='';
-  C.list.forEach((c,i)=>{const b=h('button','srv c'+(i%5+1)+(c.id===C.cid?' on':''),c.icon||[...c.name][0]);b.dataset.communityId=String(c.id);b.title=c.name;if(c.iconImage){b.textContent='';const img=h('img');img.src=c.iconImage;img.alt='';img.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:inherit';b.appendChild(img)}
-    if(c.unread&&c.id!==C.cid)b.appendChild(h('span','badge',c.unread>99?'99+':c.unread));
-    b.onclick=()=>{C.cid=c.id;C.chid=null;$('#cq').value='';renderRail();loadChs()};r.appendChild(b)});
+  C.list.forEach((c,i)=>{
+    const active=String(c.id)===String(C.cid),name=c.name||'名前のないコミュニティ';
+    const b=h('button','srv c'+(i%5+1)+(active?' on':''),c.icon||[...name][0]);
+    b.type='button';b.dataset.communityId=String(c.id);b.title=name;
+    b.setAttribute('aria-label',name+(active?'（選択中）':''));b.setAttribute('aria-pressed',String(active));
+    if(c.iconImage){b.textContent='';const img=h('img');img.src=c.iconImage;img.alt='';img.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:inherit';b.appendChild(img)}
+    if(c.unread&&!active)b.appendChild(h('span','badge',c.unread>99?'99+':c.unread));
+    b.onclick=()=>{
+      if(String(C.cid)===String(c.id))return;
+      C.cid=c.id;C.chid=null;$('#cq').value='';renderRail();
+      loadChs().catch(error=>toast(error.message||'コミュニティを開けませんでした'));
+    };
+    r.appendChild(b);
+  });
   r.appendChild(h('hr'));
-  const n=h('button','srv new');n.appendChild(ic('plus'));n.setAttribute('aria-label','コミュニティを作る・参加する');n.title='作る・参加する';n.onclick=openJoinDlg;r.appendChild(n);
+  const add=h('button','srv new');add.type='button';add.appendChild(ic('plus'));add.setAttribute('aria-label','コミュニティを作る・参加する');add.title='作る・参加する';add.onclick=openJoinDlg;r.appendChild(add);
 }
 async function loadChs(){
-  const c=cur();$('#cname').textContent=c?c.name:'コミュニティがありません';$('#cheadbtn').disabled=!c;
-  C.chs=c?await API.channels(c.id):[];if(!C.chs.find(x=>x.id===C.chid))C.chid=C.chs[0]?C.chs[0].id:null;
-  const l=$('#chlist');l.innerHTML='';
-  if(!c){l.appendChild(h('div','hint','左の＋から、コミュニティを作るか\n招待コードで参加しましょう'));$('#mlist').innerHTML='';loadChMsgs();return}
-  l.appendChild(h('div','sect','チャンネル'));
+  const community=cur(),communityId=community&&community.id,requestId=++channelListRequestId,list=$('#chlist');
+  $('#cname').textContent=community?community.name:'コミュニティがありません';
+  $('#cheadbtn').disabled=!community;$('#cq').disabled=!community;$('#mtoggle').disabled=!community;list.innerHTML='';
+  if(!community){
+    C.chs=[];C.chid=null;C.mem=[];renderMembers();
+    list.appendChild(h('div','hint','左の＋からコミュニティを作るか、招待コードで参加できます。'));
+    $('#chtitle').textContent='';$('#chtopic').textContent='';$('#chtopic').style.display='none';
+    $('#cmsgs').replaceChildren(h('div','community-empty','コミュニティを選択してください'));updateCommunityComposer(null);return;
+  }
+  list.appendChild(h('div','hint','チャンネルを読み込み中…'));
+  let channels=[];
+  try{channels=await API.channels(communityId)}catch(error){
+    if(requestId!==channelListRequestId||String(C.cid)!==String(communityId))return;
+    list.innerHTML='';list.appendChild(h('div','hint','チャンネルを読み込めませんでした。'));
+    const retry=h('button','ch','再読み込み');retry.type='button';retry.onclick=()=>loadChs().catch(e=>toast(e.message||'再読み込みに失敗しました'));list.appendChild(retry);
+    updateCommunityComposer(null);toast(error.message||'チャンネルを読み込めませんでした');return;
+  }
+  if(requestId!==channelListRequestId||String(C.cid)!==String(communityId))return;
+  C.chs=Array.isArray(channels)?channels:[];
+  if(!C.chs.some(x=>String(x.id)===String(C.chid)))C.chid=C.chs[0]?C.chs[0].id:null;
+  renderRail();list.innerHTML='';list.appendChild(h('div','sect','チャンネル'));
   C.chs.forEach(x=>{
-    const un=x.unread&&x.id!==C.chid,w=h('div','chrow'),b=h('button','ch'+(x.id===C.chid?' sel':'')+(un?' unread':''));b.dataset.channelId=String(x.id);
-    const typeIcon=({chat:'💬',game:'🎮',development:'🛠️',question:'❔',design:'🎨',announcement:'📢'})[x.type]||'#';b.append(h('span','h',typeIcon),h('span','n',x.name));if(un)b.appendChild(h('span','badge',x.unread>99?'99+':x.unread));
-    b.onclick=()=>{C.chid=x.id;$('#cq').value='';loadChs()};w.appendChild(b);
-    if(isAdmin(c)){const g=h('button','gear iconbtn');g.type='button';g.setAttribute('aria-label',x.name+'の設定');g.appendChild(ic('settings'));g.onclick=e=>{e.stopPropagation();openChSettings(x)};w.appendChild(g)}
-    l.appendChild(w);
+    const active=String(x.id)===String(C.chid),un=x.unread&&!active,w=h('div','chrow'),button=h('button','ch'+(active?' sel':'')+(un?' unread':''));
+    button.type='button';button.dataset.channelId=String(x.id);button.setAttribute('aria-pressed',String(active));button.setAttribute('aria-label','#'+x.name+(active?'（選択中）':''));
+    const typeIcon=({chat:'💬',game:'🎮',development:'🛠️',question:'❔',design:'🎨',announcement:'📢'})[x.type]||'#';
+    button.append(h('span','h',typeIcon),h('span','n',x.name));if(un)button.appendChild(h('span','badge',x.unread>99?'99+':x.unread));
+    button.onclick=()=>{if(String(C.chid)===String(x.id))return;C.chid=x.id;$('#cq').value='';loadChs().catch(error=>toast(error.message||'チャンネルを開けませんでした'))};w.appendChild(button);
+    if(isAdmin(community)){const gear=h('button','gear iconbtn');gear.type='button';gear.setAttribute('aria-label',x.name+'の設定');gear.appendChild(ic('settings'));gear.onclick=e=>{e.stopPropagation();openChSettings(x)};w.appendChild(gear)}
+    list.appendChild(w);
   });
-  if(isAdmin(c)){const a=h('button','ch','＋ チャンネルを追加');a.style.color='var(--muted)';a.onclick=async()=>{const t=await ask('チャンネル名',true,'',30);if(t){await API.createChannel(c.id,t);loadChs()}};l.appendChild(a)}
-  loadMembers();loadChMsgs();
+  if(!C.chs.length)list.appendChild(h('div','hint','チャンネルがまだありません。管理者に追加を依頼してください。'));
+  if(isAdmin(community)){
+    const add=h('button','ch','＋ チャンネルを追加');add.type='button';add.style.color='var(--muted)';
+    add.onclick=async()=>{const name=await ask('チャンネル名',true,'',30);if(!name)return;try{await API.createChannel(communityId,name);await loadChs();toast('チャンネルを追加しました')}catch(error){toast(error.message||'チャンネルを追加できませんでした')}};list.appendChild(add);
+  }
+  updateCommunityComposer(C.chs.find(x=>String(x.id)===String(C.chid))||null);
+  await Promise.all([loadMembers(),loadChMsgs()]);
 }
-async function loadMembers(){const c=cur();if(!c){C.mem=[];return}C.mem=await API.members(c.id);renderMembers()}
+async function loadMembers(){
+  const community=cur(),communityId=community&&community.id,requestId=++memberListRequestId;
+  if(!community){C.mem=[];renderMembers();return}
+  try{const members=await API.members(communityId);if(requestId!==memberListRequestId||String(C.cid)!==String(communityId))return;C.mem=Array.isArray(members)?members:[];renderMembers()}
+  catch(error){if(requestId===memberListRequestId&&String(C.cid)===String(communityId)){C.mem=[];renderMembers();$('#mlist').appendChild(h('div','hint','メンバーを読み込めませんでした'));console.warn('コミュニティメンバーの取得に失敗しました',error)}}
+}
 function renderMembers(){
-  const box=$('#mlist');box.innerHTML='';if(!cur())return;
-  const q=C.mq.toLowerCase(),list=C.mem.filter(m=>!q||m.name.toLowerCase().includes(q)||m.handle.toLowerCase().includes(q));
-  [['オンライン',list.filter(m=>m.online)],['オフライン',list.filter(m=>!m.online)]].forEach(([t,a])=>{
-    if(!a.length)return;box.appendChild(h('div','sect gap',t+' — '+a.length));
-    a.forEach(m=>{const b=h('button','mem'+(m.online?'':' off')),A=av(m.name,32,m.avatar);if(m.online)A.classList.add('speak');
-      b.append(A,h('span','n',m.name));if(m.role!=='member')b.appendChild(h('span','rtag '+m.role,RL[m.role]));
-      b.onclick=()=>openMember(m);box.appendChild(b)});
+  const box=$('#mlist');box.innerHTML='';if(!cur()){box.appendChild(h('div','hint','コミュニティを選択してください'));return}
+  const q=(C.mq||'').toLowerCase(),members=C.mem.filter(m=>!q||String(m.name||'').toLowerCase().includes(q)||String(m.handle||'').toLowerCase().includes(q));
+  [['オンライン',members.filter(m=>m.online)],['オフライン',members.filter(m=>!m.online)]].forEach(([title,items])=>{
+    if(!items.length)return;box.appendChild(h('div','sect gap',title+' — '+items.length));
+    items.forEach(m=>{const b=h('button','mem'+(m.online?'':' off')),avatar=av(m.name,32,m.avatar);b.type='button';b.setAttribute('aria-label',m.name+'、'+(RL[m.role]||RL.member)+(m.online?'、オンライン':'、オフライン'));if(m.online)avatar.classList.add('speak');b.append(avatar,h('span','n',m.name));if(m.role!=='member')b.appendChild(h('span','rtag '+m.role,RL[m.role]||RL.member));b.onclick=()=>openMember(m);box.appendChild(b)});
   });
-  if(!list.length)box.appendChild(h('div','hint','該当するメンバーがいません'));
+  if(!members.length)box.appendChild(h('div','hint',q?'該当するメンバーがいません':'メンバーがいません'));
 }
 $('#mq').addEventListener('input',e=>{C.mq=e.target.value.trim();renderMembers()});
-$('#mtoggle').onclick=()=>$('#members').classList.toggle('show');
+$('#mtoggle').setAttribute('aria-expanded','false');
+$('#mtoggle').onclick=()=>{const open=!$('#members').classList.contains('show');$('#members').classList.toggle('show',open);$('#mtoggle').setAttribute('aria-expanded',String(open))};
 
 function msgEl(m,ch){
   const d=h('div','cm'),w=h('div');d.dataset.communityMessageId=String(m.id||'');d.dataset.channelId=String(ch.id||'');w.style.cssText='flex:1;min-width:0';
@@ -1572,46 +1627,62 @@ function msgEl(m,ch){
   d.append(av(m.name,40,m.avatar),w);return d;
 }
 async function loadChMsgs(){
-  const ch=C.chs.find(x=>x.id===C.chid);
-  $('#chtitle').textContent=ch?ch.name:'';const tp=$('#chtopic');tp.textContent=ch&&ch.topic?ch.topic:'';tp.style.display=ch&&ch.topic?'':'none';
-  $('#cinput').placeholder=ch?'#'+ch.name+' へメッセージを送る':'';
+  const requestId=++communityMessageRequestId,communityId=C.cid,channelId=C.chid,ch=C.chs.find(x=>String(x.id)===String(channelId)),box=$('#cmsgs');box.innerHTML='';
+  $('#chtitle').textContent=ch?ch.name:'';const topic=$('#chtopic');topic.textContent=ch&&ch.topic?ch.topic:'';topic.style.display=ch&&ch.topic?'':'none';updateCommunityComposer(ch||null);
+  if(!communityId){box.appendChild(h('div','community-empty','コミュニティを選択してください'));return}
+  if(!ch){box.appendChild(h('div','community-empty','チャンネルを選択してください'));return}
   if($('#cq').value.trim())return runSearch();
-  const box=$('#cmsgs');box.innerHTML='';if(!ch)return;
-  const list=await API.chMessages(ch.id);if(ch.id!==C.chid)return;
-  if(!list.length)box.appendChild(h('div','hint','#'+ch.name+' のはじまりです。\n最初のメッセージを送ってみましょう'));
-  list.forEach(m=>box.appendChild(msgEl(m,ch)));bottom(box);
+  box.appendChild(h('div','hint','メッセージを読み込み中…'));
+  try{const messages=await API.chMessages(channelId);if(requestId!==communityMessageRequestId||String(C.cid)!==String(communityId)||String(C.chid)!==String(channelId))return;box.innerHTML='';if(!messages.length)box.appendChild(h('div','community-empty','#'+ch.name+' の最初のメッセージを送ってみましょう。'));messages.forEach(message=>box.appendChild(msgEl(message,ch)));bottom(box)}
+  catch(error){if(requestId===communityMessageRequestId&&String(C.cid)===String(communityId)&&String(C.chid)===String(channelId)){box.innerHTML='';box.appendChild(h('div','community-empty','メッセージを読み込めませんでした。'));toast(error.message||'メッセージを読み込めませんでした')}}
 }
 let cqt;$('#cq').addEventListener('input',()=>{clearTimeout(cqt);cqt=setTimeout(runSearch,300)});
 async function runSearch(){
-  const q=$('#cq').value.trim(),c=cur(),box=$('#cmsgs');if(!c)return;if(!q)return loadChMsgs();
-  const list=await API.searchComm(c.id,q);if($('#cq').value.trim()!==q)return;
-  box.innerHTML='';box.appendChild(h('div','sect','「'+q+'」の検索結果 — '+list.length+'件'));
-  list.forEach(m=>{const b=h('button','cm sres'),w=h('div'),nm=h('div','nm');w.style.cssText='flex:1;min-width:0';
-    nm.append(h('b',null,m.name),h('span',null,'#'+m.channel+' ・ '+ago(m.ts)));w.append(nm,h('div','tx',m.text||'[画像]'));b.append(av(m.name,40,m.avatar),w);
-    b.onclick=()=>{$('#cq').value='';C.chid=m.chid;loadChs()};box.appendChild(b)});
-  if(!list.length)box.appendChild(h('div','hint','見つかりませんでした'));
+  const requestId=++communitySearchRequestId,q=$('#cq').value.trim(),community=cur(),box=$('#cmsgs');if(!community)return;if(!q)return loadChMsgs();
+  const communityId=community.id;box.innerHTML='';box.appendChild(h('div','hint','検索中…'));
+  try{const list=await API.searchComm(communityId,q);if(requestId!==communitySearchRequestId||String(C.cid)!==String(communityId)||$('#cq').value.trim()!==q)return;box.innerHTML='';box.appendChild(h('div','sect','「'+q+'」の検索結果 — '+list.length+'件'));
+    list.forEach(message=>{const b=h('button','cm sres'),w=h('div'),name=h('div','nm');b.type='button';w.style.cssText='flex:1;min-width:0';name.append(h('b',null,message.name),h('span',null,'#'+message.channel+' ・ '+ago(message.ts)));w.append(name,h('div','tx',message.text||'[画像]'));b.append(av(message.name,40,message.avatar),w);b.onclick=()=>{$('#cq').value='';C.chid=message.chid;loadChs().catch(error=>toast(error.message||'チャンネルを開けませんでした'))};box.appendChild(b)});
+    if(!list.length)box.appendChild(h('div','hint','見つかりませんでした'));
+  }catch(error){if(requestId===communitySearchRequestId&&String(C.cid)===String(communityId)){box.innerHTML='';box.appendChild(h('div','community-empty','検索できませんでした。'));toast(error.message||'検索に失敗しました')}}
 }
-const cSend=async b=>{if(!C.chid)return;$('#cq').value='';await API.sendChMessage(C.chid,b);loadChMsgs()};
-sub('#cform',async()=>{const i=$('#cinput'),t=i.value.trim();if(!t)return;i.value='';try{await cSend({text:t})}catch(e){i.value=t;throw e}});
-$('#cimg').onclick=async()=>{if(!C.chid)return;const u=await pickUpload();if(u)await cSend({img:u})};
+async function cSend(payload){
+  if(!C.chid||communitySendBusy)return false;
+  const channelId=C.chid,communityId=C.cid;communitySendBusy=true;updateCommunityComposer();$('#cq').value='';
+  try{await API.sendChMessage(channelId,payload);if(String(C.cid)===String(communityId)&&String(C.chid)===String(channelId))await loadChMsgs();return true}
+  catch(error){toast(error.message||'メッセージを送信できませんでした');return false}
+  finally{communitySendBusy=false;updateCommunityComposer()}
+}
+$('#cinput').addEventListener('input',()=>updateCommunityComposer());
+sub('#cform',async()=>{const input=$('#cinput'),text=input.value.trim();if(!text||!C.chid||communitySendBusy)return;input.value='';updateCommunityComposer();const sent=await cSend({text});if(!sent){input.value=text;updateCommunityComposer()}});
+$('#cimg').onclick=async()=>{if(!C.chid||communitySendBusy)return;try{const url=await pickUpload();if(url)await cSend({img:url})}catch(error){toast(error.message||'画像を添付できませんでした')}};
 
 /* ---------- コミュニティの管理ダイアログ ---------- */
+async function runDialogAction(button,pendingLabel,action){
+  if(!button||button.disabled)return false;
+  const label=button.textContent;button.disabled=true;button.textContent=pendingLabel;
+  try{await action();return true}catch(error){toast(error.message||'操作に失敗しました');return false}
+  finally{button.disabled=false;button.textContent=label}
+}
 function openJoinDlg(){
   dlg('コミュニティ',(b,close)=>{
-    const n=inp('',30,'例: ゲーム部'),d=inp('',200,'説明(任意)');
-    b.append(sec('新しく作る'),fld('名前',n),fld('説明',d),row(bx('作成','',async()=>{
-      if(!n.value.trim())return toast('名前を入力してください');
-      const c=await API.createCommunity(n.value.trim(),d.value.trim());close();C.cid=c&&c.id;C.chid=null;loadComms();toast('作成しました')})));
-    const k=inp('',40,'招待コードを貼り付け');
-    b.append(sec('招待コードで参加'),fld('招待コード',k),row(bx('参加','ghost',async()=>{
-      if(!k.value.trim())return toast('招待コードを入力してください');
-      const c=await API.joinCommunity(k.value.trim());close();C.cid=c.id;C.chid=null;loadComms();toast('参加しました')})));
+    const name=inp('',30,'例: ゲーム部'),description=inp('',200,'説明(任意)');
+    const create=bx('作成','',async()=>{
+      if(!name.value.trim())return toast('名前を入力してください');
+      await runDialogAction(create,'作成中…',async()=>{const community=await API.createCommunity(name.value.trim(),description.value.trim());close();C.cid=community&&community.id;C.chid=null;await loadComms();toast('コミュニティを作成しました')});
+    });
+    b.append(sec('新しく作る'),fld('名前',name),fld('説明',description),row(create));
+    const invite=inp('',40,'招待コードを貼り付け');
+    const join=bx('参加','ghost',async()=>{
+      if(!invite.value.trim())return toast('招待コードを入力してください');
+      await runDialogAction(join,'参加中…',async()=>{const community=await API.joinCommunity(invite.value.trim());close();C.cid=community.id;C.chid=null;await loadComms();toast('コミュニティに参加しました')});
+    });
+    b.append(sec('招待コードで参加'),fld('招待コード',invite),row(join));
   });
 }
 function openCommSettings(){
   const c=cur();if(!c)return;
   dlg(c.name,(b,close)=>{
-    const adm=isAdmin(c);
+    const adm=canManageCommunity(c),moderate=isAdmin(c);
     b.appendChild(h('div','dtext',(c.members?c.members+'人が参加中 ・ ':'')+'あなたは'+RL[c.role]));
     if(adm){
       const n=inp(c.name,30),d=h('textarea');d.maxLength=200;d.value=c.desc||'';
@@ -1625,17 +1696,28 @@ function openCommSettings(){
       if(adm)kids.push(bx('再発行','ghost',async()=>{if(!await ask('招待コードを再発行しますか? 古いコードは使えなくなります。',false))return;const r=await API.resetInvite(c.id);c.invite=r.invite;code.value=r.invite;toast('再発行しました')}));
       b.append(sec('招待コード'),fld('このコードを友だちに送ると参加できます',code),row(...kids));
     }
-    if(adm){
+    if(moderate){
       const bl=h('div','dcol');b.append(sec('BANしているユーザー'),bl);
       API.bans(c.id).then(l=>{
         if(!l.length){bl.appendChild(h('div','dtext','いません'));return}
         l.forEach(u=>{const r=h('div','banrow'),t=h('span',null,u.name+' @'+u.handle);t.style.flex='1';
-          r.append(t,bx('解除','ghost',async()=>{await API.unban(c.id,u.id);r.remove();toast('解除しました')}));bl.appendChild(r)});
-      });
+          const unban=bx('解除','ghost',async()=>runDialogAction(unban,'解除中…',async()=>{await API.unban(c.id,u.id);r.remove();toast('BANを解除しました')}));
+          r.append(t,unban);bl.appendChild(r)});
+      }).catch(error=>{bl.appendChild(h('div','hint','BAN一覧を読み込めませんでした'));console.warn('BAN一覧の取得に失敗しました',error)});
     }
     const dang=[];
-    if((c.role!=='owner'&&!c.open)||(c.role==='owner'&&c.members>1))dang.push(bx('このコミュニティを抜ける','danger',async()=>{if(!await ask('「'+c.name+'」から抜けますか?',false))return;await API.leaveCommunity(c.id);close();C.cid=null;loadComms();toast('抜けました')}));
-    if(c.role==='owner')dang.push(bx('コミュニティを削除','danger',async()=>{if(!await ask('「'+c.name+'」を削除しますか? チャンネルとメッセージはすべて消え、元に戻せません。',false))return;await API.deleteCommunity(c.id);close();C.cid=null;loadComms();toast('削除しました')}));
+    if(c.role!=='owner'||Number(c.members||0)>1){
+      const leave=bx('このコミュニティを抜ける','danger',async()=>runDialogAction(leave,'退出中…',async()=>{
+        if(!await ask('「'+c.name+'」から抜けますか?',false))return;
+        await API.leaveCommunity(c.id);close();C.cid=null;C.chid=null;await loadComms();toast('コミュニティを退出しました');
+      }));dang.push(leave);
+    }
+    if(c.role==='owner'){
+      const del=bx('コミュニティを削除','danger',async()=>runDialogAction(del,'削除中…',async()=>{
+        if(!await ask('「'+c.name+'」を削除しますか? チャンネルとメッセージはすべて消え、元に戻せません。',false))return;
+        await API.deleteCommunity(c.id);close();C.cid=null;C.chid=null;await loadComms();toast('コミュニティを削除しました');
+      }));dang.push(del);
+    }
     if(dang.length)b.append(sec('危険な操作'),row(...dang));
   },true);
 }
@@ -1643,30 +1725,38 @@ $('#cheadbtn').onclick=openCommSettings;
 function openChSettings(x){
   dlg('#'+x.name+' の設定',(b,close)=>{
     const n=inp(x.name,30),t=inp(x.topic,100,'このチャンネルの話題(任意)');
-    b.append(fld('チャンネル名',n),fld('トピック',t),row(bx('保存','',async()=>{
+    const save=bx('保存','',async()=>{
       if(!n.value.trim())return toast('名前を入力してください');
-      await API.updateChannel(x.id,{name:n.value.trim(),topic:t.value.trim()});close();toast('保存しました');loadChs()})));
-    b.append(sec('危険な操作'),row(bx('チャンネルを削除','danger',async()=>{
+      await runDialogAction(save,'保存中…',async()=>{await API.updateChannel(x.id,{name:n.value.trim(),topic:t.value.trim()});close();await loadChs();toast('チャンネル設定を保存しました')});
+    });
+    const del=bx('チャンネルを削除','danger',async()=>runDialogAction(del,'削除中…',async()=>{
       if(!await ask('#'+x.name+' を削除しますか? メッセージもすべて消えます。',false))return;
-      await API.deleteChannel(x.id);close();C.chid=null;toast('削除しました');loadChs()})));
+      await API.deleteChannel(x.id);if(String(C.chid)===String(x.id))C.chid=null;close();await loadChs();toast('チャンネルを削除しました');
+    }));
+    b.append(fld('チャンネル名',n),fld('トピック',t),row(save));
+    b.append(sec('危険な操作'),row(del));
   });
 }
 function openMember(m){
-  const c=cur(),mine=RK[c.role],t=RK[m.role],self=m.id===ME.id;
+  const c=cur();if(!c)return;
+  const mine=RK[c.role]||0,targetRole=RK[m.role]||1,self=String(m.id)===String(ME.id);
   dlg(m.name,(b,close)=>{
-    const top=h('div','mprof'),tx=h('div');tx.append(h('b',null,m.name),h('small',null,'@'+m.handle+' ・ '+RL[m.role]+(m.online?' ・ オンライン':'')));top.append(av(m.name,64,m.avatar),tx);b.appendChild(top);
-    const acts=h('div','dcol');
-    acts.appendChild(bx('プロフィールを見る','ghost',()=>{close();openUser(m.handle)}));
-    if(!self)acts.appendChild(bx('メッセージを送る','ghost',async()=>{close();const cv=await API.createConv(m.handle);go('chat');selectConv(cv)}));
-    if(c.role==='owner'&&!self){
-      acts.appendChild(bx(m.role==='admin'?'管理者をやめてもらう':'管理者にする','ghost',async()=>{await API.setRole(c.id,m.id,m.role==='admin'?'member':'admin');close();toast('更新しました');loadMembers()}));
-      acts.appendChild(bx('オーナーを譲る','ghost',async()=>{if(!await ask(m.name+'さんにオーナーを譲りますか? あなたは管理者になります。',false))return;await API.setRole(c.id,m.id,'owner');close();toast('オーナーを譲りました');loadComms()}));
+    const top=h('div','mprof'),tx=h('div');tx.append(h('b',null,m.name),h('small',null,'@'+(m.handle||'')+' ・ '+(RL[m.role]||RL.member)+(m.online?' ・ オンライン':'')));top.append(av(m.name,64,m.avatar),tx);b.appendChild(top);
+    const actions=h('div','dcol');
+    actions.appendChild(bx('プロフィールを見る','ghost',()=>{close();openUser(m.handle)}));
+    if(!self){const message=bx('メッセージを送る','ghost',async()=>runDialogAction(message,'開始中…',async()=>{const conversation=await API.createConv(m.handle);close();go('chat');selectConv(conversation)}));actions.appendChild(message)}
+    if(c.role==='owner'&&!self&&m.role!=='owner'){
+      const adminRole=bx(m.role==='admin'?'管理者を解除':'管理者に設定','ghost',async()=>runDialogAction(adminRole,'更新中…',async()=>{await API.setRole(c.id,m.id,m.role==='admin'?'member':'admin');close();await loadComms();toast('メンバーの役職を更新しました')}));
+      const moderatorRole=bx(m.role==='moderator'?'モデレーターを解除':'モデレーターに設定','ghost',async()=>runDialogAction(moderatorRole,'更新中…',async()=>{await API.setRole(c.id,m.id,m.role==='moderator'?'member':'moderator');close();await loadComms();toast('メンバーの役職を更新しました')}));
+      actions.append(adminRole,moderatorRole);
+      const transfer=bx('オーナーを譲る','ghost',async()=>runDialogAction(transfer,'変更中…',async()=>{if(!await ask(m.name+'さんにオーナーを譲りますか? あなたは管理者になります。',false))return;await API.setRole(c.id,m.id,'owner');close();await loadComms();toast('オーナーを譲りました')}));actions.appendChild(transfer);
     }
-    if(!self&&mine>=2&&mine>t){
-      acts.appendChild(bx('キック(退出させる)','danger',async()=>{if(!await ask(m.name+'さんをキックしますか?(招待コードでまた参加できます)',false))return;await API.kick(c.id,m.id,false);close();toast('キックしました');loadMembers()}));
-      acts.appendChild(bx('BAN(参加できなくする)','danger',async()=>{if(!await ask(m.name+'さんをBANしますか?(解除するまで参加できません)',false))return;await API.kick(c.id,m.id,true);close();toast('BANしました');loadMembers()}));
+    if(!self&&mine>=2&&mine>targetRole){
+      const kick=bx('キック（退出させる）','danger',async()=>runDialogAction(kick,'退出中…',async()=>{if(!await ask(m.name+'さんをキックしますか？招待コードで再参加できます。',false))return;await API.kick(c.id,m.id,false);close();await loadComms();toast('メンバーを退出させました')}));
+      const ban=bx('BAN（参加できなくする）','danger',async()=>runDialogAction(ban,'BAN中…',async()=>{if(!await ask(m.name+'さんをBANしますか？解除するまで再参加できません。',false))return;await API.kick(c.id,m.id,true);close();await loadComms();toast('メンバーをBANしました')}));
+      actions.append(kick,ban);
     }
-    b.appendChild(acts);
+    b.appendChild(actions);
   });
 }
 
@@ -1884,6 +1974,19 @@ function clearSelectedConversation(){
   $('#chname').textContent='トークを選んでください';$('#chav').replaceChildren();$('#chstatus').textContent='';
   $('#chatbody').replaceChildren(chatEmptyState('トークを選んでください','左側の一覧から会話を選ぶと、ここにメッセージが表示されます。'));
 }
+function buildGroupMemberPicker(users,selectedIds=new Set()){
+  const search=h('input','tool-field');search.type='search';search.placeholder='名前・IDで検索';search.setAttribute('aria-label','参加メンバーを検索');
+  const count=h('div','hint','0人選択中'),container=h('div','group-picker'),items=[];
+  (users||[]).forEach(user=>{
+    const label=h('label'),check=h('input');check.type='checkbox';check.value=user.handle||'';check.checked=selectedIds.has(String(user.id));
+    label.dataset.search=((user.name||'')+' '+(user.handle||'')).toLocaleLowerCase();
+    label.append(check,document.createTextNode((user.name||'ユーザー')+'  @'+(user.handle||'')));container.appendChild(label);items.push({label,check});
+  });
+  if(!items.length)container.appendChild(h('div','hint','選択できるメンバーがいません'));
+  const refresh=()=>{const query=search.value.trim().toLocaleLowerCase();let selected=0;items.forEach(({label,check})=>{label.hidden=!!query&&!label.dataset.search.includes(query);if(check.checked)selected++});count.textContent=selected+'人選択中'};
+  search.addEventListener('input',refresh);container.addEventListener('change',refresh);refresh();
+  return {search,count,container,getHandles:()=>items.filter(item=>item.check.checked).map(item=>item.check.value).filter(Boolean)};
+}
 $('#chatreplycancel').onclick=clearChatReply;
 function syncChatHeader(){
   if(!conv)return;
@@ -2034,34 +2137,41 @@ async function sendChat(payload){
 }
 $('#newgroup').onclick=async()=>{
   if(REMOTE){toast('グループDMはローカル版で先行対応しています。API対応は後で追加します');return}
-  const users=await API.users('');
-  dlg('グループチャットを作成',(box,close)=>{
-    const name=inp('',40,'グループ名（任意）'),picker=h('div','group-picker');
-    users.forEach(user=>{
-      const label=h('label'),check=h('input');check.type='checkbox';check.value=user.handle;
-      label.append(check,document.createTextNode(user.name+'  @'+user.handle));picker.appendChild(label);
-    });
-    box.append(fld('グループ名',name),sec('参加メンバー'),picker,row(bx('キャンセル','ghost',close),bx('作成','',async()=>{
-      const handles=$$('input[type="checkbox"]',picker).filter(check=>check.checked).map(check=>check.value);
-      if(!handles.length)return toast('メンバーを1人以上選んでください');
-      const group=await API.createGroupConv(name.value,handles);close();await loadConvs();selectConv(group);toast('グループを作成しました（この端末内のローカル保存です）');
-    })));
-  },true);
+  try{
+    const users=await API.users('');
+    dlg('グループチャットを作成',(box,close)=>{
+      const name=inp('',40,'グループ名（任意）'),picker=buildGroupMemberPicker(users);
+      const create=bx('作成','',async()=>{
+        const handles=picker.getHandles();if(!handles.length)return toast('参加メンバーを1人以上選んでください');
+        await runDialogAction(create,'作成中…',async()=>{const group=await API.createGroupConv(name.value.trim(),handles);close();await loadConvs();await selectConv(group);toast('グループチャットを作成しました（この端末内のローカル保存です）')});
+      });
+      box.append(fld('グループ名',name),fld('メンバー検索',picker.search),picker.count,sec('参加メンバー'),picker.container,row(bx('キャンセル','ghost',close),create));
+    },true);
+  }catch(error){toast(error.message||'メンバー一覧を読み込めませんでした')}
 };
 $('#chatgroupinfo').onclick=async()=>{
   if(!conv||!conv.group)return;
-  const current=conv,users=await API.users(''),participants=new Set((current.participants||[]).map(String));
-  dlg('グループ情報',(box,close)=>{
-    const name=inp(current.name,40),picker=h('div','group-picker');
-    users.forEach(user=>{
-      const label=h('label'),check=h('input');check.type='checkbox';check.value=user.handle;check.checked=participants.has(String(user.id));
-      label.append(check,document.createTextNode(user.name+'  @'+user.handle));picker.appendChild(label);
-    });
-    box.append(fld('グループ名',name),sec('メンバー'),picker,row(
-      bx('退出','danger',async()=>{if(!await ask('このグループから退出しますか？履歴もこの端末から削除されます。',false))return;await API.leaveGroupConv(current.id);close();clearSelectedConversation();$('#view-chat').classList.remove('convopen');await loadConvs();toast('グループから退出しました')}),
-      bx('保存','',async()=>{const handles=$$('input[type="checkbox"]',picker).filter(check=>check.checked).map(check=>check.value);if(!handles.length)return toast('メンバーを1人以上選んでください');const updated=await API.updateGroupConv(current.id,{name:name.value,handles});conv=updated;close();await loadConvs();syncChatHeader();toast('グループ情報を更新しました')})
-    ));
-  },true);
+  const current=conv;
+  try{
+    const users=await API.users(''),participants=new Set((current.participants||[]).map(String));
+    dlg('グループ情報',(box,close)=>{
+      const name=inp(current.name,40),picker=buildGroupMemberPicker(users,participants);
+      const leave=bx('退出','danger',async()=>runDialogAction(leave,'退出中…',async()=>{
+        if(!await ask('このグループから退出しますか？この端末のグループ履歴も削除されます。',false))return;
+        await API.leaveGroupConv(current.id);close();clearSelectedConversation();$('#view-chat').classList.remove('convopen');await loadConvs();toast('グループから退出しました');
+      }));
+      const save=bx('保存','',async()=>{
+        const handles=picker.getHandles();if(!handles.length)return toast('メンバーを1人以上選んでください');
+        if(!name.value.trim())return toast('グループ名を入力してください');
+        await runDialogAction(save,'保存中…',async()=>{
+          const updated=await API.updateGroupConv(current.id,{name:name.value.trim(),handles});conv=updated;close();
+          $('#chname').textContent=updated.name;$('#chav').replaceChildren(av(updated.name,44,updated.avatar));
+          await loadConvs();syncChatHeader();toast('グループ情報を更新しました');
+        });
+      });
+      box.append(fld('グループ名',name),fld('メンバー検索',picker.search),picker.count,sec('参加メンバー'),picker.container,row(leave,save));
+    },true);
+  }catch(error){toast(error.message||'グループ情報を読み込めませんでした')}
 };
 $('#newconv').onclick=async()=>{
   const hd=await ask('相手のID(@は不要)');if(!hd)return;
