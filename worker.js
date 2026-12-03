@@ -4078,10 +4078,40 @@ async function handleKuroD1PlayerGameStats(request, env) {
   const userId = new URL(request.url).searchParams.get("userId") || "";
   if (!validKuroPublicUserId(userId)) return json({ error: "invalid_user_id" }, 400);
 
+  const authorization = request.headers.get("Authorization") || "";
+  const token = authorization.match(/^Bearer\\s+(.+)$/i)?.[1]?.trim() || "";
+  if (!token || token.length > 8192 || token.split(".").length !== 3) {
+    return json({ error: "unauthorized" }, 401);
+  }
+  let authUser;
+  try {
+    const authResponse = await fetch(SUPABASE_URL + "/auth/v1/user", {
+      method: "GET",
+      headers: { authorization: "Bearer " + token, apikey: SUPABASE_KEY, accept: "application/json" },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!authResponse.ok) return json({ error: "unauthorized" }, 401);
+    authUser = await authResponse.json();
+  } catch (_) {
+    return json({ error: "auth_unavailable" }, 503);
+  }
+  if (authUser?.id !== userId || authUser?.is_anonymous === true) {
+    return json({ error: "forbidden" }, 403);
+  }
+
   const database = env?.KURO_GAME_DATA_DB;
   if (!database) return json({ error: "Cloudflare D1 is unavailable." }, 503);
+  const adminDb = env?.KURO_ADMIN_DB;
+  if (!adminDb) return json({ error: "Cloudflare account status database is unavailable." }, 503);
 
   try {
+    const now = new Date().toISOString();
+    const suspension = await adminDb.prepare(
+      "SELECT id FROM account_suspensions WHERE user_id=? AND revoked_at IS NULL " +
+      "AND datetime(starts_at)<=datetime(?) AND datetime(ends_at)>datetime(?) LIMIT 1"
+    ).bind(userId, now, now).first();
+    if (suspension) return json({ error: "account_suspended" }, 403);
+
     const result = await database.prepare(`
       SELECT
         s.game_id,
