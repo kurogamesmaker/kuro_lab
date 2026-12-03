@@ -1403,7 +1403,7 @@ async function openSavedCollections(){
           if(data.savedCollections.some(other=>String(other.id)!==String(item.id)&&String(other.name).toLowerCase()===value.toLowerCase()))return toast('同じ名前のコレクションがあります');
           item.name=value.slice(0,24);
           await API.savePrototypeData({savedCollections:data.savedCollections});
-          await refreshSavedCollectionControls();draw();toast('名前を変更しました');
+          await refreshSavedCollectionControls();await loadFeed();draw();toast('名前を変更しました');
         });
         const remove=bx('削除','danger',async()=>{
           if(!await ask('「'+item.name+'」を削除しますか？投稿自体は削除されません。',false))return;
@@ -1533,7 +1533,7 @@ function openStoryComposer(){
   },true);
 }
 function openStoryGroup(uid){
-  storyGroup=storyList.filter(s=>s.uid===uid).sort((a,b)=>a.ts-b.ts);
+  storyGroup=storyList.filter(s=>String(s.uid)===String(uid)).sort((a,b)=>a.ts-b.ts);
   storyIndex=0;if(!storyGroup.length)return;
   $('#storyviewer').hidden=false;renderStoryViewer();
 }
@@ -1568,7 +1568,7 @@ async function sendStoryReply(){
   const story=storyGroup[storyIndex],input=$('#storyreplytext'),text=input.value.trim();
   if(!story||String(story.uid)===String(ME.id)||!text)return;
   if(REMOTE){toast('ストーリー返信のAPI対応は後の工程で追加します');return}
-  const send=$('#storyreplysend');send.disabled=true;
+  const send=$('#storyreplysend');if(send.disabled)return;send.disabled=true;
   try{
     const conversation=await API.createConv(story.handle);
     await API.sendMessage(conversation.id,{text,storyReply:{id:story.id,name:story.name,text:story.text||'',img:story.img||'',ts:story.ts}});
@@ -1595,7 +1595,7 @@ $('#storyviewer').addEventListener('click',e=>{if(e.target===$('#storyviewer'))c
 $('#storyprev').onclick=()=>{if(storyIndex>0){storyIndex--;renderStoryViewer()}};
 $('#storynext').onclick=()=>{if(storyIndex<storyGroup.length-1){storyIndex++;renderStoryViewer()}else closeStoryViewer()};
 $('#storydelete').onclick=async()=>{
-  const s=storyGroup[storyIndex];if(!s||s.uid!==ME.id)return;
+  const s=storyGroup[storyIndex];if(!s||String(s.uid)!==String(ME.id))return;
   if(!await ask('このストーリーを削除しますか？',false))return;
   await API.deleteStory(s.id);storyList=storyList.filter(x=>x.id!==s.id);
   storyGroup=storyGroup.filter(x=>x.id!==s.id);
