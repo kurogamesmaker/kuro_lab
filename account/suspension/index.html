@@ -109,11 +109,11 @@ button,.button{display:inline-flex;align-items:center;justify-content:center;bor
    if(appealError)throw appealError;
    let messages=[];
    if(appeal){
-    const {data,messageError}=await db.from("account_suspension_appeal_messages")
+    const {data:messageRows,error:messageError}=await db.from("account_suspension_appeal_messages")
      .select("id,appeal_id,sender_id,sender_role,message,created_at")
      .eq("appeal_id",appeal.id).order("created_at",{ascending:true});
     if(messageError)throw messageError;
-    messages=data||[];
+    messages=messageRows||[];
    }
    return {suspension,appeal:appeal||null,messages,source:"supabase"};
   }
