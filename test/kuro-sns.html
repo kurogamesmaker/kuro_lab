@@ -803,6 +803,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
   .pactions{position:static;margin:12px 0;justify-content:flex-start}
   .pname{margin-top:6px}
 }
+@media (min-width:761px){
 .relationship-workspace{max-width:1080px;gap:18px}
 .relationship-workspace .relationship-tabs{display:flex;gap:8px;border-bottom:1px solid var(--line);padding-bottom:12px}
 .relationship-tab{height:44px;padding:0 18px;border-radius:11px;background:#f4f4fa;color:var(--muted);font-size:14px;font-weight:700;white-space:nowrap}
@@ -835,6 +836,8 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
   .relationship-toolbar{align-items:flex-start;flex-direction:column}
 }
 
+
+}
 </style>
 </head>
 <body>
@@ -3452,6 +3455,33 @@ async function showRelationships(handle,kind){
     const following=Array.isArray(result.following)?result.following:[];
     const ownProfile=String(handle)===String(ME.handle);
     dlg(kind==='followers'?'フォロワー':'フォロー中',(box,close)=>{
+      const desktopView=typeof window.matchMedia!=='function'||window.matchMedia('(min-width: 761px)').matches;
+      if(!desktopView){
+        const items=kind==='followers'?followers:following;
+        const search=inp('',60,'名前・IDで検索'),list=h('div','tool-entry-list'),status=h('div','hint',(items||[]).length+'人');
+        const render=()=>{
+          list.innerHTML='';
+          const query=search.value.trim().toLowerCase();
+          (items||[]).filter(person=>!query||String(person.name||'').toLowerCase().includes(query)||String(person.handle||'').toLowerCase().includes(query)).forEach(person=>{
+            const rowEl=h('div','tool-entry'),main=h('div','tool-entry-main'),actions=h('div','tool-entry-actions');
+            main.append(h('b',null,person.name||'ユーザー'),h('small',null,'@'+(person.handle||'')));
+            if(String(person.id)!==String(ME.id)){
+              const follow=bx(person.viewerFollows?'フォロー中':'フォロー','ghost',async()=>{
+                follow.disabled=true;
+                try{await API.follow(person.handle,!person.viewerFollows);person.viewerFollows=!person.viewerFollows;follow.textContent=person.viewerFollows?'フォロー中':'フォロー';await badges(true);toast('フォロー状態を更新しました')}
+                catch(error){toast(error.message||'フォローを更新できませんでした')}
+                finally{follow.disabled=false}
+              });
+              actions.append(follow,bx('プロフィール','ghost',()=>{close();openUser(person.handle)}));
+            }
+            rowEl.append(av(person.name||'ユーザー',38,person.avatar),main,actions);list.appendChild(rowEl);
+          });
+          status.textContent=list.children.length+'人を表示中';
+          if(!list.children.length)list.appendChild(h('div','hint',items?.length?'一致するユーザーはいません':'まだユーザーはいません'));
+        };
+        search.addEventListener('input',render);box.append(fld('検索',search),status,list);render();
+        return;
+      }
       box.classList.add('relationship-workspace');
       $('#workspace-description').textContent='ユーザーを検索し、フォロー状態やプロフィールを確認できます。';
       let activeKind=kind==='followers'?'followers':'following';
