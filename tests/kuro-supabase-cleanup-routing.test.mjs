@@ -1,0 +1,59 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = relative => fs.readFileSync(path.join(root, relative), "utf8");
+
+test("Supabase cleanup keeps sync allowlist aligned with retained table routes", () => {
+  const sync = read("kuro-data-sync.js");
+  const targetBlock = sync.match(/const SYNC_TARGETS = Object\\.freeze\\(\\{([\\s\\S]*?)\\n\\}\\);/);
+  assert.ok(targetBlock, "SYNC_TARGETS must be present");
+  const targetTables = [...targetBlock[1].matchAll(/^\\s*"([^"]+)":\\s*\\[/gm)].map(match => match[1]);
+
+  assert.match(sync, /const SYNC_TABLES = new Set\\(Object\\.keys\\(SYNC_TARGETS\\)\\)/);
+  assert.equal(new Set(targetTables).size, targetTables.length, "sync source table names must be unique");
+  assert.ok(targetTables.length >= 30, "all retained SNS/account mirror tables should remain routable");
+  assert.ok(!targetTables.includes("kuro_economy_processed_events"));
+  assert.ok(!targetTables.includes("kuro_economy_schema_meta"));
+
+  const droppedTables = [
+    "__kuro_economy_mirror_control", "feature_flags", "game_activity_presence",
+    "game_daifugo_private_sessions", "game_daifugo_room_ready", "game_online_matchmaking",
+    "game_online_room_members", "game_online_room_messages", "game_online_rooms",
+    "game_online_settings", "game_saves", "game_scores", "game_sevens_private_sessions",
+    "game_sevens_results", "game_sevens_room_votes", "game_studio_games",
+    "game_tictactoe_verified_events", "game_tictactoe_verified_stats",
+    "game_verification_sessions", "game_world_blocks", "kuro_coin_balances",
+    "kuro_coin_game_rewards", "kuro_coin_ledger", "kuro_coin_verified_game_events",
+    "kuro_economy_pending_events", "kuro_game_play_events", "kuro_game_user_stats",
+    "kuro_game_win_events", "kuro_level_coin_reward_claims", "kuro_level_coin_rewards",
+    "kuro_level_game_rewards", "kuro_level_ledger", "kuro_level_system_settings",
+    "kuro_level_thresholds", "kuro_level_users", "kuro_store_design_drafts",
+    "kuro_store_equipped_items", "kuro_store_items", "kuro_store_studio_members",
+    "kuro_store_transactions", "kuro_store_user_inventory", "kurogames_home_banners",
+    "portal_favorites", "portal_history", "portal_preferences",
+    "portal_request_notifications", "portal_requests", "public_chat_daily_stats",
+    "public_chat_messages", "usage_events", "werewolf_action_receipts",
+    "werewolf_chat_messages", "werewolf_private_sessions", "werewolf_rooms"
+  ];
+  const retiredBlock = sync.match(/const RETIRED_SYNC_TABLES = new Set\\(\\[([\\s\\S]*?)\\n\\]\\);/);
+  assert.ok(retiredBlock, "RETIRED_SYNC_TABLES must be present");
+  const retiredTables = new Set([...retiredBlock[1].matchAll(/"([^"]+)"/g)].map(match => match[1]));
+
+  for (const table of droppedTables) {
+    assert.ok(retiredTables.has(table), `dropped Supabase table must be acknowledged as retired: ${table}`);
+    assert.ok(!targetTables.includes(table), `dropped Supabase table must not receive a live D1 route: ${table}`);
+  }
+});
+
+test("Admin overview reads chat totals from Cloudflare D1, not dropped public-lobby tables", () => {
+  const admin = read("supabase/functions/admin-console/index.ts");
+  assert.match(admin, /\/api\/kuro-d1\/chat-admin-stats/);
+  assert.match(admin, /d1ChatStats\\.dm_daily/);
+  assert.match(admin, /d1ChatStats\\.group_daily/);
+  assert.doesNotMatch(admin, /admin\\.from\\(["']public_chat_messages["']/);
+  assert.doesNotMatch(admin, /admin\\.from\\(["']public_chat_daily_stats["']/);
+});
