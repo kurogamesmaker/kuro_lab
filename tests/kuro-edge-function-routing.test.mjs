@@ -31,6 +31,29 @@ test("retired Pro and Secret Edge Function stubs are no longer exposed through t
   assert.match(worker, /["']\/functions\/v1\/send-chat-push["']/);
 });
 
+test("KURO PRO membership code and data routes are retired", () => {
+  const admin = read("supabase/functions/admin-console/index.ts");
+  const deleteAccount = read("supabase/functions/delete-account/index.ts");
+  const sync = read("kuro-data-sync.js");
+  const worker = read("worker.js");
+  const relay = read("functions/api/cloudflare-relay.js");
+  const access = read("supabase/functions/pro-access/index.ts");
+
+  assert.ok(admin.includes("retiredPlanActions"));
+  assert.ok(admin.includes("プラン区分は終了しました"));
+  assert.doesNotMatch(admin, /admin\\.from\\("(?:pro_memberships|pro_applications|pro_invitations|pro_user_controls)"\\)/);
+  assert.doesNotMatch(deleteAccount, /pro_invitations/);
+  for (const table of ["pro_applications", "pro_invitations", "pro_user_controls"]) {
+    assert.doesNotMatch(sync, new RegExp('"' + table + '"\\s*:\\s*\\['));
+    assert.ok(sync.includes('"' + table + '"'), table + " should be acknowledged as retired");
+  }
+  assert.ok(!worker.includes('["/pro", "pro/index.html"]'));
+  assert.ok(!worker.includes('["/pro/", "pro/index.html"]'));
+  assert.ok(!relay.includes("/functions/v1/pro-access"));
+  assert.ok(access.includes("plan_tiers_retired"));
+  assert.ok(access.includes("return retiredResponse(origin, 410)"));
+});
+
 
 test("Shop Studio management and public Store catalogue route through Cloudflare D1", () => {
   const economy = read("kuro-economy-d1.js");
