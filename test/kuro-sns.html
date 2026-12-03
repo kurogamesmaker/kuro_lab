@@ -1797,7 +1797,7 @@ $('#newgroup').onclick=async()=>{
       label.append(check,document.createTextNode(user.name+'  @'+user.handle));picker.appendChild(label);
     });
     box.append(fld('グループ名',name),sec('参加メンバー'),picker,row(bx('キャンセル','ghost',close),bx('作成','',async()=>{
-      const handles=$('input[type="checkbox"]',picker).filter(check=>check.checked).map(check=>check.value);
+      const handles=$$('input[type="checkbox"]',picker).filter(check=>check.checked).map(check=>check.value);
       if(!handles.length)return toast('メンバーを1人以上選んでください');
       const group=await API.createGroupConv(name.value,handles);close();await loadConvs();selectConv(group);toast('グループを作成しました（この端末内のローカル保存です）');
     })));
@@ -1814,7 +1814,7 @@ $('#chatgroupinfo').onclick=async()=>{
     });
     box.append(fld('グループ名',name),sec('メンバー'),picker,row(
       bx('退出','danger',async()=>{if(!await ask('このグループから退出しますか？履歴もこの端末から削除されます。',false))return;await API.leaveGroupConv(current.id);close();conv=null;$('#view-chat').classList.remove('convopen');await loadConvs();toast('グループから退出しました')}),
-      bx('保存','',async()=>{const handles=$('input[type="checkbox"]',picker).filter(check=>check.checked).map(check=>check.value);if(!handles.length)return toast('メンバーを1人以上選んでください');const updated=await API.updateGroupConv(current.id,{name:name.value,handles});conv=updated;close();await loadConvs();syncChatHeader();toast('グループ情報を更新しました')})
+      bx('保存','',async()=>{const handles=$$('input[type="checkbox"]',picker).filter(check=>check.checked).map(check=>check.value);if(!handles.length)return toast('メンバーを1人以上選んでください');const updated=await API.updateGroupConv(current.id,{name:name.value,handles});conv=updated;close();await loadConvs();syncChatHeader();toast('グループ情報を更新しました')})
     ));
   },true);
 };
