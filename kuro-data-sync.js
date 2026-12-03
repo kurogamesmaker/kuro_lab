@@ -5,37 +5,6 @@ const PULL_RPC = "/rest/v1/rpc/kuro_cloudflare_sync_pull";
 const ACK_RPC = "/rest/v1/rpc/kuro_cloudflare_sync_ack";
 const BATCH_SIZE = 1000;
 
-const SYNC_TABLES = new Set([
-  "profiles", "posts", "post_likes", "post_replies", "follows", "notifications",
-  "account_suspensions", ,
-  "chat_conversations", "chat_messages", "chat_message_reads", "chat_message_hides",
-  "group_conversations", "group_chat_members", "group_chat_messages",
-  "group_chat_message_reads", "group_chat_mentions",
-  , , ,
-  , ,
-  , , ,
-  , , , ,
-  , , ,
-  , , ,
-  , , ,
-  , ,
-  "admin_users", "admin_audit_logs", "admin_email_logs",
-  "account_suspension_appeals", "account_suspension_appeal_messages",
-  ,
-  , "kuro_ip_ban_logs", "kuro_ip_bans", "kuro_security_events",
-  , , "pro_applications", "pro_invitations", "pro_user_controls",
-  "push_subscriptions", "sns_user_reports", ,
-  , , , ,
-  , , ,
-  , , ,
-  , , , ,
-  , , ,
-  , , ,
-  , "portal_announcements", ,
-  , "admin_message_reads", "admin_messages", ,
-  "user_last_activity"
-]);
-
 const SYNC_TARGETS = Object.freeze({
   "profiles": [
     "BACKEND",
@@ -151,13 +120,12 @@ const SYNC_TARGETS = Object.freeze({
   "posts": [
     "SNS"
   ],
-  "kuro_economy_processed_events": [
-    "STORE"
-  ],
-  "kuro_economy_schema_meta": [
-    "STORE"
-  ],
 });
+
+// This allowlist contains only retained Supabase public tables that have an explicit
+// D1 destination. D1-internal bookkeeping tables are never accepted as outbox sources.
+const SYNC_TABLES = new Set(Object.keys(SYNC_TARGETS));
+
 for (const tableName of SYNC_TABLES) {
   if (!Array.isArray(SYNC_TARGETS[tableName]) || !SYNC_TARGETS[tableName].length) {
     throw new Error("Missing multi-D1 routing for sync table: " + tableName);
