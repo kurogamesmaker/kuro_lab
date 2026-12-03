@@ -90,13 +90,15 @@ test("issue requires a recognized origin and Cloudflare connection IP",async()=>
   assert.equal(noIp.status,503);
 });
 
-test("username-auth Edge Function consumes a Cloudflare D1 gate proof before credential processing",()=>{
+test("username-auth consumes the Cloudflare anti-abuse gate then delegates passwords to Supabase Auth",()=>{
   const source=fs.readFileSync(new URL("../supabase/functions/username-auth/index.ts",import.meta.url),"utf8");
   assert.ok(source.includes('const CLOUDFLARE_URL = "https://kurolab.cc.cd"'));
-  assert.ok(source.includes('callD1("gate"'));
+  assert.ok(source.includes("async function consumeGate"));
   assert.ok(source.includes('operation: "consume"'));
   assert.ok(source.includes("gateToken"));
-  assert.ok(source.includes('callD1("credentials"'));
+  assert.ok(source.includes("anonClient.auth.signInWithPassword"));
+  assert.ok(source.includes("admin.auth.admin.createUser"));
+  assert.doesNotMatch(source,/kuro-auth\\/credentials|kuro_auth_credentials|callD1/);
   const registerLogin=source.slice(source.indexOf('if (action !== "register"'));
   assert.doesNotMatch(registerLogin,/kuro_username_auth_rate_limit/);
 });
