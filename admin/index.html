@@ -3536,17 +3536,9 @@ async function saveOpsAiLabAutoRunSetting() {
  throw new Error("AI LABは完全停止中です。再開操作は受け付けていません。");
 }
 async function runOpsAiLabOnce() {
- const button=$("#opsAiLabRunOnce"),status=$("#opsAiLabAutoRunStatus");
- button.disabled=true;status.textContent="手動進行中…";
- try{
-  const result=await opsAiLabRequest("POST",{action:"tick",maxMatches:4});
-  const summary=result.summary||{};
-  status.textContent="手動進行："+Number(summary.processed||0)+"試合を処理（完了 "+Number(summary.completed||0)+"）";
-  await loadOpsAiLab();
- }catch(error){
-  status.textContent="手動進行に失敗："+error.message;
-  throw error;
- }finally{button.disabled=false;}
+ const status=$("#opsAiLabAutoRunStatus");
+ if(status)status.textContent="完全停止中：手動進行は遮断されています";
+ throw new Error("AI LABは完全停止中です。手動進行は受け付けていません。");
 }
 async function opsAiLabRequest() {
  throw new Error("AI LABは完全停止中です。実験APIへのアクセスは遮断されています。");
