@@ -947,7 +947,7 @@ const LocalAPI={
   blockedUsers:async()=>{const d=db(),lookup=localCommunityUsers(d);return(d.blockedUsers||[]).map(id=>lookup.get(String(id))).filter(Boolean)},
   unblockUser:async userId=>mut(d=>{d.blockedUsers=(d.blockedUsers||[]).filter(id=>String(id)!==String(userId))}),
   reports:async()=>db().reports.slice().reverse(),
-  relationships:async hd=>{const d=db(),u=hd===d.user.handle?d.user:(d.users||[]).find(x=>x.handle===hd);if(!u)throw new Error('ユーザーが見つかりません');const lookup=new Map([[d.user.id,d.user],...(d.users||[]).map(x=>[x.id,x])]);const toUsers=(ids,ownerId)=>ids.map(id=>lookup.get(id)).filter(Boolean).map(x=>{const ownerFollows=(d.followingByUser[ownerId]||[]).includes(x.id),personFollows=(d.followingByUser[x.id]||[]).includes(ownerId);return{id:x.id,name:x.name,handle:x.handle,avatar:x.avatar||'',isFollowing:ownerFollows,isMutual:ownerFollows&&personFollows}});return{followers:toUsers(d.followedByUser[u.id]||[],u.id),following:toUsers(u.id===d.user.id?d.following:(d.followingByUser[u.id]||[]),u.id)}},
+  relationships:async hd=>{const d=db(),u=hd===d.user.handle?d.user:(d.users||[]).find(x=>x.handle===hd);if(!u)throw new Error('ユーザーが見つかりません');const lookup=new Map([[d.user.id,d.user],...(d.users||[]).map(x=>[x.id,x])]);const toUsers=(ids,ownerId)=>ids.map(id=>lookup.get(id)).filter(Boolean).map(x=>{const ownerFollows=(d.followingByUser[ownerId]||[]).includes(x.id),personFollows=(d.followingByUser[x.id]||[]).includes(ownerId);return{id:x.id,name:x.name,handle:x.handle,avatar:x.avatar||'',isFollowing:ownerFollows,isMutual:ownerFollows&&personFollows,viewerFollows:(d.following||[]).some(id=>String(id)===String(x.id))}});return{followers:toUsers(d.followedByUser[u.id]||[],u.id),following:toUsers(u.id===d.user.id?d.following:(d.followingByUser[u.id]||[]),u.id)}},
   interests:async()=>db().interests.slice(),
   setInterests:async tags=>mut(d=>{d.interests=[...new Set((Array.isArray(tags)?tags:[]).map(x=>String(x).replace(/^#/,'').trim().toLowerCase()).filter(x=>/^[\p{L}\p{N}_-]{1,24}$/u.test(x)))].slice(0,8)}),
   discoverUsers:async()=>{
@@ -1354,7 +1354,7 @@ async function loadThread(){
 $('#tback').onclick=()=>go(lastView);
 $('#rtext').addEventListener('input',e=>{$('#rbtn').disabled=!e.target.value.trim()});
 $('#rbtn').onclick=async()=>{const t=$('#rtext'),text=t.value.trim();if(!text||!tid)return;t.value='';$('#rbtn').disabled=true;const parent=replyParentId||tid;try{await API.createPost({text,parent});replyParentId=null;t.placeholder='返信を投稿';await loadThread()}finally{$('#rbtn').disabled=!t.value.trim()}};
-$$('#feedtabs button').forEach((b,i)=>b.addEventListener('click',()=>{$$('#feedtabs button').forEach(x=>x.classList.toggle('on',x===b));feed.tab=['','following','latest','popular','saved'][i];loadFeed()}));
+$('#feedtabs button').forEach((b,i)=>{b.setAttribute('role','tab');b.setAttribute('aria-selected',String(i===0));b.tabIndex=i===0?0:-1;b.addEventListener('click',()=>{$('#feedtabs button').forEach(x=>{const active=x===b;x.classList.toggle('on',active);x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});feed.tab=['','following','latest','popular','saved'][i];loadFeed()})});
 async function loadTrends(){
   const l=await API.trends(),box=$('#trends');box.innerHTML='';
   l.forEach(t=>{const b=h('button','trend',t.tag);b.append(h('span',null,t.count+'件の投稿'));b.onclick=()=>{$('#q').value=t.tag;feed.q=t.tag;loadFeed();loadUsers()};box.appendChild(b)});
@@ -2078,11 +2078,11 @@ async function loadConvs(){
     const title=h('b');title.textContent=c.name;
     if(c.group)title.appendChild(h('small','conv-muted',' · グループ'));
     if(c.muted)title.appendChild(h('small','conv-muted',' · ミュート中'));
-    const preview=h('span');preview.append(document.createTextNode((c.unread?'● ':'')+(c.last||'メッセージはまだありません')));
+    const preview=h('span');preview.append(document.createTextNode((c.unread?'● ':'')+(c.last||'メッセージはまだありません')));if(c.unread)preview.setAttribute('aria-label','未読 '+c.unread+' 件: '+(c.last||''));
     t.append(title,preview);
     if(c.unread)r.appendChild(h('span','badge',c.unread>99?'99+':c.unread));
     b.append(av(c.name,48,c.avatar),t,r);
-    b.onclick=()=>selectConv(c);
+    b.setAttribute('aria-label',c.name+(c.unread?'、未読 '+c.unread+' 件':'')+(c.group?'、グループチャット':''));b.onclick=()=>selectConv(c);
     box.appendChild(b);
   });
   if(!box.children.length)box.appendChild(h('div','hint',list.length?'検索結果がありません':'トークはまだありません。右上の＋から始めましょう'));
@@ -2250,24 +2250,100 @@ $('#chimg').onclick=async()=>{
 
 /* ---------- 通知 ---------- */
 
-async function loadNotifs(){
-  const box=$('#nlist');box.innerHTML='';const list=await API.notifs();
-  list.forEach(n=>{
-    const isFollow=n.kind==='follow'||n.type==='follow'||n.event==='follow';
-    const b=h('div','notif'+(n.read?'':' unread')+(isFollow?' notif-follow':''));
-    const a=h('div','avatar c5');a.style.cssText='width:44px;height:44px';a.appendChild(ic(isFollow?'user':'bell'));
-    const t=h('div');t.style.flex='1';
-    t.append(h('span',null,n.text),h('small',null,ago(n.ts)));
-    if(isFollow)t.appendChild(h('small','notif-kind-label','フォロー通知'));
-    b.append(a,t);b.style.cursor='pointer';
-    b.onclick=()=>{if(n.postId)openThread(n.postId);else if(n.handle)openUser(n.handle)};
-    box.appendChild(b);
-  });
-  if(!list.length)box.appendChild(h('div','hint','通知はありません'));
+let notificationFilter='all';
+const NOTIFICATION_FILTERS=[
+  ['all','すべて'],['unread','未読'],['follow','フォロー'],['mention','メンション'],['reply','返信'],['like','いいね'],['dm','DM'],['community','コミュニティ']
+];
+function getNotificationKind(notification){
+  const kind=String(notification.kind||notification.type||notification.event||'').toLowerCase();
+  const text=String(notification.text||'').toLowerCase();
+  if(kind.includes('follow')||text.includes('フォロー'))return 'follow';
+  if(kind.includes('mention')||text.includes('メンション'))return 'mention';
+  if(kind.includes('reply')||text.includes('返信'))return 'reply';
+  if(kind.includes('like')||text.includes('いいね'))return 'like';
+  if(kind==='dm'||kind.includes('message')||text.includes('メッセージ'))return 'dm';
+  if(kind.includes('community')||kind.includes('channel')||text.includes('コミュニティ'))return 'community';
+  return 'other';
 }
-$('#readall').onclick=async()=>{await API.readNotifs();loadNotifs();badges()};
+async function markNotificationRead(notification){
+  if(!notification||notification.read)return;
+  try{
+    if(typeof API.readNotif==='function')await API.readNotif(notification.id);
+    else await API.readNotifs();
+    notification.read=true;
+    await Promise.all([loadNotifs(),badges(true)]);
+  }catch(error){toast(error.message||'通知を既読にできませんでした')}
+}
+async function loadNotifs(){
+  const box=$('#nlist');box.innerHTML='';
+  const [list,preferences]=await Promise.all([API.notifs(),REMOTE?Promise.resolve({}):API.prototypeData()]);
+  const prefs=preferences.notificationPrefs||{},muted=(preferences.mutedWords||[]).map(word=>String(word).trim().toLowerCase()).filter(Boolean);
+  const allowed=list.filter(notification=>{
+    const kind=getNotificationKind(notification),prefKey=kind==='other'?null:kind;
+    if(prefKey&&prefs[prefKey]===false)return false;
+    return !muted.some(word=>String(notification.text||'').toLowerCase().includes(word));
+  });
+  const visible=notificationFilter==='unread'?allowed.filter(n=>!n.read):notificationFilter==='all'?allowed:allowed.filter(n=>getNotificationKind(n)===notificationFilter);
+  const filters=$('#notif-filters');filters.innerHTML='';
+  NOTIFICATION_FILTERS.forEach(([value,label])=>{
+    const count=value==='all'?allowed.length:value==='unread'?allowed.filter(n=>!n.read).length:allowed.filter(n=>getNotificationKind(n)===value).length;
+    const button=h('button','notif-filter',label+' '+count);button.type='button';button.setAttribute('role','tab');button.setAttribute('aria-selected',String(notificationFilter===value));button.tabIndex=notificationFilter===value?0:-1;
+    button.onclick=()=>{notificationFilter=value;loadNotifs()};filters.appendChild(button);
+  });
+  $('#readall').disabled=!allowed.some(n=>!n.read);
+  visible.forEach(notification=>{
+    const kind=getNotificationKind(notification),entry=h('div','notif'+(notification.read?'':' unread')+(kind==='follow'?' notif-follow':''));
+    const avatar=h('div','avatar c5');avatar.style.cssText='width:44px;height:44px;flex:none';avatar.appendChild(ic(kind==='follow'?'user':kind==='dm'?'message':kind==='community'?'users':'bell'));
+    const main=h('div','notif-main');main.append(h('span',null,notification.text||'通知'),h('small',null,ago(notification.ts)));
+    const label=NOTIFICATION_FILTERS.find(item=>item[0]===kind)?.[1]||'その他';main.appendChild(h('small','notif-kind-label',label+'通知'));
+    main.onclick=async()=>{await markNotificationRead(notification);if(notification.postId)openThread(notification.postId);else if(notification.handle)openUser(notification.handle)};
+    const actions=h('div','notif-actions');
+    if(!notification.read){const read=h('button','notif-read','既読');read.type='button';read.onclick=()=>markNotificationRead(notification);actions.appendChild(read)}
+    else actions.appendChild(h('span','caption','既読'));
+    entry.append(avatar,main,actions);if(!notification.read)entry.appendChild(h('span','notif-unread-dot'));
+    box.appendChild(entry);
+  });
+  if(!visible.length){
+    const message=notificationFilter==='unread'?'未読の通知はありません':allowed.length?'この分類の通知はありません':'通知はありません。通知設定やミュートワードを確認できます。';
+    box.appendChild(h('div','hint',message));
+  }
+}
+$('#readall').onclick=async()=>{
+  try{await API.readNotifs();await Promise.all([loadNotifs(),badges(true)]);toast('すべての通知を既読にしました')}
+  catch(error){toast(error.message||'通知を既読にできませんでした')}
+};
+
 
 /* ---------- プロフィール ---------- */
+async function showRelationships(handle,kind){
+  if(typeof API.relationships!=='function')return toast('フォロー一覧はローカルモードで利用できます');
+  try{
+    const result=await API.relationships(handle),items=kind==='followers'?result.followers:result.following;
+    dlg(kind==='followers'?'フォロワー':'フォロー中',(box,close)=>{
+      const search=inp('',60,'名前・IDで検索'),list=h('div','tool-entry-list'),status=h('div','hint',(items||[]).length+'人');
+      const render=()=>{
+        list.innerHTML='';const query=search.value.trim().toLowerCase();
+        (items||[]).filter(person=>!query||String(person.name||'').toLowerCase().includes(query)||String(person.handle||'').toLowerCase().includes(query)).forEach(person=>{
+          const rowEl=h('div','tool-entry'),main=h('div','tool-entry-main'),actions=h('div','tool-entry-actions');
+          main.append(h('b',null,person.name||'ユーザー'),h('small',null,'@'+(person.handle||'')));
+          if(String(person.id)!==String(ME.id)){
+            const follow=bx(person.viewerFollows?'フォロー中':'フォロー','ghost',async()=>{
+              follow.disabled=true;
+              try{await API.follow(person.handle,!person.viewerFollows);person.viewerFollows=!person.viewerFollows;follow.textContent=person.viewerFollows?'フォロー中':'フォロー';await badges(true);toast('フォロー状態を更新しました')}
+              catch(error){toast(error.message||'フォローを更新できませんでした')}
+              finally{follow.disabled=false}
+            });
+            actions.append(follow,bx('プロフィール','ghost',()=>{close();openUser(person.handle)}));
+          }
+          rowEl.append(av(person.name||'ユーザー',38,person.avatar),main,actions);list.appendChild(rowEl);
+        });
+        status.textContent=list.children.length+'人を表示中';
+        if(!list.children.length)list.appendChild(h('div','hint',items?.length?'一致するユーザーはいません':'まだユーザーはいません'));
+      };
+      search.addEventListener('input',render);box.append(fld('検索',search),status,list);render();
+    },true);
+  }catch(error){toast(error.message||'フォロー一覧を読み込めませんでした')}
+}
 let ptab=0;
 function paintMe(){
   $('#navav').replaceChildren(av(ME.name,44,ME.avatar));$('#myav').replaceChildren(av(ME.name,48,ME.avatar));
@@ -2305,7 +2381,7 @@ async function loadProfile(){
   const r=await API.feed({author:u.id});
   if(requestId!==profileLoadId||!$('#view-profile').classList.contains('active'))return;
   const st=$('#pstats');st.innerHTML='';
-  [['投稿',u.posts,'posts'],['フォロワー',u.followers,'followers'],['フォロー中',u.following,'following']].forEach(([l,n,key])=>{if(n==null)return;const clickable=key!=='posts'&&typeof API.relationships==='function',s=h(clickable?'button':'span',clickable?'pstat-action':'');if(clickable){s.type='button';s.onclick=()=>window.KuroFeatures?.showRelationships(u.handle,key)}s.append(h('b',null,n),document.createTextNode(' '+l));st.appendChild(s)});
+  [['投稿',u.posts,'posts'],['フォロワー',u.followers,'followers'],['フォロー中',u.following,'following']].forEach(([l,n,key])=>{if(n==null)return;const clickable=key!=='posts'&&typeof API.relationships==='function',s=h(clickable?'button':'span',clickable?'pstat-action':'');if(clickable){s.type='button';s.onclick=()=>showRelationships(u.handle,key)}s.append(h('b',null,n),document.createTextNode(' '+l));st.appendChild(s)});
   const pb2=$('#pbody'),g=$('#grid'),listsBox=$('#profile-lists');pb2.innerHTML='';g.innerHTML='';listsBox.innerHTML='';
   r.items.forEach(p=>{pb2.appendChild(postEl(p));const x=safeImg(p.img);if(x){const t=h('div','tile'),i=h('img');i.src=x;t.appendChild(i);g.appendChild(t)}});
   if(!r.items.length)pb2.appendChild(h('div','hint','まだ投稿がありません'));
