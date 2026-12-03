@@ -662,8 +662,8 @@
     // Avoid watching the entire chat view: pin-bar updates used to retrigger
     // addChatTools() and rebuild the same nodes repeatedly.
   }
-  document.addEventListener('kuro-sns-ready',()=>{installed=false;install();});
-  document.addEventListener('kuro-sns-api-ready',install);
+  window.addEventListener('kuro-sns-ready',()=>{installed=false;install();});
+  window.addEventListener('kuro-sns-api-ready',install);
   window.addEventListener('focus',()=>{if(installed&&activePage==='events')renderEvents();});
   install();
 })();
