@@ -96,7 +96,22 @@ export default {async fetch(request,env){
  if(request.method==="OPTIONS")return cors(new Response(null,{status:204}),origin);
  const url=new URL(request.url);
  if(url.pathname==="/api/health")return cors(json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1"}),origin);
- try{const user=await auth(request,env);return cors(await route(request,env,user),origin);}
+ try{
+  const user=await auth(request,env);
+  const realtime=url.pathname.match(/^\\/api\\/realtime\\/(dm|group|channel):([A-Za-z0-9_-]+)$/);
+  if(realtime){
+   const [,kind,roomId]=realtime;
+   let allowed=false;
+   if(kind==="dm")allowed=!!await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",roomId,user.id));
+   if(kind==="group")allowed=!!await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",roomId,user.id));
+   if(kind==="channel")allowed=!!await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_channels c JOIN community_members m ON m.community_id=c.community_id WHERE c.id=? AND m.user_id=?",roomId,user.id));
+   if(!allowed)return bad("リアルタイムルームに参加していません",403);
+   const stub=env.REALTIME.get(env.REALTIME.idFromName(kind+":"+roomId));
+   const target=new URL(request.url);target.pathname="/ws";target.searchParams.set("userId",user.id);
+   return await stub.fetch(new Request(target.toString(),request));
+  }
+  return cors(await route(request,env,user),origin);
+ }
  catch(e){return cors(json({error:e.message||"Internal Server Error"},e.status||500),origin);}
 }};
 export class RealtimeHub {
