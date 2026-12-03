@@ -1365,8 +1365,17 @@ const LocalAPI={
   createChannel:async(c,n)=>mut(d=>{d.comms.find(x=>x.id===c).channels.push({id:uid(),name:n,topic:''})}),
   updateChannel:async(id,b)=>mut(d=>{for(const c of d.comms){const x=c.channels.find(y=>y.id===id);if(x)Object.assign(x,b)}}),
   deleteChannel:async id=>mut(d=>{for(const c of d.comms){const i=c.channels.findIndex(y=>y.id===id);if(i>=0){if(c.channels.length<2)throw friendly('最後のチャンネルは削除できません');c.channels.splice(i,1);delete d.chm[id]}}}),
-  chMessages:async i=>(db().chm[i]||[]).map(m=>({...m,mine:true,canDelete:true})),
-  sendChMessage:async(i,b)=>mut(d=>{(d.chm[i]=d.chm[i]||[]).push({id:uid(),name:d.user.name,handle:d.user.handle,text:b.text,img:b.img,ts:Date.now()})}),
+  chMessages:async i=>{
+    const d=db(),community=(d.comms||[]).find(item=>(item.channels||[]).some(channel=>String(channel.id)===String(i))&&(item.members||[]).some(member=>String(member.id)===String(d.user.id)));
+    const membership=community&&(community.members||[]).find(member=>String(member.id)===String(d.user.id));
+    const permissionContext=community?{id:community.id,role:membership&&membership.role||'member'}:null;
+    const canModerate=!!(permissionContext&&hasCommunityPermission(permissionContext,'moderateMessages'));
+    return(d.chm[i]||[]).map(m=>{
+      const mine=m.uid!=null?String(m.uid)===String(d.user.id):String(m.handle||'')===String(d.user.handle||'');
+      return{...m,mine,canDelete:mine||canModerate};
+    });
+  },
+  sendChMessage:async(i,b)=>mut(d=>{(d.chm[i]=d.chm[i]||[]).push({id:uid(),uid:d.user.id,name:d.user.name,handle:d.user.handle,text:b.text,img:b.img,ts:Date.now()})}),
   editChMessage:async(ch,id,t)=>mut(d=>{const m=d.chm[ch].find(x=>x.id===id);m.text=t;m.edited=true}),
   deleteChMessage:async(ch,id)=>mut(d=>{d.chm[ch]=d.chm[ch].filter(x=>x.id!==id)}),
   searchComm:async(cid,q)=>{const d=db(),c=d.comms.find(x=>x.id===cid),L=q.toLowerCase(),out=[];c.channels.forEach(ch=>(d.chm[ch.id]||[]).forEach(m=>{if((m.text||'').toLowerCase().includes(L))out.push({id:m.id,chid:ch.id,channel:ch.name,name:m.name,handle:m.handle,avatar:'',text:m.text,ts:m.ts})}));return out.sort((a,b)=>b.ts-a.ts).slice(0,50)},
