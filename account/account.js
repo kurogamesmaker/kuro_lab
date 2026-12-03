@@ -305,31 +305,7 @@
     setStatus("accountPasswordStatus", "", "");
     try {
       if (accountHasPassword && !currentPassword) throw new Error("現在のパスワードを入力してください。");
-      setBusy(button, true, "Cloudflareで本人確認中…");
-      const sessionResult = await client.auth.getSession();
-      const accessToken = sessionResult.data?.session?.access_token;
-      if (sessionResult.error || !accessToken) throw new Error("ログイン状態を確認できません。再ログインしてください。");
-      const d1Response = await fetch("/api/kuro-auth/credentials", {
-        method: "POST",
-        headers: {
-          "Authorization": "Bearer " + accessToken,
-          "Content-Type": "application/json",
-          "Accept": "application/json"
-        },
-        body: JSON.stringify({
-          operation: "change-password",
-          currentPassword: accountHasPassword ? currentPassword : "",
-          newPassword
-        }),
-        cache: "no-store"
-      });
-      const d1Changed = await d1Response.json().catch(() => null);
-      if (!d1Response.ok || d1Changed?.success !== true) {
-        throw new Error(d1Changed?.error || "Cloudflareの認証情報を更新できませんでした。");
-      }
-
-      // Keep Supabase Auth's password as a compatibility mirror for older integrations.
-      // D1 is already authoritative if this best-effort mirror update fails.
+      setBusy(button, true, "Supabaseで本人確認中…");
       const { data: changed, error: changeError } = await client.functions.invoke("change-password", {
         body: {
           currentPassword: accountHasPassword ? currentPassword : undefined,
@@ -337,11 +313,11 @@
           confirmPassword
         }
       });
-      const compatibilityPasswordSynced = !changeError && changed?.success === true;
-      if (!compatibilityPasswordSynced) {
-        console.warn("KURO Cloudflare password updated; Supabase compatibility mirror needs attention",
-          changeError ? await readFunctionError(changeError) : changed?.error);
+      if (changeError) throw new Error(await readFunctionError(changeError));
+      if (!changed || changed.success !== true) {
+        throw new Error(changed?.error || "パスワードを変更できませんでした。");
       }
+
       const refreshed = await client.auth.getUser();
       if (refreshed.error || !refreshed.data.user) throw new Error("パスワードは変更されました。再ログインして状態を更新してください。");
       currentUser = refreshed.data.user;
@@ -359,10 +335,8 @@
       $("accountDeletePassword").required = accountHasPassword;
       $("accountDeleteReauthHint").hidden = accountHasPassword;
       setStatus("accountPasswordStatus",
-        compatibilityPasswordSynced
-          ? "パスワードを設定・変更しました。KUROLAB・SNS・GAMESで共通して使えます。"
-          : "Cloudflare側のパスワードは更新済みです。互換ログインへの同期は未完了ですが、KURO共通ログインは新しいパスワードを利用できます。",
-        compatibilityPasswordSynced ? "success" : "error");
+        "パスワードを設定・変更しました。KUROLAB・SNS・GAMESで共通して使えます。",
+        "success");
     } catch (error) {
       console.error("KURO account password update failed", error);
       setStatus("accountPasswordStatus", error && error.message || "パスワードを変更できませんでした。", "error");
