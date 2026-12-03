@@ -557,6 +557,48 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .workspace-content textarea,.profile-edit-form textarea{min-height:120px;resize:vertical;line-height:1.65}
 .workspace-content input:focus,.workspace-content textarea:focus,.workspace-content select:focus,.profile-edit-form input:focus,.profile-edit-form textarea:focus{border-color:var(--accent)}
 .workspace-content .dsec{margin-top:8px}
+
+.community-settings{display:grid;grid-template-columns:218px minmax(0,1fr);gap:22px;width:100%;max-width:1120px;margin:0 auto;align-items:start}
+.community-settings-nav{position:sticky;top:0;display:flex;flex-direction:column;gap:5px;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:15px}
+.community-settings-nav button{display:flex;align-items:center;gap:10px;width:100%;padding:11px 12px;border-radius:10px;color:var(--muted);font-size:13px;font-weight:700}
+.community-settings-nav button:hover{background:var(--bg);color:var(--ink)}
+.community-settings-nav button[aria-current=page]{background:var(--accent-soft);color:var(--accent)}
+.community-settings-main{display:flex;flex-direction:column;gap:14px;min-width:0}
+.community-settings-card{padding:20px;background:var(--card);border:1px solid var(--line);border-radius:15px;display:flex;flex-direction:column;gap:13px;min-width:0}
+.community-settings-card h2{font-size:16px;margin:0;font-weight:850}
+.community-settings-card>p{margin:-7px 0 0;color:var(--muted);font-size:12px;line-height:1.7}
+.community-settings-field{display:flex;flex-direction:column;gap:7px;font-size:13px;font-weight:700}
+.community-settings-field input,.community-settings-field textarea,.community-settings-field select,.community-settings-select{width:100%;min-width:0;min-height:40px;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink);font:inherit;font-size:13px}
+.community-settings-field textarea{min-height:92px;resize:vertical}
+.community-settings-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.community-settings-list{display:flex;flex-direction:column;gap:8px}
+.community-settings-listrow{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);border-radius:11px;min-width:0}
+.community-settings-rowmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.community-settings-rowmain strong{font-size:13px;overflow-wrap:anywhere}
+.community-settings-rowmain small{font-size:11px;color:var(--muted);line-height:1.5}
+.community-settings-rolegrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.community-settings-role{border:1px solid var(--line);border-radius:12px;padding:13px;min-width:0}
+.community-settings-role h3{font-size:13px;margin:0 0 10px}
+.community-settings-permission{display:flex;align-items:center;gap:8px;padding:7px 0;font-size:12px;line-height:1.4}
+.community-settings-permission input{width:16px;height:16px;accent-color:var(--accent);flex:none}
+.community-settings-note{padding:11px 12px;border-radius:10px;background:var(--bg);color:var(--muted);font-size:12px;line-height:1.7}
+.community-settings-danger{border-color:#F2CACA}
+.community-settings-danger h2{color:var(--danger)}
+.community-settings-member{display:flex;align-items:center;gap:10px;min-width:0}
+.community-settings-member .avatar{flex:none}
+.community-settings-member .community-settings-rowmain{min-width:0}
+.community-settings-member select{width:125px;flex:none}
+.community-settings-empty{padding:22px;text-align:center;color:var(--muted);font-size:13px}
+.community-settings-code{font-family:ui-monospace,monospace;letter-spacing:.04em}
+@media(max-width:760px){
+ .community-settings{grid-template-columns:minmax(0,1fr);gap:12px}
+ .community-settings-nav{position:static;flex-direction:row;overflow-x:auto;white-space:nowrap;padding:6px}
+ .community-settings-nav button{width:auto;flex:none;padding:9px 11px}
+ .community-settings-rolegrid{grid-template-columns:minmax(0,1fr)}
+ .community-settings-card{padding:15px}
+ .community-settings-listrow{align-items:flex-start;flex-wrap:wrap}
+ .community-settings-member select{margin-left:auto}
+}
 .profile-edit-page{flex:1;min-width:0;min-height:0;overflow-y:auto;background:var(--bg)}
 .profile-edit-form{width:min(760px,calc(100% - 48px));margin:28px auto 48px;padding:28px;background:var(--card);border:1px solid var(--line);border-radius:18px;display:flex;flex-direction:column;gap:18px;box-shadow:0 4px 18px rgba(20,20,43,.04)}
 .profile-edit-form>label{display:flex;flex-direction:column;gap:7px;font-size:14px;font-weight:700}
@@ -2097,10 +2139,10 @@ const isAdmin=c=>!!c&&(c.role==='owner'||c.role==='admin'||c.role==='moderator')
 const canManageCommunity=c=>!!c&&(c.role==='owner'||c.role==='admin');
 const RL={owner:'オーナー',admin:'管理者',moderator:'モデレーター',member:'メンバー'},RK={owner:4,admin:3,moderator:2,member:1};
 function updateCommunityComposer(channel=cur()&&C.chs.find(x=>String(x.id)===String(C.chid))){
-  const enabled=!!channel&&!!cur(),input=$('#cinput');
-  input.disabled=!enabled||communitySendBusy;$('#cimg').disabled=!enabled||communitySendBusy;
+  const community=cur(),enabled=!!channel&&!!community&&hasCommunityPermission(community,'sendMessages'),input=$('#cinput');
+  input.disabled=!enabled||communitySendBusy;$('#cimg').disabled=!enabled||communitySendBusy||!hasCommunityPermission(community,'attachFiles');
   $('#csend').disabled=!enabled||communitySendBusy||!input.value.trim();
-  input.placeholder=enabled?'#'+channel.name+' へメッセージを送る':'チャンネルを選択してください';
+  input.placeholder=enabled?'#'+channel.name+' へメッセージを送る':(community?'メッセージ送信権限がありません':'チャンネルを選択してください');
   $('#cform').setAttribute('aria-label',enabled?'#'+channel.name+' のメッセージ入力':'チャンネル未選択');
 }
 async function loadComms(){
@@ -2158,11 +2200,11 @@ async function loadChs(){
     const typeIcon=({chat:'💬',game:'🎮',development:'🛠️',question:'❔',design:'🎨',announcement:'📢'})[x.type]||'#';
     button.append(h('span','h',typeIcon),h('span','n',x.name));if(un)button.appendChild(h('span','badge',x.unread>99?'99+':x.unread));
     button.onclick=()=>{if(String(C.chid)===String(x.id))return;C.chid=x.id;$('#cq').value='';loadChs().catch(error=>toast(error.message||'チャンネルを開けませんでした'))};w.appendChild(button);
-    if(isAdmin(community)){const gear=h('button','gear iconbtn');gear.type='button';gear.setAttribute('aria-label',x.name+'の設定');gear.appendChild(ic('settings'));gear.onclick=e=>{e.stopPropagation();openChSettings(x)};w.appendChild(gear)}
+    if(canManageChannels(community)){const gear=h('button','gear iconbtn');gear.type='button';gear.setAttribute('aria-label',x.name+'の設定');gear.appendChild(ic('settings'));gear.onclick=e=>{e.stopPropagation();openChSettings(x)};w.appendChild(gear)}
     list.appendChild(w);
   });
   if(!C.chs.length)list.appendChild(h('div','hint','チャンネルがまだありません。管理者に追加を依頼してください。'));
-  if(isAdmin(community)){
+  if(canManageChannels(community)){
     const add=h('button','ch','＋ チャンネルを追加');add.type='button';add.style.color='var(--muted)';
     add.onclick=async()=>{const name=await ask('チャンネル名',true,'',30);if(!name)return;try{await API.createChannel(communityId,name);await loadChs();toast('チャンネルを追加しました')}catch(error){toast(error.message||'チャンネルを追加できませんでした')}};list.appendChild(add);
   }
@@ -2221,9 +2263,22 @@ async function runSearch(){
 }
 async function cSend(payload){
   if(!C.chid||communitySendBusy)return false;
+  const community=cur();if(!community)return false;
+  if(!hasCommunityPermission(community,'sendMessages')){toast('このコミュニティでメッセージを送信する権限がありません');return false}
+  const settings=readCommunitySettings(community),body=String(payload&&payload.text||'');
+  const blocked=settings.bannedWords.find(word=>word&&body.toLowerCase().includes(word.toLowerCase()));
+  if(blocked){toast('禁止ワードが含まれているため送信できません');return false}
+  if(settings.blockLinks&&/https?:\/\/\S+/i.test(body)){toast('URLを含む投稿はこのコミュニティでは送信できません');return false}
+  const mentions=(body.match(/@[A-Za-z0-9_.\u3040-\u30ff\u4e00-\u9fff]+/g)||[]).length;
+  if(mentions>Number(settings.mentionLimit==null?5:settings.mentionLimit)){toast('1投稿あたりのメンション上限を超えています');return false}
+  const now=Date.now(),slow=Number(settings.slowModeSeconds)||0,last=Number(settings.lastSentAt)||0;
+  if(slow>0&&last&&now-last<slow*1000){toast('スローモード中です。あと'+Math.ceil((slow*1000-(now-last))/1000)+'秒待ってください');return false}
   const channelId=C.chid,communityId=C.cid;communitySendBusy=true;updateCommunityComposer();$('#cq').value='';
-  try{await API.sendChMessage(channelId,payload);if(String(C.cid)===String(communityId)&&String(C.chid)===String(channelId))await loadChMsgs();return true}
-  catch(error){toast(error.message||'メッセージを送信できませんでした');return false}
+  try{
+    await API.sendChMessage(channelId,payload);
+    settings.lastSentAt=Date.now();writeCommunitySettings(community,settings);
+    if(String(C.cid)===String(communityId)&&String(C.chid)===String(channelId))await loadChMsgs();return true
+  }catch(error){toast(error.message||'メッセージを送信できませんでした');return false}
   finally{communitySendBusy=false;updateCommunityComposer()}
 }
 $('#cinput').addEventListener('input',()=>updateCommunityComposer());
@@ -2253,47 +2308,324 @@ function openJoinDlg(){
     b.append(sec('招待コードで参加'),fld('招待コード',invite),row(join));
   },true);
 }
+const COMMUNITY_SETTINGS_KEY='kuro-community-settings-v1';
+let communitySettingsMemory={};
+const COMMUNITY_PERMISSION_ITEMS=[
+  {id:'manageChannels',label:'チャンネルの作成・編集'},
+  {id:'manageMembers',label:'メンバーの管理'},
+  {id:'manageInvites',label:'招待コードの管理'},
+  {id:'moderateMessages',label:'メッセージの管理'},
+  {id:'sendMessages',label:'メッセージの送信'},
+  {id:'attachFiles',label:'画像・ファイルの添付'}
+];
+const COMMUNITY_ROLE_DEFAULTS={
+  admin:{manageChannels:true,manageMembers:true,manageInvites:true,moderateMessages:true,sendMessages:true,attachFiles:true},
+  moderator:{manageChannels:true,manageMembers:true,manageInvites:false,moderateMessages:true,sendMessages:true,attachFiles:true},
+  member:{manageChannels:false,manageMembers:false,manageInvites:false,moderateMessages:false,sendMessages:true,attachFiles:true}
+};
+function readCommunitySettings(community){
+  const id=String(community&&community.id||'');
+  const defaults={categories:['一般'],rolePermissions:{},bannedWords:[],slowModeSeconds:0,blockLinks:false,mentionLimit:5,welcome:'',rules:'',auditLog:[],lastSentAt:0};
+  if(!id)return defaults;
+  let stored=null;
+  try{stored=JSON.parse(localStorage.getItem(COMMUNITY_SETTINGS_KEY+':'+id)||'null')}catch(_){}
+  if(!stored)stored=communitySettingsMemory[id]||{};
+  const settings={...defaults,...stored};
+  settings.categories=Array.isArray(settings.categories)&&settings.categories.length?settings.categories:['一般'];
+  settings.bannedWords=Array.isArray(settings.bannedWords)?settings.bannedWords:[];
+  settings.auditLog=Array.isArray(settings.auditLog)?settings.auditLog:[];
+  settings.rolePermissions=settings.rolePermissions&&typeof settings.rolePermissions==='object'?settings.rolePermissions:{};
+  return settings;
+}
+function writeCommunitySettings(community,settings){
+  const id=String(community&&community.id||'');if(!id)return;
+  communitySettingsMemory[id]=settings;
+  try{localStorage.setItem(COMMUNITY_SETTINGS_KEY+':'+id,JSON.stringify(settings))}catch(_){toast('ブラウザの保存容量を確認してください')}
+}
+function recordCommunityAudit(community,action,detail){
+  const settings=readCommunitySettings(community);
+  settings.auditLog.unshift({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),action,detail:detail||'',actor:ME&&ME.name||'自分',ts:Date.now()});
+  settings.auditLog=settings.auditLog.slice(0,100);
+  writeCommunitySettings(community,settings);
+}
+function hasCommunityPermission(community,permission){
+  if(!community)return false;
+  if(community.role==='owner')return true;
+  const defaults=COMMUNITY_ROLE_DEFAULTS[community.role]||COMMUNITY_ROLE_DEFAULTS.member;
+  const settings=readCommunitySettings(community),roleSettings=settings.rolePermissions[community.role]||{};
+  return Object.prototype.hasOwnProperty.call(roleSettings,permission)?roleSettings[permission]===true:defaults[permission]===true;
+}
+function canManageChannels(community){return isAdmin(community)&&hasCommunityPermission(community,'manageChannels')}
 function openCommSettings(){
   const c=cur();if(!c)return;
-  dlg(c.name,(b,close)=>{
-    const adm=canManageCommunity(c),moderate=isAdmin(c);
-    b.appendChild(h('div','dtext',(c.members?c.members+'人が参加中 ・ ':'')+'あなたは'+RL[c.role]));
-    if(adm){
-      const n=inp(c.name,30),d=h('textarea');d.maxLength=200;d.value=c.desc||'';
-      b.append(fld('コミュニティ名',n),fld('説明',d),row(bx('保存','',async()=>{
-        if(!n.value.trim())return toast('名前を入力してください');
-        await API.updateCommunity(c.id,{name:n.value.trim(),desc:d.value.trim()});close();toast('保存しました');loadComms()})));
-    }else if(c.desc)b.appendChild(h('div','dtext',c.desc));
-    if(c.invite){
-      const code=inp(c.invite,40);code.readOnly=true;
-      const kids=[bx('コピー','ghost',async()=>{try{await navigator.clipboard.writeText(c.invite);toast('コピーしました')}catch(e){code.select();toast('選択しました。コピーしてください')}})];
-      if(adm)kids.push(bx('再発行','ghost',async()=>{if(!await ask('招待コードを再発行しますか? 古いコードは使えなくなります。',false))return;const r=await API.resetInvite(c.id);c.invite=r.invite;code.value=r.invite;toast('再発行しました')}));
-      b.append(sec('招待コード'),fld('このコードを友だちに送ると参加できます',code),row(...kids));
+  const isOwner=c.role==='owner',adm=canManageCommunity(c),moderate=isAdmin(c);
+  openWorkspacePage(c.name+' のコミュニティ設定',(page,close)=>{
+    const layout=h('div','community-settings'),nav=h('nav','community-settings-nav'),main=h('div','community-settings-main');
+    page.appendChild(layout);layout.append(nav,main);
+    const sections=[
+      ['overview','概要','コミュニティ情報'],
+      ['channels','チャンネル','チャンネルとカテゴリ'],
+      ['roles','役職・権限','役職ごとの操作権限'],
+      ['members','メンバー','参加者と役職'],
+      ['invites','招待','招待コードの管理'],
+      ['moderation','モデレーション','禁止ワード・投稿制限'],
+      ['audit','監査ログ','この端末での操作履歴'],
+      ['danger','危険な操作','退出・削除']
+    ];
+    const icons={overview:'◎',channels:'#',roles:'◇',members:'♙',invites:'↗',moderation:'⚑',audit:'≡',danger:'!'};
+    let activeSection='overview';
+    const navButtons={};
+    sections.forEach(([key,label,sub])=>{
+      const button=h('button',null);button.type='button';button.append(h('span',null,icons[key]),h('span',null,label));button.title=sub;
+      button.onclick=()=>renderSection(key);navButtons[key]=button;nav.appendChild(button);
+    });
+    function card(title,description){
+      const box=h('section','community-settings-card');box.appendChild(h('h2',null,title));
+      if(description)box.appendChild(h('p',null,description));
+      return box;
     }
-    if(moderate){
-      const bl=h('div','dcol');b.append(sec('BANしているユーザー'),bl);
-      API.bans(c.id).then(l=>{
-        if(!l.length){bl.appendChild(h('div','dtext','いません'));return}
-        l.forEach(u=>{const r=h('div','banrow'),t=h('span',null,u.name+' @'+u.handle);t.style.flex='1';
-          const unban=bx('解除','ghost',async()=>runDialogAction(unban,'解除中…',async()=>{await API.unban(c.id,u.id);r.remove();toast('BANを解除しました')}));
-          r.append(t,unban);bl.appendChild(r)});
-      }).catch(error=>{bl.appendChild(h('div','hint','BAN一覧を読み込めませんでした'));console.warn('BAN一覧の取得に失敗しました',error)});
+    function field(label,element){
+      const wrapper=h('label','community-settings-field');wrapper.append(label,element);return wrapper;
     }
-    const dang=[];
-    if(c.role!=='owner'||Number(c.members||0)>1){
-      const leave=bx('このコミュニティを抜ける','danger',async()=>runDialogAction(leave,'退出中…',async()=>{
-        if(!await ask('「'+c.name+'」から抜けますか?',false))return;
-        await API.leaveCommunity(c.id);close();C.cid=null;C.chid=null;await loadComms();toast('コミュニティを退出しました');
-      }));dang.push(leave);
+    function settingButton(label,cls,action){return bx(label,cls||'ghost',action)}
+    function renderOverview(){
+      const settings=readCommunitySettings(c);
+      const box=card('基本情報','コミュニティの名前と説明を管理します。変更はこのブラウザ内のローカルデータに保存されます。');
+      const name=inp(c.name,30,'コミュニティ名');const description=h('textarea');description.maxLength=200;description.value=c.desc||'';
+      box.append(field('コミュニティ名',name),field('説明（200文字以内）',description));
+      const save=settingButton('変更を保存','',async()=>runDialogAction(save,'保存中…',async()=>{
+        if(!name.value.trim())throw new Error('コミュニティ名を入力してください');
+        await API.updateCommunity(c.id,{name:name.value.trim(),desc:description.value.trim()});
+        c.name=name.value.trim();c.desc=description.value.trim();recordCommunityAudit(c,'基本情報を更新','コミュニティ名・説明');
+        $('#workspace-title').textContent=c.name+' のコミュニティ設定';await loadComms();toast('基本情報を保存しました');
+      }));
+      box.appendChild(row(save));main.appendChild(box);
+      const onboarding=card('参加案内・ルール','参加者向けの案内文とルールを保存します。現在は設定内容の保存まで対応しており、参加時の同意画面はサーバー連携後に実装します。');
+      const welcome=h('textarea');welcome.maxLength=1000;welcome.value=settings.welcome||'';welcome.placeholder='例：初めて参加した方は、まず自己紹介をお願いします。';
+      const rules=h('textarea');rules.maxLength=2000;rules.value=settings.rules||'';rules.placeholder='コミュニティで守ってほしいルールを入力';
+      const saveGuide=settingButton('案内とルールを保存','',()=>{
+        settings.welcome=welcome.value.trim();settings.rules=rules.value.trim();writeCommunitySettings(c,settings);
+        recordCommunityAudit(c,'参加案内・ルールを更新','案内文とルール');toast('参加案内とルールを保存しました');
+      });
+      onboarding.append(field('ウェルカムメッセージ',welcome),field('コミュニティルール',rules),row(saveGuide));main.appendChild(onboarding);
+      const about=card('現在の状態','現在のブラウザ内プロトタイプで利用できる機能です。');
+      about.append(h('div','community-settings-note',(Number(c.members||0))+'人が参加中 ・ あなたの役職：'+(RL[c.role]||RL.member)+'。設定データはコミュニティごとにこのブラウザへ保存されます。'));
+      main.appendChild(about);
     }
-    if(c.role==='owner'){
-      const del=bx('コミュニティを削除','danger',async()=>runDialogAction(del,'削除中…',async()=>{
-        if(!await ask('「'+c.name+'」を削除しますか? チャンネルとメッセージはすべて消え、元に戻せません。',false))return;
-        await API.deleteCommunity(c.id);close();C.cid=null;C.chid=null;await loadComms();toast('コミュニティを削除しました');
-      }));dang.push(del);
+    async function renderChannels(){
+      const settings=readCommunitySettings(c),categories=settings.categories.slice();
+      const box=card('チャンネルとカテゴリ','カテゴリ分けとチャンネル情報を管理します。カテゴリは各チャンネルのローカルデータにも保存されます。');
+      if(!canManageChannels(c)){
+        box.append(h('div','community-settings-note','チャンネルを管理する権限がありません。'));main.appendChild(box);return;
+      }
+      const categoryRow=h('div','community-settings-listrow'),categoryInput=inp('',24,'新しいカテゴリ名');
+      const addCategory=settingButton('カテゴリを追加','',()=>{
+        const value=categoryInput.value.trim();
+        if(!value)return toast('カテゴリ名を入力してください');
+        if(categories.some(item=>item.toLowerCase()===value.toLowerCase()))return toast('同じカテゴリが既にあります');
+        categories.push(value);settings.categories=categories;writeCommunitySettings(c,settings);
+        recordCommunityAudit(c,'カテゴリを追加',value);renderSection('channels');toast('カテゴリを追加しました');
+      });
+      const catMain=h('div','community-settings-rowmain');catMain.append(h('strong',null,'カテゴリを作成'),h('small',null,'チャンネルを目的別に整理できます。'));
+      categoryRow.append(catMain,categoryInput,addCategory);box.appendChild(categoryRow);
+      let channels=[];
+      try{channels=await API.channels(c.id)}catch(error){box.append(h('div','community-settings-note','チャンネル一覧を読み込めませんでした。'));main.appendChild(box);return}
+      const list=h('div','community-settings-list');
+      channels.forEach(channel=>{
+        const rowEl=h('div','community-settings-listrow'),info=h('div','community-settings-rowmain');
+        const name=inp(channel.name,30,'チャンネル名'),topic=inp(channel.topic||'',100,'トピック（任意）');
+        info.append(h('strong',null,'# '+channel.name),field('チャンネル名',name),field('トピック',topic));
+        const category=h('select','community-settings-select');
+        categories.forEach(value=>{const option=h('option',null,value);option.value=value;category.appendChild(option)});
+        category.value=categories.includes(channel.category)?channel.category:categories[0];
+        const save=settingButton('保存','ghost',async()=>runDialogAction(save,'保存中…',async()=>{
+          if(!name.value.trim())throw new Error('チャンネル名を入力してください');
+          await API.updateChannel(channel.id,{name:name.value.trim(),topic:topic.value.trim(),category:category.value});
+          recordCommunityAudit(c,'チャンネルを更新','#'+name.value.trim());await loadChs();renderSection('channels');toast('チャンネルを保存しました');
+        }));
+        const deleteButton=settingButton('削除','danger',async()=>runDialogAction(deleteButton,'削除中…',async()=>{
+          if(!await ask('#'+channel.name+' を削除しますか？メッセージも削除されます。',false))return;
+          await API.deleteChannel(channel.id);if(String(C.chid)===String(channel.id))C.chid=null;
+          recordCommunityAudit(c,'チャンネルを削除','#'+channel.name);await loadChs();renderSection('channels');toast('チャンネルを削除しました');
+        }));
+        const editFields=h('div','community-settings-rowmain');
+        editFields.append(field('カテゴリ',category),row(save,deleteButton));rowEl.append(info,editFields);list.appendChild(rowEl);
+      });
+      if(!channels.length)list.appendChild(h('div','community-settings-empty','チャンネルがありません。'));
+      box.appendChild(list);
+      const add=settingButton('＋ チャンネルを追加','',async()=>{
+        const name=await ask('チャンネル名',true,'',30);if(!name)return;
+        try{
+          await API.createChannel(c.id,name);
+          const updated=await API.channels(c.id),created=updated.slice().reverse().find(item=>item.name===name&&!item.category);
+          if(created)await API.updateChannel(created.id,{category:categories[0]});
+          recordCommunityAudit(c,'チャンネルを作成','#'+name);await loadChs();renderSection('channels');toast('チャンネルを追加しました');
+        }catch(error){toast(error.message||'チャンネルを追加できませんでした')}
+      });
+      box.appendChild(row(add));main.appendChild(box);
+      const categoryInfo=card('カテゴリ一覧','カテゴリの名称はチャンネル編集欄から選択できます。');
+      categoryInfo.append(h('div','community-settings-note',categories.join(' ・ ')));main.appendChild(categoryInfo);
     }
-    if(dang.length)b.append(sec('危険な操作'),row(...dang));
-  },true);
+    function renderRoles(){
+      const settings=readCommunitySettings(c),box=card('役職ごとの権限','既存の「オーナー・管理者・モデレーター・メンバー」の役職を維持し、管理者が操作できる範囲を調整します。');
+      if(!isOwner){
+        box.append(h('div','community-settings-note','役職の権限を変更できるのはオーナーだけです。'));main.appendChild(box);return;
+      }
+      const grid=h('div','community-settings-rolegrid');
+      ['admin','moderator','member'].forEach(role=>{
+        const item=h('section','community-settings-role');item.appendChild(h('h3',null,RL[role]));
+        const values={...COMMUNITY_ROLE_DEFAULTS[role],...(settings.rolePermissions[role]||{})},inputs={};
+        COMMUNITY_PERMISSION_ITEMS.forEach(permission=>{
+          const label=h('label','community-settings-permission'),checkbox=h('input');checkbox.type='checkbox';checkbox.checked=values[permission.id]===true;
+          inputs[permission.id]=checkbox;label.append(checkbox,h('span',null,permission.label));item.appendChild(label);
+        });
+        grid.appendChild(item);
+        item._permissionInputs=inputs;item._role=role;
+      });
+      const save=settingButton('権限を保存','',()=>{
+        grid.querySelectorAll('.community-settings-role').forEach(item=>{
+          settings.rolePermissions[item._role]=Object.fromEntries(COMMUNITY_PERMISSION_ITEMS.map(permission=>[permission.id,item._permissionInputs[permission.id].checked]));
+        });
+        writeCommunitySettings(c,settings);recordCommunityAudit(c,'役職権限を更新','管理者・モデレーター・メンバー');toast('役職の権限を保存しました');
+      });
+      box.append(grid,row(save));box.append(h('div','community-settings-note','この権限設定はテストページ内の表示・操作制御に使われます。サーバー接続時の安全な権限制御には、API側の検証とデータ移行が別途必要です。'));
+      main.appendChild(box);
+    }
+    async function renderMembers(){
+      const box=card('メンバー管理','参加中のメンバーを検索し、役職を確認・変更できます。メンバーを選ぶと既存の詳細操作を開きます。');
+      let members=C.mem.slice();
+      if(!members.length){try{members=await API.members(c.id);C.mem=Array.isArray(members)?members:[]}catch(error){box.append(h('div','community-settings-note','メンバー一覧を読み込めませんでした。'));main.appendChild(box);return}}
+      const search=inp('',60,'名前またはユーザーIDで検索'),list=h('div','community-settings-list');
+      function paint(query){
+        list.replaceChildren();const q=query.toLowerCase();
+        const rows=members.filter(member=>!q||String(member.name||'').toLowerCase().includes(q)||String(member.handle||'').toLowerCase().includes(q));
+        rows.forEach(member=>{
+          const item=h('div','community-settings-listrow'),identity=h('div','community-settings-member'),info=h('div','community-settings-rowmain');
+          identity.append(av(member.name||'ユーザー',36,member.avatar));
+          info.append(h('strong',null,member.name||'ユーザー'),h('small',null,'@'+(member.handle||'')+' ・ '+(RL[member.role]||RL.member)));
+          identity.appendChild(info);item.appendChild(identity);
+          if(isOwner&&String(member.id)!==String(ME.id)&&member.role!=='owner'){
+            const select=h('select','community-settings-select');
+            [['member','メンバー'],['moderator','モデレーター'],['admin','管理者']].forEach(([value,label])=>{const option=h('option',null,label);option.value=value;select.appendChild(option)});
+            select.value=member.role||'member';
+            select.onchange=async()=>{
+              const previous=member.role;select.disabled=true;
+              try{await API.setRole(c.id,member.id,select.value);recordCommunityAudit(c,'メンバーの役職を変更',(member.name||member.handle)+'：'+RL[previous]+' → '+RL[select.value]);await loadMembers();toast('役職を変更しました');renderSection('members')}
+              catch(error){select.value=previous;toast(error.message||'役職を変更できませんでした')}
+              finally{select.disabled=false}
+            };
+            item.appendChild(select);
+          }
+          const detail=settingButton('詳細','ghost',()=>openMember(member));item.appendChild(detail);list.appendChild(item);
+        });
+        if(!rows.length)list.appendChild(h('div','community-settings-empty','該当するメンバーがいません。'));
+      }
+      search.addEventListener('input',()=>paint(search.value));
+      paint('');box.append(field('メンバー検索',search),list);
+      const refresh=settingButton('メンバーを再読み込み','ghost',async()=>{await loadMembers();renderSection('members')});
+      box.appendChild(row(refresh));main.appendChild(box);
+    }
+    function renderInvites(){
+      const box=card('招待コード','招待コードを共有すると、このコミュニティに参加できます。');
+      if(!c.invite){box.append(h('div','community-settings-note','現在、招待コードはありません。'));main.appendChild(box);return}
+      const code=inp(c.invite,60,'招待コード');code.readOnly=true;code.classList.add('community-settings-code');
+      box.append(field('現在の招待コード',code));
+      const copy=settingButton('コードをコピー','ghost',async()=>{
+        try{await navigator.clipboard.writeText(c.invite);toast('招待コードをコピーしました')}
+        catch(_){code.select();toast('コードを選択しました。コピーしてください')}
+      });
+      const actions=[copy];
+      if(adm&&hasCommunityPermission(c,'manageInvites')){
+        actions.push(settingButton('コードを再発行','danger',async()=>runDialogAction(actions[1],'再発行中…',async()=>{
+          if(!await ask('招待コードを再発行しますか？古いコードは使えなくなります。',false))return;
+          const result=await API.resetInvite(c.id);c.invite=result.invite;code.value=result.invite;
+          recordCommunityAudit(c,'招待コードを再発行','古いコードを無効化');await loadComms();toast('招待コードを再発行しました');
+        })));
+      }
+      box.appendChild(row(...actions));
+      box.append(h('div','community-settings-note','現在のローカル版では、招待コードの期限・使用回数制限・招待リンクは未対応です。コードの再発行で古いコードを無効化できます。'));
+      main.appendChild(box);
+    }
+    async function renderModeration(){
+      const settings=readCommunitySettings(c),box=card('投稿の安全設定','この端末で送信前にチェックする設定です。サーバー全体での強制適用はAPI側の対応後に行います。');
+      if(!moderate){
+        box.append(h('div','community-settings-note','モデレーション設定を変更する権限がありません。'));main.appendChild(box);return;
+      }
+      const words=h('textarea');words.value=settings.bannedWords.join('\n');words.placeholder='禁止ワードを1行ずつ入力';
+      const slow=h('select');[[0,'なし'],[5,'5秒'],[10,'10秒'],[30,'30秒'],[60,'1分']].forEach(([value,label])=>{const option=h('option',null,label);option.value=String(value);slow.appendChild(option)});slow.value=String(settings.slowModeSeconds||0);
+      const mention=inp(String(settings.mentionLimit==null?5:settings.mentionLimit),2,'5');mention.type='number';mention.min='0';mention.max='20';
+      const links=h('input');links.type='checkbox';links.checked=!!settings.blockLinks;
+      const save=settingButton('モデレーション設定を保存','',()=>{
+        const limit=Number(mention.value);if(!Number.isInteger(limit)||limit<0||limit>20)return toast('メンション上限は0〜20で入力してください');
+        settings.bannedWords=[...new Set(words.value.split(/\r?\n/).map(value=>value.trim()).filter(Boolean))].slice(0,100);
+        settings.slowModeSeconds=Number(slow.value)||0;settings.mentionLimit=limit;settings.blockLinks=links.checked;
+        writeCommunitySettings(c,settings);recordCommunityAudit(c,'モデレーション設定を更新','禁止ワード・スローモード等');toast('モデレーション設定を保存しました');
+      });
+      box.append(field('禁止ワード（1行に1つ）',words),field('スローモード',slow),field('1投稿あたりのメンション上限（0〜20）',mention));
+      const linkLabel=h('label','community-settings-permission');linkLabel.append(links,h('span',null,'URLを含む投稿をブロックする'));box.append(linkLabel,row(save));
+      const bans=card('BANリスト','BAN済みユーザーを確認し、必要に応じて解除します。');
+      const banList=h('div','community-settings-list');banList.append(h('div','community-settings-empty','読み込み中…'));bans.appendChild(banList);
+      API.bans(c.id).then(list=>{
+        banList.replaceChildren();
+        if(!list.length){banList.append(h('div','community-settings-empty','BANされているユーザーはいません。'));return}
+        list.forEach(user=>{
+          const item=h('div','community-settings-listrow'),info=h('div','community-settings-rowmain');
+          info.append(h('strong',null,user.name),h('small',null,'@'+user.handle));
+          const unban=settingButton('BAN解除','ghost',async()=>runDialogAction(unban,'解除中…',async()=>{
+            await API.unban(c.id,user.id);recordCommunityAudit(c,'BANを解除',user.name+' @'+user.handle);item.remove();toast('BANを解除しました');
+          }));
+          item.append(info,unban);banList.appendChild(item);
+        });
+      }).catch(()=>banList.replaceChildren(h('div','community-settings-empty','BANリストを読み込めませんでした。')));
+      main.append(box,bans);
+    }
+    function renderAudit(){
+      const settings=readCommunitySettings(c),box=card('操作履歴','この設定画面から記録した、このブラウザ内の直近100件の操作履歴です。');
+      if(!settings.auditLog.length)box.append(h('div','community-settings-empty','まだ操作履歴はありません。'));
+      else{
+        const list=h('div','community-settings-list');
+        settings.auditLog.forEach(entry=>{
+          const item=h('div','community-settings-listrow'),info=h('div','community-settings-rowmain');
+          const date=new Date(entry.ts).toLocaleString('ja-JP');
+          info.append(h('strong',null,entry.action),h('small',null,(entry.detail||'')+' ・ '+entry.actor+' ・ '+date));list.appendChild(item);item.appendChild(info);
+        });
+        box.appendChild(list);
+      }
+      const clear=settingButton('履歴を消去','ghost',async()=>{
+        if(!await ask('このブラウザに保存された操作履歴を消去しますか？',false))return;
+        settings.auditLog=[];writeCommunitySettings(c,settings);renderSection('audit');toast('操作履歴を消去しました');
+      });
+      box.appendChild(row(clear));main.appendChild(box);
+    }
+    function renderDanger(){
+      const box=card('コミュニティの退出','退出すると、このコミュニティのチャンネルが一覧から表示されなくなります。');
+      if(c.role!=='owner'||Number(c.members||0)>1){
+        const leave=settingButton('このコミュニティを抜ける','danger',async()=>runDialogAction(leave,'退出中…',async()=>{
+          if(!await ask('「'+c.name+'」から抜けますか？',false))return;
+          await API.leaveCommunity(c.id);close();C.cid=null;C.chid=null;await loadComms();toast('コミュニティを退出しました');
+        }));
+        box.appendChild(row(leave));
+      }else box.append(h('div','community-settings-note','オーナーが1人だけのコミュニティは、先にオーナーの引き継ぎを行ってください。'));
+      main.appendChild(box);
+      if(c.role==='owner'){
+        const del=card('コミュニティを削除','削除するとチャンネルとメッセージがすべて消え、元に戻せません。');
+        del.classList.add('community-settings-danger');
+        const remove=settingButton('コミュニティを削除','danger',async()=>runDialogAction(remove,'削除中…',async()=>{
+          if(!await ask('「'+c.name+'」を削除しますか？チャンネルとメッセージはすべて消えます。',false))return;
+          await API.deleteCommunity(c.id);close();C.cid=null;C.chid=null;await loadComms();toast('コミュニティを削除しました');
+        }));
+        del.appendChild(row(remove));main.appendChild(del);
+      }
+    }
+    function renderSection(key){
+      activeSection=key;main.replaceChildren();
+      Object.entries(navButtons).forEach(([section,button])=>button.setAttribute('aria-current',String(section===key?'page':'false')));
+      const renderer={overview:renderOverview,channels:renderChannels,roles:renderRoles,members:renderMembers,invites:renderInvites,moderation:renderModeration,audit:renderAudit,danger:renderDanger}[key]||renderOverview;
+      Promise.resolve(renderer()).catch(error=>{console.error('コミュニティ設定の表示に失敗しました',error);main.replaceChildren(h('div','community-settings-note','設定を表示できませんでした。画面を開き直してください。'))});
+    }
+    renderSection(activeSection);
+  });
+  $('#workspace-description').textContent='カテゴリ別に整理されたコミュニティ管理画面です。';
 }
 $('#cheadbtn').onclick=openCommSettings;
 function openChSettings(x){
