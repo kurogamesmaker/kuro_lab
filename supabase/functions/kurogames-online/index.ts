@@ -175,6 +175,31 @@ async function getGame(gameId: unknown) {
   return result.game as { id: string; title: string; slug: string; status: string };
 }
 
+async function getD1PlayerGameStats(req: Request, userId: string) {
+  const url = new URL("https://kurolab.cc.cd/api/kuro-d1/player-game-stats");
+  url.searchParams.set("userId", userId);
+  let response: Response;
+  try {
+    response = await fetch(url.toString(), {
+      method: "GET",
+      headers: {
+        "Authorization": req.headers.get("Authorization") || "",
+        "Accept": "application/json"
+      },
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000)
+    });
+  } catch (_) {
+    throw new HttpError(503, "Cloudflare D1のゲーム記録に接続できません。");
+  }
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !Array.isArray(result?.stats)) {
+    throw new HttpError(response.status >= 500 ? 503 : (response.status || 503),
+      result?.error || "ゲーム記録を取得できませんでした。");
+  }
+  return result.stats as Array<Record<string, unknown>>;
+}
+
 async function getFeatures(gameId: string) {
   let response: Response;
   try {
@@ -1525,46 +1550,21 @@ async function handle(req: Request) {
     return reply(200, { ok: true, recorded: recorded === true, duplicate: recorded === false });
   }
 
-  if (action === "stats_get") {
+  if (action === "stats_get" || action === "stats_history") {
     const user = await getUser(req);
     requirePublished(game);
     const allGames = body.allGames === true;
-    // When not explicitly requesting all of the caller's games, scope the
-    // result to the game authenticated by this request, never a body-supplied id.
-    const targetGameId = game.id;
     const limit = Math.max(1, Math.min(250, Number.isFinite(Number(body.limit)) ? Math.floor(Number(body.limit)) : 100));
-    let query = admin.from("kuro_game_user_stats")
-      .select("user_id,game_id,mode,plays,wins,losses,draws,best_score,best_time_ms,total_time_ms,last_played_at,metadata,updated_at")
-      .eq("user_id", user.id);
-    if (!allGames) query = query.eq("game_id", targetGameId);
-    if (typeof body.mode === "string" && body.mode.trim()) query = query.eq("mode", safeMode(body.mode));
-    const { data, error } = await query.order("updated_at", { ascending: false }).limit(limit);
-    if (error) {
-      console.error("[kurogames-online] unified stats read failed", error);
-      throw new HttpError(500, "ゲーム記録を取得できませんでした。");
+    const rows = await getD1PlayerGameStats(req, user.id);
+    const filtered = rows
+      .filter((row) => allGames || String(row.game_id || "") === game.id)
+      .filter((row) => typeof body.mode !== "string" || !body.mode.trim() || String(row.mode || "") === safeMode(body.mode))
+      .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")))
+      .slice(0, limit);
+    if (action === "stats_history") {
+      return reply(200, { stats: filtered, events: [], deprecated: true, allGames, source: "cloudflare-d1" });
     }
-    return reply(200, { stats: (data || []).filter((row) => row.metadata?.internalRankingMode !== true), allGames });
-  }
-
-  if (action === "stats_history") {
-    const user = await getUser(req);
-    requirePublished(game);
-    const allGames = body.allGames === true;
-    // Compatibility endpoint only: return one aggregate row per game/mode.
-    // The per-play event archive is no longer queried by the new record system.
-    const targetGameId = game.id;
-    const limit = Math.max(1, Math.min(250, Number.isFinite(Number(body.limit)) ? Math.floor(Number(body.limit)) : 100));
-    let query = admin.from("kuro_game_user_stats")
-      .select("user_id,game_id,mode,plays,wins,losses,draws,best_score,best_time_ms,total_time_ms,last_played_at,metadata,updated_at")
-      .eq("user_id", user.id);
-    if (!allGames) query = query.eq("game_id", targetGameId);
-    if (typeof body.mode === "string" && body.mode.trim()) query = query.eq("mode", safeMode(body.mode));
-    const { data, error } = await query.order("updated_at", { ascending: false }).limit(limit);
-    if (error) {
-      console.error("[kurogames-online] aggregate stats compatibility read failed", error);
-      throw new HttpError(500, "ゲーム記録を取得できませんでした。");
-    }
-    return reply(200, { stats: (data || []).filter((row) => row.metadata?.internalRankingMode !== true), events: [], deprecated: true, allGames });
+    return reply(200, { stats: filtered, allGames, source: "cloudflare-d1" });
   }
 
   if (action === "leaderboard") {
