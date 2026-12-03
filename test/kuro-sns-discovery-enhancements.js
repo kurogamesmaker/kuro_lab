@@ -241,8 +241,8 @@
   function install(){
     installStyles();installSearch();installNotifications();
   }
-  document.addEventListener('kuro-sns-ready',install);
-  document.addEventListener('kuro-sns-api-ready',install);
+  window.addEventListener('kuro-sns-ready',install);
+  window.addEventListener('kuro-sns-api-ready',install);
   document.addEventListener('keydown',e=>{
     if(e.key==='Escape'){if(searchDialog?.classList.contains('open'))searchDialog.classList.remove('open');if(trendDialog?.isConnected)trendDialog.remove();}
   });
