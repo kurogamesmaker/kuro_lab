@@ -4245,7 +4245,7 @@ sub('#lform',async()=>{
 });
 sub('#llocalform',async()=>{
   const handle=$('#local-lhandle').value.trim().replace(/^@/,''),name=$('#local-lname').value.trim();
-  if(!name||!handle||/\\s/.test(handle))return toast('名前とID（スペースなし）を入力してください');
+  if(!name||!handle||/\s/.test(handle))return toast('名前とID（スペースなし）を入力してください');
   try{ME=await API.login({name,handle});enter()}
   catch(err){console.error(err);toast('開始できませんでした: '+err.message)}
 });
@@ -4328,7 +4328,7 @@ document.addEventListener('keydown',e=>{
     }catch(error){console.warn('Supabase session restore failed:',error)}
   }
   const authError=new URLSearchParams(window.location.search).get('error_description')||new URLSearchParams(window.location.hash.replace(/^#/,'')).get('error_description');
-  if(authError)toast('認証に失敗しました: '+decodeURIComponent(authError.replace(/\\+/g,' ')));
+  if(authError)toast('認証に失敗しました: '+authError);
   ME=await API.me();
   if(ME)enter();
   else{$('#login').hidden=false;(REMOTE?$('#lhandle'):$('#local-lname')).focus()}
