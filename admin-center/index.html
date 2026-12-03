@@ -123,9 +123,9 @@ main{padding:32px 0 60px}
  <div class="eyebrow">ADMINISTRATOR ACCESS</div>
  <h1>管理者ログイン</h1>
  <p>KUROGamesの管理者アカウントでログインしてください。管理者権限を確認してから管理ハブを開きます。</p>
- <form id="loginForm">
-  <div class="field"><label for="email">メールアドレス</label><input id="email" type="email" autocomplete="username" required></div>
-  <div class="field"><label for="password">パスワード</label><input id="password" type="password" autocomplete="current-password" required></div>
+ <form id="loginForm" autocomplete="off">
+  <div class="field"><label for="email">メールアドレス</label><input id="email" name="admin-login-identity" type="text" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" readonly required></div>
+  <div class="field"><label for="password">パスワード</label><input id="password" name="admin-login-secret" type="password" autocomplete="new-password" readonly required></div>
   <button class="login-submit" id="loginButton" type="submit">ログイン</button>
   <div class="login-error" id="loginError" role="alert"></div>
  </form>
@@ -213,6 +213,15 @@ main{padding:32px 0 60px}
 const SUPABASE_URL="https://cprvpphlfpmiegjiutjn.supabase.co";
 const PUBLISHABLE_KEY="sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
 const $=s=>document.querySelector(s);
+// 管理画面ではブラウザに残った別ユーザーの認証情報が初期表示されないようにする。
+// 入力欄は初期状態で空・readonlyにし、本人が入力欄を操作した時だけ編集可能にする。
+const loginEmail=$("#email"),loginPassword=$("#password");
+loginEmail.value="";loginPassword.value="";
+for(const field of [loginEmail,loginPassword]){
+ field.addEventListener("pointerdown",()=>field.removeAttribute("readonly"),{once:true});
+ field.addEventListener("keydown",()=>field.removeAttribute("readonly"),{once:true});
+ field.addEventListener("focus",()=>field.removeAttribute("readonly"),{once:true});
+}
 async function cloudflareFetch(input,init={}){
  const request=new Request(input,init);
  const target=new URL(request.url);
@@ -252,6 +261,10 @@ let recent=safeRead(RECENT_KEY,[]).filter(x=>typeof x==="string"&&toolInfo[x]);
 function esc(value){return String(value??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
 function showLogin(message){
  $("#appView").hidden=true;$("#loginView").hidden=false;
+ // ログアウト後や認証失敗後も、前の利用者の入力内容を残さない。
+ loginEmail.value="";loginPassword.value="";
+ loginEmail.setAttribute("readonly","");
+ loginPassword.setAttribute("readonly","");
  if(message)$("#loginError").textContent=message;
 }
 function showApp(user){
