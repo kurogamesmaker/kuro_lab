@@ -1161,6 +1161,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 </section>
 </main></div>
 
+<script src="./kuro-sns-config.js"></script>
 <script>
 /* =====================================================================
  *  Kuro SNS — 接続設定
@@ -1190,8 +1191,12 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
  *  リアルタイム: WebSocket 等で受信したら  Kuro.refresh()  を呼ぶと表示中の画面が更新されます。
  *   例) const ws=new WebSocket('wss://...'); ws.onmessage=()=>Kuro.refresh();
  * ===================================================================== */
-const API_BASE = '/api'; // 別サーバー向け互換定義。現在の試作では使用しません。
-const REMOTE_API_ENABLED = false; // test/kuro-sns はローカル保存のみ
+const KURO_CONFIG = window.KURO_SNS_CONFIG || {};
+const API_BASE_RAW = String(KURO_CONFIG.apiBase || '/api');
+const API_BASE = API_BASE_RAW.endsWith('/') ? API_BASE_RAW.slice(0,-1) : API_BASE_RAW;
+const KURO_SUPABASE_URL_RAW = String(KURO_CONFIG.supabaseUrl || '');
+const KURO_SUPABASE_URL = KURO_SUPABASE_URL_RAW.endsWith('/') ? KURO_SUPABASE_URL_RAW.slice(0,-1) : KURO_SUPABASE_URL_RAW;
+const REMOTE_API_ENABLED = !!(KURO_CONFIG.apiBase && KURO_SUPABASE_URL && KURO_CONFIG.supabaseAnonKey);
 
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
@@ -1535,12 +1540,32 @@ const LocalAPI={
 };
 
 /* ---------- RemoteAPI (REST) ---------- */
-let token=''; try{token=localStorage.getItem('kuro-sns-token')||''}catch(e){}
+let token=''; try{
+  token=localStorage.getItem('kuro-sns-token')||'';
+  if(!token)for(let i=0;i<localStorage.length;i++){
+    const key=localStorage.key(i);
+    if(!key||!/^sb-.+-auth-token$/.test(key))continue;
+    try{const session=JSON.parse(localStorage.getItem(key)||'{}');if(session.access_token){token=session.access_token;break}}catch(_){}
+  }
+}catch(e){}
 const R=(m,p,b)=>fetch(API_BASE+p,{method:m,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:b?JSON.stringify(b):undefined}).then(async r=>{if(!r.ok){if(r.status===401&&token&&p!=='/login'){token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}ME=null;$('#login').hidden=false}let m='';try{m=(await r.json()).error}catch(e){}throw Object.assign(new Error(m||r.status),{friendly:!!m})}return r.status===204?null:r.json()});
 const RemoteAPI={
   me:()=>token?R('GET','/me').catch(()=>null):Promise.resolve(null),
-  login:b=>R('POST','/login',b).then(r=>{token=r.token;try{localStorage.setItem('kuro-sns-token',token)}catch(e){}return r.user}),
-  logout:async()=>{token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}},
+  login:async b=>{
+    if(!REMOTE_API_ENABLED)throw new Error('Supabase接続設定がありません');
+    const response=await fetch(KURO_SUPABASE_URL+'/auth/v1/token?grant_type=password',{
+      method:'POST',headers:{'Content-Type':'application/json',apikey:KURO_CONFIG.supabaseAnonKey},
+      body:JSON.stringify({email:String(b.handle||'').trim(),password:String(b.password||'')})
+    });
+    const session=await response.json();
+    if(!response.ok||!session.access_token)throw new Error(session.msg||session.message||session.error_description||'Supabaseログインに失敗しました');
+    token=session.access_token;try{localStorage.setItem('kuro-sns-token',token)}catch(e){}
+    return R('GET','/me');
+  },
+  logout:async()=>{
+    if(token&&REMOTE_API_ENABLED)try{await fetch(KURO_SUPABASE_URL+'/auth/v1/logout',{method:'POST',headers:{apikey:KURO_CONFIG.supabaseAnonKey,authorization:'Bearer '+token}})}catch(_){}
+    token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}
+  },
   updateMe:b=>R('PATCH','/me',b),
   feed:o=>R('GET','/posts?'+new URLSearchParams(Object.fromEntries(Object.entries(o).filter(([,v])=>v)))),
   createPost:b=>R('POST','/posts',b),deletePost:id=>R('DELETE','/posts/'+id),
@@ -1560,6 +1585,18 @@ const RemoteAPI={
   chMessages:i=>R('GET','/channels/'+i+'/messages'),sendChMessage:(i,b)=>R('POST','/channels/'+i+'/messages',b),
   reactChMessage:(ch,id,emoji)=>R('PUT','/channels/'+ch+'/messages/'+id+'/reactions',{emoji}),
   convs:()=>R('GET','/conversations').then(list=>list.map(c=>({...c,muted:readChatPrefs()[c.id]?.muted===true}))),createConv:hd=>R('POST','/conversations',{handle:hd.replace(/^@/,'')}),
+  createGroupConv:(name,handles)=>R('POST','/conversations/group',{name,handles}),
+  editMessage:(i,id,text)=>R('PATCH','/conversations/'+i+'/messages/'+id,{text}),
+  deleteMessage:(i,id)=>R('DELETE','/conversations/'+i+'/messages/'+id),
+  reactMessage:(i,id,emoji)=>R('PUT','/conversations/'+i+'/messages/'+id+'/reactions',{emoji}),
+  reactStory:(id,emoji)=>R('PUT','/stories/'+id+'/react',{emoji}),
+  reportPost:(id,reason)=>R('POST','/reports',{type:'post',id,reason}),
+  blockUser:id=>R('PUT','/users/'+id+'/block'),
+  unblockUser:id=>R('DELETE','/users/'+id+'/block'),
+  blockedUsers:()=>R('GET','/blocked-users'),
+  reports:()=>R('GET','/reports'),
+  updateGroupConv:(id,patch)=>R('PATCH','/groups/'+id,patch),
+  leaveGroupConv:id=>R('DELETE','/groups/'+id),
   messages:i=>R('GET','/conversations/'+i+'/messages'),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
   setConvMuted:(id,muted)=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return Promise.resolve(true)},
   notifs:()=>R('GET','/notifications'),readNotifs:()=>R('POST','/notifications/read'),
@@ -4059,7 +4096,13 @@ sub('#lform',async()=>{
   try{ME=await API.login({name,handle,password:$('#lpass').value});enter()}catch(err){console.error(err);toast('ログインに失敗しました: '+err.message)}
 });
 let es=null,evt;
-function startEvents(){if(!REMOTE||es||!token)return;es=new EventSource(API_BASE+'/events?token='+encodeURIComponent(token));es.onmessage=()=>{clearTimeout(evt);evt=setTimeout(refreshAll,300)}}
+function startEvents(){
+  if(!REMOTE||es||!token||!ME)return;
+  const socketBase=API_BASE.startsWith('https://')?'wss://'+API_BASE.slice(8):API_BASE.startsWith('http://')?'ws://'+API_BASE.slice(7):API_BASE;
+  es=new WebSocket(socketBase+'/realtime/user:'+encodeURIComponent(ME.id),['kuro-sns','bearer.'+token]);
+  es.onmessage=()=>{clearTimeout(evt);evt=setTimeout(refreshAll,300)};
+  es.onclose=()=>{es=null};
+}
 function enter(){$('#login').hidden=true;paintMe();upd();startEvents();window.dispatchEvent(new Event('kuro-sns-ready'));go('home')}
 let themeMode='s';
 try{const savedTheme=localStorage.getItem('kuro-theme');if(['l','d','s'].includes(savedTheme))themeMode=savedTheme}catch(e){}
@@ -4080,6 +4123,12 @@ document.addEventListener('keydown',e=>{
   if(REMOTE)API=RemoteAPI;window.dispatchEvent(new Event('kuro-sns-api-ready'));
   $('#lmode').textContent=REMOTE?'サーバーに接続中。初めてのIDは新規登録されます。':ls?'ローカルモード:データはこのブラウザ内にのみ保存されます。':'この環境ではブラウザ保存が使えないため、ページを閉じるとデータは消えます。';
   $('#lpl').hidden=!REMOTE;
+  if(REMOTE_API_ENABLED){
+    const handleLabel=$('#lhandle').parentElement;
+    if(handleLabel&&handleLabel.firstChild)handleLabel.firstChild.textContent='Supabase登録メールアドレス';
+    $('#lhandle').type='email';$('#lhandle').autocomplete='email';
+    $('#lmode').textContent='Supabase Authでログインします。';
+  }
   ME=await API.me();if(ME)enter();else{$('#login').hidden=false;$('#lname').focus()}
 })();
 </script>

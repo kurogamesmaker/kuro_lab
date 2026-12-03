@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS group_conversations(id TEXT PRIMARY KEY,title TEXT NOT NULL,created_by TEXT NOT NULL,avatar_url TEXT,settings_json TEXT NOT NULL DEFAULT '{}',created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS group_members(group_id TEXT NOT NULL,user_id TEXT NOT NULL,role TEXT NOT NULL DEFAULT 'member',joined_at INTEGER NOT NULL,left_at INTEGER,last_read_at INTEGER,PRIMARY KEY(group_id,user_id));
+CREATE INDEX IF NOT EXISTS idx_group_members_user ON group_members(user_id,group_id);
+CREATE TABLE IF NOT EXISTS group_messages(id TEXT PRIMARY KEY,group_id TEXT NOT NULL,sender_id TEXT NOT NULL,body TEXT NOT NULL DEFAULT '',media_json TEXT NOT NULL DEFAULT '[]',reply_to TEXT,payload TEXT NOT NULL DEFAULT '{}',created_at INTEGER NOT NULL,edited_at INTEGER,deleted_at INTEGER);
+CREATE INDEX IF NOT EXISTS idx_group_messages_created ON group_messages(group_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS group_read_receipts(message_id TEXT NOT NULL,user_id TEXT NOT NULL,read_at INTEGER NOT NULL,PRIMARY KEY(message_id,user_id));
+CREATE TABLE IF NOT EXISTS group_reactions(message_id TEXT NOT NULL,user_id TEXT NOT NULL,reaction TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(message_id,user_id,reaction));
+CREATE TABLE IF NOT EXISTS group_pins(group_id TEXT NOT NULL,message_id TEXT NOT NULL,pinned_by TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(group_id,message_id));

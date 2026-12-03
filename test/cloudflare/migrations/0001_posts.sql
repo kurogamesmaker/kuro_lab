@@ -1,0 +1,10 @@
+PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS posts(id TEXT PRIMARY KEY, author_id TEXT NOT NULL, parent_id TEXT, body TEXT NOT NULL DEFAULT '', media_json TEXT NOT NULL DEFAULT '[]', payload TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_posts_author_created ON posts(author_id,created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_parent_created ON posts(parent_id,created_at ASC);
+CREATE TABLE IF NOT EXISTS post_edits(id TEXT PRIMARY KEY, post_id TEXT NOT NULL, editor_id TEXT NOT NULL, body TEXT NOT NULL, edited_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_post_edits_post ON post_edits(post_id,edited_at DESC);
+CREATE TABLE IF NOT EXISTS post_bookmarks(user_id TEXT NOT NULL, post_id TEXT NOT NULL, collection_id TEXT, created_at INTEGER NOT NULL, PRIMARY KEY(user_id,post_id));
+CREATE TABLE IF NOT EXISTS post_reposts(user_id TEXT NOT NULL, post_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(user_id,post_id));
+CREATE TABLE IF NOT EXISTS post_collections(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,name TEXT NOT NULL,created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_post_collections_user ON post_collections(user_id,created_at DESC);
