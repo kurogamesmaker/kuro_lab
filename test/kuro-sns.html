@@ -4251,7 +4251,6 @@ $('#logoutbtn').onclick=async()=>{if(es){es.close();es=null}await API.logout();M
 /* ---------- ログイン / 新規登録 / OAuth / 起動 ---------- */
 let authMode='login';
 function showAuthMode(mode='login'){
-  if(mode==='signup'&&!REMOTE)mode='login';
   authMode=mode;
   $('#auth-login-panel').hidden=mode!=='login';
   $('#auth-signup-panel').hidden=mode!=='signup';
@@ -4342,11 +4341,8 @@ document.addEventListener('keydown',e=>{
   if(REMOTE)API=RemoteAPI;window.dispatchEvent(new Event('kuro-sns-api-ready'));
   $('#lform').hidden=!REMOTE;
   $('#llocalform').hidden=REMOTE;
-  $('#auth-tabs').hidden=!REMOTE;
-  $('#auth-tab-signup').hidden=!REMOTE;
   $('#auth-social-divider').hidden=!REMOTE;
   $('#auth-socials').hidden=!REMOTE;
-  $('#auth-to-signup').hidden=!REMOTE;
   $('#auth-login-switch').hidden=!REMOTE;
   $('#lmode').textContent=REMOTE?'Supabase Authでログイン・新規登録できます。':ls?'ローカルモード:データはこのブラウザ内にのみ保存されます。':'この環境ではブラウザ保存が使えないため、ページを閉じるとデータは消えます。';
   showAuthMode('login');
