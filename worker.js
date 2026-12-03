@@ -3116,10 +3116,8 @@ async function handleKuroD1OnlineRoom(request, env) {
         "ORDER BY r.created_at DESC LIMIT 20"
       ).bind(gameId, now).all();
       const rooms = Array.isArray(rows?.results) ? rows.results : [];
-      const isD1AuthoritativeGame = gameId === unonGameId || gameId === daifugoGameId || gameId === werewolfGameId || gameId === sevensGameId;
-      return rooms.length || isD1AuthoritativeGame
-        ? json({ rooms, source: "cloudflare-d1" })
-        : fallback();
+      // Supabase public game room tables were retired; D1 is the only room authority.
+      return json({ rooms, source: "cloudflare-d1" });
     }
 
     if (action === "room_create") {
@@ -3182,12 +3180,7 @@ async function handleKuroD1OnlineRoom(request, env) {
       const room = await onlineDb.prepare(
         "SELECT * FROM game_online_rooms WHERE game_id=? AND room_code=? LIMIT 1"
       ).bind(gameId, roomCode).first();
-      if (!room) {
-        if (gameId === daifugoGameId || gameId === werewolfGameId || gameId === sevensGameId) {
-          return json({ error: "room_not_found" }, 404);
-        }
-        return fallback();
-      }
+      if (!room) return json({ error: "room_not_found" }, 404);
       if (room.status !== "waiting" || String(room.expires_at || "") <= now) {
         return json({ error: "room_not_found" }, 404);
       }
@@ -3243,12 +3236,7 @@ async function handleKuroD1OnlineRoom(request, env) {
 
     if (!validRoomId) return json({ error: "invalid_room_id" }, 400);
     const room = await findRoom();
-    if (!room) {
-      if (gameId === daifugoGameId || gameId === werewolfGameId || gameId === sevensGameId) {
-        return json({ error: "room_not_found" }, 404);
-      }
-      return fallback();
-    }
+    if (!room) return json({ error: "room_not_found" }, 404);
 
     if (action === "member_check") {
       const member = await onlineDb.prepare(
