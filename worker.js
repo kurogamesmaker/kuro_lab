@@ -4047,6 +4047,32 @@ async function handleKuroD1Leaderboard(request, env) {
   }
 }
 
+async function handleKuroD1GameCatalogItem(request, env) {
+  if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+  const gameId = new URL(request.url).searchParams.get("gameId") || "";
+  if (!UUID_RE.test(gameId)) return json({ error: "invalid_game_id" }, 400);
+  const database = env?.KURO_GAME_DATA_DB;
+  if (!database) return json({ error: "Cloudflare D1 is unavailable." }, 503);
+  try {
+    const game = await database.prepare(
+      "SELECT id,title,slug,status FROM game_studio_games WHERE id=? LIMIT 1"
+    ).bind(gameId).first();
+    if (!game) return json({ error: "game_not_found" }, 404);
+    return json({
+      game: {
+        id: String(game.id),
+        title: String(game.title || ""),
+        slug: String(game.slug || ""),
+        status: String(game.status || "")
+      },
+      source: "cloudflare-d1"
+    });
+  } catch (error) {
+    console.error("KURO D1 game catalog lookup failed", error?.message || error);
+    return json({ error: "game_catalog_unavailable" }, 503);
+  }
+}
+
 async function handleKuroD1PlayerGameStats(request, env) {
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
   const userId = new URL(request.url).searchParams.get("userId") || "";
@@ -4784,6 +4810,15 @@ export default {
       } catch (error) {
         console.error("KURO D1 leaderboard endpoint failed", error?.message || error);
         return json({ error: "leaderboard_unavailable" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-d1/game-catalog-item") {
+      try {
+        return await handleKuroD1GameCatalogItem(request, env);
+      } catch (error) {
+        console.error("KURO D1 game catalog endpoint failed", error?.message || error);
+        return json({ error: "game_catalog_unavailable" }, 503);
       }
     }
 
