@@ -915,7 +915,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .auth-social-btn{height:46px;display:flex;align-items:center;justify-content:center;gap:9px;border:1px solid var(--line);border-radius:12px;background:#fff;color:#292940;font-size:12px;font-weight:800;text-align:center}
 .auth-social-btn:hover{background:#f8f8fc;border-color:#c9c9dc}
 .auth-google-mark{font-size:18px;font-weight:900;color:#4285f4}
-.auth-apple-mark{font-size:17px;color:#111}
+.auth-apple-mark{display:inline-flex;align-items:center;justify-content:center;color:#111}.auth-apple-mark svg{display:block;width:15px;height:17px;fill:currentColor}
 .auth-note{min-height:18px;margin:-4px 0 0;color:var(--muted);font-size:11px;line-height:1.6;text-align:center}
 @media(max-width:520px){
   #login.auth-screen{padding:12px}
@@ -989,7 +989,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
         </label>
         <button type="button" class="auth-primary" data-submit>はじめる</button>
       </div>
-      <p class="auth-switch">アカウントをお持ちでない方は <button type="button" id="auth-to-signup">新規登録</button></p>
+      <p class="auth-switch" id="auth-login-switch">アカウントをお持ちでない方は <button type="button" id="auth-to-signup">新規登録</button></p>
     </section>
     <section id="auth-signup-panel" class="auth-panel" aria-labelledby="auth-tab-signup" hidden>
       <h2>アカウントを作成</h2>
@@ -1017,7 +1017,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
     <div class="auth-divider" id="auth-social-divider"><span>または</span></div>
     <div class="auth-socials" id="auth-socials">
       <button type="button" class="auth-social-btn" data-oauth-provider="google"><span class="auth-google-mark" aria-hidden="true">G</span>Googleで続ける</button>
-      <button type="button" class="auth-social-btn" data-oauth-provider="apple"><span class="auth-apple-mark" aria-hidden="true">●</span>Appleで続ける</button>
+      <button type="button" class="auth-social-btn" data-oauth-provider="apple"><span class="auth-apple-mark" aria-hidden="true"><svg viewBox="0 0 384 512" focusable="false"><path d="M318.7 268.7c-.2-36.7 16.4-64.4 50.1-84.9-18.9-27-47.5-41.9-85.2-44.8-35.8-2.8-75 20.9-89.3 20.9-15.1 0-49.9-19.9-77.1-19.9C61.6 140.9 0 186.8 0 280.4c0 27.7 5.1 56.3 15.3 85.8 13.6 36.7 62.5 126.7 113.4 125.2 26.7-.6 45.5-18.9 78.5-18.9 32 0 49.5 18.9 79.3 18.9 51.2-.7 95.4-82.5 108.3-119.3-68.7-32.4-76.1-96.8-76.1-103.4zM262.6 103.5c27.5-32.7 25-62.5 24.2-73.5-24.3 1.4-52.3 16.5-68.3 34.7-17.6 19.8-27.9 44.2-25.7 71.6 26.2 2 50.2-11.4 69.8-32.8z"/></svg></span>Appleで続ける</button>
     </div>
     <p class="auth-note" id="lmode" aria-live="polite"></p>
   </div>
@@ -4318,6 +4318,7 @@ document.addEventListener('keydown',e=>{
   $('#auth-social-divider').hidden=!REMOTE;
   $('#auth-socials').hidden=!REMOTE;
   $('#auth-to-signup').hidden=!REMOTE;
+  $('#auth-login-switch').hidden=!REMOTE;
   $('#lmode').textContent=REMOTE?'Supabase Authでログイン・新規登録できます。':ls?'ローカルモード:データはこのブラウザ内にのみ保存されます。':'この環境ではブラウザ保存が使えないため、ページを閉じるとデータは消えます。';
   showAuthMode('login');
   if(REMOTE_API_ENABLED&&supabaseAuth){
