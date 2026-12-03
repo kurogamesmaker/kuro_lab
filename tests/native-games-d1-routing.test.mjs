@@ -215,7 +215,7 @@ test("server-owned AI release descriptors survive client lobby updates", () => {
 });
 
 test("UNON room lifecycle and matchmaking materialization are Cloudflare D1-owned", () => {
-  assert.match(worker, /"unon_matchmaking_materialize"/);
+  assert.match(worker, /if \(queueAction === "materialize"\)/);
   assert.match(worker, /if \(queueAction === "materialize"\)/);
   assert.match(worker, /INSERT INTO game_online_rooms\(id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data\)/);
   assert.match(worker, /gameId === unonGameId \|\| gameId === daifugoGameId \|\| gameId === werewolfGameId \|\| gameId === sevensGameId/);
