@@ -56,7 +56,7 @@ test("local community messages keep their author and respect moderation permissi
   assert.match(html, /chMessages:async i=>\{/);
   assert.match(html, /const mine=m\.uid!=null\?String\(m\.uid\)===String\(d\.user\.id\):String\(m\.handle\|\|'\'\)===String\(d\.user\.handle\|\|'\''\)/);
   assert.match(html, /canDelete:mine\|\|canModerate/);
-  assert.match(html, /sendChMessage:async\(i,b\)=>mut\(d=>\{\(d\.chm\[i\]=d\.chm\[i\]\|\|\[\]\)\.push\(\{id:uid\(\),uid:d\.user\.id/);
+  assert.match(html, /sendChMessage:async\(i,b\)=>mut\(d=>\{const message=\{id:uid\(\),uid:d\.user\.id/);\n  assert.match(html, /if\(b\.replyTo\)message\.replyTo=b\.replyTo/);\n  assert.match(html, /reactChMessage:async\(ch,id,emoji\)=>mut/);
 });
 
 
@@ -88,4 +88,23 @@ test("members can receive multiple custom roles and permissions combine with sta
 test("custom role permissions participate in management permission gates", () => {
   assert.match(html, /const isAdmin=c=>[\s\S]*hasCommunityPermission\(c,permission\)/);
   assert.match(html, /const canManageCommunity=c=>[\s\S]*hasCommunityPermission\(c,'manageMembers'\)/);
+});
+
+
+test("community replies can jump to the referenced message when it is loaded", () => {
+  assert.match(html, /function jumpToCommunityMessage\(messageId\)/);
+  assert.match(html, /data-community-message-id/);
+  assert.match(html, /返信元メッセージへ移動/);
+});
+
+test("community mentions are visually highlighted without interpreting message text as HTML", () => {
+  assert.match(html, /function highlightCommunityMentions\(container,text\)/);
+  assert.match(html, /document\.createTextNode\(value\.slice/);
+  assert.match(html, /community-mention/);
+});
+
+test("community message reactions and reply metadata are rendered", () => {
+  assert.match(html, /function appendCommunityReactions\(message,target,ch\)/);
+  assert.match(html, /message\.reactions\|\|\{\}/);
+  assert.match(html, /m\.replyTo\.id\)jumpToCommunityMessage/);
 });
