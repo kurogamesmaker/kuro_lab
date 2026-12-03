@@ -79,3 +79,13 @@ test("My Page loads game history from the Cloudflare D1 player stats endpoint", 
   assert.match(worker, /url\.pathname === "\/api\/kuro-d1\/player-game-stats"/);
   assert.match(worker, /FROM kuro_game_user_stats s/);
 });
+
+test("Private D1 player game stats require the matching authenticated account", () => {
+  const worker = read("worker.js");
+  assert.match(worker, /async function handleKuroD1PlayerGameStats/);
+  assert.match(worker, /authResponse = await fetch\(SUPABASE_URL \+ "\/auth\/v1\/user"/);
+  assert.match(worker, /authUser\?\.id !== userId/);
+  assert.match(worker, /account_suspensions/);
+  const page = read("games/mypage/index.html");
+  assert.match(page, /Authorization:"Bearer "\+accessToken/);
+});
