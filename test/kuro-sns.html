@@ -714,6 +714,127 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
   .profile-edit-section{padding:16px;gap:13px}.profile-edit-section-title h2{font-size:15px}.profile-edit-social-grid{grid-template-columns:1fr;gap:12px}.profile-edit-actions{padding:14px 16px}.profile-edit-actions .btn{min-width:0;flex:1}
 }
 
+
+/* ===== KURO desktop UX refresh =====
+   PC layout only. Mobile styles and existing application behavior are preserved. */
+@media (min-width:761px){
+  .shell{background:#f7f7fb}
+  .nav{width:248px;padding:22px 16px;background:#fff}
+  .logo{padding:2px 10px 24px;font-size:25px;letter-spacing:-.03em}
+  .logo b{width:38px;height:38px;border-radius:13px}
+  .navitem{height:50px;border-radius:13px;padding:0 14px;gap:13px;font-size:15px;margin:2px 0}
+  .navitem.active{background:#efefff;color:var(--accent)}
+  .nav .post-btn{height:48px;margin:18px 4px 0}
+  .main{min-width:0;overflow:hidden}
+  .view{min-width:0;min-height:0;height:100vh}
+  .feedcol{max-width:760px;height:100vh;border-left:1px solid var(--line);border-right:1px solid var(--line)}
+  .feedhead h1{padding:21px 24px 0;font-size:20px}
+  .tabs button{height:52px;font-size:13px}
+  .stories{padding:15px 22px 16px;gap:13px}
+  .composer{padding:19px 24px}
+  .rightcol{width:320px;padding:22px 22px 24px 18px}
+  .discover-feed{max-width:1120px;border:0;background:transparent}
+  .discover-feed .feedhead{padding:20px 26px 16px;border:1px solid var(--line);border-radius:16px 16px 0 0}
+  .discover-interest-panel{padding:18px 26px}
+  #discover-users{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px 18px 26px}
+  .discover-card{min-width:0;padding:17px;border:1px solid var(--line);border-radius:15px;background:#fff;box-shadow:0 2px 10px rgba(20,20,43,.035)}
+  .discover-card:last-child{border-bottom:1px solid var(--line)}
+  #view-notif .feedcol{max-width:980px;border-left:1px solid var(--line);border-right:1px solid var(--line)}
+  #view-thread .feedcol{max-width:900px}
+  .notif-filters{padding:12px 22px}
+  .notif-filter{padding:8px 14px;font-size:13px}
+  .convlist{width:370px}
+  .convlist h1{padding:22px 22px 14px}
+  .convlist .search{margin:0 18px 12px}
+  .conv{padding:14px 20px}
+  .chathead{height:70px;padding:0 24px}
+  .chatbody{padding-left:clamp(24px,7vw,100px);padding-right:clamp(24px,7vw,100px)}
+  .chpanel{width:280px}
+  .msghead{height:66px;padding:0 24px}
+  .msgs{padding:26px 32px}
+  .members{width:250px}
+  .settings-top,.settings-scroll{max-width:1040px}
+  .settings-top{padding:28px 28px 16px}
+  .settings-scroll{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:14px;padding:6px 28px 30px}
+  .settings-group{margin:0;padding:12px 18px 16px;border:1px solid var(--line);border-radius:16px;background:#fff}
+  .settings-group h2{padding:8px 2px 10px}
+  .settings-prototype-note,.settings-no-results{grid-column:1/-1}
+  .profwrap{background:#f7f7fb}
+  .prof{max-width:1100px;border-left:1px solid var(--line);border-right:1px solid var(--line);box-shadow:0 2px 18px rgba(20,20,43,.035)}
+  .banner{height:238px}
+  .pmain{display:grid;grid-template-columns:168px minmax(0,1fr);column-gap:30px;padding:24px 48px 22px}
+  .pav{grid-column:1;grid-row:1/span 7;width:144px;height:144px;margin-top:-92px;align-self:start}
+  .pactions{position:static;grid-column:2;grid-row:1;justify-self:end;align-self:start;display:flex;gap:9px;flex-wrap:wrap}
+  .pactions .btn{height:40px;padding:0 18px;font-size:13px}
+  .pname{grid-column:2;grid-row:2;margin:2px 0 0;font-size:25px}
+  .pid{grid-column:2;grid-row:3;margin-top:1px}
+  .pmain p{grid-column:2;grid-row:4;max-width:680px;margin:10px 0 0}
+  #plink{grid-column:2;grid-row:5;margin-top:8px!important}
+  .pstats{grid-column:2;grid-row:6;gap:34px;margin-top:14px}
+  .pstats b{font-size:20px}
+  .pstat-action{display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;font-size:13px}
+  .profile-relation-info{grid-column:2;grid-row:7;margin-top:9px}
+  .ptabs{max-width:920px;margin:18px auto 0!important;padding:0 26px}
+  #pbody{max-width:920px;margin:0 auto;padding:0 26px}
+  #grid{max-width:920px;margin:0 auto;padding:8px 26px 28px;gap:5px}
+  #profile-lists{max-width:920px;margin:0 auto;padding:22px 30px!important}
+  .workspace-header{padding:22px 34px}
+  .workspace-header h1{font-size:25px}
+  .workspace-scroll{padding:28px 34px 44px}
+  .workspace-content{max-width:1040px}
+}
+@media (min-width:1201px){
+  .rightcol{display:flex}
+}
+@media (min-width:761px) and (max-width:1200px){
+  .rightcol{display:none}
+}
+@media (min-width:761px) and (max-width:1040px){
+  #discover-users{grid-template-columns:1fr}
+  .pmain{grid-template-columns:132px minmax(0,1fr);column-gap:22px;padding-left:30px;padding-right:30px}
+  .pav{width:124px;height:124px}
+  .settings-scroll{grid-template-columns:1fr}
+}
+@media (min-width:761px) and (max-width:900px){
+  .nav{width:210px;padding-left:12px;padding-right:12px}
+  .navitem{font-size:14px}
+  .pmain{grid-template-columns:1fr;display:block;padding:22px 26px}
+  .pav{margin-top:-86px}
+  .pactions{position:static;margin:12px 0;justify-content:flex-start}
+  .pname{margin-top:6px}
+}
+.relationship-workspace{max-width:1080px;gap:18px}
+.relationship-workspace .relationship-tabs{display:flex;gap:8px;border-bottom:1px solid var(--line);padding-bottom:12px}
+.relationship-tab{height:44px;padding:0 18px;border-radius:11px;background:#f4f4fa;color:var(--muted);font-size:14px;font-weight:700;white-space:nowrap}
+.relationship-tab:hover{background:#ededf8}
+.relationship-tab.on{background:var(--accent-soft);color:var(--accent);box-shadow:inset 0 0 0 1px rgba(79,70,229,.16)}
+.relationship-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.relationship-search-wrap{display:flex;align-items:center;gap:10px;width:min(560px,100%);height:48px;padding:0 15px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--muted)}
+.relationship-search-wrap .i{width:19px;height:19px}
+.relationship-search{width:100%;height:100%;min-width:0;border:0!important;outline:0;background:transparent;color:var(--ink);font:inherit;font-size:14px}
+.relationship-summary{flex:none;color:var(--muted);font-size:13px}
+.relationship-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.relationship-card{display:flex;align-items:center;gap:14px;min-width:0;padding:14px 15px;border:1px solid var(--line);border-radius:14px;background:#fff;transition:border-color .15s,box-shadow .15s}
+.relationship-card:hover{border-color:#cecef4;box-shadow:0 3px 12px rgba(20,20,43,.05)}
+.relationship-profile{display:flex;align-items:center;gap:13px;flex:1;min-width:0;text-align:left}
+.relationship-profile>.avatar{width:54px;height:54px;font-size:20px;box-shadow:0 0 0 1px var(--line)}
+.relationship-identity{display:flex;flex-direction:column;gap:3px;min-width:0}
+.relationship-identity b{font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+.relationship-identity small{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.relationship-badges{display:flex;gap:5px;flex-wrap:wrap;margin-top:3px}
+.relationship-badge{display:inline-flex;align-items:center;width:max-content;padding:3px 7px;border-radius:20px;background:#f1f1f7;color:var(--muted);font-size:10px;font-weight:700}
+.relationship-badge.mutual{background:#eaf7ef;color:#247443}
+.relationship-actions{flex:none}
+.relationship-follow{min-width:106px;height:38px;padding:0 14px;border:1px solid var(--accent);border-radius:9px;background:var(--accent);color:#fff;font-size:12px;font-weight:800;text-align:center;white-space:nowrap}
+.relationship-follow.following{border-color:var(--line);background:#fff;color:var(--ink)}
+.relationship-follow.following:hover{border-color:#efb5b9;color:var(--danger);background:#fff7f7}
+.relationship-follow:disabled{opacity:.55;cursor:wait}
+.relationship-empty{grid-column:1/-1;padding:54px 20px;border:1px dashed var(--line);border-radius:14px;background:#fff;color:var(--muted);font-size:14px;text-align:center}
+@media (min-width:761px) and (max-width:1000px){
+  .relationship-grid{grid-template-columns:1fr}
+  .relationship-toolbar{align-items:flex-start;flex-direction:column}
+}
+
 </style>
 </head>
 <body>
@@ -2118,6 +2239,7 @@ function openWorkspacePage(title,build){
   workspaceNavRoute=workspaceReturnView==='profile-edit'?'profile':workspaceReturnView==='thread'?(lastView||'home'):workspaceReturnView;
   const pageId=++workspacePageSequence,returnView=workspaceReturnView;
   const content=$('#workspace-content');
+  content.classList.remove('relationship-workspace');
   $('#workspace-title').textContent=title;
   $('#workspace-description').textContent='この画面で内容を確認・編集できます。';
   content.replaceChildren();
@@ -2126,6 +2248,7 @@ function openWorkspacePage(title,build){
     if(pageId!==workspacePageSequence)return;
     workspacePageSequence++;
     content.replaceChildren();
+    content.classList.remove('relationship-workspace');
     go(returnView,true);
   };
   $('#workspace-back').onclick=close;
@@ -3324,29 +3447,102 @@ $('#readall').onclick=async()=>{
 async function showRelationships(handle,kind){
   if(typeof API.relationships!=='function')return toast('フォロー一覧はローカルモードで利用できます');
   try{
-    const result=await API.relationships(handle),items=kind==='followers'?result.followers:result.following;
+    const result=await API.relationships(handle);
+    const followers=Array.isArray(result.followers)?result.followers:[];
+    const following=Array.isArray(result.following)?result.following:[];
+    const ownProfile=String(handle)===String(ME.handle);
     dlg(kind==='followers'?'フォロワー':'フォロー中',(box,close)=>{
-      const search=inp('',60,'名前・IDで検索'),list=h('div','tool-entry-list'),status=h('div','hint',(items||[]).length+'人');
-      const render=()=>{
-        list.innerHTML='';const query=search.value.trim().toLowerCase();
-        (items||[]).filter(person=>!query||String(person.name||'').toLowerCase().includes(query)||String(person.handle||'').toLowerCase().includes(query)).forEach(person=>{
-          const rowEl=h('div','tool-entry'),main=h('div','tool-entry-main'),actions=h('div','tool-entry-actions');
-          main.append(h('b',null,person.name||'ユーザー'),h('small',null,'@'+(person.handle||'')));
-          if(String(person.id)!==String(ME.id)){
-            const follow=bx(person.viewerFollows?'フォロー中':'フォロー','ghost',async()=>{
-              follow.disabled=true;
-              try{await API.follow(person.handle,!person.viewerFollows);person.viewerFollows=!person.viewerFollows;follow.textContent=person.viewerFollows?'フォロー中':'フォロー';await badges(true);toast('フォロー状態を更新しました')}
-              catch(error){toast(error.message||'フォローを更新できませんでした')}
-              finally{follow.disabled=false}
-            });
-            actions.append(follow,bx('プロフィール','ghost',()=>{close();openUser(person.handle)}));
-          }
-          rowEl.append(av(person.name||'ユーザー',38,person.avatar),main,actions);list.appendChild(rowEl);
+      box.classList.add('relationship-workspace');
+      $('#workspace-description').textContent='ユーザーを検索し、フォロー状態やプロフィールを確認できます。';
+      let activeKind=kind==='followers'?'followers':'following';
+      const tabs=h('div','relationship-tabs');
+      const toolbar=h('div','relationship-toolbar');
+      const searchLabel=h('label','relationship-search-wrap');
+      const search= h('input','relationship-search');
+      search.type='search';search.maxLength=80;search.placeholder='名前・ユーザーIDで検索';search.setAttribute('aria-label','名前・ユーザーIDで検索');
+      searchLabel.append(ic('search'),search);
+      const status=h('div','relationship-summary');
+      const list=h('div','relationship-grid');
+      const tabFollowers=h('button','relationship-tab');
+      const tabFollowing=h('button','relationship-tab');
+      tabFollowers.type=tabFollowing.type='button';
+      tabFollowers.setAttribute('role','tab');tabFollowing.setAttribute('role','tab');
+      tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','フォロー関係');
+      tabs.append(tabFollowers,tabFollowing);
+      toolbar.append(searchLabel,status);
+      const getPeople=()=>activeKind==='followers'?followers:following;
+      function render(){
+        const source=getPeople(),query=search.value.trim().toLocaleLowerCase();
+        const filtered=source.filter(person=>{
+          const name=String(person.name||'').toLocaleLowerCase();
+          const id=String(person.handle||'').toLocaleLowerCase();
+          return !query||name.includes(query)||id.includes(query);
         });
-        status.textContent=list.children.length+'人を表示中';
-        if(!list.children.length)list.appendChild(h('div','hint',items?.length?'一致するユーザーはいません':'まだユーザーはいません'));
-      };
-      search.addEventListener('input',render);box.append(fld('検索',search),status,list);render();
+        tabFollowers.textContent='フォロワー  '+followers.length;
+        tabFollowing.textContent='フォロー中  '+following.length;
+        tabFollowers.classList.toggle('on',activeKind==='followers');
+        tabFollowing.classList.toggle('on',activeKind==='following');
+        tabFollowers.setAttribute('aria-selected',String(activeKind==='followers'));
+        tabFollowing.setAttribute('aria-selected',String(activeKind==='following'));
+        status.textContent=query?filtered.length+'人 / '+source.length+'人':'全'+source.length+'人';
+        list.replaceChildren();
+        if(!filtered.length){
+          const empty=h('div','relationship-empty',query?'一致するユーザーがいません':(activeKind==='followers'?'まだフォロワーはいません':'まだフォロー中のユーザーはいません'));
+          list.appendChild(empty);
+          return;
+        }
+        filtered.forEach(person=>{
+          const card=h('article','relationship-card');
+          const profile=h('button','relationship-profile');
+          profile.type='button';
+          profile.setAttribute('aria-label',(person.name||'ユーザー')+' のプロフィールを表示');
+          const identity=h('span','relationship-identity');
+          const name=h('b',null,person.name||'ユーザー');
+          const userId=h('small',null,'@'+(person.handle||''));
+          const badges=h('span','relationship-badges');
+          if(person.isMutual)badges.appendChild(h('span','relationship-badge mutual','相互フォロー'));
+          else if(person.viewerFollows)badges.appendChild(h('span','relationship-badge','フォロー中'));
+          identity.append(name,userId,badges);
+          profile.append(av(person.name||'ユーザー',54,person.avatar),identity);
+          profile.onclick=()=>{close();openUser(person.handle)};
+          const actions=h('div','relationship-actions');
+          if(String(person.id)!==String(ME.id)){
+            const follow=h('button','relationship-follow'+(person.viewerFollows?' following':''));
+            follow.type='button';
+            follow.textContent=person.viewerFollows?'フォロー中':'フォローする';
+            follow.setAttribute('aria-pressed',String(!!person.viewerFollows));
+            follow.onclick=async()=>{
+              const next=!person.viewerFollows;
+              if(!next&&typeof window.confirm==='function'&&!window.confirm(person.name+' さんのフォローを解除しますか？'))return;
+              follow.disabled=true;
+              try{
+                await API.follow(person.handle,next);
+                person.viewerFollows=next;
+                if(ownProfile&&activeKind==='following'&&!next){
+                  const index=following.findIndex(item=>String(item.id)===String(person.id));
+                  if(index>=0)following.splice(index,1);
+                }
+                render();
+                await badges(true);
+                toast(next?'フォローしました':'フォローを解除しました');
+              }catch(error){
+                toast(error.message||'フォロー状態を更新できませんでした');
+              }finally{
+                follow.disabled=false;
+              }
+            };
+            actions.appendChild(follow);
+          }
+          card.append(profile,actions);
+          list.appendChild(card);
+        });
+      }
+      tabFollowers.onclick=()=>{activeKind='followers';render()};
+      tabFollowing.onclick=()=>{activeKind='following';render()};
+      search.addEventListener('input',render);
+      box.append(tabs,toolbar,list);
+      render();
+      search.focus();
     },true);
   }catch(error){toast(error.message||'フォロー一覧を読み込めませんでした')}
 }
