@@ -4168,6 +4168,56 @@ async function handleKuroD1GameCatalogItem(request, env) {
   }
 }
 
+async function handleKuroD1RecentScoreCount(request, env) {
+  if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+  const url = new URL(request.url);
+  const gameId = url.searchParams.get("gameId") || "";
+  if (!validKuroPublicUserId(gameId)) return json({ error: "invalid_game_id" }, 400);
+
+  const authorization = request.headers.get("Authorization") || "";
+  const token = authorization.match(/^Bearer\\s+(.+)$/i)?.[1]?.trim() || "";
+  if (!token || token.length > 8192 || token.split(".").length !== 3) return json({ error: "unauthorized" }, 401);
+  let authUser;
+  try {
+    const authResponse = await fetch(SUPABASE_URL + "/auth/v1/user", {
+      method: "GET",
+      headers: { authorization: "Bearer " + token, apikey: SUPABASE_KEY, accept: "application/json" },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!authResponse.ok) return json({ error: "unauthorized" }, 401);
+    authUser = await authResponse.json();
+  } catch (_) {
+    return json({ error: "auth_unavailable" }, 503);
+  }
+  const userId = typeof authUser?.id === "string" ? authUser.id : "";
+  if (!validKuroPublicUserId(userId) || authUser?.is_anonymous === true) return json({ error: "unauthorized" }, 401);
+
+  const gameDb = env?.KURO_GAME_DATA_DB;
+  const adminDb = env?.KURO_ADMIN_DB;
+  if (!gameDb || !adminDb) return json({ error: "d1_unavailable" }, 503);
+  const now = new Date().toISOString();
+  try {
+    const suspension = await adminDb.prepare(
+      "SELECT id FROM account_suspensions WHERE user_id=? AND revoked_at IS NULL " +
+      "AND datetime(starts_at)<=datetime(?) AND datetime(ends_at)>datetime(?) LIMIT 1"
+    ).bind(userId, now, now).first();
+    if (suspension) return json({ error: "account_suspended" }, 403);
+
+    const game = await gameDb.prepare(
+      "SELECT id FROM game_studio_games WHERE id=? AND status='published' LIMIT 1"
+    ).bind(gameId).first();
+    if (!game) return json({ error: "game_not_published" }, 404);
+    const since = new Date(Date.now() - 30000).toISOString();
+    const row = await gameDb.prepare(
+      "SELECT COUNT(*) AS count FROM game_scores WHERE game_id=? AND user_id=? AND created_at>=?"
+    ).bind(gameId, userId, since).first();
+    return json({ count: Number(row?.count) || 0, source: "cloudflare-d1" });
+  } catch (error) {
+    console.error("KURO D1 recent score count failed", error?.message || error);
+    return json({ error: "score_rate_limit_unavailable" }, 503);
+  }
+}
+
 async function handleKuroD1PlayerGameStats(request, env) {
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
   const userId = new URL(request.url).searchParams.get("userId") || "";
@@ -4944,6 +4994,15 @@ export default {
       } catch (error) {
         console.error("KURO D1 game catalog endpoint failed", error?.message || error);
         return json({ error: "game_catalog_unavailable" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-d1/recent-score-count") {
+      try {
+        return await handleKuroD1RecentScoreCount(request, env);
+      } catch (error) {
+        console.error("KURO D1 recent score endpoint failed", error?.message || error);
+        return json({ error: "score_rate_limit_unavailable" }, 503);
       }
     }
 
