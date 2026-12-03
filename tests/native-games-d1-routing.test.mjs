@@ -214,7 +214,7 @@ test("server-owned AI release descriptors survive client lobby updates", () => {
   assert.equal(Object.hasOwn(forged, "kuroAiPlayers"), false);
 });
 
-test("UNON room lifecycle and matchmaking materialization are Cloudflare D1-owned", () => {
+test("UNON matchmaking join and room materialization use Cloudflare D1", () => {
   assert.match(worker, /if \(queueAction === "materialize"\)/);
   assert.match(worker, /INSERT INTO game_online_rooms\(id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data\)/);
   assert.match(worker, /const maxAllowed = gameId === sevensGameId \|\| gameId === unonGameId \? 4/);
@@ -224,5 +224,5 @@ test("UNON room lifecycle and matchmaking materialization are Cloudflare D1-owne
   assert.match(edge, /const D1_ROOM_SUPABASE_NATIVE_GAMES = new Set<string>\(\)/);
   assert.match(edge, /"materialize"/);
   assert.match(edge, /req, game\.id, "unon", "materialize"/);
-  assert.doesNotMatch(edge, /kuro_d1_native_match_materialize_room/);
+  assert.match(edge, /if \(isCancel\)[\s\S]*?kuro_d1_native_match_materialize_room/);
 });
