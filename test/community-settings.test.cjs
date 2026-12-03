@@ -36,3 +36,42 @@ test("existing community management actions remain available", () => {
     assert.ok(html.includes(method), "missing existing operation: " + method);
   }
 });
+
+
+test("community audit log supports searchable categories, actor identity and exports", () => {
+  assert.match(html, /function communityAuditCategory\(action\)/);
+  assert.match(html, /actorId:ME&&ME\.id/);
+  assert.match(html, /settings\.auditLog=settings\.auditLog\.slice\(0,1000\)/);
+  assert.match(html, /JSON\.stringify\(\{format:'kuro-community-audit'/);
+  assert.match(html, /text\/csv;charset=utf-8/);
+  assert.match(html, /community-audit-tools/);
+});
+
+test("community backup exports channels, messages and settings with guarded restoration", () => {
+  assert.match(html, /function createCommunityBackupData\(community\)/);
+  assert.match(html, /format:'kuro-community-backup',version:1/);
+  assert.match(html, /function restoreCommunityBackupData\(community,backup\)/);
+  assert.match(html, /String\(backup\.community\.id\)!==String\(community&&community\.id\)/);
+  assert.match(html, /totalMessages>50000/);
+  assert.match(html, /target\.channels=channels/);
+  assert.match(html, /recordCommunityAudit\(community,'バックアップを復元'/);
+});
+
+test("community backup preserves current membership, bans and invite credentials", () => {
+  assert.match(html, /const next=JSON\.parse\(JSON\.stringify\(source\)\),target=next\.comms\[index\]/);
+  assert.match(html, /oldIds\.forEach\(id=>\{delete next\.chm\[id\]\}\);target\.channels=channels/);
+  assert.match(html, /メンバー一覧・BAN一覧・招待コード・アカウント情報は復元対象に含めません/);
+});
+
+test("community notifications support channel overrides and permission-gated desktop alerts", () => {
+  assert.match(html, /notificationMode:'all',channelNotifications:\{\},desktopNotifications:false/);
+  assert.match(html, /function notifyCommunityMessageUpdates\(messages,community,channel\)/);
+  assert.match(html, /window\.Notification\.permission==='granted'/);
+  assert.match(html, /settings\.channelNotifications\[String\(channel\.id\)\]/);
+  assert.match(html, /ブラウザ通知を許可/);
+  assert.match(html, /ページを閉じた状態でのプッシュ通知.*未対応/);
+});
+
+test("analytics dashboard is not added to community settings", () => {
+  assert.doesNotMatch(html, /\['analytics'/);
+});
