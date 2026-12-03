@@ -125,6 +125,21 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .msg-reactions{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
 .msg-reaction{min-height:25px;padding:2px 7px;border:1px solid rgba(130,130,155,.35);border-radius:14px;background:rgba(130,130,155,.12);color:inherit;font-size:12px;line-height:1.2}
 .msg-reaction[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.msg{position:relative}
+.msg .bubble{cursor:pointer;transition:box-shadow .12s}
+.msg .bubble:hover{box-shadow:0 2px 10px rgba(20,20,43,.08)}
+.msg-reactions:empty{display:none}
+.msg-reaction{margin-top:7px}
+.chat-message-menu{position:fixed;z-index:120;min-width:210px;max-width:min(280px,calc(100vw - 24px));padding:6px;background:var(--card);border:1px solid var(--line);border-radius:13px;box-shadow:0 14px 36px rgba(20,20,43,.2);color:var(--ink)}
+.chat-message-menu[hidden]{display:none}
+.chat-message-menu button{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border-radius:8px;font-size:13px;text-align:left}
+.chat-message-menu button:hover{background:var(--bg)}
+.chat-message-menu button.danger{color:var(--danger)}
+.chat-message-menu .emoji-options{display:flex;gap:3px;padding:7px 5px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.chat-message-menu .emoji-options button{justify-content:center;width:34px;height:34px;padding:0;font-size:19px}
+.chat-message-menu .menu-divider{height:1px;background:var(--line);margin:4px 2px}
+@media(hover:none){.msg .bubble:hover{box-shadow:none}}
+
 .msg-story-quote{display:flex;flex-direction:column;gap:2px;margin-bottom:8px;padding:7px 9px;border-left:3px solid var(--accent);border-radius:7px;background:rgba(120,120,150,.12);font-size:11px}
 .msg-story-quote b{font-size:10px;color:var(--accent)}
 .msg-story-quote span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px}
@@ -790,6 +805,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
     <div class="chat-searchbar" id="chatsearchbar" hidden><input type="search" id="msgsearch" maxlength="80" placeholder="このトーク内を検索"><button type="button" id="msgsearchclear">クリア</button><span id="msgsearchcount"></span></div>
     <div class="chatbody" id="chatbody"><div class="chat-empty"><strong>トークを選んでください</strong><span>左側の一覧から会話を選ぶと、ここにメッセージが表示されます。</span></div></div>
     <div class="chat-reply-preview" id="chatreplypreview" hidden><div><small>返信先</small><span id="chatreplytext"></span></div><button type="button" id="chatreplycancel" aria-label="返信を解除">×</button></div>
+    <div class="chat-message-menu" id="chatmessagemenu" role="menu" hidden></div>
     <div class="inputbar" id="chatform" hidden><button type="button" class="iconbtn" id="chimg" aria-label="写真を送る"><svg class="i"><use href="#image"/></svg></button>
       <div class="field"><label class="sr" for="msg">メッセージ</label><input id="msg" type="text" placeholder="メッセージを入力" autocomplete="off"></div>
       <button type="button" class="send" data-submit aria-label="送信"><svg class="i" style="width:20px;height:20px"><use href="#send"/></svg></button></div>
@@ -2639,15 +2655,17 @@ function appendChatText(target,text,query){
   if(from<value.length)target.appendChild(document.createTextNode(value.slice(from)));
 }
 
-const CHAT_REACTION_EMOJIS=['❤️','😂','😮','👍','🙏'];
+const CHAT_REACTION_EMOJIS=['❤️','😂','😮','👍','🙏','🔥','👏','🥰','🎉','😢'];
 function appendChatReactions(message,target,conversationId){
   const reactions=message.reactions||{},bar=h('div','msg-reactions');
-  CHAT_REACTION_EMOJIS.forEach(emoji=>{
-    const users=Array.isArray(reactions[emoji])?reactions[emoji].map(String):[];
-    const button=h('button','msg-reaction'+(users.includes(String(ME.id))?' on':''),emoji+(users.length?' '+users.length:''));
-    button.type='button';button.title=emoji+'でリアクション';button.setAttribute('aria-pressed',String(users.includes(String(ME.id))));
+  Object.entries(reactions).forEach(([emoji,rawUsers])=>{
+    const users=Array.isArray(rawUsers)?rawUsers.map(String):[];
+    if(!users.length)return;
+    const active=users.includes(String(ME.id));
+    const button=h('button','msg-reaction'+(active?' on':''),emoji+' '+users.length);
+    button.type='button';button.title=emoji+'でリアクション';button.setAttribute('aria-pressed',String(active));
     button.onclick=async()=>{
-      if(REMOTE){toast('DMリアクションのAPI対応は後の工程で追加します');return}
+      if(REMOTE){toast('この接続ではDMリアクションを利用できません');return}
       button.disabled=true;
       try{await API.reactMessage(conversationId,message.id,emoji);await loadMsgs()}
       catch(error){toast(error.message||'リアクションできませんでした')}
@@ -2655,9 +2673,62 @@ function appendChatReactions(message,target,conversationId){
     };
     bar.appendChild(button);
   });
-  target.appendChild(bar);
+  if(bar.children.length)target.appendChild(bar);
 }
 let chatMessageLoadId=0;
+let activeChatMenuMessage=null;
+function closeChatMessageMenu(){
+  const menu=$('#chatmessagemenu');if(!menu)return;
+  menu.hidden=true;menu.replaceChildren();activeChatMenuMessage=null;
+}
+function openChatMessageMenu(message,event){
+  if(!message||!conv)return;
+  const menu=$('#chatmessagemenu');
+  activeChatMenuMessage=message;menu.replaceChildren();
+  const addAction=(label,icon,action,kind='')=>{
+    const button=h('button',kind);button.type='button';button.setAttribute('role','menuitem');
+    button.append(h('span',null,icon),h('span',null,label));
+    button.onclick=async()=>{closeChatMessageMenu();await action()};menu.appendChild(button);return button;
+  };
+  const picker=h('div','emoji-options');
+  CHAT_REACTION_EMOJIS.slice(0,8).forEach(emoji=>{
+    const button=h('button');button.type='button';button.textContent=emoji;button.title=emoji+'でリアクション';
+    button.setAttribute('aria-label',emoji+'でリアクション');
+    button.onclick=async()=>{
+      closeChatMessageMenu();
+      if(REMOTE){toast('この接続ではDMリアクションを利用できません');return}
+      button.disabled=true;
+      try{await API.reactMessage(conv.id,message.id,emoji);await loadMsgs()}
+      catch(error){toast(error.message||'リアクションできませんでした')}
+    };
+    picker.appendChild(button);
+  });
+  menu.appendChild(picker);
+  addAction('返信','↩',()=>setChatReply(message));
+  if(message.text){
+    addAction('コピー','▢',async()=>{
+      try{await navigator.clipboard.writeText(String(message.text));toast('メッセージをコピーしました')}
+      catch(error){toast('この環境ではコピーできませんでした')}
+    });
+  }
+  if(message.mine){
+    menu.appendChild(h('div','menu-divider'));
+    addAction('編集','✎',()=>openChatMessageEditor(message));
+    addAction('削除','⌫',async()=>{
+      if(!await ask('このメッセージを削除しますか？',false))return;
+      try{await API.deleteMessage(conv.id,message.id);await Promise.all([loadMsgs(),loadConvs()]);toast('メッセージを削除しました')}
+      catch(error){toast(error.message||'メッセージを削除できませんでした')}
+    },'danger');
+  }
+  menu.hidden=false;
+  const rect=event&&event.currentTarget&&event.currentTarget.getBoundingClientRect?event.currentTarget.getBoundingClientRect():null;
+  const x=event&&Number.isFinite(event.clientX)&&event.clientX?event.clientX:(rect?rect.left:16);
+  const y=event&&Number.isFinite(event.clientY)&&event.clientY?event.clientY:(rect?rect.bottom:80);
+  menu.style.left=Math.max(8,Math.min(x,window.innerWidth-220))+'px';
+  menu.style.top=Math.max(8,Math.min(y,window.innerHeight-260))+'px';
+}
+document.addEventListener('click',event=>{const menu=$('#chatmessagemenu');if(menu&&!menu.hidden&&!menu.contains(event.target)&&!event.target.closest('.bubble'))closeChatMessageMenu()});
+document.addEventListener('keydown',event=>{if(event.key==='Escape')closeChatMessageMenu()});
 function openChatMessageEditor(message){
   const selectedConversationId=conv&&conv.id;
   if(!selectedConversationId||!message||!message.mine)return;
@@ -2724,14 +2795,11 @@ async function loadMsgs(){
     const url=safeImg(m.img);
     if(url){const image=h('img','pimg');image.src=url;image.alt='送信画像';image.loading='lazy';bubble.appendChild(image)}
     appendChatReactions(m,bubble,selectedConversationId);
-    const reply=h('button','msg-reply-button','返信');
-    reply.type='button';reply.onclick=()=>setChatReply(m);
-    stamp.appendChild(reply);
-    if(m.mine&&!REMOTE){
-      const edit=h('button','msg-reply-button','編集');edit.type='button';edit.onclick=()=>openChatMessageEditor(m);
-      const del=h('button','msg-reply-button','削除');del.type='button';del.onclick=async()=>{if(!await ask('このメッセージを削除しますか？',false))return;del.disabled=true;try{await API.deleteMessage(selectedConversationId,m.id);await Promise.all([loadMsgs(),loadConvs()]);toast('メッセージを削除しました')}catch(error){toast(error.message||'メッセージを削除できませんでした')}finally{del.disabled=false}};
-      stamp.append(edit,del);
-    }
+    bubble.setAttribute('role','button');bubble.tabIndex=0;
+    bubble.setAttribute('aria-label','メッセージメニューを開く');
+    bubble.onclick=event=>{event.stopPropagation();openChatMessageMenu(m,event)};
+    bubble.oncontextmenu=event=>{event.preventDefault();event.stopPropagation();openChatMessageMenu(m,event)};
+    bubble.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openChatMessageMenu(m,event)}};
     if(m.mine)row.append(stamp,bubble);
     else row.append(av(m.name||conv.name,36),bubble,stamp);
     body.appendChild(row);
