@@ -1,0 +1,17 @@
+{
+  "status": "adapter-method-parity-complete",
+  "source": "test/kuro-sns.html LocalAPI vs RemoteAPI",
+  "missingRemoteMethods": [],
+  "remainingServerBehaviorGaps": [
+    "simulateIncomingFollow is a local development helper and intentionally returns null remotely.",
+    "Story reactions are stored as records but are not yet included in story read responses; story replies need end-to-end DM linkage.",
+    "Message reactions are persisted but are not yet included in message read responses.",
+    "Follow, reply, reaction and moderation notification generation is incomplete.",
+    "Realtime event streaming is not implemented in the Worker.",
+    "Private-profile/follower approval and every feed visibility edge case still need integration tests.",
+    "Cloudinary secure URLs are persisted on posts/stories/messages; media_assets metadata lifecycle and deletion cleanup remain.",
+    "Account deletion requires SUPABASE_SERVICE_ROLE_KEY to be configured as a Worker secret; it is intentionally unavailable until configured.",
+    "Pinned-post metadata and saved-collection assignment/filtering are stored, but the final profile/feed presentation still needs browser-level integration verification."
+  ],
+  "rule": "Do not enable REMOTE_API_ENABLED until these semantic gaps are closed, API integration tests pass against configured Supabase/TiDB/Cloudinary services, and local-data migration is verified."
+}
