@@ -4333,7 +4333,8 @@ async function recordKuroD1GameEvent(env, input) {
       receipt.cpu_difficulty, receipt.score, receipt.result, now));
   }
 
-  if (["number_guess", "prime_factor", "sushi_typing"].includes(String(input.game_type || ""))) {
+  if (["number_guess", "prime_factor", "sushi_typing"].includes(String(input.game_type || "")) &&
+      input.write_coin_event !== false) {
     economyEvents.push(storeDb.prepare(
       "INSERT OR IGNORE INTO kuro_coin_verified_game_events(" +
       "id,game_id,user_id,mode,submission_id,cpu_difficulty,created_at,verified_score" +
@@ -4369,6 +4370,46 @@ async function handleKuroD1GameResult(request, env) {
   }
 
   try {
+    if (action === "record_number_result") {
+      const session = await db.prepare(
+        "SELECT * FROM game_verification_sessions WHERE id=? AND game_id=? AND user_id=? " +
+        "AND game_type='number_guess' AND status='completed' LIMIT 1"
+      ).bind(submissionId, gameId, userId).first();
+      if (!session || !["correct", "failed"].includes(String(session.result || ""))) {
+        return json({ error: "verified_session_not_found" }, 404);
+      }
+      const parts = String(session.mode || "").split(":");
+      const playMode = parts[0] || "";
+      const level = parts[1] || "";
+      if (!["classic", "time"].includes(playMode) ||
+          !["easy", "normal", "hard", "expert", "master", "legend"].includes(level) ||
+          body.mode !== "number-" + playMode + "-" + level) {
+        return json({ error: "invalid_verified_number_result" }, 409);
+      }
+      const startMs = Date.parse(session.started_at);
+      const finishMs = Date.parse(session.completed_at || "");
+      const elapsedMs = Number.isFinite(startMs) && Number.isFinite(finishMs)
+        ? Math.max(0, finishMs - startMs) : null;
+      const correct = session.result === "correct";
+      const verifiedMetadata = {
+        metric: playMode === "time" ? "time" : "wins",
+        source: "number-guess-server",
+        serverVerified: "number-guess-v1",
+        sessionId: submissionId,
+        difficulty: level,
+        attempts: Number(session.attempts) || 0,
+        ...(elapsedMs !== null ? { durationMs: elapsedMs } : {})
+      };
+      const saved = await recordKuroD1GameEvent(env, {
+        operation: "record_number_result", game_id: gameId, user_id: userId,
+        mode: body.mode, submission_id: submissionId, game_type: "number_guess",
+        result: correct ? "win" : "loss", score: null, duration_ms: elapsedMs,
+        metadata: verifiedMetadata,
+        write_coin_event: correct && elapsedMs !== null && elapsedMs >= 500
+      });
+      return json({ ...saved, source: "cloudflare-d1" });
+    }
+
     if (action === "submit_number_time") {
       const session = await db.prepare(
         "SELECT * FROM game_verification_sessions WHERE id=? AND game_id=? AND user_id=? " +
@@ -4403,7 +4444,8 @@ async function handleKuroD1GameResult(request, env) {
         operation: "submit_number_time", game_id: gameId, user_id: userId, mode: expectedMode,
         submission_id: submissionId, game_type: "number_guess", result: "win",
         score: Math.floor(elapsedUs / 1000), duration_ms: Math.floor(elapsedUs / 1000),
-        best_time_us: elapsedUs, metadata: verifiedMetadata
+        best_time_us: elapsedUs, metadata: verifiedMetadata, write_score: true,
+        write_coin_event: elapsedUs >= 500000
       });
       await db.prepare(
         "UPDATE game_verification_sessions SET score_recorded=1,score_recovery_status='recorded' " +
