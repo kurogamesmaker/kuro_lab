@@ -350,7 +350,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 @media(max-width:760px){
  .shell{flex-direction:column-reverse;min-width:0;height:100dvh}
  .nav{width:100%;height:60px;flex:none;flex-direction:row;padding:0 4px;border-right:0;border-top:1px solid var(--line);justify-content:space-around}
- .logo,.post-btn,.me,#themebtn,#setbtn{display:none}
+ .logo,.post-btn,.me,#setbtn{display:none}
  .navitem{width:auto;flex:1;justify-content:center;padding:0;height:56px}
  .navitem .badge{position:absolute;top:6px;right:calc(50% - 24px);margin:0}
  .main{min-height:0}.view{min-height:0}
@@ -574,7 +574,6 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
   <button class="navitem" data-go="notif"><svg class="i"><use href="#bell"/></svg><span class="l">通知</span><span class="badge" id="navnotif" style="display:none"></span></button>
   <button class="navitem" data-go="tools"><svg class="i"><use href="#grid"/></svg><span class="l">機能ラボ</span></button>
   <button class="navitem" data-go="profile"><svg class="i"><use href="#user"/></svg><span class="l">プロフィール</span></button>
-  <button class="navitem" id="themebtn" aria-label="ダークモード切替"><svg class="i"><use href="#smile"/></svg><span class="l">ダークモード</span></button>
   <button class="navitem" id="setbtn"><svg class="i"><use href="#settings"/></svg><span class="l">設定</span></button>
   <button class="btn post-btn" data-go="home" data-focus="1"><span>投稿する</span></button>
   <button class="me" data-go="profile"><span id="navav"></span><div class="t"><b id="navname"></b><span id="navid"></span></div></button>
@@ -669,7 +668,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
     <div class="feedhead"><h1>機能ラボ</h1><p class="discover-intro">API連携前の機能試作です。操作や画面構成を確認でき、一部のデータはこのブラウザ内に保存されます。</p></div>
     <div class="toolhub-scroll">
       <div class="toolhub-grid" id="toolhub-grid"></div>
-      <div class="toolhub-note">ここにある予約投稿・イベント・投票・リストなどはローカル試作です。外部ユーザーへの公開、通知配信、予約時刻の自動投稿、複数端末同期はまだ行いません。</div>
+      <div class="toolhub-note">予約投稿・イベント・投票・リストなどの機能を試作・確認できます。操作したデータはこのブラウザ内に保存されます。</div>
     </div>
   </div>
 </section>
@@ -678,7 +677,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
     <div class="banner"><i style="left:6%;top:30%;width:120px;height:120px;border-radius:50%;background:#FFD9A8"></i><i style="left:30%;top:-30px;width:200px;height:200px;border-radius:50%;background:#4B5BFF;opacity:.9"></i><i style="right:12%;top:36px;width:140px;height:140px;border-radius:24px;background:#FFC9D9"></i></div>
     <div class="pmain">
       <div class="pav" id="pavatar"></div>
-      <div class="pactions"><button class="btn" id="editbtn">プロフィールを編集</button><button class="btn ghost" id="settingsbtn">設定</button><button class="btn ghost" id="logoutbtn">ログアウト</button><button class="btn" id="followbtn" style="display:none"></button><button class="btn ghost" id="dmbtn" style="display:none">メッセージ</button></div>
+      <div class="pactions"><button class="btn" id="editbtn">プロフィールを編集</button><button class="btn ghost" id="logoutbtn">ログアウト</button><button class="btn" id="followbtn" style="display:none"></button><button class="btn ghost" id="dmbtn" style="display:none">メッセージ</button></div>
       <div class="pname" id="pname"></div><div class="pid" id="pid"></div>
       <p id="pbio" style="white-space:pre-wrap"></p><div id="plink" style="margin-top:10px;font-size:13px;color:#44445C"></div>
       <div class="pstats" id="pstats"></div><div id="prelation" class="profile-relation-info"></div>
@@ -1650,8 +1649,12 @@ function openMember(m){
 /* ---------- 設定 ---------- */
 function openSettings(){
   dlg('設定',(b,close)=>{
-    const dark=document.documentElement.classList.contains('dark');
-    b.append(sec('表示'),bx(dark?'ライトモードにする':'ダークモードにする','ghost',()=>{$('#themebtn').click();close()}));
+    const currentTheme=themeMode;
+    b.append(sec('表示'),row(
+      bx((currentTheme==='l'?'✓ ':'')+'ライト','ghost',()=>{setTheme('l');close();openSettings()}),
+      bx((currentTheme==='d'?'✓ ':'')+'ダーク','ghost',()=>{setTheme('d');close();openSettings()}),
+      bx((currentTheme==='s'?'✓ ':'')+'システム設定に合わせる','ghost',()=>{setTheme('s');close();openSettings()})
+    ));
     if(REMOTE){
       const o=inp('',128),n=inp('',128);o.type=n.type='password';o.autocomplete='current-password';n.autocomplete='new-password';
       b.append(sec('パスワードを変更'),fld('いまのパスワード',o),fld('新しいパスワード(6文字以上)',n),row(bx('変更する','',async()=>{
@@ -1679,12 +1682,12 @@ function openSettings(){
     })));
   });
 }
-$('#setbtn').onclick=openSettings;$('#settingsbtn').onclick=openSettings;
+$('#setbtn').onclick=openSettings;
 
 /* ---------- 機能ラボ（ローカル試作） ---------- */
 const TOOL_MODULES=[
   {id:'drafts',icon:'edit',title:'投稿の下書き',desc:'書きかけの投稿を保存し、あとから編集して投稿できます。'},
-  {id:'scheduled',icon:'settings',title:'予約投稿',desc:'投稿予定を登録して一覧管理します。自動投稿はまだ行いません。'},
+  {id:'scheduled',icon:'settings',title:'予約投稿',desc:'投稿予定を登録し、一覧から内容を確認・編集できます。'}, 
   {id:'polls',icon:'list',title:'アンケート・投票',desc:'選択肢つき投票の画面とローカル集計を試せます。'},
   {id:'lists',icon:'users',title:'カスタムリスト',desc:'ユーザーをテーマ別のリストにまとめる画面です。'},
   {id:'events',icon:'grid',title:'イベント',desc:'開催日時・場所・説明を登録するイベント管理の試作です。'},
@@ -2081,7 +2084,7 @@ async function loadProfile(){
   const socials=u.socials||{}, socialNames=[['x','X'],['instagram','Instagram'],['discord','Discord'],['line','LINE']],chips=h('div','social-links');
   socialNames.forEach(([key,label])=>{const url=socials[key];if(!url)return;const a=h('a','social-chip',label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';chips.appendChild(a)});
   if(chips.children.length)pl.appendChild(chips);
-  $('#editbtn').style.display=$('#logoutbtn').style.display=$('#settingsbtn').style.display=u.isMe?'':'none';
+  $('#editbtn').style.display=$('#logoutbtn').style.display=u.isMe?'':'none';
   const fb=$('#followbtn');fb.style.display=$('#dmbtn').style.display=u.isMe?'none':'';fb.textContent=u.isFollowing?'フォロー中':'フォローする';fb.className='btn'+(u.isFollowing?' ghost':'');
   fb.textContent=u.isFollowing?'フォロー中':'フォローする';
   fb.onclick=async()=>{fb.disabled=true;try{await API.follow(u.handle,!u.isFollowing);await loadProfile();await loadDiscover();await loadUsers();await badges()}catch(error){toast(error.message||'フォローを更新できませんでした')}finally{fb.disabled=false}};
@@ -2123,10 +2126,12 @@ sub('#lform',async()=>{
 let es=null,evt;
 function startEvents(){if(!REMOTE||es||!token)return;es=new EventSource(API_BASE+'/events?token='+encodeURIComponent(token));es.onmessage=()=>{clearTimeout(evt);evt=setTimeout(refreshAll,300)}}
 function enter(){$('#login').hidden=true;paintMe();upd();startEvents();window.dispatchEvent(new Event('kuro-sns-ready'));go('home')}
-const setDark=d=>{document.documentElement.classList.toggle('dark',d);try{localStorage.setItem('kuro-theme',d?'d':'l')}catch(e){}};
-let sv=null;try{sv=localStorage.getItem('kuro-theme')}catch(e){}
-setDark(sv?sv==='d':matchMedia('(prefers-color-scheme:dark)').matches);
-$('#themebtn').onclick=()=>setDark(!document.documentElement.classList.contains('dark'));
+let themeMode='s';
+try{const savedTheme=localStorage.getItem('kuro-theme');if(['l','d','s'].includes(savedTheme))themeMode=savedTheme}catch(e){}
+const applyTheme=()=>{const dark=themeMode==='d'||(themeMode==='s'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.classList.toggle('dark',dark)};
+const setTheme=mode=>{if(!['l','d','s'].includes(mode))return;themeMode=mode;try{localStorage.setItem('kuro-theme',mode)}catch(e){}applyTheme()};
+applyTheme();
+try{matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{if(themeMode==='s')applyTheme()})}catch(e){}
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){if(!$('#storyviewer').hidden){closeStoryViewer();return}if(!$('#ask').hidden){$('#acancel').click();return}if(!$('#dlg').hidden){$('#dlg').hidden=true;return}$('#edit').hidden=true;document.activeElement.blur();return}
   if(!ME||e.ctrlKey||e.metaKey||e.altKey||/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
