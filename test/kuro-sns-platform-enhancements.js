@@ -40,18 +40,35 @@
   let localApiWrapped = false;
   let navigationBound = false;
   let safetyHandlerBound = false;
+  let postLookupVersion = null;
+  let postLookupCache = new Map();
+
+  function getPostLookup(state) {
+    const shared = window.KuroLocalDB;
+    const version = shared && typeof shared.version === 'number' ? shared.version : null;
+    if (version === null || version !== postLookupVersion) {
+      postLookupCache = new Map((state.posts || []).map(item => [String(item.id), item]));
+      postLookupVersion = version;
+    }
+    return postLookupCache;
+  }
 
   function readState() {
     if (!isLocal()) return null;
     try {
-      const value = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+      const value = window.KuroLocalDB && typeof window.KuroLocalDB.read === 'function'
+        ? window.KuroLocalDB.read()
+        : JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
       return value && typeof value === 'object' ? value : null;
     } catch (_) { return null; }
   }
   function writeState(state) {
     if (!isLocal() || !state) return false;
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); return true; }
-    catch (_) { toast('ブラウザの保存容量が不足しています'); return false; }
+    try {
+      if (window.KuroLocalDB && typeof window.KuroLocalDB.write === 'function') window.KuroLocalDB.write(state);
+      else localStorage.setItem(STORE_KEY, JSON.stringify(state));
+      return true;
+    } catch (_) { toast('ブラウザの保存容量が不足しています'); return false; }
   }
   function mutateState(callback) {
     const state = readState();
@@ -443,7 +460,7 @@
     if (!cards.length) return;
     const state = localState();
     if (!state) return;
-    const postsById = new Map((state.posts || []).map(item => [String(item.id), item]));
+    const postsById = getPostLookup(state);
     cards.forEach(post=>{
       const id=String(post.dataset.postId),userId=String(post.dataset.postUid||'');
       const data=postsById.get(id);
@@ -555,6 +572,7 @@
           if(!text.value.trim()&&!extras.images.length)return toast('本文または画像を追加してください');
           if(!Number.isFinite(when)||when<Date.now()+60000||when>Date.now()+30*86400000)return toast('公開日時は1分後から30日以内に設定してください');
           mutateState(state=>state.scheduledPosts.push({id:uid(),text:text.value.trim(),...extras,scheduledAt:when,createdAt:Date.now()}));
+          ensureScheduledTimer();
           close();toast('投稿を予約しました');
         },'btn');
       }else{
@@ -580,13 +598,28 @@
     if(typeof window.loadTrends==='function')window.loadTrends();
     enhancePostCards();
   }
+  function ensureScheduledTimer() {
+    if(scheduledTimer||!isLocal()||!currentUser())return;
+    const state=localState();
+    if(state&&state.scheduledPosts.length)scheduledTimer=setInterval(publishDuePosts,30000);
+  }
   async function publishDuePosts() {
     if(!isLocal()||!currentUser())return;
-    const state=localState();if(!state||!state.scheduledPosts.length)return;
-    const due=state.scheduledPosts.filter(p=>p.scheduledAt<=Date.now());if(!due.length)return;
+    const state=localState();
+    if(!state||!state.scheduledPosts.length){
+      if(scheduledTimer){clearInterval(scheduledTimer);scheduledTimer=null;}
+      return;
+    }
+    const due=state.scheduledPosts.filter(p=>p.scheduledAt<=Date.now());
+    if(!due.length)return;
     const published=new Set();
     for(const post of due){try{await createPostWithExtras(post);published.add(String(post.id));}catch(error){toast('予約投稿の公開に失敗しました。再試行します: '+(error.message||''));}}
-    if(published.size){mutateState(data=>{data.scheduledPosts=data.scheduledPosts.filter(post=>!published.has(String(post.id)));});toast(published.size+'件の予約投稿を公開しました');refreshHome();}
+    if(published.size){
+      mutateState(data=>{data.scheduledPosts=data.scheduledPosts.filter(post=>!published.has(String(post.id)));});
+      toast(published.size+'件の予約投稿を公開しました');refreshHome();
+      const remaining=localState();
+      if(!remaining||!remaining.scheduledPosts.length){if(scheduledTimer){clearInterval(scheduledTimer);scheduledTimer=null;}}
+    }
   }
   function renderDraftManager() {
     const state=localState();if(!state)return;
@@ -793,7 +826,7 @@
   function install() {
     installStyles();ensureCustomViews();addPlatformControls();installCustomNavigation();installModeration();
     installObservers();installProfile();enhancePostCards();publishDuePosts();
-    if(!scheduledTimer)scheduledTimer=setInterval(publishDuePosts,30000);
+    ensureScheduledTimer();
   }
   window.addEventListener('kuro-sns-ready',install);
   window.addEventListener('kuro-sns-api-ready',install);

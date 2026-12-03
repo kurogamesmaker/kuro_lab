@@ -695,9 +695,29 @@ addEventListener('unhandledrejection',e=>{e.preventDefault();console.error(e.rea
 /* ---------- LocalAPI (ブラウザ内保存) ---------- */
 const KEY='kuro-sns-v1';
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-let mem=null,ls=true;try{localStorage.setItem('_t','1');localStorage.removeItem('_t')}catch(e){ls=false}
-const db=()=>{if(!ls)return mem;try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
-const put=d=>{if(!ls){mem=JSON.parse(JSON.stringify(d));return}localStorage.setItem(KEY,JSON.stringify(d))};
+let mem=null,ls=true,dbCache=null,dbCacheReady=false,dbVersion=0;
+try{localStorage.setItem('_t','1');localStorage.removeItem('_t')}catch(e){ls=false}
+let discoverCache=null,trendsCache=null;
+window.KuroPostCache=window.KuroPostCache||new Map();
+function clearPostCache(){if(window.KuroPostCache&&typeof window.KuroPostCache.clear==='function')window.KuroPostCache.clear()}
+function invalidateDBCache(){dbCache=null;dbCacheReady=false;dbVersion++;discoverCache=null;trendsCache=null;clearPostCache()}
+const db=()=>{
+  if(!ls)return mem;
+  if(dbCacheReady)return dbCache;
+  try{const raw=localStorage.getItem(KEY);dbCache=raw?JSON.parse(raw):null;dbCacheReady=true;return dbCache}catch(e){return null}
+};
+const put=d=>{
+  if(!ls){mem=JSON.parse(JSON.stringify(d));dbCache=mem;dbCacheReady=true}
+  else{const serialized=JSON.stringify(d);localStorage.setItem(KEY,serialized);dbCache=JSON.parse(serialized);dbCacheReady=true}
+  dbVersion++;discoverCache=null;trendsCache=null;clearPostCache();
+};
+window.KuroLocalDB={read:db,write:put,invalidate:invalidateDBCache,get version(){return dbVersion}};
+function cachePost(post){
+  if(!post||post.id==null||!window.KuroPostCache)return;
+  const key=String(post.id),cache=window.KuroPostCache;
+  cache.delete(key);cache.set(key,post);
+  while(cache.size>300)cache.delete(cache.keys().next().value);
+}
 const mut=f=>{const d=db();const r=f(d);put(d);return r};
 const friendly=m=>Object.assign(new Error(m),{friendly:true});
 const DEMO_USERS=[
@@ -792,7 +812,7 @@ const LocalAPI={
   editChMessage:async(ch,id,t)=>mut(d=>{const m=d.chm[ch].find(x=>x.id===id);m.text=t;m.edited=true}),
   deleteChMessage:async(ch,id)=>mut(d=>{d.chm[ch]=d.chm[ch].filter(x=>x.id!==id)}),
   searchComm:async(cid,q)=>{const d=db(),c=d.comms.find(x=>x.id===cid),L=q.toLowerCase(),out=[];c.channels.forEach(ch=>(d.chm[ch.id]||[]).forEach(m=>{if((m.text||'').toLowerCase().includes(L))out.push({id:m.id,chid:ch.id,channel:ch.name,name:m.name,handle:m.handle,avatar:'',text:m.text,ts:m.ts})}));return out.sort((a,b)=>b.ts-a.ts).slice(0,50)},
-  deleteAccount:async()=>{if(ls)localStorage.removeItem(KEY);else mem=null},
+  deleteAccount:async()=>{if(ls)localStorage.removeItem(KEY);else mem=null;invalidateDBCache()},
   convs:async()=>{const d=db();return d.convs.map(c=>{const messages=d.msgs[c.id]||[],m=messages[messages.length-1],unread=messages.filter(x=>!x.mine&&!x.read).length;return{...c,last:m?(m.text||'[画像]'):'',ts:m&&m.ts,unread,muted:!!d.mutedConversations[c.id]}}).sort((a,b)=>(b.ts||0)-(a.ts||0))},
   createConv:async hd=>mut(d=>{hd=hd.replace(/^@/,'');let c=d.convs.find(x=>x.handle===hd);if(!c){const u=(d.users||[]).find(x=>x.handle===hd)||{};c={id:uid(),name:u.name||hd,handle:hd,avatar:u.avatar||''};d.convs.push(c);d.msgs[c.id]=d.msgs[c.id]||[]}return c}),
   messages:async i=>(db().msgs[i]||[]).map(m=>({...m})),
@@ -806,9 +826,79 @@ const LocalAPI={
   relationships:async hd=>{const d=db(),u=hd===d.user.handle?d.user:(d.users||[]).find(x=>x.handle===hd);if(!u)throw new Error('ユーザーが見つかりません');const lookup=new Map([[d.user.id,d.user],...(d.users||[]).map(x=>[x.id,x])]);const toUsers=(ids,ownerId)=>ids.map(id=>lookup.get(id)).filter(Boolean).map(x=>{const ownerFollows=(d.followingByUser[ownerId]||[]).includes(x.id),personFollows=(d.followingByUser[x.id]||[]).includes(ownerId);return{id:x.id,name:x.name,handle:x.handle,avatar:x.avatar||'',isFollowing:ownerFollows,isMutual:ownerFollows&&personFollows}});return{followers:toUsers(d.followedByUser[u.id]||[],u.id),following:toUsers(u.id===d.user.id?d.following:(d.followingByUser[u.id]||[]),u.id)}},
   interests:async()=>db().interests.slice(),
   setInterests:async tags=>mut(d=>{d.interests=[...new Set((Array.isArray(tags)?tags:[]).map(x=>String(x).replace(/^#/,'').trim().toLowerCase()).filter(x=>/^[\p{L}\p{N}_-]{1,24}$/u.test(x)))].slice(0,8)}),
-  discoverUsers:async()=>{const d=db(),now=Date.now(),currentFollowing=d.following||[],currentFollowers=d.followedByUser[d.user.id]||[],ownPosts=d.posts.filter(p=>p.uid===d.user.id&&!p.parent),ownText=ownPosts.map(p=>p.text||'').join(' '),extractTags=text=>[...new Set([...String(text||'').matchAll(/#([^\s#@]+)/g)].map(m=>m[1].toLowerCase()))],extractTerms=text=>[...new Set(String(text||'').toLowerCase().match(/[a-z0-9]{2,}|[\u3040-\u30ff\u4e00-\u9fff]{2,}/g)||[])].filter(x=>!['です','ます','する','いる','ある','こと','もの','今日','これ','それ','ため','から','まで','よう','新しい'].includes(x)),ownTags=new Set([...extractTags(ownText),...(d.interests||[])]),ownTerms=new Set(extractTerms(ownText)),optionsCount={};d.posts.filter(p=>!p.parent).forEach(p=>extractTags(p.text).forEach(tag=>optionsCount[tag]=(optionsCount[tag]||0)+1));const interestOptions=Object.entries(optionsCount).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([tag,count])=>({tag,count})),lookup=new Map([[d.user.id,d.user],...(d.users||[]).map(u=>[u.id,u])]);const candidates=(d.users||[]).filter(u=>u.id!==d.user.id).map(u=>{const posts=d.posts.filter(p=>p.uid===u.id&&!p.parent),latestPost=posts.reduce((best,p)=>Math.max(best,p.ts||0),0),latestStory=(d.stories||[]).filter(x=>x.uid===u.id).reduce((best,x)=>Math.max(best,x.ts||0),0),lastActiveAt=Math.max(latestPost,latestStory,Number(u.lastActiveAt)||0),tags=new Set(posts.flatMap(p=>extractTags(p.text))),terms=new Set(posts.flatMap(p=>extractTerms(p.text))),interestMatches=[...tags].filter(tag=>ownTags.has(tag)),contentMatches=[...terms].filter(term=>ownTerms.has(term)),theirFollowing=d.followingByUser[u.id]||[],theirFollowers=d.followedByUser[u.id]||[],commonFollowingIds=currentFollowing.filter(id=>theirFollowing.includes(id)),commonFollowerIds=currentFollowers.filter(id=>theirFollowers.includes(id)),commonFollowing=commonFollowingIds.map(id=>lookup.get(id)).filter(Boolean).map(x=>({id:x.id,name:x.name,handle:x.handle})),commonFollowers=commonFollowerIds.map(id=>lookup.get(id)).filter(Boolean).map(x=>({id:x.id,name:x.name,handle:x.handle})),isFollowing=currentFollowing.includes(u.id),isMutual=isFollowing&&theirFollowing.includes(d.user.id),hoursAgo=lastActiveAt?Math.max(0,(now-lastActiveAt)/36e5):Infinity,activityScore=hoursAgo<24?5:hoursAgo<168?3:hoursAgo<720?1:0,score=interestMatches.length*6+contentMatches.length*1.5+commonFollowing.length*4+commonFollowers.length*2+activityScore+(isMutual?5:0),reasons=[];if(interestMatches.length)reasons.push('興味タグ一致: '+interestMatches.map(x=>'#'+x).join('・'));if(contentMatches.length)reasons.push('投稿内容が近い');if(commonFollowing.length)reasons.push('共通フォロー '+commonFollowing.length+'人');if(commonFollowers.length)reasons.push('共通のフォロワー '+commonFollowers.length+'人');if(hoursAgo<24)reasons.push('24時間以内に活動');else if(hoursAgo<168)reasons.push('最近活動');return{...u,posts:posts.length,isFollowing,isMutual,commonFollowing,commonFollowers,interestMatches,contentMatches,lastActiveAt,activityScore,score,reasons,latestPost:posts.sort((a,b)=>(b.ts||0)-(a.ts||0))[0]||null}});return{users:candidates,interestOptions,selectedInterests:d.interests||[]}},
+  discoverUsers:async()=>{
+    const d=db();
+    if(!d||!d.user)return{users:[],interestOptions:[],selectedInterests:[]};
+    if(discoverCache&&discoverCache.version===dbVersion&&Date.now()-discoverCache.createdAt<15000)return discoverCache.value;
+    const now=Date.now(),currentFollowing=d.following||[],currentFollowers=d.followedByUser[d.user.id]||[];
+    const currentFollowingSet=new Set(currentFollowing),currentFollowersSet=new Set(currentFollowers);
+    const extractTags=value=>new Set([...String(value||'').matchAll(/#([^\s#@]+)/g)].map(match=>match[1].toLowerCase()));
+    const extractTerms=value=>new Set((String(value||'').toLowerCase().match(/[a-z0-9]{2,}|[\u3040-\u30ff\u4e00-\u9fff]{2,}/g)||[])
+      .filter(term=>!['です','ます','する','いる','ある','こと','もの','今日','これ','それ','ため','から','まで','よう','新しい'].includes(term)));
+    const ownTags=new Set(d.interests||[]),ownTerms=new Set(),optionsCount=Object.create(null);
+    const indexed=new Map();
+    for(const post of d.posts||[]){
+      if(post.parent)continue;
+      const userId=String(post.uid),tags=extractTags(post.text),terms=extractTerms(post.text);
+      let entry=indexed.get(userId);
+      if(!entry){entry={count:0,tags:new Set(),terms:new Set(),latestPost:null,latestStoryAt:0};indexed.set(userId,entry);}
+      entry.count++;
+      tags.forEach(tag=>{entry.tags.add(tag);optionsCount[tag]=(optionsCount[tag]||0)+1;});
+      terms.forEach(term=>entry.terms.add(term));
+      if(!entry.latestPost||(post.ts||0)>(entry.latestPost.ts||0))entry.latestPost=post;
+      if(userId===String(d.user.id)){tags.forEach(tag=>ownTags.add(tag));terms.forEach(term=>ownTerms.add(term));}
+    }
+    for(const story of d.stories||[]){
+      const userId=String(story.uid);
+      let entry=indexed.get(userId);
+      if(!entry){entry={count:0,tags:new Set(),terms:new Set(),latestPost:null,latestStoryAt:0};indexed.set(userId,entry);}
+      entry.latestStoryAt=Math.max(entry.latestStoryAt,story.ts||0);
+    }
+    const interestOptions=Object.entries(optionsCount)
+      .sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
+      .map(([tag,count])=>({tag,count}));
+    const lookup=new Map([[String(d.user.id),d.user],...(d.users||[]).map(user=>[String(user.id),user])]);
+    const candidates=(d.users||[]).filter(user=>String(user.id)!==String(d.user.id)).map(user=>{
+      const entry=indexed.get(String(user.id))||{count:0,tags:new Set(),terms:new Set(),latestPost:null,latestStoryAt:0};
+      const interestMatches=[...entry.tags].filter(tag=>ownTags.has(tag));
+      const contentMatches=[...entry.terms].filter(term=>ownTerms.has(term));
+      const theirFollowing=d.followingByUser[user.id]||[],theirFollowers=d.followedByUser[user.id]||[];
+      const theirFollowingSet=new Set(theirFollowing),theirFollowersSet=new Set(theirFollowers);
+      const commonFollowing=currentFollowing.filter(id=>theirFollowingSet.has(id)).map(id=>lookup.get(String(id))).filter(Boolean).map(person=>({id:person.id,name:person.name,handle:person.handle}));
+      const commonFollowers=currentFollowers.filter(id=>theirFollowersSet.has(id)).map(id=>lookup.get(String(id))).filter(Boolean).map(person=>({id:person.id,name:person.name,handle:person.handle}));
+      const latestPostAt=entry.latestPost?.ts||0;
+      const lastActiveAt=Math.max(latestPostAt,entry.latestStoryAt,Number(user.lastActiveAt)||0);
+      const hoursAgo=lastActiveAt?Math.max(0,(now-lastActiveAt)/36e5):Infinity;
+      const activityScore=hoursAgo<24?5:hoursAgo<168?3:hoursAgo<720?1:0;
+      const isFollowing=currentFollowingSet.has(user.id);
+      const isMutual=isFollowing&&theirFollowingSet.has(d.user.id);
+      const score=interestMatches.length*6+contentMatches.length*1.5+commonFollowing.length*4+commonFollowers.length*2+activityScore+(isMutual?5:0);
+      const reasons=[];
+      if(interestMatches.length)reasons.push('興味タグ一致: '+interestMatches.map(tag=>'#'+tag).join('・'));
+      if(contentMatches.length)reasons.push('投稿内容が近い');
+      if(commonFollowing.length)reasons.push('共通フォロー '+commonFollowing.length+'人');
+      if(commonFollowers.length)reasons.push('共通のフォロワー '+commonFollowers.length+'人');
+      if(hoursAgo<24)reasons.push('24時間以内に活動');else if(hoursAgo<168)reasons.push('最近活動');
+      return{...user,posts:entry.count,isFollowing,isMutual,commonFollowing,commonFollowers,interestMatches,contentMatches,lastActiveAt,activityScore,score,reasons,latestPost:entry.latestPost};
+    });
+    const value={users:candidates,interestOptions,selectedInterests:d.interests||[]};
+    discoverCache={version:dbVersion,createdAt:now,value};
+    return value;
+  },
   simulateIncomingFollow:async()=>mut(d=>{const actor=(d.users||[]).find(u=>u.id!==d.user.id&&!(d.followedByUser[d.user.id]||[]).includes(u.id));if(!actor)return null;d.followedByUser[d.user.id]=d.followedByUser[d.user.id]||[];d.followedByUser[d.user.id].push(actor.id);d.followingByUser[actor.id]=d.followingByUser[actor.id]||[];if(!d.followingByUser[actor.id].includes(d.user.id))d.followingByUser[actor.id].push(d.user.id);const notification={id:uid(),kind:'follow',text:actor.name+'さんがあなたをフォローしました',ts:Date.now(),read:false,handle:actor.handle,actorId:actor.id};d.notifs.push(notification);return notification}),
-  trends:async()=>{const c={},s=Date.now()-6048e5;db().posts.forEach(p=>{if(!p.parent&&p.ts>s)new Set([...(p.text||'').matchAll(/#([^\s#@]+)/g)].map(m=>m[1].toLowerCase())).forEach(t=>c[t]=(c[t]||0)+1)});return Object.entries(c).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([t,n])=>({tag:'#'+t,count:n}))},
+  trends:async()=>{
+    const d=db(),now=Date.now();
+    if(trendsCache&&trendsCache.version===dbVersion&&now-trendsCache.createdAt<30000)return trendsCache.value;
+    const counts=Object.create(null),since=now-6048e5;
+    for(const post of d.posts||[]){
+      if(post.parent||(post.ts||0)<=since)continue;
+      const tags=new Set([...(post.text||'').matchAll(/#([^\s#@]+)/g)].map(match=>match[1].toLowerCase()));
+      tags.forEach(tag=>counts[tag]=(counts[tag]||0)+1);
+    }
+    const value=Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([tag,count])=>({tag:'#'+tag,count}));
+    trendsCache={version:dbVersion,createdAt:now,value};
+    return value;
+  },
   notifs:async()=>db().notifs.slice().reverse(),
   readNotifs:async()=>mut(d=>{d.notifs.forEach(n=>n.read=true)}),
   upload:f=>new Promise((res,rej)=>{const i=new Image(),u=URL.createObjectURL(f);i.onload=()=>{const k=Math.min(1,900/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.8))};i.onerror=()=>rej(new Error('image'));i.src=u})
@@ -932,7 +1022,7 @@ function refreshAll(){
   badges(true);
 }
 window.Kuro={refresh:refreshAll,get api(){return API},get me(){return ME},get remote(){return REMOTE},openProfile:handle=>{viewHandle=handle===ME?.handle?null:handle;go('profile')},setReplyParent:id=>{replyParentId=id?String(id):null;const input=$('#rtext');if(input)input.placeholder=replyParentId?'この返信に返信しています':'返信を投稿'}};
-addEventListener('storage',e=>{if(e.key===KEY)refreshAll()});
+addEventListener('storage',e=>{if(e.key===KEY){invalidateDBCache();refreshAll()}});
 
 /* ---------- ホーム ---------- */
 const ta=$('#composer'),pb=$('#postbtn');let pimg='',feed={q:'',cursor:null,tab:''};
@@ -1030,6 +1120,7 @@ $('#storydelete').onclick=async()=>{
 
 let tid=null,lastView='home',viewHandle=null,replyParentId=null;
 function postEl(p,full){
+  cachePost(p);
   const a=h('article','post text'),b=h('div');a.dataset.postId=p.id||'';a.dataset.postUid=p.uid||'';b.style.cssText='flex:1;min-width:0';
   const top=h('div'),nm=h('span','name',p.name);nm.onclick=()=>openUser(p.handle);
   top.append(nm,h('span','meta','@'+p.handle+' · '+ago(p.ts)+(p.demo?' · デモ':'')));
@@ -1696,12 +1787,12 @@ document.addEventListener('keydown',e=>{
   ME=await API.me();if(ME)enter();else{$('#login').hidden=false;$('#lname').focus()}
 })();
 </script>
-<script src="./kuro-sns-enhancements.js?v=20261202-post-system1"></script>
+<script src="./kuro-sns-enhancements.js?v=20261203-cache1"></script>
 <script src="./kuro-sns-community-enhancements.js?v=20261202-performance1"></script>
-<script src="./kuro-sns-profile-enhancements.js?v=20261202-profile1"></script>
-<script src="./kuro-sns-chat-enhancements.js?v=20261202-performance1"></script>
-<script src="./kuro-sns-discovery-enhancements.js?v=20261202-navigation1"></script>
-<script src="./kuro-sns-platform-enhancements.js?v=20261202-performance1"></script>
-<script src="./kuro-sns-experience-enhancements.js?v=20261202-debug1"></script>
+<script src="./kuro-sns-profile-enhancements.js?v=20261203-cache1"></script>
+<script src="./kuro-sns-chat-enhancements.js?v=20261203-init1"></script>
+<script src="./kuro-sns-discovery-enhancements.js?v=20261203-init1"></script>
+<script src="./kuro-sns-platform-enhancements.js?v=20261203-cache1"></script>
+<script src="./kuro-sns-experience-enhancements.js?v=20261203-init1"></script>
 </body>
 </html>

@@ -312,7 +312,7 @@
                 story.avatar = imageState.avatar;
               }
             });
-            localStorage.setItem(STORE_KEY, JSON.stringify(data));
+            if(window.KuroLocalDB&&typeof window.KuroLocalDB.write==='function')window.KuroLocalDB.write(data);else localStorage.setItem(STORE_KEY,JSON.stringify(data));
           }
         } catch (_) {}
         close();

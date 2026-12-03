@@ -95,15 +95,25 @@
     const input=$('#msg'),body=$('#chatbody');if(!input||!body)return;
     let label=$('#kuro-chat-typing');
     if(!label){label=document.createElement('div');label.id='kuro-chat-typing';label.className='kuro-chat-typing';label.textContent='入力中…（表示テスト）';body.before(label);}
-    input.addEventListener('input',()=>{label.hidden=!input.value;clearTimeout(session.typingTimer);session.typingTimer=setTimeout(()=>label.hidden=true,1200);});
+    if(!input.dataset.kuroTypingBound){
+      input.dataset.kuroTypingBound='1';
+      input.addEventListener('input',()=>{label.hidden=!input.value;clearTimeout(session.typingTimer);session.typingTimer=setTimeout(()=>label.hidden=true,1200);});
+    }
   }
   function boot(){
     style();settingsMenu();addTyping();enhanceRows();sortConversations();refreshBlockedUI();
     const body=$('#chatbody'),list=$('#convs');
-    if(body)new MutationObserver(records=>records.forEach(record=>record.addedNodes.forEach(added=>{
-      if(added.nodeType===1)enhanceRows(added);
-    }))).observe(body,{childList:true,subtree:true});
-    if(list){let count=list.children.length;new MutationObserver(()=>{const next=list.children.length;if(next!==count){count=next;if(!sorting)sortConversations();}}).observe(list,{childList:true});}
+    if(body&&!body.dataset.kuroChatObserver){
+      body.dataset.kuroChatObserver='1';
+      new MutationObserver(records=>records.forEach(record=>record.addedNodes.forEach(added=>{
+        if(added.nodeType===1)enhanceRows(added);
+      }))).observe(body,{childList:true,subtree:true});
+    }
+    if(list&&!list.dataset.kuroChatObserver){
+      list.dataset.kuroChatObserver='1';
+      let count=list.children.length;
+      new MutationObserver(()=>{const next=list.children.length;if(next!==count){count=next;if(!sorting)sortConversations();}}).observe(list,{childList:true});
+    }
   }
-  document.addEventListener('kuro-sns-ready',boot);document.addEventListener('kuro-sns-api-ready',boot);boot();
+  window.addEventListener('kuro-sns-ready',boot);window.addEventListener('kuro-sns-api-ready',boot);boot();
 })();

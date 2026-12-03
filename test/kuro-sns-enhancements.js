@@ -27,7 +27,9 @@
 
   function readLocalDatabase() {
     try {
-      const value = JSON.parse(localStorage.getItem(LOCAL_DATABASE_KEY) || 'null');
+      const value = window.KuroLocalDB && typeof window.KuroLocalDB.read === 'function'
+        ? window.KuroLocalDB.read()
+        : JSON.parse(localStorage.getItem(LOCAL_DATABASE_KEY) || 'null');
       return value && typeof value === 'object' ? value : null;
     } catch (_) { return null; }
   }
@@ -111,7 +113,7 @@
     database[key] = enabled
       ? Array.from(new Set([...current, id]))
       : current.filter(value => value !== id);
-    try { localStorage.setItem(LOCAL_DATABASE_KEY, JSON.stringify(database)); }
+    try { if(window.KuroLocalDB&&typeof window.KuroLocalDB.write==='function')window.KuroLocalDB.write(database);else localStorage.setItem(LOCAL_DATABASE_KEY,JSON.stringify(database)); }
     catch (_) {}
   }
 
@@ -386,7 +388,7 @@
           reason: report.reason,
           ts: timestamp
         });
-        try { localStorage.setItem(LOCAL_DATABASE_KEY, JSON.stringify(database)); } catch (_) {}
+        try { if(window.KuroLocalDB&&typeof window.KuroLocalDB.write==='function')window.KuroLocalDB.write(database);else localStorage.setItem(LOCAL_DATABASE_KEY,JSON.stringify(database)); } catch (_) {}
       }
       persistState();
       return { accepted: true };
@@ -742,7 +744,8 @@
     if (!id || !api() || !api().post) return;
     card.dataset.kuroEnhancing = '1';
     try {
-      const response = await api().post(id);
+      const cachedPost = window.KuroPostCache && window.KuroPostCache.get(String(id));
+      const response = cachedPost ? {post:cachedPost} : await api().post(id);
       const post = response && response.post;
       if (!post || !card.isConnected) return;
       const actions = card.querySelector('.actions');
