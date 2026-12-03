@@ -400,7 +400,7 @@ test("server-only D1 runner acts only when the AI itself owns the turn", async (
       return { ok: true, version: 6 };
     },
   });
-  assert.equal(result.status, "finished");
+  assert.equal(result.status, "action_limit");
   assert.deepEqual(submitted.action, { type: "play", suit: 1, rank: 9 });
 
   const waiting = await runKuroAiD1TurnLoop({
@@ -460,7 +460,7 @@ test("server-only D1 runner chooses a legal Daifugo action and stops after one t
       return { ok: true, version: 4, completedResults: [{ winnerId: KURO_AI_PLAYER_ID, placement: 1 }] };
     },
   });
-  assert.equal(result.status, "action_limit");
+  assert.equal(result.status, "finished");
   assert.equal(submitCount, 1);
   assert.deepEqual(result.lastActionResult.completedResults, [{ winnerId: KURO_AI_PLAYER_ID, placement: 1 }]);
 });
