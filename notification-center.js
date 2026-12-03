@@ -10,6 +10,17 @@
   let refreshSequence = 0;
   let timer = null;
 
+  const LOCAL_PREFS_PREFIX = "kuro-notification-preferences:";
+  function loadLocalPreferences(userId) {
+    try {
+      const raw = window.localStorage.getItem(LOCAL_PREFS_PREFIX + String(userId || ""));
+      const value = raw ? JSON.parse(raw) : {};
+      return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
   function paint(count) {
     const unread = Math.max(0, Number(count) || 0);
     badge.textContent = unread > 99 ? "99+" : String(unread);
@@ -41,7 +52,7 @@
         return;
       }
 
-      const [messagesResult, socialResult, repliesResult, announcementsResult, preferencesResult] = await Promise.all([
+      const [messagesResult, socialResult, announcementsResult] = await Promise.all([
         db.from("admin_messages")
           .select("id,portal_announcement_id")
           .eq("published", true)
@@ -49,26 +60,16 @@
           .order("created_at", { ascending: false })
           .limit(200),
         getEconomyUnreadCount(),
-        db.from("portal_request_notifications")
-          .select("id", { count: "exact", head: true })
-          .eq("user_id", user.id)
-          .is("read_at", null),
         db.from("portal_announcements")
           .select("id")
           .eq("published", true)
           .order("created_at", { ascending: false })
-          .limit(100),
-        db.from("portal_preferences")
-          .select("preferences")
-          .eq("user_id", user.id)
-          .maybeSingle()
+          .limit(100)
       ]);
 
       if (messagesResult?.error) throw messagesResult.error;
       if (socialResult?.error) throw socialResult.error;
-      if (repliesResult?.error) throw repliesResult.error;
       if (announcementsResult?.error) throw announcementsResult.error;
-      if (preferencesResult?.error) throw preferencesResult.error;
 
       const messages = messagesResult.data || [];
       const ids = messages.map((row) => row.id).filter(Boolean);
@@ -84,14 +85,14 @@
       }
 
       const mirroredAnnouncementIds = new Set(messages.map((row) => row.portal_announcement_id).filter(Boolean));
-      const preferences = preferencesResult.data && preferencesResult.data.preferences || {};
+      const preferences = loadLocalPreferences(user.id);
       const readAnnouncements = new Set(Array.isArray(preferences.readAnnouncements) ? preferences.readAnnouncements : []);
       const unreadAnnouncements = (announcementsResult.data || []).filter((row) =>
         !mirroredAnnouncementIds.has(row.id) && !readAnnouncements.has(row.id)
       ).length;
 
       if (sequence !== refreshSequence) return;
-      paint(unreadAdmin + unreadAnnouncements + Number(socialResult.count || 0) + Number(repliesResult.count || 0));
+      paint(unreadAdmin + unreadAnnouncements + Number(socialResult.count || 0));
     } catch (error) {
       console.warn("[KURO notifications] unread count could not be refreshed:", error);
     }
