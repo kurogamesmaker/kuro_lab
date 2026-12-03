@@ -11,7 +11,7 @@ async function auth(request,env){
  if(!r.ok)throw Object.assign(new Error("Supabase認証に失敗しました"),{status:401});
  const u=await r.json();if(!u.id)throw Object.assign(new Error("ユーザー情報を確認できません"),{status:401});
  const meta=u.user_metadata||{};
- return{id:String(u.id),_accessToken:token,email:u.email||"",name:String(meta.name||meta.full_name||u.email||"ユーザー"),handle:String(meta.handle||u.id.slice(0,8)),avatar:meta.avatar_url||meta.avatar||"",bio:meta.bio||"",link:meta.website||""};
+ return{id:String(u.id),_accessToken:token,user_metadata:meta,email:u.email||"",name:String(meta.name||meta.full_name||u.email||"ユーザー"),handle:String(meta.handle||u.id.slice(0,8)),avatar:meta.avatar_url||meta.avatar||"",bio:meta.bio||"",link:meta.website||""};
 }
 const stmt=(db,sql,...args)=>db.prepare(sql).bind(...args);
 const all=async s=>(await s.all()).results||[];
