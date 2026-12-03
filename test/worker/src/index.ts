@@ -224,14 +224,19 @@ async function handlePosts(request: Request, env: Env, user: AuthUser, url: URL)
       const clauses=["p.deleted_at IS NULL","p.parent_id IS NULL","(p.visibility='public' OR p.author_id=? OR (p.visibility='followers' AND EXISTS (SELECT 1 FROM follows vf WHERE vf.follower_id=? AND vf.followed_id=p.author_id)))"];
       const params:unknown[]=[user.id,user.id];
       const tab=url.searchParams.get("tab");
+      const collectionId=url.searchParams.get("collectionId");
       if(author){clauses.push("p.author_id=?");params.push(author);}
       if(q){clauses.push("p.body LIKE ?");params.push("%"+q.slice(0,120)+"%");}
-      if(tab==="saved"){clauses.push("EXISTS (SELECT 1 FROM bookmarks bm WHERE bm.post_id=p.id AND bm.user_id=?)");params.push(user.id);}
+      if(tab==="saved"){
+        clauses.push("EXISTS (SELECT 1 FROM bookmarks bm WHERE bm.post_id=p.id AND bm.user_id=?)");params.push(user.id);
+        if(collectionId==="__uncategorized__"){clauses.push("NOT EXISTS(SELECT 1 FROM sns_records pc WHERE pc.kind='post_collection' AND pc.owner_id=? AND pc.parent_id=CAST(p.id AS CHAR) AND pc.deleted_at IS NULL)");params.push(user.id);}
+        else if(collectionId){clauses.push("EXISTS(SELECT 1 FROM sns_records pc WHERE pc.kind='post_collection' AND pc.owner_id=? AND pc.parent_id=CAST(p.id AS CHAR) AND JSON_UNQUOTE(JSON_EXTRACT(pc.data,'$.collectionId'))=? AND pc.deleted_at IS NULL)");params.push(user.id,collectionId);}
+      }
       if(tab==="following"){clauses.push("(p.author_id=? OR EXISTS (SELECT 1 FROM follows ff WHERE ff.follower_id=? AND ff.followed_id=p.author_id))");params.push(user.id,user.id);}
       const order=tab==="popular"?"likes DESC,reposts DESC,p.created_at DESC":"p.created_at DESC";
       const [rows]=await db.execute(
-        `SELECT p.id,p.author_id AS uid,p.parent_id AS parent,p.body AS text,p.image_url AS img,p.visibility,UNIX_TIMESTAMP(p.created_at)*1000 AS ts,p.created_at AS createdAt,p.updated_at AS updatedAt,u.handle,u.display_name AS name,u.avatar_url AS avatar,(SELECT COUNT(*) FROM post_reactions pr WHERE pr.post_id=p.id AND pr.reaction='like') AS likes,(SELECT COUNT(*) FROM post_reactions pr WHERE pr.post_id=p.id AND pr.reaction='repost') AS reposts,(SELECT COUNT(*) FROM posts rp WHERE rp.parent_id=p.id AND rp.deleted_at IS NULL) AS replies,EXISTS(SELECT 1 FROM post_reactions pr WHERE pr.post_id=p.id AND pr.user_id=? AND pr.reaction='like') AS liked,EXISTS(SELECT 1 FROM post_reactions pr WHERE pr.post_id=p.id AND pr.user_id=? AND pr.reaction='repost') AS reposted,EXISTS(SELECT 1 FROM bookmarks bm WHERE bm.post_id=p.id AND bm.user_id=?) AS saved FROM posts p JOIN users u ON u.id=p.author_id WHERE ${clauses.join(" AND ")} ORDER BY ${order} LIMIT ? OFFSET ?`,
-        [user.id,user.id,user.id,...params,limit,offset]
+        `SELECT p.id,p.author_id AS uid,(p.author_id=?) AS mine,p.parent_id AS parent,p.body AS text,p.image_url AS img,p.visibility,UNIX_TIMESTAMP(p.created_at)*1000 AS ts,p.created_at AS createdAt,p.updated_at AS updatedAt,IF(p.updated_at>p.created_at,UNIX_TIMESTAMP(p.updated_at)*1000,NULL) AS editedAt,u.handle,u.display_name AS name,u.avatar_url AS avatar,(SELECT COUNT(*) FROM post_reactions pr WHERE pr.post_id=p.id AND pr.reaction='like') AS likes,(SELECT COUNT(*) FROM post_reactions pr WHERE pr.post_id=p.id AND pr.reaction='repost') AS reposts,(SELECT COUNT(*) FROM posts rp WHERE rp.parent_id=p.id AND rp.deleted_at IS NULL) AS replies,EXISTS(SELECT 1 FROM post_reactions pr WHERE pr.post_id=p.id AND pr.user_id=? AND pr.reaction='like') AS liked,EXISTS(SELECT 1 FROM post_reactions pr WHERE pr.post_id=p.id AND pr.user_id=? AND pr.reaction='repost') AS reposted,EXISTS(SELECT 1 FROM bookmarks bm WHERE bm.post_id=p.id AND bm.user_id=?) AS saved FROM posts p JOIN users u ON u.id=p.author_id WHERE ${clauses.join(" AND ")} ORDER BY ${order} LIMIT ? OFFSET ?`,
+        [user.id,user.id,user.id,user.id,...params,limit,offset]
       );
       return json({items:rows,next:(rows as unknown[]).length===limit?String(offset+limit):null});
     });
@@ -242,19 +247,23 @@ async function handlePosts(request: Request, env: Env, user: AuthUser, url: URL)
     if(!text.trim()&&!body.img)return json({error:"投稿内容が必要です"},400);
     return withDb(env,async db=>{
       if(parent){
-        const [parents]=await db.execute("SELECT id FROM posts WHERE id=? AND deleted_at IS NULL",[parent]);
-        if(!(parents as unknown[]).length)return json({error:"返信先が見つかりません"},404);
+        const [parents]=await db.execute("SELECT p.id,p.author_id,p.visibility FROM posts p WHERE p.id=? AND p.deleted_at IS NULL AND (p.visibility='public' OR p.author_id=? OR (p.visibility='followers' AND EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.followed_id=p.author_id)))",[parent,user.id,user.id]);
+        const parentPost=(parents as {id:number|string;author_id:string;visibility:string}[])[0];
+        if(!parentPost)return json({error:"返信先が見つからないか閲覧できません"},404);
+        const [blocks]=await db.execute("SELECT id FROM sns_edges WHERE kind='block' AND ((from_user_id=? AND to_user_id=?) OR (from_user_id=? AND to_user_id=?)) LIMIT 1",[user.id,parentPost.author_id,parentPost.author_id,user.id]);
+        if((blocks as unknown[]).length)return json({error:"ブロック関係があるため返信できません"},403);
       }
-      const [result]=await db.execute("INSERT INTO posts (author_id,parent_id,body,image_url,visibility) VALUES (?,?,?,?,?)",[user.id,parent,text,body.img?String(body.img).slice(0,2048):null,body.visibility==="followers"?"followers":"public"]);
+      const visibility=body.visibility==="private"?"private":body.visibility==="followers"?"followers":"public";
+      const [result]=await db.execute("INSERT INTO posts (author_id,parent_id,body,image_url,visibility) VALUES (?,?,?,?,?)",[user.id,parent,text,body.img?String(body.img).slice(0,2048):null,visibility]);
       const insert=result as {insertId?:number|string};
       const [rows]=await db.execute("SELECT id,author_id AS uid,parent_id AS parent,body AS text,image_url AS img,UNIX_TIMESTAMP(created_at)*1000 AS ts,created_at AS createdAt FROM posts WHERE id=?",[insert.insertId]);
       return json((rows as unknown[])[0]||{id:insert.insertId,uid:user.id,text,parent},201);
     });
   }
   if(id&&request.method==="GET")return withDb(env,async db=>{
-    const [rows]=await db.execute("SELECT p.id,p.author_id AS uid,p.parent_id AS parent,p.body AS text,p.image_url AS img,UNIX_TIMESTAMP(p.created_at)*1000 AS ts,u.handle,u.display_name AS name,u.avatar_url AS avatar,(SELECT JSON_ARRAYAGG(JSON_OBJECT('text',ph.body,'editedAt',UNIX_TIMESTAMP(ph.edited_at)*1000)) FROM post_history ph WHERE ph.post_id=p.id) AS history FROM posts p JOIN users u ON u.id=p.author_id WHERE p.id=? AND p.deleted_at IS NULL AND (p.visibility='public' OR p.author_id=? OR (p.visibility='followers' AND EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.followed_id=p.author_id)))",[id,user.id,user.id]);
+    const [rows]=await db.execute("SELECT p.id,p.author_id AS uid,(p.author_id=?) AS mine,p.parent_id AS parent,p.body AS text,p.image_url AS img,p.visibility,UNIX_TIMESTAMP(p.created_at)*1000 AS ts,IF(p.updated_at>p.created_at,UNIX_TIMESTAMP(p.updated_at)*1000,NULL) AS editedAt,u.handle,u.display_name AS name,u.avatar_url AS avatar,(SELECT JSON_ARRAYAGG(JSON_OBJECT('text',ph.body,'editedAt',UNIX_TIMESTAMP(ph.edited_at)*1000)) FROM post_history ph WHERE ph.post_id=p.id) AS history FROM posts p JOIN users u ON u.id=p.author_id WHERE p.id=? AND p.deleted_at IS NULL AND (p.visibility='public' OR p.author_id=? OR (p.visibility='followers' AND EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.followed_id=p.author_id)))",[user.id,id,user.id,user.id]);
     const post=(rows as Record<string,unknown>[])[0];if(!post)return json({error:"投稿が見つかりません"},404);
-    const [replies]=await db.execute("SELECT p.id,p.author_id AS uid,p.parent_id AS parent,p.body AS text,p.image_url AS img,UNIX_TIMESTAMP(p.created_at)*1000 AS ts,u.handle,u.display_name AS name,u.avatar_url AS avatar FROM posts p JOIN users u ON u.id=p.author_id WHERE p.parent_id=? AND p.deleted_at IS NULL ORDER BY p.created_at ASC",[id]);
+    const [replies]=await db.execute("SELECT p.id,p.author_id AS uid,(p.author_id=?) AS mine,p.parent_id AS parent,p.body AS text,p.image_url AS img,p.visibility,UNIX_TIMESTAMP(p.created_at)*1000 AS ts,u.handle,u.display_name AS name,u.avatar_url AS avatar FROM posts p JOIN users u ON u.id=p.author_id WHERE p.parent_id=? AND p.deleted_at IS NULL AND (p.visibility='public' OR p.author_id=? OR (p.visibility='followers' AND EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.followed_id=p.author_id))) ORDER BY p.created_at ASC",[user.id,id,user.id,user.id]);
     return json({post,replies});
   });
   if(!id)return json({error:"Not found"},404);
@@ -286,6 +295,8 @@ async function handlePostReaction(request: Request,env: Env,user: AuthUser,url: 
   const [,postId,kind]=match;
   if(request.method!=="PUT"&&request.method!=="DELETE")return json({error:"Method not allowed"},405);
   return withDb(env,async db=>{
+    const [visible]=await db.execute("SELECT id FROM posts WHERE id=? AND deleted_at IS NULL AND (visibility='public' OR author_id=? OR (visibility='followers' AND EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.followed_id=posts.author_id)))",[postId,user.id,user.id]);
+    if(!(visible as unknown[]).length)return json({error:"投稿が見つからないか操作できません"},404);
     if(request.method==="PUT"){
       await db.execute("INSERT INTO post_reactions (user_id,post_id,reaction) VALUES (?,?,?) ON DUPLICATE KEY UPDATE created_at=CURRENT_TIMESTAMP(3)",[user.id,postId,kind]);
       if(kind==="bookmark")await db.execute("INSERT INTO bookmarks (user_id,post_id) VALUES (?,?) ON DUPLICATE KEY UPDATE created_at=CURRENT_TIMESTAMP(3)",[user.id,postId]);
