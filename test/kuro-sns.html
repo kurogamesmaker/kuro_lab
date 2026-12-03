@@ -63,6 +63,12 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .tabs button{flex:1;height:48px;font-size:14px;font-weight:500;color:var(--muted);border-bottom:3px solid transparent;text-align:center}
 .tabs button:hover{background:#F8F8FC}
 .tabs button.on{color:var(--ink);font-weight:700;border-color:var(--accent)}
+.feed-displaybar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 16px;border-top:1px solid var(--line);color:var(--muted);font-size:11px}
+.feed-displaybar button{border:1px solid var(--line);border-radius:14px;padding:5px 10px;background:var(--card);color:var(--accent);font-size:11px;font-weight:700}
+#posts.compact-feed .post{margin-top:5px}
+#posts.compact-feed .post.text{padding:10px 16px}
+#posts.compact-feed .post .body{line-height:1.5}
+#posts.compact-feed .actions{gap:22px;margin-top:2px}
 .feedscroll{flex:1;min-height:0;overflow-y:auto}
 .composer{background:#fff;border-bottom:1px solid var(--line);padding:16px 20px;display:flex;gap:14px}
 .composer .box{flex:1;min-width:0}
@@ -612,7 +618,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 <main class="main" id="main-content" tabindex="-1">
 <section class="view active" id="view-home">
   <div class="feedcol">
-    <div class="feedhead"><h1>ホーム</h1><div class="tabs" id="feedtabs"><button class="on">おすすめ</button><button>フォロー中</button><button>最新</button><button>人気</button><button>保存</button></div></div>
+    <div class="feedhead"><h1>ホーム</h1><div class="tabs" id="feedtabs"><button class="on">おすすめ</button><button>フォロー中</button><button>最新</button><button>人気</button><button>保存</button></div><div class="feed-displaybar"><span>並び順は上のタブで変更</span><button type="button" id="feed-density" aria-pressed="false">表示: 標準</button></div></div>
     <div class="feedscroll" id="feed">
       <div class="composer"><span id="myav"></span><div class="box">
         <label class="sr" for="composer">投稿内容</label>
@@ -1358,6 +1364,11 @@ $('#tback').onclick=()=>go(lastView);
 $('#rtext').addEventListener('input',e=>{$('#rbtn').disabled=!e.target.value.trim()});
 $('#rbtn').onclick=async()=>{const t=$('#rtext'),text=t.value.trim();if(!text||!tid)return;t.value='';$('#rbtn').disabled=true;const parent=replyParentId||tid;try{await API.createPost({text,parent});replyParentId=null;t.placeholder='返信を投稿';await loadThread()}finally{$('#rbtn').disabled=!t.value.trim()}};
 $('#feedtabs button').forEach((b,i)=>{b.setAttribute('role','tab');b.setAttribute('aria-selected',String(i===0));b.tabIndex=i===0?0:-1;b.addEventListener('click',()=>{$('#feedtabs button').forEach(x=>{const active=x===b;x.classList.toggle('on',active);x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});feed.tab=['','following','latest','popular','saved'][i];loadFeed()})});
+const FEED_DENSITY_KEY='kuro-feed-density-v1';let compactFeed=false;
+try{compactFeed=localStorage.getItem(FEED_DENSITY_KEY)==='compact'}catch(_){}
+function applyFeedDensity(){const posts=$('#posts'),button=$('#feed-density');posts.classList.toggle('compact-feed',compactFeed);button.textContent='表示: '+(compactFeed?'コンパクト':'標準');button.setAttribute('aria-pressed',String(compactFeed))}
+$('#feed-density').onclick=()=>{compactFeed=!compactFeed;try{localStorage.setItem(FEED_DENSITY_KEY,compactFeed?'compact':'standard')}catch(_){}applyFeedDensity()};
+applyFeedDensity();
 async function loadTrends(){
   const l=await API.trends(),box=$('#trends');box.innerHTML='';
   l.forEach(t=>{const b=h('button','trend',t.tag);b.append(h('span',null,t.count+'件の投稿'));b.onclick=()=>{$('#q').value=t.tag;feed.q=t.tag;loadFeed();loadUsers()};box.appendChild(b)});
