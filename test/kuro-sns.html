@@ -1190,8 +1190,9 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
  *  リアルタイム: WebSocket 等で受信したら  Kuro.refresh()  を呼ぶと表示中の画面が更新されます。
  *   例) const ws=new WebSocket('wss://...'); ws.onmessage=()=>Kuro.refresh();
  * ===================================================================== */
-const API_BASE = '/api'; // 別サーバー向け互換定義。現在の試作では使用しません。
-const REMOTE_API_ENABLED = false; // test/kuro-sns はローカル保存のみ
+const KURO_CONFIG = window.KURO_SNS_CONFIG || {};
+const API_BASE = String(KURO_CONFIG.apiBase || '/api').replace(/\\/$/, '');
+const REMOTE_API_ENABLED = !!(KURO_CONFIG.apiBase && KURO_CONFIG.supabaseUrl && KURO_CONFIG.supabaseAnonKey);
 
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
@@ -1535,12 +1536,32 @@ const LocalAPI={
 };
 
 /* ---------- RemoteAPI (REST) ---------- */
-let token=''; try{token=localStorage.getItem('kuro-sns-token')||''}catch(e){}
+let token=''; try{
+  token=localStorage.getItem('kuro-sns-token')||'';
+  if(!token)for(let i=0;i<localStorage.length;i++){
+    const key=localStorage.key(i);
+    if(!key||!/^sb-.+-auth-token$/.test(key))continue;
+    try{const session=JSON.parse(localStorage.getItem(key)||'{}');if(session.access_token){token=session.access_token;break}}catch(_){}
+  }
+}catch(e){}
 const R=(m,p,b)=>fetch(API_BASE+p,{method:m,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:b?JSON.stringify(b):undefined}).then(async r=>{if(!r.ok){if(r.status===401&&token&&p!=='/login'){token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}ME=null;$('#login').hidden=false}let m='';try{m=(await r.json()).error}catch(e){}throw Object.assign(new Error(m||r.status),{friendly:!!m})}return r.status===204?null:r.json()});
 const RemoteAPI={
   me:()=>token?R('GET','/me').catch(()=>null):Promise.resolve(null),
-  login:b=>R('POST','/login',b).then(r=>{token=r.token;try{localStorage.setItem('kuro-sns-token',token)}catch(e){}return r.user}),
-  logout:async()=>{token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}},
+  login:async b=>{
+    if(!REMOTE_API_ENABLED)throw new Error('Supabase接続設定がありません');
+    const response=await fetch(KURO_CONFIG.supabaseUrl.replace(/\\/$/,'')+'/auth/v1/token?grant_type=password',{
+      method:'POST',headers:{'Content-Type':'application/json',apikey:KURO_CONFIG.supabaseAnonKey},
+      body:JSON.stringify({email:String(b.handle||'').trim(),password:String(b.password||'')})
+    });
+    const session=await response.json();
+    if(!response.ok||!session.access_token)throw new Error(session.msg||session.message||session.error_description||'Supabaseログインに失敗しました');
+    token=session.access_token;try{localStorage.setItem('kuro-sns-token',token)}catch(e){}
+    return R('GET','/me');
+  },
+  logout:async()=>{
+    if(token&&REMOTE_API_ENABLED)try{await fetch(KURO_CONFIG.supabaseUrl.replace(/\\/$/,'')+'/auth/v1/logout',{method:'POST',headers:{apikey:KURO_CONFIG.supabaseAnonKey,authorization:'Bearer '+token}})}catch(_){}
+    token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}
+  },
   updateMe:b=>R('PATCH','/me',b),
   feed:o=>R('GET','/posts?'+new URLSearchParams(Object.fromEntries(Object.entries(o).filter(([,v])=>v)))),
   createPost:b=>R('POST','/posts',b),deletePost:id=>R('DELETE','/posts/'+id),
@@ -4080,6 +4101,12 @@ document.addEventListener('keydown',e=>{
   if(REMOTE)API=RemoteAPI;window.dispatchEvent(new Event('kuro-sns-api-ready'));
   $('#lmode').textContent=REMOTE?'サーバーに接続中。初めてのIDは新規登録されます。':ls?'ローカルモード:データはこのブラウザ内にのみ保存されます。':'この環境ではブラウザ保存が使えないため、ページを閉じるとデータは消えます。';
   $('#lpl').hidden=!REMOTE;
+  if(REMOTE_API_ENABLED){
+    const handleLabel=$('#lhandle').parentElement;
+    if(handleLabel&&handleLabel.firstChild)handleLabel.firstChild.textContent='Supabase登録メールアドレス';
+    $('#lhandle').type='email';$('#lhandle').autocomplete='email';
+    $('#lmode').textContent='Supabase Authでログインします。';
+  }
   ME=await API.me();if(ME)enter();else{$('#login').hidden=false;$('#lname').focus()}
 })();
 </script>
