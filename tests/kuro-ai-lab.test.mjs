@@ -219,7 +219,7 @@ test("AI Lab deployment is wired into the Worker and its isolated migration", as
   const migration = await readFile(new URL("../migrations/20261201_kuro_ai_lab.sql", import.meta.url), "utf8");
   assert.doesNotMatch(worker, /from "\.\/kuro-ai\/lab\.mjs"/);
   assert.match(worker, /Hard kill switch: reject every AI LAB request before auth, database access, or queries/);
-  assert.match(worker, /AI LABの一覧取得・手動進行をすべて遮断/);
+  assert.match(worker, /実験API・一覧取得・手動進行はすべて遮断されています/);
   assert.match(worker, /url\.pathname === "\/api\/kuro-d1\/ai-lab"/);
   assert.doesNotMatch(worker, /runKuroAiLabTick\(/);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS kuro_ai_lab_experiments/);
