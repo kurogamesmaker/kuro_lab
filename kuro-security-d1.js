@@ -113,6 +113,18 @@ export async function handleKuroD1AdminActivity(request, env) {
     }
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Invalid JSON body" }, 400, origin);
     const action = typeof body.action === "string" ? body.action : "";
+    const retiredUserManagementWrites = new Set([
+      "support-create-appeal", "support-reply",
+      "admin-role-set", "suspension-create", "suspension-revoke",
+      "admin-appeal-reply", "admin-appeal-status"
+    ]);
+    if (retiredUserManagementWrites.has(action)) {
+      return json({
+        error: "ユーザー管理の書き込み先はSupabaseに統一されました。",
+        code: "supabase_authoritative",
+        source: "supabase"
+      }, 410, origin);
+    }
     const publicAccountActions = new Set(["suspension-check", "support-overview", "support-create-appeal", "support-reply", "report-create"]);
     const permission = await getToolRole(db, "admin", auth.user.id, env);
     if (!permission && !publicAccountActions.has(action)) return json({ error: "Administrator access required" }, 403, origin);
