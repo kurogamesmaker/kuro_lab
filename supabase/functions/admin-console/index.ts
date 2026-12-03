@@ -282,7 +282,121 @@ Deno.serve(async (req: Request) => {
       "get_coin_economy", "get_coin_user_detail", "get_user_economy_detail", "update_coin_reward", "adjust_coin_balance"
     ]);
     if (d1EconomyActions.has(action)) {
-      if (action === "get_realtime_monitor") {
+      if (action === "get_coin_user_detail" || action === "get_user_economy_detail") {
+        const userId = typeof body.userId === "string" ? body.userId.trim() : "";
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
+          return reply({ error: "ユーザーIDが正しくありません。" }, 400, origin);
+        }
+        const { data: userData, error: userError } = await admin.auth.admin.getUserById(userId);
+        if (userError || !userData?.user) return reply({ error: "対象のKUROアカウントが見つかりません。" }, 404, origin);
+        const [economy, profileResult] = await Promise.all([
+          callD1Economy(req, body),
+          admin.from("profiles").select("id,username,display_name,kuro_id,avatar_url").eq("id", userId).maybeSingle()
+        ]);
+        if (profileResult.error) throw profileResult.error;
+        const profile = profileResult.data || {};
+        const user = {
+          id: userData.user.id, email: userData.user.email || "",
+          username: profile.username || "", display_name: profile.display_name || "",
+          kuro_id: profile.kuro_id || "", avatar_url: profile.avatar_url || null,
+          created_at: userData.user.created_at || null,
+          last_sign_in_at: userData.user.last_sign_in_at || null
+        };
+        if (action === "get_coin_user_detail") {
+          return reply({
+            user,
+            balance: economy.balance,
+            balanceUpdatedAt: economy.balanceUpdatedAt,
+            ledger: economy.ledger || []
+          }, 200, origin);
+        }
+        return reply({ ...economy, user }, 200, origin);
+      }
+
+      const result = await callD1Economy(req, body);
+      const auditActions: Record<string, string> = {
+        save_level_settings: "kurogames_level.settings",
+        save_level_game_reward: "kurogames_level.game_reward",
+        save_level_thresholds: "kurogames_level.thresholds",
+        save_level_coin_rewards: "kurogames_level.coin_rewards",
+        adjust_level_xp: "kurogames_level.manual_adjustment",
+        update_coin_reward: "kurogames_coin.reward",
+        adjust_coin_balance: "kurogames_coin.manual_adjustment"
+      };
+      const auditAction = auditActions[action];
+      if (auditAction) {
+        const targetUserId = action === "adjust_level_xp" || action === "adjust_coin_balance"
+          ? String(body.userId || "") : null;
+        const metadata = action === "adjust_level_xp" || action === "adjust_coin_balance"
+          ? { amount: body.amount, reason: body.reason, result: result.result }
+          : { request: body, result };
+        const { error: auditError } = await writeD1AdminAudit(req, {
+          actor_user_id: caller.id,
+          ...(targetUserId ? { target_user_id: targetUserId } : {}),
+          action: auditAction,
+          metadata
+        });
+        if (auditError) console.error("D1 economy audit log insert failed after committed operation", auditError.message);
+      }
+      return reply(result, 200, origin);
+    }
+
+    if (action === "search_coin_users") {
+      const query = typeof body.query === "string" ? body.query.trim().slice(0, 80) : "";
+      if (!query) return reply({ users: [] }, 200, origin);
+
+      const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      if (uuidPattern.test(query)) {
+        const { data: userData, error: userError } = await admin.auth.admin.getUserById(query);
+        if (userError || !userData?.user) return reply({ users: [] }, 200, origin);
+        const { data: profile, error: profileError } = await admin.from("profiles")
+          .select("id,username,display_name,kuro_id,avatar_url").eq("id", query).maybeSingle();
+        if (profileError) throw profileError;
+        const user = userData.user;
+        return reply({ users: [{
+          id: user.id, email: user.email || "", username: profile?.username || "",
+          display_name: profile?.display_name || "", kuro_id: profile?.kuro_id || "", avatar_url: profile?.avatar_url || null
+        }] }, 200, origin);
+      }
+
+      const safeQuery = query.replace(/[\\%_,()"]/g, " ").replace(/\s+/g, " ").trim();
+      if (!safeQuery) return reply({ users: [] }, 200, origin);
+      const pattern = `%${safeQuery}%`;
+      const [usernameResult, displayNameResult, kuroIdResult, authUsersResult] = await Promise.all([
+        admin.from("profiles").select("id,username,display_name,kuro_id,avatar_url").ilike("username", pattern).limit(20),
+        admin.from("profiles").select("id,username,display_name,kuro_id,avatar_url").ilike("display_name", pattern).limit(20),
+        admin.from("profiles").select("id,username,display_name,kuro_id,avatar_url").ilike("kuro_id", pattern).limit(20),
+        admin.auth.admin.listUsers({ page: 1, perPage: 1000 })
+      ]);
+      for (const result of [usernameResult, displayNameResult, kuroIdResult]) {
+        if (result.error) throw result.error;
+      }
+      if (authUsersResult.error) throw authUsersResult.error;
+      const uniqueProfiles = new Map<string, any>();
+      for (const profile of [
+        ...(usernameResult.data || []), ...(displayNameResult.data || []), ...(kuroIdResult.data || [])
+      ]) uniqueProfiles.set(profile.id, profile);
+      const emailMatches = (authUsersResult.data?.users || []).filter((user) =>
+        String(user.email || "").toLowerCase().includes(safeQuery.toLowerCase())
+      );
+      for (const user of emailMatches) {
+        if (uniqueProfiles.has(user.id)) continue;
+        const { data: profile, error: profileError } = await admin.from("profiles")
+          .select("id,username,display_name,kuro_id,avatar_url").eq("id", user.id).maybeSingle();
+        if (profileError) throw profileError;
+        uniqueProfiles.set(user.id, {
+          id: user.id, username: profile?.username || "",
+          display_name: profile?.display_name || "", kuro_id: profile?.kuro_id || "", avatar_url: profile?.avatar_url || null
+        });
+      }
+      return reply({ users: Array.from(uniqueProfiles.values()).slice(0, 20).map((profile) => ({
+        id: profile.id, email: emailMatches.find(user => user.id === profile.id)?.email || "",
+        username: profile.username || "", display_name: profile.display_name || "",
+        kuro_id: profile.kuro_id || "", avatar_url: profile.avatar_url || null
+      })) }, 200, origin);
+    }
+
+    if (action === "get_realtime_monitor") {
       const now = new Date();
       const since15 = new Date(now.getTime() - 15 * 60000).toISOString();
       const since5 = new Date(now.getTime() - 5 * 60000).toISOString();
