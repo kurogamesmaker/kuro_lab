@@ -89,3 +89,14 @@ test("Private D1 player game stats require the matching authenticated account", 
   const page = read("games/mypage/index.html");
   assert.match(page, /Authorization:"Bearer "\+accessToken/);
 });
+
+test("Personal game stats and recent score rate limits no longer query deleted Supabase tables", () => {
+  const edge = read("supabase/functions/kurogames-online/index.ts");
+  const worker = read("worker.js");
+  assert.match(edge, /getD1PlayerGameStats\(req, user\.id\)/);
+  assert.doesNotMatch(edge, /\.from\(["']kuro_game_user_stats["']/);
+  assert.match(edge, /\/api\/kuro-d1\/recent-score-count/);
+  assert.doesNotMatch(edge, /\.from\(["']game_scores["']/);
+  assert.match(worker, /url\.pathname === "\/api\/kuro-d1\/recent-score-count"/);
+  assert.match(worker, /FROM game_scores WHERE game_id=\? AND user_id=\? AND created_at>=\?/);
+});
