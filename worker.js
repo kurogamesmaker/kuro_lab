@@ -1507,7 +1507,16 @@ async function runKuroD1AiTurns(database, gameId, roomId) {
         if (Array.isArray(result.actions) && result.actions.length) {
           progressed = true;
           allActions.push(...result.actions);
-          if (result.lastActionResult) lastActionResult = result.lastActionResult;
+        }
+        if (result.lastActionResult) {
+          lastActionResult = result.lastActionResult;
+          // maxActions=1 returns immediately after the final move. A follow-up
+          // loadState cannot run because the completed room is already closed.
+          // Use the authoritative completion payload to finalize bot jobs now.
+          if (Array.isArray(lastActionResult.completedResults) && lastActionResult.completedResults.length > 0) {
+            finalStatus = "finished";
+            break;
+          }
         }
         finalStatus = result.status || finalStatus;
         if (result.status === "finished") break;
