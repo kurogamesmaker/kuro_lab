@@ -6,16 +6,16 @@ const path = require("node:path");
 const html = fs.readFileSync(path.join(__dirname, "kuro-sns.html"), "utf8");
 
 test("community settings exposes Discord-style management sections", () => {
-  for (const section of ["overview", "channels", "roles", "members", "invites", "moderation", "audit", "danger"]) {
+  for (const section of ["overview", "channels", "roles", "members", "invites", "moderation", "notifications", "danger"]) {
     assert.match(html, new RegExp("\\['" + section + "'"));
   }
 });
 
-test("community settings persists categories, role permissions and audit entries locally", () => {
+test("community settings persists categories, role permissions and custom role assignments locally", () => {
   assert.match(html, /COMMUNITY_SETTINGS_KEY='kuro-community-settings-v1'/);
   assert.match(html, /function readCommunitySettings/);
   assert.match(html, /function writeCommunitySettings/);
-  assert.match(html, /function recordCommunityAudit/);
+  assert.match(html, /customRoles:\[\],memberCustomRoles:\{\}/);
 });
 
 test("channel and message controls respect configured permissions", () => {
@@ -38,31 +38,6 @@ test("existing community management actions remain available", () => {
 });
 
 
-test("community audit log supports searchable categories, actor identity and exports", () => {
-  assert.match(html, /function communityAuditCategory\(action\)/);
-  assert.match(html, /actorId:ME&&ME\.id/);
-  assert.match(html, /settings\.auditLog=settings\.auditLog\.slice\(0,1000\)/);
-  assert.match(html, /JSON\.stringify\(\{format:'kuro-community-audit'/);
-  assert.match(html, /text\/csv;charset=utf-8/);
-  assert.match(html, /community-audit-tools/);
-});
-
-test("community backup exports channels, messages and settings with guarded restoration", () => {
-  assert.match(html, /function createCommunityBackupData\(community\)/);
-  assert.match(html, /format:'kuro-community-backup',version:1/);
-  assert.match(html, /function restoreCommunityBackupData\(community,backup\)/);
-  assert.match(html, /String\(backup\.community\.id\)!==String\(community&&community\.id\)/);
-  assert.match(html, /totalMessages>50000/);
-  assert.match(html, /target\.channels=channels/);
-  assert.match(html, /recordCommunityAudit\(community,'バックアップを復元'/);
-});
-
-test("community backup preserves current membership, bans and invite credentials", () => {
-  assert.match(html, /const next=JSON\.parse\(JSON\.stringify\(source\)\),target=next\.comms\[index\]/);
-  assert.match(html, /oldIds\.forEach\(id=>\{delete next\.chm\[id\]\}\);target\.channels=channels/);
-  assert.match(html, /メンバー一覧・BAN一覧・招待コード・アカウント情報は復元対象に含めません/);
-});
-
 test("community notifications support channel overrides and permission-gated desktop alerts", () => {
   assert.match(html, /notificationMode:'all',channelNotifications:\{\},desktopNotifications:false/);
   assert.match(html, /function notifyCommunityMessageUpdates\(messages,community,channel\)/);
@@ -82,4 +57,35 @@ test("local community messages keep their author and respect moderation permissi
   assert.match(html, /const mine=m\.uid!=null\?String\(m\.uid\)===String\(d\.user\.id\):String\(m\.handle\|\|'\'\)===String\(d\.user\.handle\|\|'\''\)/);
   assert.match(html, /canDelete:mine\|\|canModerate/);
   assert.match(html, /sendChMessage:async\(i,b\)=>mut\(d=>\{\(d\.chm\[i\]=d\.chm\[i\]\|\|\[\]\)\.push\(\{id:uid\(\),uid:d\.user\.id/);
+});
+
+
+test("community settings no longer exposes audit or backup tools", () => {
+  assert.doesNotMatch(html, /\['audit'/);
+  assert.doesNotMatch(html, /\['backup'/);
+  assert.doesNotMatch(html, /function renderAudit/);
+  assert.doesNotMatch(html, /function renderBackup/);
+  assert.doesNotMatch(html, /function createCommunityBackupData/);
+  assert.doesNotMatch(html, /function restoreCommunityBackupData/);
+});
+
+test("owners can create, edit and delete custom colored roles with individual permissions", () => {
+  assert.match(html, /function renderRoles\(\)/);
+  assert.match(html, /オリジナルロールを作成/);
+  assert.match(html, /type='color'/);
+  assert.match(html, /role\.permissions=Object\.fromEntries/);
+  assert.match(html, /settings\.customRoles=settings\.customRoles\.filter/);
+  assert.match(html, /customRoles\.length>=50/);
+});
+
+test("members can receive multiple custom roles and permissions combine with standard roles", () => {
+  assert.match(html, /memberCustomRoles\[String\(member\.id\)\]/);
+  assert.match(html, /current\.add\(String\(role\.id\)\)/);
+  assert.match(html, /function getCommunityCustomRoles/);
+  assert.match(html, /getCommunityCustomRoles\(community,memberId\)\.some/);
+});
+
+test("custom role permissions participate in management permission gates", () => {
+  assert.match(html, /const isAdmin=c=>[\s\S]*hasCommunityPermission\(c,permission\)/);
+  assert.match(html, /const canManageCommunity=c=>[\s\S]*hasCommunityPermission\(c,'manageMembers'\)/);
 });
