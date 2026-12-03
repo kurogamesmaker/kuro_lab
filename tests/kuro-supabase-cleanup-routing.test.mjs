@@ -100,3 +100,17 @@ test("Personal game stats and recent score rate limits no longer query deleted S
   assert.match(worker, /url\.pathname === "\/api\/kuro-d1\/recent-score-count"/);
   assert.match(worker, /FROM game_scores WHERE game_id=\? AND user_id=\? AND created_at>=\?/);
 });
+
+test("Game rooms and all public leaderboards use Cloudflare D1 after Supabase cleanup", () => {
+  const worker = read("worker.js");
+  const edge = read("supabase/functions/kurogames-online/index.ts");
+  assert.match(worker, /Supabase public game room tables were retired; D1 is the only room authority/);
+  assert.doesNotMatch(worker, /return fallback\(\)/);
+  assert.match(edge, /const D1_ROOM_SUPABASE_NATIVE_GAMES = new Set<string>\(\)/);
+  assert.doesNotMatch(edge, /\.from\(["']game_online_rooms["']/);
+  assert.doesNotMatch(edge, /\.from\(["']game_online_room_members["']/);
+  assert.doesNotMatch(edge, /\.from\(["']kuro_game_user_stats["']/);
+  assert.doesNotMatch(edge, /\.from\(["']game_scores["']/);
+  assert.match(edge, /\/api\/kuro-d1\/leaderboard/);
+  assert.doesNotMatch(worker, /reconciliation_required/);
+});
