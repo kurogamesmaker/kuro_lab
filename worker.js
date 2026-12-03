@@ -4148,6 +4148,327 @@ async function handleKuroD1GameCatalogItem(request, env) {
   }
 }
 
+async function verifyKuroServiceRoleRequest(request) {
+  const serviceKey = request.headers.get("x-kuro-service-key") || "";
+  if (!serviceKey || serviceKey.length > 8192) return false;
+  try {
+    const response = await fetch(SUPABASE_URL + "/auth/v1/admin/users?page=1&per_page=1", {
+      method: "GET",
+      headers: { apikey: serviceKey, authorization: "Bearer " + serviceKey, accept: "application/json" },
+      signal: AbortSignal.timeout(8000)
+    });
+    return response.ok;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function recordKuroD1GameEvent(env, input) {
+  const db = env?.KURO_GAME_DATA_DB;
+  const storeDb = env?.KURO_STORE_DB;
+  if (!db || !storeDb) throw new Error("game_result_database_unavailable");
+
+  const userId = String(input.user_id || "");
+  const gameId = String(input.game_id || "");
+  const mode = String(input.mode || "");
+  const submissionId = String(input.submission_id || "");
+  const result = String(input.result || "played");
+  const operation = String(input.operation || "record_event");
+  const metadata = input.metadata && typeof input.metadata === "object" && !Array.isArray(input.metadata)
+    ? input.metadata : {};
+  const score = Number.isSafeInteger(input.score) ? input.score : null;
+  const durationMs = Number.isSafeInteger(input.duration_ms) && input.duration_ms >= 0
+    ? input.duration_ms : null;
+  const bestTimeUs = Number.isSafeInteger(input.best_time_us) && input.best_time_us >= 0
+    ? input.best_time_us : null;
+  const level = Number.isSafeInteger(input.level) && input.level >= 0 ? input.level : null;
+  const cpuDifficulty = ["EASY", "NORMAL", "HARD", "EXPERT"].includes(String(input.cpu_difficulty || "").toUpperCase())
+    ? String(input.cpu_difficulty).toUpperCase() : null;
+  const metric = ["wins", "score", "time"].includes(String(metadata.metric || "")) ? String(metadata.metric) : "score";
+  const now = new Date().toISOString();
+  const receiptToken = crypto.randomUUID();
+  const receiptMetadata = JSON.stringify(metadata);
+
+  await db.prepare(
+    "CREATE TABLE IF NOT EXISTS kuro_game_submission_receipts (" +
+    "operation TEXT NOT NULL, submission_id TEXT NOT NULL, request_token TEXT NOT NULL, " +
+    "user_id TEXT NOT NULL, game_id TEXT NOT NULL, mode TEXT NOT NULL, result TEXT NOT NULL, " +
+    "metadata TEXT NOT NULL, score INTEGER, duration_ms INTEGER, best_time_us INTEGER, " +
+    "cpu_difficulty TEXT, created_at TEXT NOT NULL, PRIMARY KEY(operation,submission_id))"
+  ).run();
+
+  const gate = "EXISTS(SELECT 1 FROM kuro_game_submission_receipts WHERE operation=? AND submission_id=? AND request_token=?)";
+  const gateValues = [operation, submissionId, receiptToken];
+  const statements = [
+    db.prepare(
+      "INSERT OR IGNORE INTO kuro_game_submission_receipts(" +
+      "operation,submission_id,request_token,user_id,game_id,mode,result,metadata,score,duration_ms,best_time_us,cpu_difficulty,created_at" +
+      ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"
+    ).bind(operation, submissionId, receiptToken, userId, gameId, mode, result, receiptMetadata,
+      score, durationMs, bestTimeUs, cpuDifficulty, now),
+
+    db.prepare(
+      "INSERT INTO game_scores(id,game_id,user_id,mode,score,submission_id,metadata,created_at,level,cpu_difficulty) " +
+      "SELECT ?,?,?,?,?,?,?,?,?,? WHERE " + gate
+    ).bind(crypto.randomUUID(), gameId, userId, mode, score ?? 0, submissionId, receiptMetadata, now,
+      level, cpuDifficulty, ...gateValues),
+
+    db.prepare(
+      "INSERT INTO kuro_game_play_events(id,submission_id,user_id,game_id,mode,result,score,duration_ms,metadata,created_at) " +
+      "SELECT ?,?,?,?,?,?,?,?,?,? WHERE " + gate
+    ).bind(crypto.randomUUID(), submissionId, userId, gameId, mode, result, score, durationMs,
+      receiptMetadata, now, ...gateValues),
+
+    db.prepare(
+      "INSERT INTO kuro_game_user_stats(" +
+      "user_id,game_id,mode,plays,wins,losses,draws,best_score,best_time_ms,total_time_ms," +
+      "last_played_at,metadata,created_at,updated_at,recent_submission_ids,metric,best_time_us" +
+      ") SELECT ?,?,?,1,?,?,?,?,?,?,?,?,?,?,json_array(?),?,? WHERE " + gate + " " +
+      "ON CONFLICT(user_id,game_id,mode) DO UPDATE SET " +
+      "plays=kuro_game_user_stats.plays+1," +
+      "wins=kuro_game_user_stats.wins+excluded.wins," +
+      "losses=kuro_game_user_stats.losses+excluded.losses," +
+      "draws=kuro_game_user_stats.draws+excluded.draws," +
+      "best_score=CASE WHEN excluded.best_score IS NULL THEN kuro_game_user_stats.best_score " +
+      "WHEN kuro_game_user_stats.best_score IS NULL THEN excluded.best_score ELSE MAX(kuro_game_user_stats.best_score,excluded.best_score) END," +
+      "best_time_ms=CASE WHEN excluded.best_time_ms IS NULL THEN kuro_game_user_stats.best_time_ms " +
+      "WHEN kuro_game_user_stats.best_time_ms IS NULL THEN excluded.best_time_ms ELSE MIN(kuro_game_user_stats.best_time_ms,excluded.best_time_ms) END," +
+      "best_time_us=CASE WHEN excluded.best_time_us IS NULL THEN kuro_game_user_stats.best_time_us " +
+      "WHEN kuro_game_user_stats.best_time_us IS NULL THEN excluded.best_time_us ELSE MIN(kuro_game_user_stats.best_time_us,excluded.best_time_us) END," +
+      "total_time_ms=kuro_game_user_stats.total_time_ms+excluded.total_time_ms," +
+      "last_played_at=excluded.last_played_at," +
+      "metadata=json_patch(CASE WHEN json_valid(kuro_game_user_stats.metadata) THEN kuro_game_user_stats.metadata ELSE '{}' END,excluded.metadata)," +
+      "updated_at=excluded.updated_at," +
+      "recent_submission_ids=CASE WHEN json_array_length(kuro_game_user_stats.recent_submission_ids)>=32 " +
+      "THEN json_remove(json_insert(kuro_game_user_stats.recent_submission_ids,'$[#]',?), '$[0]') " +
+      "ELSE json_insert(kuro_game_user_stats.recent_submission_ids,'$[#]',?) END," +
+      "metric=excluded.metric"
+    ).bind(
+      userId, gameId, mode,
+      result === "win" ? 1 : 0, result === "loss" ? 1 : 0, result === "draw" ? 1 : 0,
+      metric === "score" && score !== null ? score : null,
+      metric === "time" && durationMs !== null ? durationMs : null,
+      durationMs ?? 0, now, receiptMetadata, now, now,
+      submissionId, metric, bestTimeUs,
+      ...gateValues, submissionId, submissionId
+    ),
+
+    db.prepare(
+      "INSERT INTO kuro_game_win_events(id,game_id,user_id,mode,submission_id,created_at,level,cpu_difficulty) " +
+      "SELECT ?,?,?,?,?,?,?,? WHERE " + gate + " AND ?='win'"
+    ).bind(crypto.randomUUID(), gameId, userId, mode, submissionId, now, level, cpuDifficulty,
+      ...gateValues, result)
+  ];
+
+  const batchResult = await db.batch(statements);
+  const receiptResult = batchResult?.[0];
+  const accepted = Number(receiptResult?.meta?.changes || 0) > 0;
+
+  // Re-run the store-side outbox insert on retries too. Its unique source key
+  // keeps rewards idempotent if the game-data transaction committed first.
+  const receipt = await db.prepare(
+    "SELECT user_id,game_id,mode,result,metadata,submission_id,cpu_difficulty,score " +
+    "FROM kuro_game_submission_receipts WHERE operation=? AND submission_id=? LIMIT 1"
+  ).bind(operation, submissionId).first();
+  if (!receipt) throw new Error("game_result_receipt_missing");
+
+  const eventMetadata = typeof receipt.metadata === "string" ? (() => {
+    try { return JSON.parse(receipt.metadata); } catch (_) { return {}; }
+  })() : {};
+  const economyEvents = [];
+  if (receipt.result === "win") {
+    economyEvents.push(storeDb.prepare(
+      "INSERT OR IGNORE INTO kuro_economy_pending_events(" +
+      "id,event_type,source_table,source_id,user_id,game_id,mode,submission_id,cpu_difficulty,verified_score,result,created_at" +
+      ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
+    ).bind(crypto.randomUUID(), "xp_win", "kuro_game_user_stats", receipt.submission_id,
+      receipt.user_id, receipt.game_id, receipt.mode, receipt.submission_id,
+      receipt.cpu_difficulty, receipt.score, receipt.result, now));
+  }
+
+  const onlineCoinEligible =
+    (["faa155cb-2143-4361-9a96-dc759d334e46", "2eb37847-1b7e-43e4-ad98-901d5b830ac4"].includes(receipt.game_id) &&
+      receipt.mode === "wins-online") ||
+    (receipt.game_id === "4ccccb72-d5db-4098-a7d4-1c28a0755e7b" && receipt.mode === "online") ||
+    (receipt.game_id === "903a4c45-37bb-4a4b-a259-a5a8245de998" &&
+      ["werewolf_villager_wins", "werewolf_wolf_wins"].includes(receipt.mode));
+  if (receipt.result === "win" && onlineCoinEligible && !receipt.cpu_difficulty) {
+    economyEvents.push(storeDb.prepare(
+      "INSERT OR IGNORE INTO kuro_economy_pending_events(" +
+      "id,event_type,source_table,source_id,user_id,game_id,mode,submission_id,cpu_difficulty,verified_score,result,created_at" +
+      ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
+    ).bind(crypto.randomUUID(), "coin_verified_win", "kuro_game_win_events", receipt.submission_id,
+      receipt.user_id, receipt.game_id, receipt.mode, receipt.submission_id,
+      receipt.cpu_difficulty, receipt.score, receipt.result, now));
+  }
+
+  if (["number_guess", "prime_factor", "sushi_typing"].includes(String(input.game_type || ""))) {
+    economyEvents.push(storeDb.prepare(
+      "INSERT OR IGNORE INTO kuro_coin_verified_game_events(" +
+      "id,game_id,user_id,mode,submission_id,cpu_difficulty,created_at,verified_score" +
+      ") VALUES(?,?,?,?,?,?,?,?)"
+    ).bind(receipt.submission_id, receipt.game_id, receipt.user_id, receipt.mode,
+      receipt.submission_id, receipt.cpu_difficulty, now, receipt.score));
+  }
+  if (economyEvents.length) await storeDb.batch(economyEvents);
+
+  const stats = await db.prepare(
+    "SELECT plays,wins,losses,draws,best_score,best_time_ms,best_time_us,total_time_ms,metric,updated_at " +
+    "FROM kuro_game_user_stats WHERE user_id=? AND game_id=? AND mode=? LIMIT 1"
+  ).bind(userId, gameId, mode).first();
+  return { ok: true, duplicate: !accepted, stats: stats || null, source: "cloudflare-d1" };
+}
+
+async function handleKuroD1GameResult(request, env) {
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  if (!(await verifyKuroServiceRoleRequest(request))) return json({ error: "unauthorized" }, 401);
+  const db = env?.KURO_GAME_DATA_DB;
+  if (!db) return json({ error: "game_data_unavailable" }, 503);
+
+  let body;
+  try { body = await request.json(); } catch (_) { return json({ error: "invalid_json" }, 400); }
+  const action = String(body?.action || "");
+  const gameId = String(body?.game_id || "");
+  const userId = String(body?.user_id || "");
+  const submissionId = String(body?.submission_id || "");
+  const gameType = String(body?.game_type || "");
+
+  if (!UUID_RE.test(gameId) || !UUID_RE.test(userId) || !UUID_RE.test(submissionId)) {
+    return json({ error: "invalid_game_result_scope" }, 400);
+  }
+
+  try {
+    if (action === "submit_number_time") {
+      const session = await db.prepare(
+        "SELECT * FROM game_verification_sessions WHERE id=? AND game_id=? AND user_id=? " +
+        "AND game_type='number_guess' AND status='completed' AND result='correct' LIMIT 1"
+      ).bind(submissionId, gameId, userId).first();
+      if (!session) return json({ error: "verified_session_not_found" }, 404);
+      let state = {};
+      try { state = JSON.parse(session.state || "{}"); } catch (_) {}
+      const levels = { easy: 10, normal: 30, hard: 100, expert: 300, master: 1000, legend: 10000 };
+      const level = String(state.level || "").toLowerCase();
+      const expectedRange = levels[level];
+      const startText = String(state.serverStartedAtUs || "");
+      const finishText = String(state.serverFinishedAtUs || "");
+      const elapsedUs = /^\d+$/.test(startText) && /^\d+$/.test(finishText)
+        ? Number(finishText) - Number(startText) : NaN;
+      const expectedMode = "number-time-" + level;
+      const metadata = body.metadata && typeof body.metadata === "object" ? body.metadata : {};
+      if (!expectedRange || Number(session.range_max) !== expectedRange ||
+          body.mode !== expectedMode || metadata.serverVerified !== "number-guess-v1" ||
+          metadata.source !== "number-guess-server" || metadata.metric !== "clear_time_us" ||
+          metadata.sessionId !== submissionId || metadata.difficulty !== level ||
+          Number(metadata.rangeMax) !== expectedRange || Number(metadata.attempts) !== Number(session.attempts) ||
+          !Number.isSafeInteger(elapsedUs) || elapsedUs < 400000 || elapsedUs > 3600000000 ||
+          Number(metadata.elapsedUs) !== elapsedUs) {
+        return json({ error: "invalid_verified_number_result" }, 409);
+      }
+      const verifiedMetadata = {
+        ...metadata, metric: "time", verifiedRanking: "number-guess-v1",
+        serverVerified: "number-guess-v1", elapsedUs: String(elapsedUs)
+      };
+      const result = await recordKuroD1GameEvent(env, {
+        operation: "submit_number_time", game_id: gameId, user_id: userId, mode: expectedMode,
+        submission_id: submissionId, game_type: "number_guess", result: "win",
+        score: Math.floor(elapsedUs / 1000), duration_ms: Math.floor(elapsedUs / 1000),
+        best_time_us: elapsedUs, metadata: verifiedMetadata
+      });
+      await db.prepare(
+        "UPDATE game_verification_sessions SET score_recorded=1,score_recovery_status='recorded' " +
+        "WHERE id=? AND game_id=? AND user_id=? AND game_type='number_guess' AND status='completed'"
+      ).bind(submissionId, gameId, userId).run();
+      return json({ ...result, score: Math.floor(elapsedUs / 1000), elapsedUs, improved: true });
+    }
+
+    if (action === "record_tictactoe") {
+      const session = await db.prepare(
+        "SELECT * FROM game_verification_sessions WHERE id=? AND game_id=? AND user_id=? " +
+        "AND game_type='tictactoe' AND status='completed' LIMIT 1"
+      ).bind(submissionId, gameId, userId).first();
+      if (!session) return json({ error: "verified_session_not_found" }, 404);
+      let state = {};
+      try { state = JSON.parse(session.state || "{}"); } catch (_) {}
+      const result = String(session.result || "");
+      const rule = String(state.rule || "");
+      const cpuDifficulty = String(state.difficulty || "").toUpperCase();
+      if (!["win", "loss", "draw"].includes(result) ||
+          body.result !== result || body.rule !== rule ||
+          body.cpu_difficulty !== cpuDifficulty ||
+          !["NORMAL", "HARD", "EXPERT"].includes(cpuDifficulty)) {
+        return json({ error: "invalid_verified_tictactoe_result" }, 409);
+      }
+      const now = new Date().toISOString();
+      const eventId = submissionId;
+      await db.batch([
+        db.prepare(
+          "INSERT OR IGNORE INTO game_tictactoe_verified_events(id,game_id,user_id,submission_id,rule,result,cpu_difficulty,created_at) " +
+          "VALUES(?,?,?,?,?,?,?,?)"
+        ).bind(eventId, gameId, userId, submissionId, rule, result, cpuDifficulty, now),
+        db.prepare(
+          "INSERT INTO game_tictactoe_verified_stats(game_id,user_id,rule,played,wins,losses,draws,current_streak,best_streak,updated_at) " +
+          "VALUES(?,?,?,1,?,?,?, ?, ?, ?) ON CONFLICT(game_id,user_id,rule) DO UPDATE SET " +
+          "played=game_tictactoe_verified_stats.played+1," +
+          "wins=game_tictactoe_verified_stats.wins+excluded.wins," +
+          "losses=game_tictactoe_verified_stats.losses+excluded.losses," +
+          "draws=game_tictactoe_verified_stats.draws+excluded.draws," +
+          "current_streak=CASE WHEN excluded.wins=1 THEN game_tictactoe_verified_stats.current_streak+1 ELSE 0 END," +
+          "best_streak=MAX(game_tictactoe_verified_stats.best_streak,CASE WHEN excluded.wins=1 THEN game_tictactoe_verified_stats.current_streak+1 ELSE 0 END)," +
+          "updated_at=excluded.updated_at"
+        ).bind(gameId, userId, rule, result === "win" ? 1 : 0, result === "loss" ? 1 : 0,
+          result === "draw" ? 1 : 0, result === "win" ? 1 : 0,
+          result === "win" ? 1 : 0, now)
+      ]);
+      const event = await recordKuroD1GameEvent(env, {
+        operation: "record_tictactoe", game_id: gameId, user_id: userId, mode: rule,
+        submission_id: submissionId, game_type: "tictactoe", result,
+        score: result === "win" ? 1 : null, metadata: {
+          metric: "wins", source: "tictactoe-server", serverVerified: true,
+          rule, cpuDifficulty, internalRankingMode: false
+        }, cpu_difficulty: cpuDifficulty
+      });
+      await db.prepare(
+        "UPDATE game_verification_sessions SET score_recorded=1,score_recovery_status='recorded' " +
+        "WHERE id=? AND game_id=? AND user_id=? AND game_type='tictactoe' AND status='completed'"
+      ).bind(submissionId, gameId, userId).run();
+      return json({ ok: true, recorded: !event.duplicate, stats: event.stats, source: "cloudflare-d1" });
+    }
+
+    if (action === "submit_score" || action === "record_event") {
+      const mode = String(body.mode || "");
+      const result = String(body.result || (body.metadata?.metric === "wins" ? "win" : "played"));
+      if (!/^[A-Za-z0-9_-]{1,40}$/.test(mode) ||
+          !["win", "loss", "draw", "played", "abandoned", "invalid"].includes(result)) {
+        return json({ error: "invalid_game_result" }, 400);
+      }
+      if (action === "submit_score" && (!Number.isSafeInteger(body.score) || body.score < 0 || body.score > 1000000000)) {
+        return json({ error: "invalid_score" }, 400);
+      }
+      const published = await db.prepare(
+        "SELECT id FROM game_studio_games WHERE id=? AND status='published' LIMIT 1"
+      ).bind(gameId).first();
+      if (!published) return json({ error: "game_not_published" }, 404);
+      const saved = await recordKuroD1GameEvent(env, {
+        operation: action, game_id: gameId, user_id: userId, mode,
+        submission_id: submissionId, game_type: gameType, result,
+        score: action === "submit_score" ? body.score : null,
+        duration_ms: body.duration_ms,
+        metadata: body.metadata,
+        level: body.level,
+        cpu_difficulty: body.cpu_difficulty
+      });
+      return json(saved);
+    }
+
+    return json({ error: "unsupported_action" }, 400);
+  } catch (error) {
+    console.error("KURO D1 game result write failed", {
+      action, gameId, gameType, message: error?.message || String(error)
+    });
+    return json({ error: "game_result_write_failed" }, 503);
+  }
+}
+
 async function handleKuroD1VerificationSession(request, env) {
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
   const serviceKey = request.headers.get("x-kuro-service-key") || "";
@@ -4213,7 +4534,7 @@ async function handleKuroD1VerificationSession(request, env) {
         "INSERT INTO game_verification_sessions(" +
         "id,game_id,user_id,game_type,mode,state,secret_number,range_max,attempts,nonce,status,result," +
         "started_at,last_action_at,completed_at,score_recorded,created_at,score_recovery_status" +
-        ") VALUES(?,?,?,?,?,?,?,?,?,?,'active',NULL,?,?,NULL,0,?,NULL)"
+        ") VALUES(?,?,?,?,?,?,?,?,?,?,'active',NULL,?,?,NULL,0,?,'pending')"
       ).bind(id, gameId, userId, gameType, mode, state, secretNumber, rangeMax, attempts,
         nonce, now, now, now).run();
       if (Number(inserted?.meta?.changes || 0) < 1) return json({ error: "session_create_failed" }, 503);
@@ -5129,6 +5450,15 @@ export default {
       } catch (error) {
         console.error("KURO D1 game catalog endpoint failed", error?.message || error);
         return json({ error: "game_catalog_unavailable" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-d1/game-result") {
+      try {
+        return await handleKuroD1GameResult(request, env);
+      } catch (error) {
+        console.error("KURO D1 game result endpoint failed", error?.message || error);
+        return json({ error: "game_result_write_failed" }, 503);
       }
     }
 
