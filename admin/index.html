@@ -3510,7 +3510,11 @@ function setOpsAiTab(tab, refresh = true) {
  });
  if(!refresh)return;
  if(opsAiTab==="lab")loadOpsAiLab().catch(()=>{});
- else if(opsAiTab==="agents")loadOpsAiReleaseJobs().catch(()=>{});
+ else if(opsAiTab==="agents"){
+  // Do not query AI release jobs or permanent-pool aggregates on tab open.
+  const status=$("#opsAiReleaseJobsStatus");
+  if(status)status.textContent="自動取得は停止中です。「更新」を押したときだけ読み込みます。";
+ }
  else if(opsAiTab==="monitor"){
   loadOpsAi().catch(()=>{});
   loadOpsAiMonitor().catch(()=>{});
