@@ -4311,7 +4311,7 @@ async function startOAuth(provider){
     if(error)throw error;
   }catch(error){console.error(error);toast((provider==='google'?'Google':'Apple')+'ログインに失敗しました: '+(error.message||'認証エラー'))}
 }
-$('[data-oauth-provider]',$('#login')).forEach(button=>{
+$$('[data-oauth-provider]',$('#login')).forEach(button=>{
   button.addEventListener('click',()=>startOAuth(button.dataset.oauthProvider));
 });
 let es=null,evt;
