@@ -217,12 +217,11 @@ test("AI Lab deployment is wired into the Worker and its isolated migration", as
   const { readFile } = await import("node:fs/promises");
   const worker = await readFile(new URL("../worker.js", import.meta.url), "utf8");
   const migration = await readFile(new URL("../migrations/20261201_kuro_ai_lab.sql", import.meta.url), "utf8");
-  assert.match(worker, /handleKuroAiLab/);
-  assert.match(worker, /reason: "emergency_kill_switch"/);
-  assert.match(worker, /actionBody\?\.action \|\| ""\) === "tick"/);
-  assert.match(worker, /AI LABは緊急停止中です/);
-  assert.match(worker, /Emergency stop: creating\/resuming an experiment must not start background work/);
+  assert.doesNotMatch(worker, /from "\.\/kuro-ai\/lab\.mjs"/);
+  assert.match(worker, /Hard kill switch: reject every AI LAB request before auth, database access, or queries/);
+  assert.match(worker, /AI LABの一覧取得・手動進行をすべて遮断/);
   assert.match(worker, /url\.pathname === "\/api\/kuro-d1\/ai-lab"/);
+  assert.doesNotMatch(worker, /runKuroAiLabTick\(/);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS kuro_ai_lab_experiments/);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS kuro_ai_lab_matches/);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS kuro_ai_lab_rooms/);
