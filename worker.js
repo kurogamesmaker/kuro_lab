@@ -4148,6 +4148,161 @@ async function handleKuroD1GameCatalogItem(request, env) {
   }
 }
 
+async function handleKuroD1VerificationSession(request, env) {
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  const serviceKey = request.headers.get("x-kuro-service-key") || "";
+  if (!serviceKey || serviceKey.length > 8192) return json({ error: "unauthorized" }, 401);
+
+  // The service key is never sent to browsers. Verify it against Supabase Auth's
+  // service-role-only Admin API before allowing access to secret verification state.
+  try {
+    const verify = await fetch(SUPABASE_URL + "/auth/v1/admin/users?page=1&per_page=1", {
+      method: "GET",
+      headers: { apikey: serviceKey, authorization: "Bearer " + serviceKey, accept: "application/json" },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!verify.ok) return json({ error: "unauthorized" }, 401);
+  } catch (_) {
+    return json({ error: "service_auth_unavailable" }, 503);
+  }
+
+  const database = env?.KURO_GAME_DATA_DB;
+  if (!database) return json({ error: "game_data_unavailable" }, 503);
+  let body;
+  try { body = await request.json(); } catch (_) { return json({ error: "invalid_json" }, 400); }
+  const action = String(body?.action || "");
+  const gameId = String(body?.game_id || "");
+  const userId = String(body?.user_id || "");
+  const sessionId = String(body?.id || "");
+  const gameType = String(body?.game_type || "");
+  const allowedTypes = new Set(["number_guess", "prime_factor", "sushi_typing", "tictactoe"]);
+  if (!UUID_RE.test(gameId) || !UUID_RE.test(userId) || !allowedTypes.has(gameType)) {
+    return json({ error: "invalid_session_scope" }, 400);
+  }
+  const now = new Date().toISOString();
+  const parseRow = row => {
+    if (!row) return null;
+    const out = { ...row };
+    for (const key of ["state", "result"]) {
+      if (typeof out[key] === "string") {
+        try { out[key] = JSON.parse(out[key]); } catch (_) {}
+      }
+    }
+    return out;
+  };
+
+  try {
+    if (action === "expire_active") {
+      const result = await database.prepare(
+        "UPDATE game_verification_sessions SET status='expired',last_action_at=? " +
+        "WHERE game_id=? AND user_id=? AND game_type=? AND status='active'"
+      ).bind(now, gameId, userId, gameType).run();
+      return json({ ok: true, updated: Number(result?.meta?.changes || 0) });
+    }
+
+    if (action === "create") {
+      const id = crypto.randomUUID();
+      const nonce = crypto.randomUUID();
+      const mode = typeof body.mode === "string" ? body.mode.slice(0, 64) : "";
+      const state = body.state && typeof body.state === "object" && !Array.isArray(body.state)
+        ? JSON.stringify(body.state) : "{}";
+      const secretNumber = Number.isInteger(body.secret_number) ? body.secret_number : null;
+      const rangeMax = Number.isInteger(body.range_max) ? body.range_max : null;
+      const attempts = Number.isInteger(body.attempts) ? Math.max(0, body.attempts) : 0;
+      const inserted = await database.prepare(
+        "INSERT INTO game_verification_sessions(" +
+        "id,game_id,user_id,game_type,mode,state,secret_number,range_max,attempts,nonce,status,result," +
+        "started_at,last_action_at,completed_at,score_recorded,created_at,score_recovery_status" +
+        ") VALUES(?,?,?,?,?,?,?,?,?,?,'active',NULL,?,?,NULL,0,?,NULL)"
+      ).bind(id, gameId, userId, gameType, mode, state, secretNumber, rangeMax, attempts,
+        nonce, now, now, now).run();
+      if (Number(inserted?.meta?.changes || 0) < 1) return json({ error: "session_create_failed" }, 503);
+      const row = await database.prepare(
+        "SELECT * FROM game_verification_sessions WHERE id=? AND user_id=? LIMIT 1"
+      ).bind(id, userId).first();
+      return json({ session: parseRow(row), source: "cloudflare-d1" });
+    }
+
+    if (!UUID_RE.test(sessionId)) return json({ error: "invalid_session_id" }, 400);
+
+    if (action === "get") {
+      const row = await database.prepare(
+        "SELECT * FROM game_verification_sessions WHERE id=? AND game_id=? AND user_id=? AND game_type=? LIMIT 1"
+      ).bind(sessionId, gameId, userId, gameType).first();
+      return json({ session: parseRow(row), source: "cloudflare-d1" });
+    }
+
+    if (action === "get_completed") {
+      const row = await database.prepare(
+        "SELECT * FROM game_verification_sessions WHERE id=? AND game_id=? AND user_id=? AND game_type=? AND status='completed' LIMIT 1"
+      ).bind(sessionId, gameId, userId, gameType).first();
+      return json({ session: parseRow(row), source: "cloudflare-d1" });
+    }
+
+    if (action === "update") {
+      const expectedNonce = String(body.expected_nonce || "");
+      if (!UUID_RE.test(expectedNonce)) return json({ error: "invalid_nonce" }, 400);
+      const patch = body.patch && typeof body.patch === "object" && !Array.isArray(body.patch) ? body.patch : {};
+      const allowedColumns = new Set([
+        "mode", "state", "secret_number", "range_max", "attempts", "status", "result",
+        "completed_at", "score_recorded", "score_recovery_status"
+      ]);
+      const entries = Object.entries(patch).filter(([key]) => allowedColumns.has(key));
+      if (!entries.length) return json({ error: "empty_patch" }, 400);
+      const assignments = entries.map(([key]) => key + "=?");
+      assignments.push("nonce=?", "last_action_at=?");
+      const values = entries.map(([key, value]) => {
+        if (key === "state" || key === "result") return value == null ? null : JSON.stringify(value);
+        if (key === "score_recorded") return value === true ? 1 : value === false ? 0 : value;
+        return value;
+      });
+      const nextNonce = crypto.randomUUID();
+      const result = await database.prepare(
+        "UPDATE game_verification_sessions SET " + assignments.join(",") +
+        " WHERE id=? AND game_id=? AND user_id=? AND game_type=? AND nonce=? AND status='active'"
+      ).bind(...values, nextNonce, now, sessionId, gameId, userId, gameType, expectedNonce).run();
+      if (Number(result?.meta?.changes || 0) < 1) return json({ error: "session_conflict" }, 409);
+      return json({ ok: true, nonce: nextNonce, source: "cloudflare-d1" });
+    }
+
+    if (action === "mark_recorded") {
+      const result = await database.prepare(
+        "UPDATE game_verification_sessions SET score_recorded=1,score_recovery_status='recorded' " +
+        "WHERE id=? AND game_id=? AND user_id=? AND game_type=? AND status='completed'"
+      ).bind(sessionId, gameId, userId, gameType).run();
+      return json({ ok: true, updated: Number(result?.meta?.changes || 0), source: "cloudflare-d1" });
+    }
+
+    if (action === "set_recovery") {
+      const status = body.recovery_status === "recorded" ? "recorded" : "not_rankable";
+      const result = await database.prepare(
+        "UPDATE game_verification_sessions SET score_recovery_status=? " +
+        "WHERE id=? AND game_id=? AND user_id=? AND game_type=? AND status='completed'"
+      ).bind(status, sessionId, gameId, userId, gameType).run();
+      return json({ ok: true, updated: Number(result?.meta?.changes || 0), source: "cloudflare-d1" });
+    }
+
+    if (action === "list_pending") {
+      const rows = await database.prepare(
+        "SELECT * FROM game_verification_sessions WHERE game_id=? AND user_id=? AND game_type=? " +
+        "AND status='completed' AND score_recorded=0 AND score_recovery_status='pending' " +
+        "ORDER BY completed_at ASC LIMIT 10"
+      ).bind(gameId, userId, gameType).all();
+      return json({
+        sessions: (Array.isArray(rows?.results) ? rows.results : []).map(parseRow),
+        source: "cloudflare-d1"
+      });
+    }
+
+    return json({ error: "unsupported_action" }, 400);
+  } catch (error) {
+    console.error("KURO D1 verification session operation failed", {
+      action, gameId, gameType, message: error?.message || String(error)
+    });
+    return json({ error: "verification_session_unavailable" }, 503);
+  }
+}
+
 async function handleKuroD1RecentScoreCount(request, env) {
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
   const url = new URL(request.url);
@@ -4974,6 +5129,15 @@ export default {
       } catch (error) {
         console.error("KURO D1 game catalog endpoint failed", error?.message || error);
         return json({ error: "game_catalog_unavailable" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-d1/verification-session") {
+      try {
+        return await handleKuroD1VerificationSession(request, env);
+      } catch (error) {
+        console.error("KURO D1 verification session endpoint failed", error?.message || error);
+        return json({ error: "verification_session_unavailable" }, 503);
       }
     }
 
