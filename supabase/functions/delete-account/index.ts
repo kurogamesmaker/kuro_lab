@@ -117,18 +117,12 @@ Deno.serve(async (req: Request) => {
       if (!password || !user.email) {
         return reply({ error: "本人確認のため、現在のパスワードを入力してください。" }, 400, origin);
       }
-      const passwordCheck = await fetch("https://kurolab.cc.cd/api/kuro-auth/credentials", {
-        method: "POST",
-        headers: {
-          "Authorization": "Bearer " + token,
-          "Content-Type": "application/json",
-          "Accept": "application/json"
-        },
-        body: JSON.stringify({ operation: "verify-current", password }),
-        signal: AbortSignal.timeout(10000)
+      const verifier = createClient(url, anon, {
+        auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
       });
-      const passwordResult = await passwordCheck.json().catch(() => null);
-      if (!passwordCheck.ok || passwordResult?.success !== true) {
+      const checked = await verifier.auth.signInWithPassword({ email: user.email, password });
+      await verifier.auth.signOut({ scope: "local" }).catch(() => undefined);
+      if (checked.error || checked.data?.user?.id !== user.id) {
         return reply({ error: "現在のパスワードが正しくありません。" }, 401, origin);
       }
     } else {
@@ -142,21 +136,6 @@ Deno.serve(async (req: Request) => {
 
     // Remove every Storage object owned by this account, not only avatars.
     // Stop before Auth deletion if cleanup fails so the operation can be retried.
-    const d1CredentialCleanup = await fetch("https://kurolab.cc.cd/api/kuro-auth/credentials", {
-      method: "POST",
-      headers: {
-        "Authorization": "Bearer " + token,
-        "Content-Type": "application/json",
-        "Accept": "application/json"
-      },
-      body: JSON.stringify({ operation: "delete" }),
-      signal: AbortSignal.timeout(10000)
-    });
-    const d1CredentialResult = await d1CredentialCleanup.json().catch(() => null);
-    if (!d1CredentialCleanup.ok || d1CredentialResult?.success !== true) {
-      throw new Error("Cloudflare credential cleanup failed");
-    }
-
     await kuroRemoveOwnedStorageObjects(admin, user.id);
 
     // This is the only RESTRICT foreign key from public tables to auth.users.
