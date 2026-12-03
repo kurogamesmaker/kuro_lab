@@ -52,17 +52,17 @@ test("Shop Studio management and public Store catalogue route through Cloudflare
   assert.match(page, /if\(action==="studio_set_member"\)/);
 });
 
-test("Shop Studio membership uses D1 as authority and keeps only a Storage RLS compatibility projection", () => {
+test("Shop Studio membership uses D1 as the sole authority after Supabase cleanup", () => {
   const studio = read("kuro-store-studio-d1.js");
   const edge = read("supabase/functions/kurogames-store/index.ts");
   assert.match(studio, /role='owner' AND is_active=1/);
   assert.match(studio, /最後のowner/);
   assert.match(studio, /FROM account_suspensions/);
-  assert.match(edge, /D1 is the permission source of truth/);
-  assert.match(edge, /admin\.from\("kuro_store_studio_members"\)\.upsert/);
-  assert.doesNotMatch(edge, /admin\.rpc\("kuro_store_studio_set_member"/);
+  assert.match(edge, /D1 is the sole permission source of truth/);
+  assert.match(edge, /action === "studio_set_member"[\\s\\S]*?callD1Store\\(req, body, true\\)/);
+  assert.doesNotMatch(edge, /admin\\.from\\("kuro_store_studio_members"\\)/);
+  assert.doesNotMatch(edge, /admin\\.rpc\\("kuro_store_studio_set_member"/);
 });
-
 test("Admin home banner management writes Backend D1 through the authenticated Worker API", () => {
   const worker = read("worker.js");
   const content = read("kuro-admin-content-d1.js");
