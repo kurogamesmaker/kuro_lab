@@ -990,7 +990,7 @@ const LocalAPI={
   logout:async()=>{const d=db();if(d){d.out=true;put(d)}},
   updateMe:async b=>mut(d=>{Object.assign(d.user,b);d.posts.forEach(p=>{if(p.uid===d.user.id)p.name=d.user.name});return d.user}),
   feed:async({q,cursor,author,tab,collectionId})=>{
-    const d=db(),i=+cursor||0,blocked=new Set((d.blockedUsers||[]).map(String)),query=(q||'').toLowerCase(),collectionMap=d.prototypes?.postCollectionMap||{};
+    const d=db(),i=+cursor||0,blocked=new Set((d.blockedUsers||[]).map(String)),query=(q||'').toLowerCase(),collectionMap=d.prototypes?.postCollectionMap||{},collectionNames=new Map((d.prototypes?.savedCollections||[]).map(item=>[String(item.id),String(item.name||'')]));
     const mutedTerms=(d.prototypes?.mutedWords||[]).map(term=>String(term).trim().toLowerCase()).filter(Boolean);
     let a=d.posts.filter(p=>{
       const assigned=String(collectionMap[p.id]||'');
@@ -1000,7 +1000,7 @@ const LocalAPI={
     if(tab==='latest'||tab==='saved')a.sort((x,y)=>(y.ts||0)-(x.ts||0));
     else if(tab==='popular')a.sort((x,y)=>((y.likes||0)+(y.reposts||0)*2+(y.replies||0)*2)-((x.likes||0)+(x.reposts||0)*2+(x.replies||0)*2)||(y.ts||0)-(x.ts||0));
     else a.sort((x,y)=>(((y.likes||0)+(y.reposts||0)*2+(y.replies||0)*2)+Math.max(0,7-(Date.now()-(y.ts||0))/86400000))-(((x.likes||0)+(x.reposts||0)*2+(x.replies||0)*2)+Math.max(0,7-(Date.now()-(x.ts||0))/86400000))||(y.ts||0)-(x.ts||0));
-    return{items:a.slice(i,i+20).map(p=>({...p,avatar:String(p.uid)===String(d.user.id)?d.user.avatar:(d.users||[]).find(u=>String(u.id)===String(p.uid))?.avatar||'',mine:String(p.uid)===String(d.user.id),collectionId:String(collectionMap[p.id]||'')})),next:a.length>i+20?String(i+20):null}
+    return{items:a.slice(i,i+20).map(p=>({...p,avatar:String(p.uid)===String(d.user.id)?d.user.avatar:(d.users||[]).find(u=>String(u.id)===String(p.uid))?.avatar||'',mine:String(p.uid)===String(d.user.id),collectionId:String(collectionMap[p.id]||''),collectionName:collectionNames.get(String(collectionMap[p.id]||''))||''})),next:a.length>i+20?String(i+20):null}
   },
   createPost:async b=>mut(d=>{d.posts.push({id:uid(),uid:d.user.id,name:d.user.name,handle:d.user.handle,text:b.text||'',img:b.img||'',ts:Date.now(),likes:0,reposts:0,liked:false,reposted:false,parent:b.parent||null,replies:0});if(b.parent){const q=d.posts.find(x=>x.id===b.parent);if(q)q.replies++}}),
   editPost:async(id,text)=>mut(d=>{const p=d.posts.find(x=>String(x.id)===String(id));if(!p||String(p.uid)!==String(d.user.id))throw friendly('自分の投稿だけ編集できます');if(p.text!==text){p.history=Array.isArray(p.history)?p.history:[];p.history.push({text:p.text||'',editedAt:Date.now()});p.history=p.history.slice(-10);p.text=text;p.editedAt=Date.now()}return p}),
@@ -1582,7 +1582,8 @@ $('#storyreactions').onclick=async event=>{
   if(!button||!story||String(story.uid)===String(ME.id))return;
   if(REMOTE){toast('ストーリーリアクションのAPI対応は後の工程で追加します');return}
   button.disabled=true;
-  try{const updated=await API.reactStory(story.id,button.dataset.emoji);story.reactions=updated.reactions||{};renderStoryViewer()}
+  const replyDraft=$('#storyreplytext').value;
+  try{const updated=await API.reactStory(story.id,button.dataset.emoji);story.reactions=updated.reactions||{};renderStoryViewer();$('#storyreplytext').value=replyDraft}
   catch(error){toast(error.message||'リアクションできませんでした')}
   finally{button.disabled=false}
 };
@@ -1675,7 +1676,7 @@ function postEl(p,full){
   {let on=!!p.saved;const x=btn('bookmark','保存',null,'save',async()=>{const v=!on;on=v;x.classList.toggle('on',on);try{await API.react(p.id,'save',v);toast(v?'保存しました':'保存を解除しました');if(!v&&feed.tab==='saved'&&!full)a.remove()}catch(e){on=!v;x.classList.toggle('on',on);throw e}});x.classList.toggle('on',on);ac.appendChild(x)}
   if(feed.tab==='saved'&&p.saved&&!REMOTE){
     const organize=h('button','post-tool','保存先を整理');organize.type='button';organize.onclick=()=>openPostCollectionDialog(p);ac.appendChild(organize);
-    if(p.collectionId){const dataLabel=h('span','kuro-collection-label','コレクション');dataLabel.title='保存先にコレクションを設定済み';ac.appendChild(dataLabel)}
+    if(p.collectionId){const dataLabel=h('span','kuro-collection-label',p.collectionName||'コレクション');dataLabel.title='保存先にコレクションを設定済み';ac.appendChild(dataLabel)}
   }
   b.appendChild(ac);const A=av(p.name,48,p.avatar);A.onclick=()=>openUser(p.handle);a.append(A,b);return a;
 }
@@ -2505,7 +2506,7 @@ function openChatMessageEditor(message){
     const save=bx('保存','',async()=>{
       const value=editor.value.trim();if(!value)return toast('本文を入力してください');
       save.disabled=true;
-      try{await API.editMessage(selectedConversationId,message.id,value);close();await loadMsgs();toast('メッセージを編集しました')}
+      try{await API.editMessage(selectedConversationId,message.id,value);close();await Promise.all([loadMsgs(),loadConvs()]);toast('メッセージを編集しました')}
       catch(error){toast(error.message||'メッセージを編集できませんでした')}
       finally{save.disabled=false}
     });
@@ -2568,7 +2569,7 @@ async function loadMsgs(){
     stamp.appendChild(reply);
     if(m.mine&&!REMOTE){
       const edit=h('button','msg-reply-button','編集');edit.type='button';edit.onclick=()=>openChatMessageEditor(m);
-      const del=h('button','msg-reply-button','削除');del.type='button';del.onclick=async()=>{if(!await ask('このメッセージを削除しますか？',false))return;del.disabled=true;try{await API.deleteMessage(selectedConversationId,m.id);await loadMsgs();toast('メッセージを削除しました')}catch(error){toast(error.message||'メッセージを削除できませんでした')}finally{del.disabled=false}};
+      const del=h('button','msg-reply-button','削除');del.type='button';del.onclick=async()=>{if(!await ask('このメッセージを削除しますか？',false))return;del.disabled=true;try{await API.deleteMessage(selectedConversationId,m.id);await Promise.all([loadMsgs(),loadConvs()]);toast('メッセージを削除しました')}catch(error){toast(error.message||'メッセージを削除できませんでした')}finally{del.disabled=false}};
       stamp.append(edit,del);
     }
     if(m.mine)row.append(stamp,bubble);
