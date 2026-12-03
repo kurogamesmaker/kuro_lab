@@ -387,22 +387,22 @@ async function loadForUser(user){
  var uid=fresh.data.user.id;
  var results=await Promise.all([
   db.from("profiles").select("username,kuro_id,avatar_url,bio").eq("id",uid).maybeSingle(),
-  db.from("kuro_game_user_stats").select("game_id,mode,plays,wins,losses,draws,best_score,best_time_ms,best_time_us,last_played_at,metadata,updated_at").eq("user_id",uid).order("updated_at",{ascending:false}).limit(250),
+  fetch("/api/kuro-d1/player-game-stats?userId="+encodeURIComponent(uid),{credentials:"same-origin",headers:{Accept:"application/json"}}).then(async function(response){
+   var payload=await response.json().catch(function(){return {};});
+   return response.ok?{data:Array.isArray(payload.stats)?payload.stats:[],error:null}:{data:null,error:new Error(payload.error||"ゲーム記録を取得できませんでした。")};
+  }).catch(function(error){return {data:null,error:error};}),
   window.kuroLoadPublicStoreCosmetics(uid).then(data=>({data,error:null}),error=>({data:{},error}))
  ]);
  if(token!==loadToken)return;
  if(results[0].error)console.warn("profile read failed:",results[0].error);
  if(results[1].error)throw results[1].error;
- var profile=results[0].data||null,stats=(results[1].data||[]).filter(function(row){return !(row.metadata&&row.metadata.internalRankingMode===true);});
- var ids=Array.from(new Set(stats.map(function(row){return String(row.game_id||"");}).filter(Boolean)));
- var games=[];
- if(ids.length){
-  var gameResult=await db.from("game_studio_games").select("id,title,icon").in("id",ids);
-  if(gameResult.error)console.warn("published game icon lookup failed:",gameResult.error);
-  else games=gameResult.data||[];
- }
- if(token!==loadToken)return;
- var gameMap=new Map(games.map(function(game){return [String(game.id),{title:String(game.title||"KURO GAMES"),icon:game.icon||""}];}));
+ var profile=results[0].data||null,stats=results[1].data||[];
+ var gameMap=new Map();
+ stats.forEach(function(row){
+  var gameId=String(row.game_id||"");
+  if(!gameId||gameMap.has(gameId))return;
+  gameMap.set(gameId,{title:String(row.game_title||"KURO GAMES"),icon:row.game_icon||""});
+ });
  if(token!==loadToken)return;
  addProfile(profile,fresh.data.user,results[2]&&!results[2].error?results[2].data:{});
  addGameStats(stats,gameMap);
