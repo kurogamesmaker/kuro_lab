@@ -4413,6 +4413,10 @@ async function handleKuroD1GameResult(request, env) {
         metadata: verifiedMetadata,
         write_coin_event: correct && elapsedMs !== null && elapsedMs >= 500
       });
+      await db.prepare(
+        "UPDATE game_verification_sessions SET score_recorded=1,score_recovery_status='recorded' " +
+        "WHERE id=? AND game_id=? AND user_id=? AND game_type='number_guess' AND status='completed'"
+      ).bind(submissionId, gameId, userId).run();
       return json({ ...saved, source: "cloudflare-d1" });
     }
 
