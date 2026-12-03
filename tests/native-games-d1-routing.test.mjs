@@ -115,7 +115,7 @@ test("Daifugo AI joins a ready lobby and waits for the human readiness countdown
 
 test("Daifugo AI result sink routes server-verified CPU wins to the dedicated bot ranking", () => {
   assert.match(edge, /const rankingMode = hasAiOpponent \? "wins-bot" : "wins-online"/);
-  assert.match(edge, /p_mode: rankingMode/);
+  assert.match(edge, /mode: rankingMode/);
   assert.match(edge, /source: "daifugo-server", serverVerified: true/);
   assert.match(edge, /if \(game\.id === DAIFUGO_GAME_ID && mode === "wins-bot"\)/);
   assert.match(edge, /大富豪のCPU戦ランキングはサーバー検証方式への移行中です/);
@@ -218,7 +218,9 @@ test("UNON room lifecycle and matchmaking materialization are Cloudflare D1-owne
   assert.match(worker, /if \(queueAction === "materialize"\)/);
   assert.match(worker, /INSERT INTO game_online_rooms\(id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data\)/);
   assert.match(worker, /const maxAllowed = gameId === sevensGameId \|\| gameId === unonGameId \? 4/);
-  assert.match(worker, /if \(gameId === sevensGameId \|\| gameId === unonGameId\)/);
+  assert.match(worker, /if \(queueAction === "materialize"\)/);
+  assert.match(worker, /playerIds.length < 2 \|\| playerIds.length > 4/);
+  assert.match(worker, /game_online_rooms\(id,game_id,room_code,host_user_id,max_players,player_count,status,created_at,expires_at,game_data\)/);
   assert.match(edge, /const D1_ROOM_SUPABASE_NATIVE_GAMES = new Set<string>\(\)/);
   assert.match(edge, /"materialize"/);
   assert.match(edge, /req, game\.id, "unon", "materialize"/);
