@@ -4194,11 +4194,11 @@ async function recordKuroD1GameEvent(env, input) {
     "operation TEXT NOT NULL, submission_id TEXT NOT NULL, request_token TEXT NOT NULL, " +
     "user_id TEXT NOT NULL, game_id TEXT NOT NULL, mode TEXT NOT NULL, result TEXT NOT NULL, " +
     "metadata TEXT NOT NULL, score INTEGER, duration_ms INTEGER, best_time_us INTEGER, " +
-    "cpu_difficulty TEXT, created_at TEXT NOT NULL, PRIMARY KEY(operation,submission_id))"
+    "cpu_difficulty TEXT, created_at TEXT NOT NULL, PRIMARY KEY(operation,submission_id,user_id))"
   ).run();
 
-  const gate = "EXISTS(SELECT 1 FROM kuro_game_submission_receipts WHERE operation=? AND submission_id=? AND request_token=?)";
-  const gateValues = [operation, submissionId, receiptToken];
+  const gate = "EXISTS(SELECT 1 FROM kuro_game_submission_receipts WHERE operation=? AND submission_id=? AND user_id=? AND request_token=?)";
+  const gateValues = [operation, submissionId, userId, receiptToken];
   const statements = [
     db.prepare(
       "INSERT OR IGNORE INTO kuro_game_submission_receipts(" +
@@ -4239,9 +4239,9 @@ async function recordKuroD1GameEvent(env, input) {
       "last_played_at=excluded.last_played_at," +
       "metadata=json_patch(CASE WHEN json_valid(kuro_game_user_stats.metadata) THEN kuro_game_user_stats.metadata ELSE '{}' END,excluded.metadata)," +
       "updated_at=excluded.updated_at," +
-      "recent_submission_ids=CASE WHEN json_array_length(kuro_game_user_stats.recent_submission_ids)>=32 " +
-      "THEN json_remove(json_insert(kuro_game_user_stats.recent_submission_ids,'$[#]',?), '$[0]') " +
-      "ELSE json_insert(kuro_game_user_stats.recent_submission_ids,'$[#]',?) END," +
+      "recent_submission_ids=CASE WHEN json_array_length(CASE WHEN json_valid(kuro_game_user_stats.recent_submission_ids) THEN kuro_game_user_stats.recent_submission_ids ELSE '[]' END)>=32 " +
+      "THEN json_remove(json_insert(CASE WHEN json_valid(kuro_game_user_stats.recent_submission_ids) THEN kuro_game_user_stats.recent_submission_ids ELSE '[]' END,'$[#]',?), '$[0]') " +
+      "ELSE json_insert(CASE WHEN json_valid(kuro_game_user_stats.recent_submission_ids) THEN kuro_game_user_stats.recent_submission_ids ELSE '[]' END,'$[#]',?) END," +
       "metric=excluded.metric"
     ).bind(
       userId, gameId, mode,
@@ -4299,8 +4299,8 @@ async function recordKuroD1GameEvent(env, input) {
   // keeps rewards idempotent if the game-data transaction committed first.
   const receipt = await db.prepare(
     "SELECT user_id,game_id,mode,result,metadata,submission_id,cpu_difficulty,score " +
-    "FROM kuro_game_submission_receipts WHERE operation=? AND submission_id=? LIMIT 1"
-  ).bind(operation, submissionId).first();
+    "FROM kuro_game_submission_receipts WHERE operation=? AND submission_id=? AND user_id=? LIMIT 1"
+  ).bind(operation, submissionId, userId).first();
   if (!receipt) throw new Error("game_result_receipt_missing");
 
   const eventMetadata = typeof receipt.metadata === "string" ? (() => {
@@ -4309,12 +4309,15 @@ async function recordKuroD1GameEvent(env, input) {
   const economyEvents = [];
   if (receipt.result === "win") {
     economyEvents.push(storeDb.prepare(
-      "INSERT OR IGNORE INTO kuro_economy_pending_events(" +
+      "INSERT INTO kuro_economy_pending_events(" +
       "id,event_type,source_table,source_id,user_id,game_id,mode,submission_id,cpu_difficulty,verified_score,result,created_at" +
-      ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
-    ).bind(crypto.randomUUID(), "xp_win", "kuro_game_user_stats", receipt.submission_id,
+      ") SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (" +
+      "SELECT 1 FROM kuro_economy_pending_events WHERE event_type=? AND source_table=? AND source_id=?" +
+      ")"
+    ).bind(crypto.randomUUID(), "xp_win", "kuro_game_win_events", receipt.submission_id + ":" + receipt.user_id,
       receipt.user_id, receipt.game_id, receipt.mode, receipt.submission_id,
-      receipt.cpu_difficulty, receipt.score, receipt.result, now));
+      receipt.cpu_difficulty, receipt.score, receipt.result, now,
+      "xp_win", "kuro_game_win_events", receipt.submission_id + ":" + receipt.user_id));
   }
 
   const onlineCoinEligible =
@@ -4325,12 +4328,15 @@ async function recordKuroD1GameEvent(env, input) {
       ["werewolf_villager_wins", "werewolf_wolf_wins"].includes(receipt.mode));
   if (receipt.result === "win" && onlineCoinEligible && !receipt.cpu_difficulty) {
     economyEvents.push(storeDb.prepare(
-      "INSERT OR IGNORE INTO kuro_economy_pending_events(" +
+      "INSERT INTO kuro_economy_pending_events(" +
       "id,event_type,source_table,source_id,user_id,game_id,mode,submission_id,cpu_difficulty,verified_score,result,created_at" +
-      ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
-    ).bind(crypto.randomUUID(), "coin_verified_win", "kuro_game_win_events", receipt.submission_id,
+      ") SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (" +
+      "SELECT 1 FROM kuro_economy_pending_events WHERE event_type=? AND source_table=? AND source_id=?" +
+      ")"
+    ).bind(crypto.randomUUID(), "coin_verified_win", "kuro_game_win_events", receipt.submission_id + ":" + receipt.user_id,
       receipt.user_id, receipt.game_id, receipt.mode, receipt.submission_id,
-      receipt.cpu_difficulty, receipt.score, receipt.result, now));
+      receipt.cpu_difficulty, receipt.score, receipt.result, now,
+      "coin_verified_win", "kuro_game_win_events", receipt.submission_id + ":" + receipt.user_id));
   }
 
   if (["number_guess", "prime_factor", "sushi_typing"].includes(String(input.game_type || "")) &&
@@ -4507,7 +4513,9 @@ async function handleKuroD1GameResult(request, env) {
         duration_ms: body.duration_ms,
         metadata: body.metadata,
         level: body.level,
-        cpu_difficulty: body.cpu_difficulty
+        cpu_difficulty: body.cpu_difficulty,
+        write_coin_event: body.write_coin_event !== false,
+        write_score: body.write_score === true
       });
       return json(saved);
     }
