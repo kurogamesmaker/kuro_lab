@@ -40,6 +40,18 @@
   let localApiWrapped = false;
   let navigationBound = false;
   let safetyHandlerBound = false;
+  let postLookupVersion = null;
+  let postLookupCache = new Map();
+
+  function getPostLookup(state) {
+    const shared = window.KuroLocalDB;
+    const version = shared && typeof shared.version === 'number' ? shared.version : null;
+    if (version === null || version !== postLookupVersion) {
+      postLookupCache = new Map((state.posts || []).map(item => [String(item.id), item]));
+      postLookupVersion = version;
+    }
+    return postLookupCache;
+  }
 
   function readState() {
     if (!isLocal()) return null;
@@ -448,7 +460,7 @@
     if (!cards.length) return;
     const state = localState();
     if (!state) return;
-    const postsById = new Map((state.posts || []).map(item => [String(item.id), item]));
+    const postsById = getPostLookup(state);
     cards.forEach(post=>{
       const id=String(post.dataset.postId),userId=String(post.dataset.postUid||'');
       const data=postsById.get(id);
