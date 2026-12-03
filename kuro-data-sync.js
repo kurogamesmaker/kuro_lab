@@ -21,7 +21,7 @@ const SYNC_TABLES = new Set([
   "werewolf_private_sessions", "werewolf_rooms",
   "admin_users", "admin_audit_logs", "admin_email_logs",
   "account_suspension_appeals", "account_suspension_appeal_messages",
-  "game_tictactoe_events_archive", "game_tictactoe_stats_archive", "game_verification_sessions",
+  "game_verification_sessions",
   "kuro_game_play_events", "kuro_ip_ban_logs", "kuro_ip_bans", "kuro_security_events",
   "portal_request_notifications", "portal_requests", "pro_applications", "pro_invitations", "pro_user_controls",
   "push_subscriptions", "sns_user_reports", "usage_events",
@@ -127,12 +127,6 @@ const SYNC_TARGETS = Object.freeze({
   "game_scores": [
     "GAME_DATA"
   ],
-  "game_tictactoe_events_archive": [
-    "GAME_DATA"
-  ],
-  "game_tictactoe_stats_archive": [
-    "GAME_DATA"
-  ],
   "game_tictactoe_verified_events": [
     "GAME_DATA"
   ],
@@ -195,9 +189,6 @@ const SYNC_TARGETS = Object.freeze({
   ],
   "werewolf_rooms": [
     "GAME_ONLINE"
-  ],
-  "kuro_username_accounts": [
-    "BACKEND"
   ],
   "kuro_username_auth_rate_limits": [
     "BACKEND"
@@ -336,7 +327,13 @@ for (const tableName of SYNC_TABLES) {
 }
 
 // Legacy favorites events are acknowledged without being copied to D1.
-const RETIRED_SYNC_TABLES = new Set(["portal_favorites"]);
+const RETIRED_SYNC_TABLES = new Set([
+  "portal_favorites",
+  // Retired legacy tables: acknowledge any delayed outbox rows without replaying them.
+  "kuro_username_accounts",
+  "game_tictactoe_events_archive",
+  "game_tictactoe_stats_archive"
+]);
 const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([
   // Push endpoints, cloud saves, Studio game publishing, and generic multiplayer rooms are written through authenticated Cloudflare D1 APIs.
   "push_subscriptions", "game_saves", "game_world_blocks", "game_studio_games", "game_online_settings",
