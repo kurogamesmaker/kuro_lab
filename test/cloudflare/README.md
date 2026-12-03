@@ -41,11 +41,23 @@ npx wrangler secret put CLOUDINARY_UPLOAD_PRESET
 npx wrangler deploy --config wrangler.toml
 ```
 
-初回のみ各DBのmigrationを適用:
+初回のmigration履歴登録・再適用（SQLはすべて `IF NOT EXISTS` で冪等）:
 ```sh
 npx wrangler d1 migrations apply kuro-sns-posts --remote --config wrangler.toml
+npx wrangler d1 migrations apply kuro-sns-comments --remote --config wrangler.toml
+npx wrangler d1 migrations apply kuro-sns-likes --remote --config wrangler.toml
+npx wrangler d1 migrations apply kuro-sns-dm --remote --config wrangler.toml
+npx wrangler d1 migrations apply kuro-sns-group-chat --remote --config wrangler.toml
+npx wrangler d1 migrations apply kuro-sns-community --remote --config wrangler.toml
+npx wrangler d1 migrations apply kuro-sns-social --remote --config wrangler.toml
 ```
-他のDBは各SQLをCloudflare D1 migrations APIまたはCloudflare DashboardのConsoleで適用してください。すでに作成済みの7DBにはこの変更で初期スキーマを直接適用済みです。
+Cloudflare側の7DBには、今回この7つの初期スキーマを直接適用済みです。上記コマンドはWrangler側のmigration履歴をそろえるためのものです。
+
+## フロントエンド接続
+`kuro-sns-config.js` の `apiBase` にWorkerのURL（末尾に `/api`）を、`supabaseUrl` と `supabaseAnonKey` にSupabaseのURLと公開用anon/publishable keyを設定します。ログイン欄にはSupabase Authのメールアドレスとパスワードを入力します。設定が空のままなら既存のローカルモードが維持されます。
+
+## 公開URL
+Cloudflareアカウントに `workers.dev` サブドメインがまだない場合は、Cloudflare Dashboardの Workers & Pages を一度開いてサブドメインを初期設定してください。Workerの公開URLを確認した後、上記の `apiBase` に設定します。
 
 ## API
 `/api/health` は公開、その他はSupabase access tokenをBearerで受け取り、Supabase Authの `/auth/v1/user` で検証します。未対応のAPIは404を返し、認証失敗は401です。
