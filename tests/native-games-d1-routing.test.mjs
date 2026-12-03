@@ -86,7 +86,12 @@ test("Daifugo and Werewolf win-count leaderboard reads prefer Cloudflare D1", ()
   assert.match(edge, /\.\.\.d1Payload, source: "cloudflare-d1"/);
   assert.match(worker, /KURO_RANKING_WEREWOLF_ID/);
   assert.match(worker, /isWinCountRanking \? "wins"/);
-  assert.match(sync, /"kuro_game_user_stats": \[\s*"GAME_DATA"\s*\]/);
+  const retiredSyncTables = sync.match(/const RETIRED_SYNC_TABLES = new Set\(\[([\s\S]*?)\n\]\);/);
+  assert.ok(retiredSyncTables, "retired Supabase table list must exist");
+  assert.match(retiredSyncTables[1], /"kuro_game_user_stats"/);
+  const syncTargets = sync.match(/const SYNC_TARGETS = Object\.freeze\(\{([\s\S]*?)\n\}\);/);
+  assert.ok(syncTargets, "active Supabase sync routes must exist");
+  assert.doesNotMatch(syncTargets[1], /"kuro_game_user_stats"/);
 });
 
 test("Werewolf client submits authoritative actions through the server action endpoint", () => {
