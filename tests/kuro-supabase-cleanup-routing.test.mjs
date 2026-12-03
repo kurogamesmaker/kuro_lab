@@ -9,11 +9,11 @@ const read = relative => fs.readFileSync(path.join(root, relative), "utf8");
 
 test("Supabase cleanup keeps sync allowlist aligned with retained table routes", () => {
   const sync = read("kuro-data-sync.js");
-  const targetBlock = sync.match(/const SYNC_TARGETS = Object\\.freeze\\(\\{([\\s\\S]*?)\\n\\}\\);/);
+  const targetBlock = sync.match(/const SYNC_TARGETS = Object\.freeze\(\{([\s\S]*?)\n\}\);/);
   assert.ok(targetBlock, "SYNC_TARGETS must be present");
-  const targetTables = [...targetBlock[1].matchAll(/^\\s*"([^"]+)":\\s*\\[/gm)].map(match => match[1]);
+  const targetTables = [...targetBlock[1].matchAll(/^\s*"([^"]+)":\s*\[/gm)].map(match => match[1]);
 
-  assert.match(sync, /const SYNC_TABLES = new Set\\(Object\\.keys\\(SYNC_TARGETS\\)\\)/);
+  assert.match(sync, /const SYNC_TABLES = new Set\(Object\.keys\(SYNC_TARGETS\)\)/);
   assert.equal(new Set(targetTables).size, targetTables.length, "sync source table names must be unique");
   assert.ok(targetTables.length >= 30, "all retained SNS/account mirror tables should remain routable");
   assert.ok(!targetTables.includes("kuro_economy_processed_events"));
@@ -39,21 +39,21 @@ test("Supabase cleanup keeps sync allowlist aligned with retained table routes",
     "public_chat_messages", "usage_events", "werewolf_action_receipts",
     "werewolf_chat_messages", "werewolf_private_sessions", "werewolf_rooms"
   ];
-  const retiredBlock = sync.match(/const RETIRED_SYNC_TABLES = new Set\\(\\[([\\s\\S]*?)\\n\\]\\);/);
+  const retiredBlock = sync.match(/const RETIRED_SYNC_TABLES = new Set\(\[([\s\S]*?)\n\]\);/);
   assert.ok(retiredBlock, "RETIRED_SYNC_TABLES must be present");
   const retiredTables = new Set([...retiredBlock[1].matchAll(/"([^"]+)"/g)].map(match => match[1]));
 
   for (const table of droppedTables) {
-    assert.ok(retiredTables.has(table), `dropped Supabase table must be acknowledged as retired: ${table}`);
-    assert.ok(!targetTables.includes(table), `dropped Supabase table must not receive a live D1 route: ${table}`);
+    assert.ok(retiredTables.has(table), \`dropped Supabase table must be acknowledged as retired: \${table}\`);
+    assert.ok(!targetTables.includes(table), \`dropped Supabase table must not receive a live D1 route: \${table}\`);
   }
 });
 
 test("Admin overview reads chat totals from Cloudflare D1, not dropped public-lobby tables", () => {
   const admin = read("supabase/functions/admin-console/index.ts");
   assert.match(admin, /\/api\/kuro-d1\/chat-admin-stats/);
-  assert.match(admin, /d1ChatStats\\.dm_daily/);
-  assert.match(admin, /d1ChatStats\\.group_daily/);
-  assert.doesNotMatch(admin, /admin\\.from\\(["']public_chat_messages["']/);
-  assert.doesNotMatch(admin, /admin\\.from\\(["']public_chat_daily_stats["']/);
+  assert.match(admin, /d1ChatStats\.dm_daily/);
+  assert.match(admin, /d1ChatStats\.group_daily/);
+  assert.doesNotMatch(admin, /admin\.from\(["']public_chat_messages["']/);
+  assert.doesNotMatch(admin, /admin\.from\(["']public_chat_daily_stats["']/);
 });
