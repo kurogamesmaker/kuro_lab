@@ -2350,9 +2350,44 @@ async function handle(req: Request) {
       console.info("[kurogames-online] UNON online win proof validated", { submissionId });
     }
 
-    // Use the database's atomic accumulator. game_scores is unique per
-    // (game_id, user_id, mode), so a plain INSERT rejects every later win.
-    // The RPC deduplicates submission IDs and increments the cumulative win count.
+    // Supabase game/economy tables were retired. Persist verified results in D1.
+    let d1ResultResponse: Response;
+    try {
+      d1ResultResponse = await fetch("https://kurolab.cc.cd/api/kuro-d1/game-result", {
+        method: "POST",
+        headers: {
+          "x-kuro-service-key": SERVICE_ROLE_KEY,
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        body: JSON.stringify({
+          action: "submit_score", game_id: game.id, user_id: user.id, mode,
+          submission_id: submissionId,
+          game_type: game.id === UNON_GAME_ID ? "unon" : "generic",
+          result: metadata.metric === "wins" ? "win" : "played",
+          score,
+          duration_ms: Number.isSafeInteger(Number(metadata.durationMs ?? metadata.duration_ms))
+            ? Number(metadata.durationMs ?? metadata.duration_ms) : null,
+          metadata,
+          level: metadata.level !== null && metadata.level !== undefined &&
+            Number.isSafeInteger(Number(metadata.level)) && Number(metadata.level) >= 0
+            ? Number(metadata.level) : null,
+          cpu_difficulty: ["EASY", "NORMAL", "HARD", "EXPERT"].includes(String(metadata.cpuDifficulty || metadata.cpu_difficulty || "").toUpperCase())
+            ? String(metadata.cpuDifficulty || metadata.cpu_difficulty).toUpperCase() : null
+        }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000)
+      });
+    } catch (_) {
+      throw new HttpError(503, "Cloudflare D1へスコアを保存できませんでした。");
+    }
+    const d1Result = await d1ResultResponse.json().catch(() => ({}));
+    if (!d1ResultResponse.ok || d1Result?.ok !== true) {
+      throw new HttpError(d1ResultResponse.status >= 500 ? 503 : (d1ResultResponse.status || 503),
+        d1Result?.error || "スコアを登録できませんでした。");
+    }
+    return reply(200, { ...d1Result, source: "cloudflare-d1" });
+
     const { data: submittedRows, error } = await admin.rpc("kuro_submit_game_score", {
       p_game_id: game.id,
       p_user_id: user.id,
