@@ -1171,9 +1171,20 @@ async function reconcilePendingVerifiedSessions(userId:string,gameId:string) {
           continue;
         }
 
-        const mode="number-time-"+level;
+        const startUs=String(session.state?.serverStartedAtUs || "");
+        const finishUs=String(session.state?.serverFinishedAtUs || "");
+        if(!/^\d+$/.test(startUs) || !/^\d+$/.test(finishUs)) {
+          await setVerifiedSessionRecoveryStatus(session,userId,gameId,"not_rankable");
+          continue;
+        }
+        const elapsedUs=BigInt(finishUs)-BigInt(startUs);
+        if(elapsedUs<400_000n || elapsedUs>3_600_000_000n) {
+          await setVerifiedSessionRecoveryStatus(session,userId,gameId,"not_rankable");
+          continue;
+        }
         const metadata={
-          metric:"clear_time_ms",
+          metric:"clear_time_us",
+          elapsedUs:elapsedUs.toString(),
           difficulty:level,
           rangeMax:Number(session.range_max),
           attempts:Number(session.attempts),
@@ -1181,22 +1192,10 @@ async function reconcilePendingVerifiedSessions(userId:string,gameId:string) {
           serverVerified:"number-guess-v1",
           sessionId:session.id,
         };
-        const {error:recordError}=await admin.rpc("kuro_submit_verified_number_score",{
-          p_game_id:gameId,
-          p_user_id:userId,
-          p_mode:mode,
-          p_submission_id:session.id,
-          p_metadata:metadata,
+        await requestD1GameResult("submit_number_time",{
+          game_id:gameId,user_id:userId,game_type:"number_guess",
+          mode:"number-time-"+level,submission_id:session.id,metadata
         });
-        if(recordError) {
-          if(isPermanentVerifiedRecoveryError(recordError)) {
-            await setVerifiedSessionRecoveryStatus(session,userId,gameId,"not_rankable");
-          } else {
-            console.warn("[kurogames-online] pending number score recovery failed",recordError);
-          }
-          continue;
-        }
-        await setVerifiedSessionRecoveryStatus(session,userId,gameId,"recorded");
       } else if(gameId===PRIME_GAME_ID && session.game_type==="prime_factor") {
         if(session.result!=="completed" || !["easy","normal","hard"].includes(String(session.state?.difficulty))) {
           await setVerifiedSessionRecoveryStatus(session,userId,gameId,"not_rankable");
@@ -1216,23 +1215,11 @@ async function reconcilePendingVerifiedSessions(userId:string,gameId:string) {
           await setVerifiedSessionRecoveryStatus(session,userId,gameId,"not_rankable");
           continue;
         }
-        const {error:recordError}=await admin.rpc("kuro_record_verified_tictactoe_result",{
-          p_game_id:gameId,
-          p_user_id:userId,
-          p_rule:session.mode,
-          p_result:session.result,
-          p_submission_id:session.id,
-          p_cpu_difficulty:String(session.state.difficulty).toUpperCase(),
+        await requestD1GameResult("record_tictactoe",{
+          game_id:gameId,user_id:userId,game_type:"tictactoe",
+          submission_id:session.id,result:session.result,rule:session.mode,
+          cpu_difficulty:String(session.state.difficulty).toUpperCase()
         });
-        if(recordError) {
-          if(isPermanentVerifiedRecoveryError(recordError)) {
-            await setVerifiedSessionRecoveryStatus(session,userId,gameId,"not_rankable");
-          } else {
-            console.warn("[kurogames-online] pending tic-tac-toe result recovery failed",recordError);
-          }
-          continue;
-        }
-        await setVerifiedSessionRecoveryStatus(session,userId,gameId,"recorded");
       }
     } catch(error) {
       console.warn("[kurogames-online] pending verified session recovery failed",error);
@@ -1787,22 +1774,6 @@ async function handle(req: Request) {
     if(game.id!==SUSHI_GAME_ID) throw new HttpError(404,"回転ずしタイピングの認証先ではありません。");
     const session=await loadVerifiedSession(user.id,body.sessionId,body.nonce,game.id,"sushi_typing");
     const state=cloneGameState(session.state as Record<string,any>);
-    // Only award a completed run with a positive score calculated by the server.
-    if ((Number(state.score) || 0) > 0) {
-      const rewardMode=String(state.mode || "normal") + "_" + String(state.level || "beginner");
-      const {error:coinEventError}=await admin.from("kuro_coin_verified_game_events").insert({
-        game_id:SUSHI_GAME_ID,
-        user_id:user.id,
-        mode:rewardMode,
-        submission_id:session.id,
-        cpu_difficulty:null,
-        verified_score:Math.max(0,Math.floor(Number(state.score)||0)),
-      });
-      if (coinEventError && coinEventError.code !== "23505") {
-        console.error("[kurogames-online] sushi coin reward event failed",coinEventError);
-        throw new HttpError(500,"回転ずしタイピングの報酬を確定できませんでした。");
-      }
-    }
     const patch={state:{...state,timeLeftAtFinish:sushiTimeLeft(session,state)},status:"completed",result:"completed",completed_at:new Date().toISOString()};
     await saveVerifiedSession(session,patch);
     const saved=await sushiRecordCompletedRun(user.id,{...session,...patch});
@@ -1943,20 +1914,6 @@ async function handle(req: Request) {
     if (timeLeft > 1.0) {
       throw new HttpError(409,"素因数分解は制限時間が終了してから結果を確定できます。");
     }
-    if ((Number(state.solvedCount) || 0) > 0 && (Number(state.score) || 0) > 0) {
-      const {error:coinEventError} = await admin.from("kuro_coin_verified_game_events").insert({
-        game_id: PRIME_GAME_ID,
-        user_id: user.id,
-        mode: String(state.difficulty || session.mode || ""),
-        submission_id: session.id,
-        cpu_difficulty: null,
-        verified_score: Math.max(0, Math.floor(Number(state.score) || 0)),
-      });
-      if (coinEventError && coinEventError.code !== "23505") {
-        console.error("[kurogames-online] prime coin reward event failed",coinEventError);
-        throw new HttpError(500,"素因数分解の報酬を確定できませんでした。");
-      }
-    }
     const patch = {
       state:{...state,timeLeftAtFinish:timeLeft},
       status:"completed",
@@ -2038,23 +1995,6 @@ async function handle(req: Request) {
       ? elapsedUs !== null ? Number(elapsedUs) / 1000 : Math.max(0,Date.now()-Date.parse(session.started_at))
       : null;
     const completed = correct || lost;
-    // The answer and difficulty are read from the server-owned session.
-    // The session UUID is the idempotency key for this exact successful run.
-    // Keep the same 500ms floor used by the time-attack ranking verifier.
-    if (correct && elapsedMs !== null && elapsedMs >= 500) {
-      const rewardMode = "number-" + playMode + "-" + level;
-      const {error:coinEventError} = await admin.from("kuro_coin_verified_game_events").insert({
-        game_id: NUMBER_GAME_ID,
-        user_id: user.id,
-        mode: rewardMode,
-        submission_id: session.id,
-        cpu_difficulty: null,
-      });
-      if (coinEventError && coinEventError.code !== "23505") {
-        console.error("[kurogames-online] number coin reward event failed",coinEventError);
-        throw new HttpError(500,"数字当ての報酬を確定できませんでした。");
-      }
-    }
     const sessionPatch: Record<string, unknown> = {
       attempts,
       status:completed ? "completed" : "active",
@@ -2071,36 +2011,34 @@ async function handle(req: Request) {
     const nextNonce = await saveVerifiedSession(session,sessionPatch);
 
     let recordResult:Record<string,unknown> = {scoreRecorded:false,improved:false};
-    if (correct && playMode === "time" && elapsedUs !== null) {
-      if (elapsedUs >= 400_000n) {
-        const mode = "number-time-" + level;
-        const metadata = {
-          metric:"clear_time_us",
-          elapsedUs:elapsedUs.toString(),
-          difficulty:level,
-          rangeMax:Number(session.range_max),
-          attempts,
-          source:"number-guess-server",
-          serverVerified:"number-guess-v1",
-          sessionId:session.id,
-        };
-        const {data,error} = await admin.rpc("kuro_submit_verified_number_score",{
-          p_game_id:game.id,p_user_id:user.id,p_mode:mode,
-          p_submission_id:session.id,p_metadata:metadata,
-        });
-        if (!error) {
-          const saved = Array.isArray(data) ? data[0] : data;
-          recordResult = {
-            scoreRecorded:!!saved,
-            improved:saved?.improved !== false,
-            score:Number(saved?.score)||elapsedMs,
+    if (completed) {
+      try {
+        if (correct && playMode === "time" && elapsedUs !== null && elapsedUs >= 400_000n) {
+          const metadata = {
+            metric:"clear_time_us",
+            elapsedUs:elapsedUs.toString(),
+            difficulty:level,
+            rangeMax:Number(session.range_max),
+            attempts,
+            source:"number-guess-server",
+            serverVerified:"number-guess-v1",
+            sessionId:session.id,
           };
-
+          const saved = await requestD1GameResult("submit_number_time",{
+            game_id:game.id,user_id:user.id,game_type:"number_guess",
+            mode:"number-time-"+level,submission_id:session.id,metadata
+          });
+          recordResult = {scoreRecorded:true,improved:saved.duplicate!==true,score:Number(saved.score)||Number(elapsedUs)/1000};
         } else {
-          console.error("[kurogames-online] verified number score save failed",error);
+          const saved = await requestD1GameResult("record_number_result",{
+            game_id:game.id,user_id:user.id,game_type:"number_guess",
+            mode:"number-"+playMode+"-"+level,submission_id:session.id
+          });
+          recordResult = {scoreRecorded:true,improved:saved.duplicate!==true,rejectedReason:correct && playMode==="time" ? "time-too-short" : undefined};
         }
-      } else {
-        recordResult = {scoreRecorded:false,improved:false,rejectedReason:"time-too-short"};
+      } catch (error) {
+        console.error("[kurogames-online] verified number result write failed",error);
+        throw error instanceof HttpError ? error : new HttpError(503,"数字当ての記録を保存できませんでした。");
       }
     }
     return reply(200,{
@@ -2180,22 +2118,13 @@ async function handle(req: Request) {
     let recorded = false;
     let stats:Record<string,unknown>|null = null;
     if (completed && result) {
-      const {data,error} = await admin.rpc("kuro_record_verified_tictactoe_result",{
-        p_game_id:game.id,p_user_id:user.id,p_rule:state.rule,p_result:result,
-        p_submission_id:session.id,p_cpu_difficulty:state.difficulty.toUpperCase(),
+      const saved = await requestD1GameResult("record_tictactoe",{
+        game_id:game.id,user_id:user.id,game_type:"tictactoe",
+        submission_id:session.id,result,rule:state.rule,
+        cpu_difficulty:state.difficulty.toUpperCase()
       });
-      if (error) {
-        console.error("[kurogames-online] verified tic-tac-toe result save failed",error);
-      } else {
-        const saved = Array.isArray(data) ? data[0] : data;
-        recorded = !!saved;
-        stats = saved ? {
-          played:Number(saved.played)||0,wins:Number(saved.wins)||0,
-          losses:Number(saved.losses)||0,draws:Number(saved.draws)||0,
-          currentStreak:Number(saved.current_streak)||0,bestStreak:Number(saved.best_streak)||0,
-        } : null;
-
-      }
+      recorded = saved.duplicate !== true;
+      stats = saved.stats && typeof saved.stats === "object" ? saved.stats : null;
     }
     return reply(200,{
       ok:true,moves,completed,result,recorded,stats,
