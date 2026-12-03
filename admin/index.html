@@ -4249,7 +4249,7 @@ setInterval(()=>{
  else if(opsAiTab==="agents")loadOpsAiReleaseJobs().catch(()=>{});
  else if(opsAiTab==="monitor"){
   loadOpsAi().catch(()=>{});
- 
+ }
 },30000);
 setInterval(()=>{
  if(document.visibilityState!=="visible"||!$("#opsAiView")||$("#opsAiView").hidden)return;
