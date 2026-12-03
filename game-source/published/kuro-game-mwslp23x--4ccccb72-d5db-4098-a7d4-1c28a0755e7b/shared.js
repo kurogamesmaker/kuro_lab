@@ -808,7 +808,7 @@ async function sevensAcceptMatch(result){
   sevensRequest('sevens_matchmaking_ack',{roomId:result.room.id}).catch(function(error){console.warn('七並べマッチング確認:',error);});
   callout(result.autoAi?'人間の相手が見つからなかったため、KURO AIとマッチしました!':(result.members||[]).length+'人の対戦相手がそろいました!','done',1500);
 }
-function sevensRequestAiOpponent(roomCode){
+function sevensRequestAiOpponent(roomCode,difficulty){
   var requestId='sevens-ai-auto-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,9);
   return new Promise(function(resolve,reject){
     var settled=false;
@@ -826,7 +826,7 @@ function sevensRequestAiOpponent(roomCode){
     window.addEventListener('message',onMessage);
     window.parent.postMessage({
       type:'kuro-ai-opponent-request',requestId:requestId,
-      gameId:SEVENS_GAME_ID,roomCode:String(roomCode||'').toUpperCase(),difficulty:'normal'
+      gameId:SEVENS_GAME_ID,roomCode:String(roomCode||'').toUpperCase(),difficulty:['easy','normal','hard','expert'].indexOf(difficulty)>=0?difficulty:'normal'
     },'*');
   });
 }
@@ -854,8 +854,23 @@ function sevensPreserveHumanReservation(){
     },'*');
   });
 }
+async function sevensLoadAiMatchConfig(startedAt){
+  try{
+    var response=await fetch('/api/kuro-d1/ai-matchmaking-config?gameId='+encodeURIComponent(SEVENS_GAME_ID),{
+      method:'GET',credentials:'same-origin',cache:'no-store',
+      headers:{Accept:'application/json'}
+    });
+    var data=await response.json().catch(function(){return {};});
+    if(!response.ok||data.ok!==true||SEVENS_AI_MATCH_STARTED_AT!==startedAt)return;
+    SEVENS_AI_MATCH_ENABLED=data.enabled===true;
+    SEVENS_AI_MATCH_WAIT_MS=Math.max(0,Math.min(180,Number(data.humanWaitSeconds)||0))*1000;
+    SEVENS_AI_MATCH_DIFFICULTY=['easy','normal','hard','expert'].indexOf(data.difficulty)>=0?data.difficulty:'normal';
+  }catch(error){
+    console.warn('七並べAIマッチング設定を取得できません。既定値を使用します。',error&&error.message||error);
+  }
+}
 async function sevensTryAiFallback(){
-  if(M.state!=='search'||SEVENS_AI_MATCH_FALLBACK_PENDING||SEVENS_AI_MATCH_FALLBACK_BLOCKED)return;
+  if(M.state!=='search'||SEVENS_AI_MATCH_FALLBACK_PENDING||SEVENS_AI_MATCH_FALLBACK_BLOCKED||SEVENS_AI_MATCH_ENABLED===false)return;
   if(!SEVENS_AI_MATCH_STARTED_AT)SEVENS_AI_MATCH_STARTED_AT=Date.now();
   if(Date.now()-SEVENS_AI_MATCH_STARTED_AT<SEVENS_AI_MATCH_WAIT_MS)return;
   SEVENS_AI_MATCH_FALLBACK_PENDING=true;
@@ -869,7 +884,7 @@ async function sevensTryAiFallback(){
     }
     created=await sevensRequest('room_create',{maxPlayers:4});
     if(!created||!created.room||!created.room.id||!created.room.room_code)throw new Error('AI対戦ルームを作成できませんでした。');
-    var aiReply=await sevensRequestAiOpponent(created.room.room_code);
+    var aiReply=await sevensRequestAiOpponent(created.room.room_code,SEVENS_AI_MATCH_DIFFICULTY);
     var aiResult=aiReply&&aiReply.result||{};
     var members=Array.isArray(aiResult.members)?aiResult.members:(Array.isArray(created.members)?created.members:[]);
     var aiId='00000000-0000-4000-8000-0000000000a1';
@@ -961,7 +976,7 @@ function slotsHtml(members,votes){
   return cards.join('');
 }
 var hubTab='match',rankRequest=0,M={state:'idle',names:[],timers:[],iv:null,sec:0,isHost:false,room:null},rcode=null;
-var SEVENS_AI_MATCH_WAIT_MS=30000,SEVENS_AI_MATCH_STARTED_AT=0,SEVENS_AI_MATCH_FALLBACK_PENDING=false,SEVENS_AI_MATCH_FALLBACK_BLOCKED=false;
+var SEVENS_AI_MATCH_WAIT_MS=30000,SEVENS_AI_MATCH_DIFFICULTY='normal',SEVENS_AI_MATCH_ENABLED=null,SEVENS_AI_MATCH_STARTED_AT=0,SEVENS_AI_MATCH_FALLBACK_PENDING=false,SEVENS_AI_MATCH_FALLBACK_BLOCKED=false;
 
 function renderRank(){
   var list=$('rkl');
@@ -1050,7 +1065,8 @@ async function startMatch(){
   audio();
   clearMatch();
   M.state='search';M.sec=0;M.names=['あなた',null,null,null];M.isHost=false;M.room=null;
-  SEVENS_AI_MATCH_STARTED_AT=Date.now();SEVENS_AI_MATCH_FALLBACK_PENDING=false;SEVENS_AI_MATCH_FALLBACK_BLOCKED=false;
+  SEVENS_AI_MATCH_STARTED_AT=Date.now();SEVENS_AI_MATCH_FALLBACK_PENDING=false;SEVENS_AI_MATCH_FALLBACK_BLOCKED=false;SEVENS_AI_MATCH_WAIT_MS=30000;SEVENS_AI_MATCH_DIFFICULTY='normal';SEVENS_AI_MATCH_ENABLED=null;
+  void sevensLoadAiMatchConfig(SEVENS_AI_MATCH_STARTED_AT);
   renderMatch();sfx('whoosh');
   M.iv=setInterval(function(){M.sec++;if(M.state==='search')renderMatch();},1000);
   try{
