@@ -108,3 +108,36 @@ test("community message reactions and reply metadata are rendered", () => {
   assert.match(html, /message\.reactions\|\|\{\}/);
   assert.match(html, /m\.replyTo\.id\)jumpToCommunityMessage/);
 });
+
+
+test("community reaction controls can show the names of reacting members", () => {
+  assert.match(html, /C\.mem\.find\(member=>String\(member\.id\)===id\)/);
+  assert.match(html, /community-reaction-users/);
+  assert.match(html, /リアクションした人: /);
+});
+
+test("community history can be revealed in additional batches without discarding the current position", () => {
+  assert.match(html, /communityMessageDisplayCount=100/);
+  assert.match(html, /messages\.slice\(-communityMessageDisplayCount\)/);
+  assert.match(html, /loadChMsgs\(\{preserveScroll:true\}\)/);
+  assert.match(html, /過去のメッセージをさらに読み込む/);
+});
+
+test("direct-message history can be revealed in additional batches", () => {
+  assert.match(html, /chatMessageDisplayCount=100/);
+  assert.match(html, /filtered\.slice\(-chatMessageDisplayCount\)/);
+  assert.match(html, /loadMsgs\(\{preserveScroll:true\}\)/);
+});
+
+test("opened community and direct-message conversations refresh periodically without replacing a stable scroll position", () => {
+  assert.match(html, /async function pollActiveMessages\(\)/);
+  assert.match(html, /await loadChMsgs\(\{silent:true\}\)/);
+  assert.match(html, /await loadMsgs\(\{silent:true\}\)/);
+  assert.match(html, /setInterval\(\(\)=>pollActiveMessages\(\),10000\)/);
+  assert.match(html, /wasAtBottom/);
+});
+
+test("community mention notifications match the complete account handle", () => {
+  assert.match(html, /function communityMessageMentionsMe\(text\)/);
+  assert.match(html, /communityMessageMentionsMe\(message\.text\)/);
+});
