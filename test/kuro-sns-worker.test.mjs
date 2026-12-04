@@ -402,7 +402,7 @@ test("Supabase Auth requests are proxied through the Cloudflare Worker",async t=
  };
  t.after(()=>{globalThis.fetch=originalFetch});
  const response=await worker.fetch(new Request("https://example.test/api/supabase-proxy/auth/v1/signup",{
-  method:"POST",headers:{origin:"https://kurolab.cc.cd","content-type":"application/json",apikey:"browser-placeholder"},
+  method:"POST",headers:{origin:"https://kurolab.cc.cd","content-type":"application/json",apikey:"browser-placeholder",authorization:"Bearer kuro-sns-cloudflare-proxy"},
   body:JSON.stringify({email:"test@example.invalid",password:"test-password"})
  }),{ALLOWED_ORIGIN:"https://kurolab.cc.cd",SUPABASE_URL,SUPABASE_ANON_KEY});
  assert.equal(response.status,200);
@@ -410,8 +410,6 @@ test("Supabase Auth requests are proxied through the Cloudflare Worker",async t=
  assert.equal(captured.url.pathname,"/auth/v1/signup");
  assert.equal(captured.init.headers.get("apikey"),SUPABASE_ANON_KEY);
  assert.equal(captured.init.headers.get("authorization"),null);
- assert.equal(/^Bearer\\s+kuro-sns-cloudflare-proxy$/i.test("Bearer kuro-sns-cloudflare-proxy"),false);
- assert.equal(/^Bearer\\s+kuro-sns-cloudflare-proxy$/i.test("Bearer\\s kuro-sns-cloudflare-proxy"),true);
  assert.equal(captured.init.headers.get("origin"),null);
  assert.deepEqual(await response.json(),{session:{access_token:"proxy-token"}});
 });
