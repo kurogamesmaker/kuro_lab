@@ -8,6 +8,8 @@ on:
       - "test/kuro-sns.html"
       - "test/kuro-sns-config.js"
       - "test/kuro-sns-worker.js"
+      - "test/kuro-sns-interim-worker.js"
+      - "test/kuro-sns-interim-worker.test.mjs"
       - "test/kuro-sns-worker.test.mjs"
       - "test/kuro-sns-supabase-proxy.test.mjs"
       - "test/wrangler.toml"
@@ -29,7 +31,7 @@ jobs:
         with:
           node-version: 22
       - name: Test KURO SNS Cloudflare Worker and Supabase proxy
-        run: node --test test/kuro-sns-worker.test.mjs test/kuro-sns-supabase-proxy.test.mjs
+        run: node --test test/kuro-sns-worker.test.mjs test/kuro-sns-supabase-proxy.test.mjs test/kuro-sns-interim-worker.test.mjs
       - name: Check the actual inline SNS application
         run: |
           node <<'NODE'
@@ -57,7 +59,8 @@ jobs:
           for (const marker of requiredMarkers) {
             if (!html.includes(marker)) throw new Error("Missing SNS prototype marker: " + marker);
           }
-          if (!config.includes("api.kurosns.cc.cd")) throw new Error("SNS config must use the Cloudflare Worker origin");
+          if (!config.includes("https://kuro-sns-interim-api.kuro-sns-test.workers.dev")) throw new Error("SNS config must use the interim production API bridge");
+          if (config.includes("https://api.kurosns.cc.cd")) throw new Error("SNS must use the interim bridge until the custom domain is stable");
           if (config.includes(".supabase.co") || config.includes("sb_publishable_")) throw new Error("Browser config must not expose a Supabase endpoint or key");
 
           const ids = [...html.matchAll(/\bid\s*=\s*["']([^"']+)["']/gi)].map((match) => match[1]);
