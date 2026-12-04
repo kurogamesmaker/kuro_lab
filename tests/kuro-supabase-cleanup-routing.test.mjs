@@ -124,3 +124,14 @@ test("Shared notification box loads portal announcements from authenticated Back
   assert.ok(endpoint.includes("KURO_BACKEND_DB"));
   assert.ok(endpoint.includes("WHERE published=1"));
 });
+
+
+test("Games ranking showcase loads the published game catalog from D1", () => {
+  const page = read("games/index.html");
+  const start = page.indexOf("async function loadRankings()");
+  const end = page.indexOf("const configs =", start);
+  assert.ok(start >= 0 && end > start);
+  const loader = page.slice(start, end);
+  assert.ok(loader.includes("/api/kuro-d1/published-games?limit=60"));
+  assert.equal(loader.includes('.from("game_studio_games")'), false);
+});
