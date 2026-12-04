@@ -6,9 +6,9 @@ const rootHtml = readFileSync(new URL("../index.html", import.meta.url), "utf8")
 const portalEnhancements = readFileSync(new URL("../portal-enhancements.js", import.meta.url), "utf8");
 const serviceWorker = readFileSync(new URL("../sw.js", import.meta.url), "utf8");
 
-test("KURO Lab SNS navigation opens the production KURO SNS app", () => {
-  assert.match(rootHtml, /href="https:\/\/kurosns\.cc\.cd\//);
-  assert.match(portalEnhancements, /href: "https:\/\/kurosns\.cc\.cd\//);
+test("KURO Lab SNS navigation opens the KURO SNS test environment", () => {
+  assert.match(rootHtml, /href="https:\/\/kurolab\.cc\.cd\/test\/kuro-sns\//);
+  assert.match(portalEnhancements, /href: "https:\/\/kurolab\.cc\.cd\/test\/kuro-sns\//);
   assert.doesNotMatch(rootHtml, /href=["']\/sns\//);
   assert.doesNotMatch(portalEnhancements, /href: ["']\/sns\//);
 });
@@ -25,7 +25,7 @@ test("legacy KURO SNS frontend is removed from KURO Lab", () => {
   }
 });
 
-test("KURO SNS notification clicks open the production app", () => {
-  assert.match(serviceWorker, /payload\.url \|\| 'https:\/\/kurosns\.cc\.cd\//);
-  assert.match(serviceWorker, /const fallback = new URL\('https:\/\/kurosns\.cc\.cd\/'\)/);
+test("KURO SNS notification clicks open the test environment", () => {
+  assert.match(serviceWorker, /payload\.url \|\| 'https:\/\/kurolab\.cc\.cd\/test\/kuro-sns\//);
+  assert.match(serviceWorker, /const fallback = new URL\('https:\/\/kurolab\.cc\.cd\/test\/kuro-sns\/'\)/);
 });
