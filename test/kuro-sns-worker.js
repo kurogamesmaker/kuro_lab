@@ -84,25 +84,50 @@ async function createKuroIdGateIdentity(value){
  const hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
  return "kuroid_"+hash.slice(0,16);
 }
-async function proxyAuthGate(request,env){
- const origin=request.headers.get("origin")||"";
- if(!env.ALLOWED_ORIGIN||origin!==env.ALLOWED_ORIGIN)return bad("Origin not allowed",403);
+async function sha256Hex(value){
+ const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(String(value)));
+ return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+function randomHex(bytes=24){
+ return Array.from(crypto.getRandomValues(new Uint8Array(bytes)),byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+async function handleAuthGate(request,env){
  if(request.method!=="POST")return bad("Method not allowed",405);
  const b=await body(request),operation=String(b.operation||""),authAction=String(b.authAction||"");
  const identity=String(b.identity||b.username||"").trim();
- if(operation!=="issue"||authAction!=="login"||!identity||identity.length>254)return bad("不正な認証リクエストです",400);
- const gateIdentity=KURO_ID_PATTERN.test(identity)?await createKuroIdGateIdentity(identity):identity;
- try{
-  const response=await fetch("https://kurolab.cc.cd/api/kuro-auth/gate",{
-   method:"POST",
-   headers:{"content-type":"application/json","origin":"https://kurolab.cc.cd"},
-   body:JSON.stringify({operation:"issue",authAction:"login",identity:gateIdentity})
+ if(authAction!=="login"||!identity||identity.length>254)return bad("不正な認証リクエストです",400);
+ let gateIdentity=identity.toLowerCase();
+ if(KURO_ID_PATTERN.test(identity))gateIdentity=await createKuroIdGateIdentity(identity);
+ const identityHash=await sha256Hex("kuro-auth-identity:"+gateIdentity);
+ if(operation==="issue"){
+  const origin=request.headers.get("origin")||"";
+  if(!env.ALLOWED_ORIGIN||origin!==env.ALLOWED_ORIGIN)return bad("Origin not allowed",403);
+  const validUsername=/^[A-Za-z0-9_]{3,24}$/.test(identity);
+  const validEmail=/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(identity)&&identity.length<=254;
+  if(!(validUsername||validEmail||KURO_ID_PATTERN.test(identity)))return bad("ログインIDを確認してください",400);
+  const ip=String(request.headers.get("CF-Connecting-IP")||"").trim();
+  if(!ip||ip.length>64)return bad("認証保護サービスを利用できません",503);
+  const ipHash=await sha256Hex("kuro-auth-ip:"+ip),shard=ipHash.slice(0,16);
+  const token=shard+randomHex(24);
+  const stub=env.REALTIME.get(env.REALTIME.idFromName("auth-gate:"+shard));
+  const response=await stub.fetch("https://auth-gate.internal/issue",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({identityHash,authAction,token})
   });
   return json(await parse(response),response.status);
- }catch(error){
-  console.error("KURO SNS auth gate proxy failed",error?.message||error);
-  return bad("認証保護サービスに接続できません。時間をおいて再度お試しください。",503);
  }
+ if(operation==="consume"){
+  const token=String(b.token||"").toLowerCase();
+  if(!/^[a-f0-9]{64}$/.test(token))return bad("認証情報の有効期限が切れたか無効です",403);
+  const shard=token.slice(0,16);
+  const stub=env.REALTIME.get(env.REALTIME.idFromName("auth-gate:"+shard));
+  const response=await stub.fetch("https://auth-gate.internal/consume",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({identityHash,authAction,token})
+  });
+  return json(await parse(response),response.status);
+ }
+ return bad("Unsupported auth gate operation",400);
 }
 function profile(u){return{id:u.id,name:u.name,handle:u.handle,avatar:u.avatar,bio:u.bio,link:u.link,socials:u.socials||{},kuroId:u.kuroId||""};}
 async function resolveUserId(env,value,token){
@@ -358,7 +383,7 @@ export default {async fetch(request,env){
  const origin=env.ALLOWED_ORIGIN||"*";
  if(request.method==="OPTIONS")return cors(new Response(null,{status:204}),origin);
  const url=new URL(request.url);
- if(url.pathname==="/api/auth-gate")return cors(await proxyAuthGate(request,env),origin);
+ if(url.pathname==="/api/auth-gate")return cors(await handleAuthGate(request,env),origin);
  if(url.pathname==="/api/health")return cors(json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1"}),origin);
  try{
   const user=await auth(request,env);
@@ -384,7 +409,41 @@ export default {async fetch(request,env){
 export class RealtimeHub {
  constructor(state,env){this.state=state;this.env=env;this.sessions=new Map();}
  async fetch(request){
-  if(request.method==="POST"&&new URL(request.url).pathname==="/publish"){const event=await request.json();const packet=JSON.stringify({...event,at:Date.now()});for(const socket of this.sessions.keys())if(socket.readyState===1)try{socket.send(packet)}catch{}return json({ok:true});}
+  const path=new URL(request.url).pathname;
+  if(request.method==="POST"&&path==="/issue"){
+   const input=await request.json().catch(()=>null);
+   const identityHash=String(input?.identityHash||""),authAction=String(input?.authAction||""),token=String(input?.token||"");
+   if(!/^[a-f0-9]{64}$/.test(identityHash)||authAction!=="login"||!/^[a-f0-9]{64}$/.test(token))return json({success:false,error:"invalid_auth_gate_request"},400);
+   const tokenHash=await sha256Hex("kuro-auth-token:"+token),now=Date.now(),expiresAt=now+120000;
+   const result=await this.state.storage.transaction(async tx=>{
+    const current=await tx.get("auth:attempts");
+    const active=!!(current&&Number.isFinite(current.windowStartedAt)&&now-current.windowStartedAt<600000);
+    const attempts=active?Number(current.attempts||0)+1:1;
+    const windowStartedAt=active?current.windowStartedAt:now;
+    await tx.put("auth:attempts",{windowStartedAt,attempts});
+    const existing=await tx.list({prefix:"auth:token:"});
+    for(const [key,value] of existing)if(!value||Number(value.expiresAt)<=now)await tx.delete(key);
+    if(attempts>8)return {limited:true};
+    await tx.put("auth:token:"+tokenHash,{identityHash,authAction,expiresAt});
+    return {limited:false};
+   });
+   if(result.limited)return json({success:false,error:"rate_limited",message:"試行回数が多すぎます。10分ほど待ってから再度お試しください。"},429);
+   return json({success:true,expiresAt});
+  }
+  if(request.method==="POST"&&path==="/consume"){
+   const input=await request.json().catch(()=>null);
+   const identityHash=String(input?.identityHash||""),authAction=String(input?.authAction||""),token=String(input?.token||"").toLowerCase();
+   if(!/^[a-f0-9]{64}$/.test(identityHash)||authAction!=="login"||!/^[a-f0-9]{64}$/.test(token))return json({success:false,error:"auth_gate_token_invalid"},403);
+   const tokenHash=await sha256Hex("kuro-auth-token:"+token),now=Date.now();
+   const consumed=await this.state.storage.transaction(async tx=>{
+    const key="auth:token:"+tokenHash,record=await tx.get(key);
+    if(!record||record.authAction!==authAction||record.identityHash!==identityHash||Number(record.expiresAt)<=now)return false;
+    await tx.delete(key);
+    return true;
+   });
+   return consumed?json({success:true,source:"durable-object"}):json({success:false,error:"auth_gate_token_invalid",message:"認証の有効期限が切れたか、確認情報が無効です。もう一度お試しください。"},403);
+  }
+  if(request.method==="POST"&&path==="/publish"){const event=await request.json();const packet=JSON.stringify({...event,at:Date.now()});for(const socket of this.sessions.keys())if(socket.readyState===1)try{socket.send(packet)}catch{}return json({ok:true});}
   if(request.headers.get("Upgrade")!=="websocket")return new Response("WebSocket required",{status:426});
   const pair=new WebSocketPair(),client=pair[0],server=pair[1];server.accept("kuro-sns");
   const userId=new URL(request.url).searchParams.get("userId")||"anonymous";
