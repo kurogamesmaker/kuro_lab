@@ -4411,7 +4411,7 @@ document.addEventListener('keydown',e=>{
     catch(e){REMOTE=false;console.error('KURO SNS API health check failed:',e)}
   }
   window.dispatchEvent(new Event('kuro-sns-api-ready'));
-  $('#lform').hidden=!REMOTE;
+  $('#lform').hidden=!REMOTE_API_ENABLED;
   $('#llocalform').hidden=REMOTE_API_ENABLED;
   $('#auth-social-divider').hidden=!REMOTE;
   $('#auth-socials').hidden=!REMOTE;
@@ -4429,7 +4429,7 @@ document.addEventListener('keydown',e=>{
   if(authError)toast('認証に失敗しました: '+authError);
   ME=await API.me();
   if(ME)enter();
-  else{$('#login').hidden=false;(REMOTE?$('#lhandle'):$('#local-lname')).focus()}
+  else{$('#login').hidden=false;(REMOTE_API_ENABLED?$('#lhandle'):$('#local-lidentifier')).focus()}
 })();
 </script>
 
