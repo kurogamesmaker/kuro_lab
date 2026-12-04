@@ -30,9 +30,9 @@ function errorResponse(code, status, message) {
 }
 
 /**
- * Relays only KURO SNS API and Supabase paths to the fixed backend origin.
- * Request and response bodies remain streamed; WebSocket upgrade responses are
- * returned untouched so the realtime connection can pass through.
+ * Relays KURO SNS API, Supabase paths, and authenticated WebSocket upgrades
+ * to the fixed backend origin. WebSocket handshakes are explicitly upgraded
+ * with fetch() and returned using the upstream webSocket handle.
  */
 export async function handleKuroSnsApiProxy(request) {
   const pageUrl = new URL(request.url);
@@ -61,9 +61,10 @@ export async function handleKuroSnsApiProxy(request) {
   upstreamUrl.search = pageUrl.search;
 
   try {
-    // Preserve method, authorization, content type, request body and WebSocket headers.
-    // Top-level OAuth navigation GETs do not include Origin; accept only a same-origin
-    // KURO SNS page Referer and synthesize the allowed origin needed by the backend guard.
+    const isWebSocket = (request.headers.get("Upgrade") || "").toLowerCase() === "websocket";
+
+    // OAuth top-level navigation GETs do not include Origin. Only synthesize it
+    // for a same-origin KURO SNS Referer; never trust an arbitrary Referer.
     const forwardedHeaders = new Headers(request.headers);
     if (!forwardedHeaders.has("Origin") &&
         upstreamPath.startsWith("/api/supabase-proxy/")) {
@@ -78,16 +79,43 @@ export async function handleKuroSnsApiProxy(request) {
         // Untrusted or missing Referer is not promoted to an allowed origin.
       }
     }
-    // The second Request clone disables automatic redirect following for OAuth flows.
+
+    if (isWebSocket) {
+      // Cloudflare's fetch WebSocket API performs the upstream handshake itself.
+      // Forward auth and subprotocol headers, but let the runtime generate the
+      // hop-by-hop handshake headers (key/version/extensions).
+      const websocketHeaders = new Headers({ Upgrade: "websocket" });
+      for (const name of ["authorization", "origin", "sec-websocket-protocol"]) {
+        const value = forwardedHeaders.get(name);
+        if (value) websocketHeaders.set(name, value);
+      }
+      const upstream = await fetch(upstreamUrl.toString(), {
+        method: "GET",
+        headers: websocketHeaders,
+        redirect: "manual"
+      });
+      if (upstream.webSocket) {
+        return new Response(null, {
+          status: 101,
+          webSocket: upstream.webSocket
+        });
+      }
+      const responseHeaders = new Headers(upstream.headers);
+      responseHeaders.set("Cache-Control", "no-store");
+      return new Response(upstream.body, {
+        status: upstream.status,
+        statusText: upstream.statusText,
+        headers: responseHeaders
+      });
+    }
+
+    // Preserve normal HTTP method, headers, body and manual OAuth redirects.
     const routedRequest = new Request(upstreamUrl.toString(), request);
     const upstreamRequest = new Request(routedRequest, {
       redirect: "manual",
       headers: forwardedHeaders
     });
     const upstream = await fetch(upstreamRequest);
-
-    // A 101 response carries the upgraded WebSocket; do not wrap it in a new Response.
-    if (upstream.status === 101) return upstream;
 
     const headers = new Headers(upstream.headers);
     const location = headers.get("Location");
@@ -113,7 +141,8 @@ export async function handleKuroSnsApiProxy(request) {
   } catch (error) {
     console.error("KURO SNS API upstream request failed", {
       name: error?.name || "Error",
-      path: upstreamPath
+      path: upstreamPath,
+      websocket: (request.headers.get("Upgrade") || "").toLowerCase() === "websocket"
     });
     return errorResponse("sns_api_unavailable", 502, "KURO SNS API is temporarily unavailable");
   }
