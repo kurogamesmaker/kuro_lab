@@ -250,37 +250,49 @@ if(window.supabase&&typeof window.supabase.createClient==="function"){
   cpuSelect.value=cpus.includes(previousCpu)?previousCpu:"";
  }
  async function loadCatalog(){
-  const {data:published,error:gamesError}=await db.from("game_studio_games").select("id,title,status").eq("status","published").order("published_at",{ascending:false}).limit(60);
-  if(gamesError)throw gamesError;
-  const configured=await Promise.all((published||[]).filter(game=>game.id&&game.title).map(async game=>{
+  const catalogResponse=await fetch("/api/kuro-d1/published-games?limit=60",{
+   method:"GET",credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}
+  });
+  const catalogPayload=await catalogResponse.json().catch(()=>null);
+  if(!catalogResponse.ok||!catalogPayload||!Array.isArray(catalogPayload.data)){
+   throw new Error(catalogPayload&&catalogPayload.error||"Cloudflareから公開ゲーム一覧を取得できませんでした。");
+  }
+  const published=catalogPayload.data;
+  const configured=await Promise.all(published.filter(game=>game.id&&game.title).map(async game=>{
    try{
-    const {data,error}=await db.functions.invoke("kurogames-online",{body:{action:"get_config",gameId:game.id}});
-    if(error)throw error;
-    return data&&data.features&&data.features.ranking===true?game:null;
-   }catch(error){console.debug("Ranking config skipped:",game.id,error);return null;}
-  }));
-  const enabled=configured.filter(Boolean);
-  const loaded=await Promise.all(enabled.map(async game=>{
-   try{
-    const {data,error}=await db.functions.invoke("kurogames-online",{body:{action:"leaderboard_modes",gameId:game.id}});
-    if(error)throw error;
-    const levels=Array.isArray(data&&data.levels)?data.levels:[];
-    const cpuDifficulties=Array.isArray(data&&data.cpuDifficulties)?data.cpuDifficulties:[];
-    const showcaseConfig=data&&data.showcaseConfig&&typeof data.showcaseConfig==="object"?data.showcaseConfig:{modes:{}};
-    const settings=showcaseConfig.modes&&typeof showcaseConfig.modes==="object"?showcaseConfig.modes:{};
-    const baseModes=game.id===TICTACTOE_GAME_ID?TICTACTOE_RULES:(Array.isArray(data&&data.modes)&&data.modes.length?data.modes:["default"]);
-    const modes=baseModes.filter(mode=>settings[mode]&&settings[mode].enabled===false?false:true).sort((a,b)=>{
-     const ai=Number.isFinite(Number(settings[a]&&settings[a].order))?Number(settings[a].order):1000+baseModes.indexOf(a);
-     const bi=Number.isFinite(Number(settings[b]&&settings[b].order))?Number(settings[b].order):1000+baseModes.indexOf(b);
-     return ai-bi;
+    const settingsUrl=new URL("/api/kuro-d1/game-settings",location.origin);
+    settingsUrl.searchParams.set("gameId",game.id);
+    const response=await fetch(settingsUrl.toString(),{
+     method:"GET",credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}
     });
-    const modeGroups=buildModeGroups(modes);
-    if(!modeGroups.length)return null;
-    const modeMetrics=data&&data.modeMetrics&&typeof data.modeMetrics==="object"?data.modeMetrics:{};
-    return {id:game.id,title:game.title,modeGroups:modeGroups,selectedGroupKey:modeGroups[0].key,selectedMode:modeGroups[0].modes[0].mode,levels:levels,cpuDifficulties:cpuDifficulties,modeMetrics:modeMetrics,showcaseConfig:showcaseConfig};
-   }catch(error){console.debug("Ranking modes skipped:",game.id,error);return null;}
+    const data=await response.json().catch(()=>null);
+    if(!response.ok||!data)throw new Error(data&&data.error||"Cloudflare D1からランキング設定を取得できませんでした。");
+    return data.features&&data.features.ranking===true?{game,data}:null;
+   }catch(error){
+    console.debug("Ranking config skipped:",game.id,error);
+    return null;
+   }
   }));
-  return loaded.filter(Boolean);
+  return configured.filter(Boolean).map(({game,data})=>{
+   const levels=Array.isArray(data.levels)?data.levels:[];
+   const cpuDifficulties=Array.isArray(data.cpuDifficulties)?data.cpuDifficulties:[];
+   const showcaseConfig=data.showcaseConfig&&typeof data.showcaseConfig==="object"?data.showcaseConfig:{modes:{}};
+   const settings=showcaseConfig.modes&&typeof showcaseConfig.modes==="object"?showcaseConfig.modes:{};
+   const baseModes=game.id===TICTACTOE_GAME_ID?TICTACTOE_RULES:(Array.isArray(data.modes)&&data.modes.length?data.modes:["default"]);
+   const modes=baseModes.filter(mode=>!(settings[mode]&&settings[mode].enabled===false)).sort((a,b)=>{
+    const ai=Number.isFinite(Number(settings[a]&&settings[a].order))?Number(settings[a].order):1000+baseModes.indexOf(a);
+    const bi=Number.isFinite(Number(settings[b]&&settings[b].order))?Number(settings[b].order):1000+baseModes.indexOf(b);
+    return ai-bi;
+   });
+   const modeGroups=buildModeGroups(modes);
+   if(!modeGroups.length)return null;
+   const modeMetrics=data.modeMetrics&&typeof data.modeMetrics==="object"?data.modeMetrics:{};
+   return {
+    id:game.id,title:game.title,modeGroups:modeGroups,
+    selectedGroupKey:modeGroups[0].key,selectedMode:modeGroups[0].modes[0].mode,
+    levels:levels,cpuDifficulties:cpuDifficulties,modeMetrics:modeMetrics,showcaseConfig:showcaseConfig
+   };
+  }).filter(Boolean);
  }
  async function fetchRanking(game,modeInfo){
   const mode=modeInfo.mode;
