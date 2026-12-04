@@ -2,7 +2,29 @@ const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:
 const now=()=>Date.now(), id=()=>crypto.randomUUID();
 const parse=async r=>{try{return await r.json()}catch{return{}}};
 const payload=row=>({...row,...(row.payload?JSON.parse(row.payload):{})});
-function cors(response,request,env){const requestOrigin=request.headers.get("Origin")||"";const h=new Headers(response.headers);if(allowedOrigins(env).has(requestOrigin))h.set("access-control-allow-origin",requestOrigin);else h.delete("access-control-allow-origin");h.set("access-control-allow-methods","GET,POST,PATCH,PUT,DELETE,OPTIONS");h.set("access-control-allow-headers","authorization,content-type,apikey,x-client-info,x-supabase-api-version,accept-profile,content-profile,prefer,range");h.set("vary","Origin");h.set("access-control-max-age","86400");return new Response(response.body,{status:response.status,headers:h});}
+const CORS_METHODS="GET,POST,PATCH,PUT,DELETE,OPTIONS";
+const CORS_HEADERS="authorization,content-type,apikey,x-client-info,x-supabase-api-version,accept-profile,content-profile,prefer,range";
+function corsHeaders(request,env){
+ const origin=request.headers.get("Origin")||"";
+ const headers=new Headers({
+  "access-control-allow-methods":CORS_METHODS,
+  "access-control-allow-headers":CORS_HEADERS,
+  "access-control-max-age":"86400",
+  "vary":"Origin"
+ });
+ if(allowedOrigins(env).has(origin))headers.set("access-control-allow-origin",origin);
+ return headers;
+}
+function cors(response,request,env){
+ const headers=new Headers(response.headers);
+ for(const [name,value] of corsHeaders(request,env))headers.set(name,value);
+ return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+}
+function corsPreflight(request,env){
+ const origin=request.headers.get("Origin")||"";
+ if(!allowedOrigins(env).has(origin))return new Response("Origin not allowed",{status:403});
+ return new Response(null,{status:204,headers:corsHeaders(request,env)});
+}
 function allowedOrigins(env){return new Set([...String(env.ALLOWED_ORIGIN||"").split(",").map(value=>value.trim()).filter(Boolean),"https://kurolab.cc.cd","https://kurogamesmaker.github.io"]);}
 const PROFILE_COLUMNS="id,username,display_name,bio,avatar_url,website,social_links,kuro_id,updated_at";
 const PROFILE_UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -414,10 +436,7 @@ async function route(request,env,u){
 }
 export default {async fetch(request,env){
  const requestOrigin=request.headers.get("Origin")||"";
- if(request.method==="OPTIONS"){
-  if(!allowedOrigins(env).has(requestOrigin))return new Response(null,{status:403});
-  return cors(new Response(null,{status:204}),request,env);
- }
+ if(request.method==="OPTIONS")return corsPreflight(request,env);
  const url=new URL(request.url);
  if(url.pathname==="/api/supabase-proxy"||url.pathname.startsWith("/api/supabase-proxy/"))return cors(await handleSupabaseProxy(request,env),request,env);
  if(url.pathname==="/api/auth-gate")return cors(await handleAuthGate(request,env),request,env);
