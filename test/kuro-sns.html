@@ -1750,7 +1750,7 @@ const RemoteAPI={
     const response=await fetch(API_BASE+'/supabase-proxy/functions/v1/username-auth',{
       method:'POST',
       headers:{'Content-Type':'application/json',apikey:KURO_CONFIG.supabaseAnonKey},
-      body:JSON.stringify({action:'login',clientApp:'kuro-sns-test',identity:identifier,username:identifier,password,gateToken:gatePayload.token})
+      body:JSON.stringify({action:'login',clientApp:'kuro-sns',identity:identifier,username:identifier,password,gateToken:gatePayload.token})
     });
     const result=await response.json().catch(()=>({}));
     if(!response.ok||!result.session||!result.session.access_token||!result.session.refresh_token){
