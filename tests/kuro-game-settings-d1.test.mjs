@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import { handleKuroD1GameSettings } from "../kuro-studio-d1.js";
 
 const read = (path) => fs.readFileSync(new URL(path, import.meta.url), "utf8");
 const settingsSource = read("../kuro-studio-d1.js");
@@ -107,6 +108,65 @@ test("Studio and ranking settings writes use the authenticated Cloudflare D1 end
   assert.match(studioCoreSource, /callGameSettingsD1\("ranking_showcase_config_update"/);
   assert.doesNotMatch(onlineUiSource, /functions\.invoke\("kurogames-online"/);
   assert.doesNotMatch(studioCoreSource, /functions\.invoke\("kurogames-online"/);
+});
+
+test("public D1 game settings expose ranking modes and showcase config without admin writes", async () => {
+  const gameId = "11111111-1111-4111-8111-111111111111";
+  const gameDb = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          assert.equal(values[0], gameId);
+          return {
+            async first() {
+              if (sql.includes("FROM game_studio_games")) {
+                return { id: gameId, owner_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", title: "Test", slug: "test", status: "published" };
+              }
+              return null;
+            },
+            async all() {
+              if (sql.includes("FROM kuro_game_user_stats")) {
+                return { results: [{ mode: "easy", metric: "score", metadata: "{}" }] };
+              }
+              if (sql.includes("FROM game_scores")) return { results: [{ mode: "normal" }] };
+              return { results: [] };
+            }
+          };
+        }
+      };
+    }
+  };
+  const onlineDb = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            async first() {
+              return {
+                features: JSON.stringify({
+                  ranking: true,
+                  rankingShowcaseConfig: { modes: { easy: { label: "初級", enabled: true, order: 0 } } }
+                }),
+                updated_at: "2026-12-04T00:00:00.000Z"
+              };
+            }
+          };
+        }
+      };
+    }
+  };
+  const response = await handleKuroD1GameSettings(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/game-settings?gameId=" + gameId, { method: "GET" }),
+    { KURO_GAME_DATA_DB: gameDb, KURO_GAME_ONLINE_DB: onlineDb }
+  );
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(payload.features.ranking, true);
+  assert.deepEqual(Array.from(payload.modes), ["easy", "normal"]);
+  assert.equal(payload.modeMetrics.easy, "score");
+  assert.equal(payload.showcaseConfig.modes.easy.label, "初級");
+  assert.deepEqual(Array.from(payload.levels), []);
+  assert.deepEqual(Array.from(payload.cpuDifficulties), []);
 });
 
 test("legacy gameplay feature checks load settings from Cloudflare D1, not Postgres", () => {
