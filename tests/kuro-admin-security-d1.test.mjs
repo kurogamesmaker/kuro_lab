@@ -77,17 +77,38 @@ async function withAuthFetch(run) {
   }
 }
 
-function request(path, action, body = {}) {
+function request(path, action, body = {}, origin = ORIGIN) {
   return new Request("https://kurolab.cc.cd" + path, {
     method: "POST",
     headers: {
       "Authorization": "Bearer " + tokenFor(),
-      "Origin": ORIGIN,
+      "Origin": origin,
       "Content-Type": "application/json"
     },
     body: JSON.stringify({ action, ...body })
   });
 }
+
+test("D1 admin activity accepts KURO Games origins and rejects unrelated origins", async () => {
+  await withAuthFetch(async () => {
+    for (const origin of ["https://kurogame.cc.cd", "https://www.kurogame.cc.cd"]) {
+      const response = await handleKuroD1AdminActivity(
+        request("/api/kuro-d1/admin-activity", "suspension-check", {}, origin),
+        { KURO_ADMIN_DB: fakeDb() }
+      );
+      const result = await response.json();
+      assert.equal(response.status, 200);
+      assert.equal(result.suspended, false);
+      assert.equal(response.headers.get("Access-Control-Allow-Origin"), origin);
+    }
+    const denied = await handleKuroD1AdminActivity(
+      request("/api/kuro-d1/admin-activity", "suspension-check", {}, "https://attacker.example"),
+      { KURO_ADMIN_DB: fakeDb() }
+    );
+    assert.equal(denied.status, 403);
+    assert.equal(denied.headers.get("Access-Control-Allow-Origin"), null);
+  });
+});
 
 test("D1 admin activity endpoint returns only requested user activity", async () => {
   await withAuthFetch(async () => {
