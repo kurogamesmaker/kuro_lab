@@ -22,7 +22,7 @@
     ] },
     { label: "サービス", items: [
       { href: "/games/", label: "KURO GAMES", icon: "🎮" },
-      { href: "https://kurosns.cc.cd/", label: "KURO SNS", icon: "💬" },
+      { href: "https://kurolab.cc.cd/test/kuro-sns/", label: "KURO SNS", icon: "💬" },
       { href: "/chat/", label: "チャット", icon: "🗨️" }
     ] },
     { label: "履歴", items: [
@@ -48,7 +48,7 @@
     { href: "/", label: "ホーム", icon: "⌂" },
     { href: "/games/", label: "ゲーム", icon: "🎮" },
     { href: "/search/", label: "探す", icon: "⌕", action: "search" },
-    { href: "https://kurosns.cc.cd/", label: "SNS", icon: "💬" }
+    { href: "https://kurolab.cc.cd/test/kuro-sns/", label: "SNS", icon: "💬" }
   ];
 
   function getApi() {
