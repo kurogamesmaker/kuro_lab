@@ -1,4 +1,4 @@
-name: Deploy KURO SNS static update
+name: Deploy KURO SNS shared API frontend
 
 on:
   push:
@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - "test/kuro-sns.html"
+      - "test/kuro-sns-config.js"
+      - "supabase/functions/username-auth/index.ts"
       - ".github/workflows/deploy-kuro-sns-static.yml"
 
 permissions:
@@ -17,7 +19,7 @@ concurrency:
 
 jobs:
   deploy-kuro-sns:
-    name: Deploy KURO SNS page without unrelated game test gate
+    name: Publish KURO SNS frontend assets
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -25,45 +27,23 @@ jobs:
         with:
           fetch-depth: 2
 
-      - name: Verify this commit only updates KURO SNS deployment files
+      - name: Validate changed files
         shell: bash
         run: |
           set -euo pipefail
           changed="$(git diff --name-only "${GITHUB_SHA}^1" "${GITHUB_SHA}")"
           printf '%s\n' "$changed"
-          if ! grep -Fxq "test/kuro-sns.html" <<< "$changed"; then
-            echo "KURO SNS page was not changed; refusing deployment."
-            exit 1
-          fi
-          unexpected="$(grep -Ev '^(test/kuro-sns\.html|test/kuro-sns-supabase-proxy\.test\.mjs|\.github/workflows/deploy-kuro-sns-static\.yml|\.github/workflows/kuro-sns-prototype-check\.yml)
+          allowed='^(test/kuro-sns\.html|test/kuro-sns-config\.js|supabase/functions/username-auth/index\.ts|\.github/workflows/deploy-kuro-sns-static\.yml)$'
+          unexpected="$(printf '%s\n' "$changed" | grep -Ev "$allowed" || true)"
           if [[ -n "$unexpected" ]]; then
-            echo "Unexpected files in this commit; refusing deployment:"
+            echo "Unexpected files in this deployment commit:"
             printf '%s\n' "$unexpected"
             exit 1
           fi
 
-      - name: Check Worker JavaScript syntax
+      - name: Check KURO Lab Worker JavaScript syntax
         run: node --check worker.js
 
-      # wrangler.jsonc serves the repository root as Worker assets. This deploys
-      # the current repository snapshot, but does not run unrelated D1 migrations.
-      - name: Deploy KURO Lab Worker and static assets
-        run: npx --yes wrangler@4 deploy --config wrangler.jsonc
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
- <<< "$changed" || true)"
-          if [[ -n "$unexpected" ]]; then
-            echo "Unexpected files in this commit; refusing deployment:"
-            printf '%s\n' "$unexpected"
-            exit 1
-          fi
-
-      - name: Check Worker JavaScript syntax
-        run: node --check worker.js
-
-      # wrangler.jsonc serves the repository root as Worker assets. This deploys
-      # the current repository snapshot, but does not run unrelated D1 migrations.
       - name: Deploy KURO Lab Worker and static assets
         run: npx --yes wrangler@4 deploy --config wrangler.jsonc
         env:
