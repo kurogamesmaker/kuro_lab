@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: 22
       - name: Test KURO SNS Cloudflare Worker and Supabase proxy
-        run: node --test test/kuro-sns-worker.test.mjs
+        run: node --test test/kuro-sns-supabase-proxy.test.mjs
       - name: Check the actual inline SNS application
         run: |
           node <<'NODE'
