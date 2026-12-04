@@ -17,6 +17,15 @@ const daifugoHtml = read("../game-source/published/kuro-game-mwq79r56--2eb37847-
 const DAIFUGO_ID = "2eb37847-1b7e-43e4-ad98-901d5b830ac4";
 const WEREWOLF_ID = "903a4c45-37bb-4a4b-a259-a5a8245de998";
 
+test("D1 API UUID validation is defined and accepts canonical identifiers", () => {
+  const declaration = worker.match(/const UUID_RE = \/(.+)\/([a-z]*);/);
+  assert.ok(declaration, "worker must define the UUID validator before route use");
+  const uuidPattern = new RegExp(declaration[1], declaration[2]);
+  assert.equal(uuidPattern.test("faa155cb-2143-4361-9a96-dc759d334e46"), true);
+  assert.equal(uuidPattern.test("not-a-uuid"), false);
+  assert.match(worker, /handleKuroD1GameCatalogItem[\\s\\S]*?UUID_RE\\.test\\(gameId\\)/);
+});
+
 test("Worker routes Daifugo game actions to the dedicated D1 engine", () => {
   assert.match(worker, /runKuroD1DaifugoGameAction/);
   for (const action of ["daifugo_ready_set", "daifugo_ready_state", "daifugo_start", "daifugo_state", "daifugo_action"]) {
