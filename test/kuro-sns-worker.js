@@ -92,6 +92,36 @@ async function sha256Hex(value){
 function randomHex(bytes=24){
  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)),byte=>byte.toString(16).padStart(2,"0")).join("");
 }
+async function handleSupabaseProxy(request,env){
+ const url=new URL(request.url);
+ const path=url.pathname.replace(/^\/api\/supabase-proxy(?=\/)/,"");
+ const method=request.method.toUpperCase();
+ if(!allowedOrigins(env).has(request.headers.get("origin")||""))return bad("Origin not allowed",403);
+ if(!env.SUPABASE_URL||!env.SUPABASE_ANON_KEY)return bad("Supabase環境変数が未設定です",503);
+ const authRoute=/^\/auth\/v1\/[A-Za-z0-9/_-]+$/.test(path);
+ const profileRoute=path==="/rest/v1/profiles"&&["GET","POST","PATCH"].includes(method);
+ const usernameAuthRoute=path==="/functions/v1/username-auth"&&method==="POST";
+ if(!(authRoute&&["GET","POST","PUT","PATCH","DELETE"].includes(method))&&!profileRoute&&!usernameAuthRoute)return bad("Supabase proxy route is not allowed",404);
+ const headers=new Headers();
+ for(const name of ["accept","content-type","authorization","prefer","range","x-client-info","x-supabase-api-version","accept-profile","content-profile"]){
+  const value=request.headers.get(name);if(value)headers.set(name,value);
+ }
+ headers.set("apikey",env.SUPABASE_ANON_KEY);
+ let requestBody;
+ if(!["GET","HEAD"].includes(method)){
+  const declared=Number(request.headers.get("content-length")||0);
+  if(declared>1024*1024)return bad("Request body is too large",413);
+  requestBody=await request.arrayBuffer();
+  if(requestBody.byteLength>1024*1024)return bad("Request body is too large",413);
+ }
+ const target=env.SUPABASE_URL.replace(/\/$/,"")+path+url.search;
+ const upstream=await fetch(target,{method,headers,body:requestBody,redirect:"manual"});
+ const responseHeaders=new Headers();
+ for(const name of ["content-type","cache-control","content-range","preference-applied","content-location","location","retry-after","x-total-count"]){
+  const value=upstream.headers.get(name);if(value)responseHeaders.set(name,value);
+ }
+ return new Response(upstream.body,{status:upstream.status,statusText:upstream.statusText,headers:responseHeaders});
+}
 async function handleAuthGate(request,env){
  if(request.method!=="POST")return bad("Method not allowed",405);
  const b=await body(request),operation=String(b.operation||""),authAction=String(b.authAction||"");
@@ -387,6 +417,7 @@ export default {async fetch(request,env){
   return cors(new Response(null,{status:204}),request,env);
  }
  const url=new URL(request.url);
+ if(url.pathname==="/api/supabase-proxy"||url.pathname.startsWith("/api/supabase-proxy/"))return cors(await handleSupabaseProxy(request,env),request,env);
  if(url.pathname==="/api/auth-gate")return cors(await handleAuthGate(request,env),request,env);
  if(url.pathname==="/api/health")return cors(json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"}),request,env);
  try{
