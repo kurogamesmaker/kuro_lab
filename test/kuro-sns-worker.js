@@ -103,9 +103,11 @@ async function handleSupabaseProxy(request,env){
  const usernameAuthRoute=path==="/functions/v1/username-auth"&&method==="POST";
  if(!(authRoute&&["GET","POST","PUT","PATCH","DELETE"].includes(method))&&!profileRoute&&!usernameAuthRoute)return bad("Supabase proxy route is not allowed",404);
  const headers=new Headers();
- for(const name of ["accept","content-type","authorization","prefer","range","x-client-info","x-supabase-api-version","accept-profile","content-profile"]){
+ for(const name of ["accept","content-type","prefer","range","x-client-info","x-supabase-api-version","accept-profile","content-profile"]){
   const value=request.headers.get(name);if(value)headers.set(name,value);
  }
+ const authorization=request.headers.get("authorization");
+ if(authorization&&!/^Bearer\\s+kuro-sns-cloudflare-proxy$/i.test(authorization))headers.set("authorization",authorization);
  headers.set("apikey",env.SUPABASE_ANON_KEY);
  let requestBody;
  if(!["GET","HEAD"].includes(method)){
