@@ -25,11 +25,6 @@
       "database_id": "410e4a5d-a53a-4b18-87d9-4ff546b697cf"
     },
     {
-      "binding": "KURO_SNS_DB",
-      "database_name": "kuro-sns-data",
-      "database_id": "12eababf-0cf9-4a0b-9071-be6bcc03a32f"
-    },
-    {
       "binding": "KURO_STORE_DB",
       "database_name": "kuro-store-data",
       "database_id": "bae6f3b5-3e96-423f-96e7-50637d255f75"
