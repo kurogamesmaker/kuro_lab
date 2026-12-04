@@ -94,12 +94,9 @@ export async function handleKuroSnsApiProxy(request) {
         headers: websocketHeaders,
         redirect: "manual"
       });
-      if (upstream.webSocket) {
-        return new Response(null, {
-          status: 101,
-          webSocket: upstream.webSocket
-        });
-      }
+      // Pass the successful upgrade response through unchanged. This preserves the
+      // runtime-managed WebSocket handshake and its negotiated response headers.
+      if (upstream.webSocket) return upstream;
       const responseHeaders = new Headers(upstream.headers);
       responseHeaders.set("Cache-Control", "no-store");
       return new Response(upstream.body, {
