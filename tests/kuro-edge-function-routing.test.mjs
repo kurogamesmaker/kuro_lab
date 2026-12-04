@@ -28,7 +28,7 @@ test("retired Pro and Secret Edge Function stubs are no longer exposed through t
   assert.doesNotMatch(worker, /["']\/functions\/v1\/pro-access["']/);
   assert.doesNotMatch(worker, /["']\/functions\/v1\/kurogames-secret["']/);
   assert.match(worker, /["']\/functions\/v1\/username-auth["']/);
-  assert.match(worker, /["']\/functions\/v1\/send-chat-push["']/);
+  assert.doesNotMatch(worker, /["']\/functions\/v1\/send-chat-push["']/);
 });
 
 test("KURO PRO membership code and data routes are retired", () => {
