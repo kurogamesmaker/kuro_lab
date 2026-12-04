@@ -118,8 +118,8 @@ test("Shared notification box loads portal announcements from authenticated Back
   const notificationBox = read("service-notification-box.js");
   const worker = read("worker.js");
   const endpoint = read("kuro-portal-announcements-d1.js");
-  assert.match(notificationBox, /api\\/kuro-d1\\/portal-announcements/);
-  assert.doesNotMatch(notificationBox, /from\\(["']portal_announcements["']\\)/);
+  assert.ok(notificationBox.includes("/api/kuro-d1/portal-announcements"));
+  assert.equal(notificationBox.includes('from("portal_announcements")'), false);
   assert.ok(worker.includes("handleKuroD1PortalAnnouncements"));
   assert.ok(endpoint.includes("KURO_BACKEND_DB"));
   assert.ok(endpoint.includes("WHERE published=1"));
