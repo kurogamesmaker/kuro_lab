@@ -16,18 +16,15 @@ const SYNC_TARGETS = Object.freeze({
   "notifications": [
     "BACKEND",
     "ADMIN",
-    "SNS",
     "STORE"
   ],
   "account_suspensions": [
     "ADMIN",
     "BACKEND",
-    "SNS",
     "STORE"
   ],
   "admin_users": [
     "ADMIN",
-    "SNS"
   ],
   "push_subscriptions": [
     "BACKEND"
@@ -59,9 +56,6 @@ const SYNC_TARGETS = Object.freeze({
   "kuro_security_events": [
     "ADMIN"
   ],
-  "sns_user_reports": [
-    "ADMIN"
-  ],
   "user_last_activity": [
     "ADMIN"
   ],
@@ -82,6 +76,7 @@ for (const tableName of SYNC_TABLES) {
 
 // Legacy favorites events are acknowledged without being copied to D1.
 const RETIRED_SYNC_TABLES = new Set([
+  "sns_user_reports",
   "portal_favorites",
   "chat_conversations",
   "chat_message_hides",
