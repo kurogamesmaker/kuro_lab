@@ -11,7 +11,6 @@ const SYNC_TARGETS = Object.freeze({
     "ADMIN",
     "GAME_DATA",
     "GAME_ONLINE",
-    "SNS",
     "STORE"
   ],
   "notifications": [
@@ -69,45 +68,6 @@ const SYNC_TARGETS = Object.freeze({
   "kuro_username_auth_rate_limits": [
     "BACKEND"
   ],
-  "chat_conversations": [
-    "SNS"
-  ],
-  "chat_message_hides": [
-    "SNS"
-  ],
-  "chat_message_reads": [
-    "SNS"
-  ],
-  "chat_messages": [
-    "SNS"
-  ],
-  "follows": [
-    "SNS"
-  ],
-  "group_chat_members": [
-    "SNS"
-  ],
-  "group_chat_mentions": [
-    "SNS"
-  ],
-  "group_chat_message_reads": [
-    "SNS"
-  ],
-  "group_chat_messages": [
-    "SNS"
-  ],
-  "group_conversations": [
-    "SNS"
-  ],
-  "post_likes": [
-    "SNS"
-  ],
-  "post_replies": [
-    "SNS"
-  ],
-  "posts": [
-    "SNS"
-  ],
 });
 
 // This allowlist contains only retained Supabase public tables that have an explicit
@@ -123,6 +83,19 @@ for (const tableName of SYNC_TABLES) {
 // Legacy favorites events are acknowledged without being copied to D1.
 const RETIRED_SYNC_TABLES = new Set([
   "portal_favorites",
+  "chat_conversations",
+  "chat_message_hides",
+  "chat_message_reads",
+  "chat_messages",
+  "follows",
+  "group_chat_members",
+  "group_chat_mentions",
+  "group_chat_message_reads",
+  "group_chat_messages",
+  "group_conversations",
+  "post_likes",
+  "post_replies",
+  "posts",
   "portal_announcements",
   "pro_user_controls",
   "pro_invitations",
@@ -191,12 +164,6 @@ const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([
   // Push endpoints, cloud saves, Studio game publishing, and generic multiplayer rooms are written through authenticated Cloudflare D1 APIs.
   "push_subscriptions", "game_saves", "game_world_blocks", "game_studio_games", "game_online_settings",
   "game_online_rooms", "game_online_room_members", "game_online_room_messages",
-  // Direct and group chat are also D1-authoritative. The browser adapter routes every
-  // chat-table operation to KURO_SNS_DB; never replay legacy Postgres mirror events
-  // over the newer D1 chat records.
-  "chat_conversations", "chat_messages", "chat_message_reads", "chat_message_hides",
-  "group_conversations", "group_chat_members", "group_chat_messages",
-  "group_chat_message_reads", "group_chat_mentions",
   // Studio game content and online feature settings are D1-authoritative; do not replay legacy Postgres mirror events.
   // Real-time game activity now writes directly through the authenticated
   // Worker endpoint; do not replay older Postgres presence events over D1.
@@ -205,8 +172,6 @@ const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([
   // IP/CIDR restrictions and their append-only history are now written directly to ADMIN D1.
   "kuro_ip_bans", "kuro_ip_ban_logs",
   "game_activity_presence",
-  // The SNS D1 API owns follow edges; do not replay older Postgres follow events.
-  "follows",
   // Administration and moderation write authority lives in the ADMIN database. Other
   // routed databases still receive PostgreSQL compatibility projections where needed.
   // Seven's, Daifugo's, and Werewolf's private game state is written by
@@ -219,7 +184,6 @@ const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([
 const D1_AUTHORITATIVE_TARGETS = Object.freeze({
   "admin_users": new Set(["ADMIN"]),
   "account_suspensions": new Set(["ADMIN"]),
-  "sns_user_reports": new Set(["ADMIN"]),
   "admin_messages": new Set(["ADMIN"]),
   "account_suspension_appeals": new Set(["ADMIN"]),
   "account_suspension_appeal_messages": new Set(["ADMIN"]),
@@ -231,10 +195,7 @@ const D1_AUTHORITATIVE_TABLES = new Set([
   "kuro_level_coin_reward_claims", "kuro_level_coin_rewards", "kuro_level_game_rewards",
   "kuro_level_ledger", "kuro_level_system_settings", "kuro_level_thresholds", "kuro_level_users",
   "kuro_store_items", "kuro_store_design_drafts", "kuro_store_studio_members",
-  "kuro_store_equipped_items", "kuro_store_user_inventory", "kuro_store_transactions",
-  // SNS post data is now written only by the Cloudflare D1 API. Acknowledge but
-  // never replay legacy Postgres outbox rows over the authoritative D1 records.
-  "posts", "post_likes", "post_replies"
+  "kuro_store_equipped_items", "kuro_store_user_inventory", "kuro_store_transactions"
 ]);
 
 function json(data, status = 200) {
@@ -409,7 +370,6 @@ async function runSync(env, scheduledAt) {
     GAME_DATA: env?.KURO_GAME_DATA_DB,
     GAME_ONLINE: env?.KURO_GAME_ONLINE_DB,
     BACKEND: env?.KURO_BACKEND_DB,
-    SNS: env?.KURO_SNS_DB,
     STORE: env?.KURO_STORE_DB
   };
   const missing = Object.entries(databases).filter(([, db]) => !db).map(([name]) => name);
