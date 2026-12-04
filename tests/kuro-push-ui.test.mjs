@@ -1,44 +1,31 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import vm from "node:vm";
+import { readFileSync, existsSync } from "node:fs";
 
-const pages = ["sns/pc/index.html", "sns/mobile/index.html"];
+const rootHtml = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+const portalEnhancements = readFileSync(new URL("../portal-enhancements.js", import.meta.url), "utf8");
+const serviceWorker = readFileSync(new URL("../sw.js", import.meta.url), "utf8");
 
-for (const page of pages) {
-  test(`${page} exposes working per-device push controls`, () => {
-    const html = readFileSync(new URL(`../${page}`, import.meta.url), "utf8");
+test("KURO Lab SNS navigation opens the production KURO SNS app", () => {
+  assert.match(rootHtml, /href="https:\/\/kurosns\.cc\.cd\//);
+  assert.match(portalEnhancements, /href: "https:\/\/kurosns\.cc\.cd\//);
+  assert.doesNotMatch(rootHtml, /href=["']\/sns\//);
+  assert.doesNotMatch(portalEnhancements, /href: ["']\/sns\//);
+});
 
-    for (const id of [
-      "kuroPushStatus",
-      "kuroPushEnableButton",
-      "kuroPushTestButton",
-      "kuroPushDisableButton"
-    ]) {
-      assert.match(html, new RegExp(`id=["']${id}["']`), `missing ${id}`);
-    }
+test("legacy KURO SNS frontend is removed from KURO Lab", () => {
+  for (const page of [
+    "sns/index.html",
+    "sns/pc/index.html",
+    "sns/pc/sns.css",
+    "sns/mobile/index.html",
+    "sns/mobile/sns.css"
+  ]) {
+    assert.equal(existsSync(new URL(`../${page}`, import.meta.url)), false, `legacy file still exists: ${page}`);
+  }
+});
 
-    assert.match(html, /この端末で通知をオンにする/);
-    assert.match(html, /登録端末へテスト通知/);
-    assert.match(html, /この端末の通知をオフにする/);
-    assert.match(html, /function refreshKuroPushStatus\(/);
-    assert.match(html, /function disableKuroPushNotifications\(/);
-    assert.match(html, /function testKuroPushNotification\(/);
-    assert.match(html, /await Promise\.all\(\[loadNotifications\(\), refreshKuroPushStatus\(\)\]\)/);
-    assert.doesNotMatch(html, /スマホ通知をオンにする/);
-
-    // Compile every classic inline script without executing browser-dependent code.
-    const scriptPattern = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
-    let compiled = 0;
-    for (const match of html.matchAll(scriptPattern)) {
-      const attributes = match[1] || "";
-      const source = match[2] || "";
-      if (/\bsrc\s*=/.test(attributes)) continue;
-      if (/\btype\s*=\s*["']application\/ld\+json["']/i.test(attributes)) continue;
-      if (!source.trim()) continue;
-      new vm.Script(source, { filename: page });
-      compiled += 1;
-    }
-    assert.ok(compiled > 0, "expected inline scripts to be syntax-checked");
-  });
-}
+test("KURO SNS notification clicks open the production app", () => {
+  assert.match(serviceWorker, /payload\.url \|\| 'https:\/\/kurosns\.cc\.cd\//);
+  assert.match(serviceWorker, /const fallback = new URL\('https:\/\/kurosns\.cc\.cd\/'\)/);
+});
