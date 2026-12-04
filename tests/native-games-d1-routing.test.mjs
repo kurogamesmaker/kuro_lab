@@ -252,3 +252,10 @@ test("Seven Narabe ranking has no fallback to retired Supabase game tables", () 
   assert.ok(edge.includes("api/kuro-d1/leaderboard"));
   assert.equal(edge.includes('admin.from("kuro_game_user_stats")'), false);
 });
+
+
+test("Seven verified placements are written to D1 instead of the retired Supabase result table", () => {
+  assert.ok(edge.includes('requestD1GameResult("record_event"'));
+  assert.ok(edge.includes('source: "sevens-server"'));
+  assert.equal(edge.includes('admin.from("game_sevens_results")'), false);
+});
