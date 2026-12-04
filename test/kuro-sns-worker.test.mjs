@@ -410,6 +410,8 @@ test("Supabase Auth requests are proxied through the Cloudflare Worker",async t=
  assert.equal(captured.url.pathname,"/auth/v1/signup");
  assert.equal(captured.init.headers.get("apikey"),SUPABASE_ANON_KEY);
  assert.equal(captured.init.headers.get("authorization"),null);
+ assert.equal(/^Bearer\\s+kuro-sns-cloudflare-proxy$/i.test("Bearer kuro-sns-cloudflare-proxy"),false);
+ assert.equal(/^Bearer\\s+kuro-sns-cloudflare-proxy$/i.test("Bearer\\s kuro-sns-cloudflare-proxy"),true);
  assert.equal(captured.init.headers.get("origin"),null);
  assert.deepEqual(await response.json(),{session:{access_token:"proxy-token"}});
 });
