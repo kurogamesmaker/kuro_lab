@@ -286,8 +286,18 @@ test("KURO SNS login consumes the test Worker gate and uses Supabase username-au
  assert.ok(authFunction.includes("KURO_ID_PATTERN"));
  assert.ok(authFunction.includes('eq("kuro_id"'));
  assert.ok(authFunction.includes("createKuroIdGateIdentity"));
- assert.ok(authFunction.includes(String.raw`const EMAIL_PATTERN = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/;`));
+ assert.ok(authFunction.includes(String.raw`const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;`));
  assert.ok(authFunction.includes("clientApp === \"kuro-sns-test\""));
  assert.ok(authFunction.includes("kuro-sns-test-api.kuro-sns-test.workers.dev/api/auth-gate"));
  assert.ok(authFunction.includes("https://kurogamesmaker.github.io"));
+});
+
+test("POST /auth-gate accepts ordinary email addresses and rejects malformed ones",async()=>{
+ const env=makeAuthGateEnv();
+ const issue=identity=>worker.fetch(new Request("https://example.test/api/auth-gate",{
+  method:"POST",headers:{origin:env.ALLOWED_ORIGIN,"content-type":"application/json","CF-Connecting-IP":"203.0.113.14"},
+  body:JSON.stringify({operation:"issue",authAction:"login",identity})
+ }),env);
+ assert.equal((await issue("person@example.com")).status,200);
+ assert.equal((await issue("person@@example.com")).status,400);
 });
