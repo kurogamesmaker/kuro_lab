@@ -441,13 +441,13 @@ test("Supabase proxy rejects unapproved paths",async()=>{
 test("KURO SNS browser config contains only the Cloudflare proxy endpoint",()=>{
  const config=fs.readFileSync(new URL("./kuro-sns-config.js",import.meta.url),"utf8");
  const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
- assert.ok(config.includes("https://kuro-sns-interim-api.kuro-sns-test.workers.dev"));
- assert.ok(config.includes('apiBase: "https://kuro-sns-interim-api.kuro-sns-test.workers.dev/api"'));
- assert.ok(config.includes('supabaseUrl: "https://kuro-sns-interim-api.kuro-sns-test.workers.dev"'));
+ assert.ok(config.includes("https://interim-api.kurosns.cc.cd"));
+ assert.ok(config.includes('apiBase: "https://interim-api.kurosns.cc.cd/api"'));
+ assert.ok(config.includes('supabaseUrl: "https://interim-api.kurosns.cc.cd"'));
  const apiBase = config.match(/apiBase:\s*"([^"]+)"/)?.[1];
  const supabaseUrl = config.match(/supabaseUrl:\s*"([^"]+)"/)?.[1];
- assert.equal(apiBase, "https://kuro-sns-interim-api.kuro-sns-test.workers.dev/api");
- assert.equal(supabaseUrl, "https://kuro-sns-interim-api.kuro-sns-test.workers.dev");
+ assert.equal(apiBase, "https://interim-api.kurosns.cc.cd/api");
+ assert.equal(supabaseUrl, "https://interim-api.kurosns.cc.cd");
  assert.equal(config.includes(".supabase.co"),false);
  assert.equal(config.includes("sb_publishable_"),false);
  assert.ok(html.includes("global:{fetch:supabaseProxyFetch}"));
