@@ -1664,7 +1664,7 @@ const supabaseAuth = REMOTE_API_ENABLED && window.supabase && typeof window.supa
 const SUPABASE_PROFILE_FIELDS='id,username,display_name,bio,avatar_url,website,social_links';
 function mapSupabaseProfile(profile,base={}){
   if(!profile)return base;
-  return {...base,id:profile.id||base.id,handle:profile.username||base.handle||'',name:profile.display_name||base.name||profile.username||'ユーザー',bio:profile.bio||'',avatar:profile.avatar_url||'',link:profile.website||'',socials:profile.social_links&&typeof profile.social_links==='object'?profile.social_links:{}};
+  return {...base,id:profile.id||base.id,handle:profile.username||base.handle||'',name:profile.display_name||base.name||profile.username||'ユーザー',bio:profile.bio??base.bio??'',avatar:profile.avatar_url||base.avatar||'',link:profile.website||base.link||'',socials:profile.social_links&&typeof profile.social_links==='object'?profile.social_links:(base.socials||{})};
 }
 async function fetchSupabaseProfile({id,username}={}){
   if(!supabaseAuth)return null;
