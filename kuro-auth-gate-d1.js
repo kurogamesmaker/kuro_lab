@@ -1,4 +1,10 @@
-const ALLOWED_ORIGINS = new Set(["https://kurolab.cc.cd","https://www.kurolab.cc.cd","https://admin.kurolab.cc.cd"]);
+const ALLOWED_ORIGINS = new Set([
+  "https://kurolab.cc.cd",
+  "https://www.kurolab.cc.cd",
+  "https://admin.kurolab.cc.cd",
+  "https://kurogame.cc.cd",
+  "https://www.kurogame.cc.cd"
+]);
 const USERNAME_PATTERN = /^[A-Za-z0-9_]{3,24}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const AUTH_ACTIONS = new Set(["login","register"]);
