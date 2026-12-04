@@ -294,7 +294,7 @@ async function route(request,env,u){
  if(p==="/notifications"&&m==="GET"){
   const rows=await all(stmt(env.DB_SOCIAL,"SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100",u.id));
   const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.actor_id));
-  return json(rows.map(row=>{const extra=JSON.parse(row.payload||"{}"),profileRow=profiles.get(String(row.actor_id)),actor=profileRow?profileFromRow(profileRow):null;const text=row.kind==="follow"?((actor?.name||"ユーザー")+"さんがあなたをフォローしました"):row.body;return{...extra,id:row.id,text,actorId:row.actor_id,actorName:actor?.name||"",actorHandle:actor?.handle||"",actorAvatar:actor?.avatar||"",ts:row.created_at,read:!!row.read_at,kind:row.kind};}));
+  return json(rows.map(row=>{const extra=JSON.parse(row.payload||"{}"),profileRow=profiles.get(String(row.actor_id)),actor=profileRow?profileFromRow(profileRow):null;const text=row.kind==="follow"?((actor?.name||"ユーザー")+"さんがあなたをフォローしました"):row.body;return{...extra,id:row.id,text,actorId:row.actor_id,actorName:actor?.name||"",actorHandle:actor?.handle||"",actorAvatar:actor?.avatar||"",actorBio:actor?.bio||"",ts:row.created_at,read:!!row.read_at,kind:row.kind};}));
  }
  if(p==="/notifications/read"&&m==="POST"){await run(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL",now(),u.id));return json({ok:true});}
  x=p.match(/^\/users\/([^/]+)$/);
