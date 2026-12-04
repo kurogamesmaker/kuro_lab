@@ -23,7 +23,7 @@ self.addEventListener('push', event => {
     badge: '/assets/brand/logo/kurolab_icon_maru_160.png?v=20261122forcefavicon3',
     tag: payload.tag || 'kuro-message',
     renotify: true,
-    data: { url: payload.url || '/sns/mobile/' }
+    data: { url: payload.url || 'https://kurosns.cc.cd/' }
   };
   event.waitUntil(self.registration.showNotification(title, options));
 });
@@ -31,17 +31,17 @@ self.addEventListener('push', event => {
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil((async () => {
-    const fallback = new URL('/sns/mobile/', self.location.origin);
+    const fallback = new URL('https://kurosns.cc.cd/');
     let targetUrl = fallback;
     try {
       const requested = new URL(event.notification.data?.url || fallback.href, self.location.origin);
-      // Notifications may navigate only within KURO SNS, never another site or an unrelated KURO page.
-      if (requested.origin === self.location.origin && (requested.pathname === '/sns/v2' || requested.pathname.startsWith('/sns/'))) {
+      // Notifications may navigate only within the production KURO SNS origin.
+      if (requested.origin === fallback.origin) {
         targetUrl = requested;
       }
     } catch (_) {}
     const target = targetUrl.href;
-    const appPrefix = new URL('/sns/', self.location.origin).href;
+    const appPrefix = 'https://kurosns.cc.cd/';
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const appWindow = windows.find(client => client.url.startsWith(appPrefix) && 'focus' in client);
     if (appWindow) {
