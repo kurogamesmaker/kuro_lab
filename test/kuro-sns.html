@@ -1656,8 +1656,18 @@ let token=''; try{
     try{const session=JSON.parse(localStorage.getItem(key)||'{}');if(session.access_token){token=session.access_token;break}}catch(_){}
   }
 }catch(e){}
+// Supabase SDKの通信先もCloudflare Workersに固定する。ブラウザからSupabaseへ直接接続しない。
+const supabaseProxyFetch=async(input,init)=>{
+  const source=new Request(input,init),sourceUrl=new URL(source.url);
+  const proxyBase=new URL(KURO_SUPABASE_URL).pathname.replace(/\/$/,'');
+  const relativePath=sourceUrl.pathname.startsWith(proxyBase)?sourceUrl.pathname.slice(proxyBase.length):sourceUrl.pathname;
+  const target=API_BASE+'/supabase-proxy'+relativePath+sourceUrl.search;
+  const headers=new Headers(source.headers);
+  const requestBody=['GET','HEAD'].includes(source.method)?undefined:await source.arrayBuffer();
+  return fetch(target,{method:source.method,headers,body:requestBody,redirect:'manual'});
+};
 const supabaseAuth = REMOTE_API_ENABLED && window.supabase && typeof window.supabase.createClient==='function'
-  ? window.supabase.createClient(KURO_SUPABASE_URL,KURO_CONFIG.supabaseAnonKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}})
+  ? window.supabase.createClient(KURO_SUPABASE_URL,KURO_CONFIG.supabaseAnonKey,{global:{fetch:supabaseProxyFetch},auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}})
   : null;
 
 /* Supabase profiles をアカウント情報の正本として使用する */
@@ -1736,7 +1746,7 @@ const RemoteAPI={
     if(!gateResponse.ok||!gatePayload.success||!gatePayload.token){
       throw new Error(gatePayload.message||gatePayload.error||'認証保護サービスで確認できませんでした。再度お試しください。');
     }
-    const response=await fetch(KURO_SUPABASE_URL+'/functions/v1/username-auth',{
+    const response=await fetch(API_BASE+'/supabase-proxy/functions/v1/username-auth',{
       method:'POST',
       headers:{'Content-Type':'application/json',apikey:KURO_CONFIG.supabaseAnonKey},
       body:JSON.stringify({action:'login',clientApp:'kuro-sns-test',identity:identifier,username:identifier,password,gateToken:gatePayload.token})
@@ -1774,7 +1784,7 @@ const RemoteAPI={
   },
   logout:async()=>{
     if(supabaseAuth){const {error}=await supabaseAuth.auth.signOut();if(error)throw error}
-    else if(token&&REMOTE_API_ENABLED)try{await fetch(KURO_SUPABASE_URL+'/auth/v1/logout',{method:'POST',headers:{apikey:KURO_CONFIG.supabaseAnonKey,authorization:'Bearer '+token}})}catch(_){}
+    else if(token&&REMOTE_API_ENABLED)try{await fetch(API_BASE+'/supabase-proxy/auth/v1/logout',{method:'POST',headers:{authorization:'Bearer '+token}})}catch(_){}
     token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}
   },
   updateMe:async b=>{
