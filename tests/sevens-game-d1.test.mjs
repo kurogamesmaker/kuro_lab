@@ -159,7 +159,9 @@ test("Worker and Edge Function route Seven gameplay and verified results through
   assert.match(worker, /const isSevensGameAction/);
   assert.match(edge, /requestSevensD1Action\(req, game.id, action/);
   assert.match(edge, /isPersistableSevensResultUserId\(row\.user_id\)/);
-  assert.match(edge, /requestD1GameResult\("record_event"/);\n  assert.match(edge, /source: "sevens-server"/);\n  assert.doesNotMatch(edge, /admin\.from\("game_sevens_results"\)/);
+  assert.match(edge, /requestD1GameResult\("record_event"/);
+  assert.match(edge, /source: "sevens-server"/);
+  assert.doesNotMatch(edge, /admin\.from\("game_sevens_results"\)/);
   assert.match(sync, /"game_sevens_private_sessions", "game_sevens_room_votes"/);
 
   const gameStart = edge.indexOf('if (\n    action === "sevens_game_start"');
