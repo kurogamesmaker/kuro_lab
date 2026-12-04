@@ -53,6 +53,7 @@ test("Seven online leaderboard keeps the legacy wins filter and stable order", a
   assert.equal(result.scores[0].user.display_name, "表示名A");
   assert.equal(result.scores[1].user.display_name, "表示名B");
   assert.match(db.captured.sql, /s\.mode = 'online'/);
+  assert.match(db.captured.sql, /s\.metric = 'wins'/);
   assert.match(db.captured.sql, /s\.wins > 0/);
   assert.match(db.captured.sql, /ORDER BY s\.wins DESC, s\.updated_at ASC/);
   assert.deepEqual(db.captured.values, [GAME_ID, 100]);
