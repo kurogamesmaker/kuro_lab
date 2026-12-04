@@ -6,11 +6,6 @@ import { handleKuroD1PortalAnnouncements } from "./kuro-portal-announcements-d1.
 import { handleKuroD1UsageEvents } from "./kuro-usage-events-d1.js";
 import { handleKuroAuthGate } from "./kuro-auth-gate-d1.js";
 import { handleKuroD1Studio, handleKuroD1GameSettings } from "./kuro-studio-d1.js";
-import { handleKuroD1PublicProfiles } from "./kuro-sns-read-d1.js";
-import { handleKuroD1Social } from "./kuro-sns-social-d1.js";
-import { handleKuroD1SnsPosts } from "./kuro-sns-posts-d1.js";
-import { handleKuroD1Chat, handleKuroD1ChatAdminStats, handleKuroD1ChatAccountCleanup } from "./kuro-chat-d1.js";
-import { handleKuroD1Push } from "./kuro-push-d1.js";
 import { handleKuroD1GameActivity } from "./kuro-game-activity-d1.js";
 import { SevensD1Error, runKuroD1SevensGameAction, ensureKuroD1SevensMatchRoom } from "./kuro-sevens-game-d1.js";
 import { readKuroD1SevensLeaderboard } from "./kuro-sevens-leaderboard-d1.js";
@@ -106,7 +101,6 @@ const SUPABASE_KEY = "sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
 const ALLOWED_PREFIXES = ["/rest/v1/", "/auth/v1/", "/storage/v1/"];
 const ALLOWED_FUNCTIONS = new Set([
   "/functions/v1/admin-console",
-  "/functions/v1/send-chat-push",
   "/functions/v1/kurogames-online",
   "/functions/v1/username-auth",
   "/functions/v1/kurogames-activity",
@@ -694,15 +688,10 @@ async function handleRelay(request, env) {
   if (request.method === "GET") {
     const target = targetFor(url.searchParams.get("resource"));
     const isPublicObject = target.pathname.startsWith("/storage/v1/object/public/");
-    const isSignedPrivateMedia =
-      target.pathname.startsWith("/storage/v1/object/sign/kuro-sns-private-media/") &&
-      Boolean(target.searchParams.get("token"));
-    if (!isPublicObject && !isSignedPrivateMedia) {
-      return json({ error: "Only public objects or token-signed KURO SNS private media may be fetched here" }, 403);
+    if (!isPublicObject) {
+      return json({ error: "Only public objects may be fetched here" }, 403);
     }
-    const upstream = await fetch(target.href, {
-      headers: isPublicObject ? headersFor() : new Headers({ apikey: SUPABASE_KEY })
-    });
+    const upstream = await fetch(target.href, { headers: headersFor() });
     const headers = new Headers();
     headers.set("Content-Type", upstream.headers.get("content-type") || "application/octet-stream");
     headers.set(
@@ -5220,13 +5209,6 @@ async function ensureKuroD1UsageIndexes(env) {
         "CREATE INDEX IF NOT EXISTS idx_kuro_security_events_created ON kuro_security_events(created_at DESC)"
       ]
     },
-    {
-      name: "kuro-sns-data",
-      database: env?.KURO_SNS_DB,
-      statements: [
-        "CREATE INDEX IF NOT EXISTS idx_kuro_sns_notifications_message_id ON notifications(message_id)"
-      ]
-    }
   ];
 
   const results = [];
@@ -5249,21 +5231,6 @@ async function ensureKuroD1UsageIndexes(env) {
   }
   return results;
 }
-
-async function cleanupExpiredReadDmMessages(env) {
-  const db = env?.KURO_SNS_DB;
-  if (!db) throw new Error("KURO_SNS_DB is not configured for scheduled cleanup.");
-  const expiredMessageIds = "SELECT m.id FROM chat_messages m WHERE EXISTS (SELECT 1 FROM chat_message_reads r WHERE r.message_id=m.id AND datetime(r.read_at)<=datetime('now','-1 day'))";
-  const results = await db.batch([
-    db.prepare("DELETE FROM notifications WHERE message_id IN (" + expiredMessageIds + ")"),
-    db.prepare("DELETE FROM chat_message_hides WHERE message_id IN (" + expiredMessageIds + ")"),
-    // Delete messages while their read receipts still exist; then remove orphaned receipts.
-    db.prepare("DELETE FROM chat_messages WHERE id IN (" + expiredMessageIds + ")"),
-    db.prepare("DELETE FROM chat_message_reads WHERE message_id NOT IN (SELECT id FROM chat_messages)")
-  ]);
-  return (results || []).reduce((sum, result) => sum + (Number(result?.meta?.changes) || 0), 0);
-}
-
 
 async function cleanupExpiredAdminTelemetry(env) {
   const db = env?.KURO_ADMIN_DB;
@@ -5346,53 +5313,12 @@ export default {
       }
     }
 
-    if (url.pathname === "/api/kuro-d1/social") return await handleKuroD1Social(request, env);
-
-    if (url.pathname === "/api/kuro-d1/sns-posts") {
-      try {
-        return await handleKuroD1SnsPosts(request, env);
-      } catch (error) {
-        console.error("KURO D1 SNS post handler failed", error?.message || error);
-        return json({ error: "SNSの処理に失敗しました。" }, Number(error?.status) || 503);
-      }
-    }
-
     if (url.pathname === "/api/kuro-d1/game-activity") {
       try {
         return await handleKuroD1GameActivity(request, env);
       } catch (error) {
         console.error("KURO D1 game activity handler failed", error?.message || error);
         return json({ error: "ゲームのプレイ状況を処理できませんでした。", code: "GAME_ACTIVITY_UNAVAILABLE" }, Number(error?.status) || 503);
-      }
-    }
-
-    if (url.pathname === "/api/kuro-d1/chat") {
-      try {
-        return await handleKuroD1Chat(request, env);
-      } catch (error) {
-        console.error("KURO D1 chat handler failed", error?.message || error);
-        return json({ data: null, error: { message: "チャットの処理に失敗しました。", code: "D1_CHAT_FAILED" } }, Number(error?.status) || 503);
-      }
-    }
-
-    if (url.pathname === "/api/kuro-d1/push") {
-      return await handleKuroD1Push(request, env);
-    }
-
-    if (url.pathname === "/api/kuro-d1/chat-admin-stats") {
-      return await handleKuroD1ChatAdminStats(request, env);
-    }
-
-    if (url.pathname === "/api/kuro-d1/chat-account-cleanup") {
-      return await handleKuroD1ChatAccountCleanup(request, env);
-    }
-
-    if (url.pathname === "/api/kuro-d1/public-profiles") {
-      try {
-        return await handleKuroD1PublicProfiles(request, env);
-      } catch (error) {
-        console.error("KURO D1 public profile endpoint failed", error?.message || error);
-        return json({ error: "プロフィールを取得できませんでした。" }, 503);
       }
     }
 
@@ -5888,7 +5814,7 @@ export default {
       if (!relative) return ["index.html"];
 
       // Do not expose Worker or deployment configuration source files.
-      if (["worker.js", "online-room-worker.js", "kuro-economy-d1.js", "kuro-security-d1.js", "kuro-sns-read-d1.js", "kuro-sns-posts-d1.js", "kuro-data-sync.js", "kuro-chat-d1.js", "kuro-push-d1.js", "package.json", "vercel.json", "wrangler.jsonc"].includes(relative)) {
+      if (["worker.js", "online-room-worker.js", "kuro-economy-d1.js", "kuro-security-d1.js", "kuro-sns-read-d1.js", "kuro-sns-social-d1.js", "kuro-sns-posts-d1.js", "kuro-data-sync.js", "kuro-chat-d1.js", "kuro-push-d1.js", "package.json", "vercel.json", "wrangler.jsonc"].includes(relative)) {
         return [];
       }
 
@@ -6027,12 +5953,11 @@ export default {
         if (isHourlyMaintenance) {
           try {
             const indexes = await ensureKuroD1UsageIndexes(env);
-            const [deletedReadDmRows, telemetryRetention, aiMonitorRetention] = await Promise.all([
-              cleanupExpiredReadDmMessages(env),
+            const [telemetryRetention, aiMonitorRetention] = await Promise.all([
               cleanupExpiredAdminTelemetry(env),
               cleanupKuroAiMonitorTelemetry(env.KURO_GAME_ONLINE_DB)
             ]);
-            maintenance = { indexes, deletedReadDmRows, telemetryRetention, aiMonitorRetention };
+            maintenance = { indexes, telemetryRetention, aiMonitorRetention };
           } catch (maintenanceError) {
             maintenance = { error: String(maintenanceError?.message || maintenanceError).slice(0, 180) };
             console.error("KURO D1 hourly maintenance failed", maintenanceError?.message || maintenanceError);
