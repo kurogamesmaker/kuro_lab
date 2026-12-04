@@ -86,5 +86,5 @@ test("Worker and Edge Function route the Seven leaderboard through D1 first", ()
   const route = edge.slice(start, end);
   assert.match(route, /\/api\/kuro-d1\/leaderboard/);
   assert.match(route, /source: "cloudflare-d1"/);
-  assert.match(route, /admin\.from\("kuro_game_user_stats"\)/);
+  assert.doesNotMatch(route, /admin\.from\("kuro_game_user_stats"\)/);
 });
