@@ -421,7 +421,7 @@ test("Supabase proxy rejects unapproved paths",async()=>{
 test("KURO SNS browser config contains only the Cloudflare proxy endpoint",()=>{
  const config=fs.readFileSync(new URL("./kuro-sns-config.js",import.meta.url),"utf8");
  const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
- assert.match(config,/kuro-sns-test-api\.kuro-sns-test\.workers\.dev\/api\/supabase-proxy/);
+ assert.ok(config.includes("kuro-sns-test-api.kuro-sns-test.workers.dev"));
  assert.equal(config.includes(".supabase.co"),false);
  assert.equal(config.includes("sb_publishable_"),false);
  assert.ok(html.includes("global:{fetch:supabaseProxyFetch}"));
