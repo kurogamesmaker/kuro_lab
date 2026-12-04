@@ -337,19 +337,19 @@ test("KURO ID gate proof can be consumed using the Supabase-side normalized iden
  assert.equal(consume.status,200);
 });
 
-test("KURO SNS login consumes the test Worker gate and uses Supabase username-auth for email, username and KURO ID",()=>{
+test("KURO SNS login consumes the shared API gate and uses Supabase username-auth for email, username and KURO ID",()=>{
  const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
  const authFunction=fs.readFileSync(new URL("../supabase/functions/username-auth/index.ts",import.meta.url),"utf8");
  assert.ok(html.includes("API_BASE+'/auth-gate'"));
- assert.ok(html.includes("clientApp:'kuro-sns-test'"));
+ assert.ok(html.includes("clientApp:'kuro-sns'"));
  assert.ok(html.includes("API_BASE+'/supabase-proxy/functions/v1/username-auth'"));
  assert.equal(html.includes("API_BASE+'/login'"),false);
  assert.ok(authFunction.includes("KURO_ID_PATTERN"));
  assert.ok(authFunction.includes('eq("kuro_id"'));
  assert.ok(authFunction.includes("createKuroIdGateIdentity"));
  assert.ok(authFunction.includes(String.raw`const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;`));
- assert.ok(authFunction.includes("clientApp === \"kuro-sns-test\""));
- assert.ok(authFunction.includes("kuro-sns-test-api.kuro-sns-test.workers.dev/api/auth-gate"));
+ assert.ok(authFunction.includes("clientApp === \"kuro-sns\""));
+ assert.ok(authFunction.includes("https://api.kurosns.cc.cd/api/auth-gate"));
  assert.ok(authFunction.includes("https://kurogamesmaker.github.io"));
 });
 
@@ -422,7 +422,7 @@ test("Supabase proxy rejects unapproved paths",async()=>{
 test("KURO SNS browser config contains only the Cloudflare proxy endpoint",()=>{
  const config=fs.readFileSync(new URL("./kuro-sns-config.js",import.meta.url),"utf8");
  const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
- assert.ok(config.includes("kuro-sns-test-api.kuro-sns-test.workers.dev"));
+ assert.ok(config.includes("api.kurosns.cc.cd"));
  assert.equal(config.includes(".supabase.co"),false);
  assert.equal(config.includes("sb_publishable_"),false);
  assert.ok(html.includes("global:{fetch:supabaseProxyFetch}"));
