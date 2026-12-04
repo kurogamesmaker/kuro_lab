@@ -925,6 +925,7 @@
   var levelXpSeenReady = false;
   var levelXpPollErrorLogged = false;
   var levelXpVisibilityHandler = null;
+  var levelXpKnownLevel = 1;
 
   function stopLevelXpNotifications() {
     if (levelXpPollTimer) window.clearInterval(levelXpPollTimer);
@@ -938,6 +939,7 @@
     levelXpSeenLedgerIds = Object.create(null);
     levelXpSeenReady = false;
     levelXpPollErrorLogged = false;
+    levelXpKnownLevel = 1;
   }
 
   async function loadD1LevelActivity(db) {
