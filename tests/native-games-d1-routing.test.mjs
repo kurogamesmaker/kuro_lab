@@ -235,3 +235,13 @@ test("UNON matchmaking join and room materialization use Cloudflare D1", () => {
   assert.match(edge, /req, game\.id, "unon", "materialize"/);
   assert.match(edge, /if \(isCancel\)[\s\S]*?kuro_d1_native_match_materialize_room/);
 });
+
+
+test("Tic-tac-toe ranking reads verified HARD CPU events from D1", () => {
+  assert.match(worker, /game_tictactoe_verified_events e[\\s\\S]*?e\\.cpu_difficulty = 'HARD'/);
+  assert.match(worker, /current_streak|best_streak|win_rate/);
+  assert.match(edge, /api\\/kuro-d1\\/leaderboard/);
+  assert.match(edge, /rankingUrl\\.searchParams\\.set\\("viewerId", viewer\\.id\\)/);
+  assert.doesNotMatch(edge, /admin\\.from\\("game_tictactoe_verified_events"\\)/);
+  assert.doesNotMatch(edge, /admin\\.from\\("kuro_game_user_stats"\\)/);
+});
