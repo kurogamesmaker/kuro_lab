@@ -359,10 +359,10 @@ export default {async fetch(request,env){
  if(request.method==="OPTIONS")return cors(new Response(null,{status:204}),origin);
  const url=new URL(request.url);
  if(url.pathname==="/api/auth-gate")return cors(await proxyAuthGate(request,env),origin);
- if(url.pathname==="/api/health")return cors(json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1"}),origin);
+ if(url.pathname==="/api/health")return cors(json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"}),origin);
  try{
   const user=await auth(request,env);
-  const realtime=url.pathname.match(/^\/api\/realtime\/(dm|group|channel):([A-Za-z0-9_-]+)$/);
+  const realtime=url.pathname.match(/^\/api\/realtime\/(user|dm|group|channel):([A-Za-z0-9_-]+)$/);
   if(realtime){
    if(!env.REALTIME)return bad("Durable Objectsのバインディングが未設定です",503);
    const [,kind,roomId]=realtime;
