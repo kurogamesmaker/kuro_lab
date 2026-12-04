@@ -6,8 +6,8 @@ const rootHtml = readFileSync(new URL("../index.html", import.meta.url), "utf8")
 const portalEnhancements = readFileSync(new URL("../portal-enhancements.js", import.meta.url), "utf8");
 const serviceWorker = readFileSync(new URL("../sw.js", import.meta.url), "utf8");
 
-test("KURO Lab static SNS link stays public and enhanced navigation opens the test app", () => {
-  assert.match(rootHtml, /href="https:\/\/kurosns\.cc\.cd\//);
+test("KURO Lab SNS navigation opens the test KURO SNS app", () => {
+  assert.match(rootHtml, /href="https:\/\/kurolab\.cc\.cd\/test\/kuro-sns\//);
   assert.match(portalEnhancements, /href: "https:\/\/kurolab\.cc\.cd\/test\/kuro-sns\//);
   assert.doesNotMatch(rootHtml, /href=["']\/sns\//);
   assert.doesNotMatch(portalEnhancements, /href: ["']\/sns\//);
