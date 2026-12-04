@@ -84,6 +84,13 @@ async function createKuroIdGateIdentity(value){
  const hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
  return "kuroid_"+hash.slice(0,16);
 }
+async function sha256Hex(value){
+ const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(String(value)));
+ return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+function randomHex(bytes=24){
+ return Array.from(crypto.getRandomValues(new Uint8Array(bytes)),byte=>byte.toString(16).padStart(2,"0")).join("");
+}
 async function handleAuthGate(request,env){
  if(request.method!=="POST")return bad("Method not allowed",405);
  const b=await body(request),operation=String(b.operation||""),authAction=String(b.authAction||"");
