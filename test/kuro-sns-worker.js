@@ -4,15 +4,23 @@ const parse=async r=>{try{return await r.json()}catch{return{}}};
 const payload=row=>({...row,...(row.payload?JSON.parse(row.payload):{})});
 const CORS_METHODS="GET,POST,PATCH,PUT,DELETE,OPTIONS";
 const CORS_HEADERS="authorization,content-type,apikey,x-client-info,x-supabase-api-version,accept-profile,content-profile,prefer,range";
+function normalizeOrigin(value){
+ try{
+  const parsed=new URL(String(value||""));
+  if(!["https:","http:"].includes(parsed.protocol)||parsed.username||parsed.password)return "";
+  return parsed.origin.toLowerCase();
+ }catch{return "";}
+}
 function corsHeaders(request,env){
- const origin=request.headers.get("Origin")||"";
+ const origin=normalizeOrigin(request.headers.get("Origin"));
  const headers=new Headers({
   "access-control-allow-methods":CORS_METHODS,
   "access-control-allow-headers":CORS_HEADERS,
   "access-control-max-age":"86400",
+  "access-control-expose-headers":"cf-ray",
   "vary":"Origin"
  });
- if(allowedOrigins(env).has(origin))headers.set("access-control-allow-origin",origin);
+ if(origin&&allowedOrigins(env).has(origin))headers.set("access-control-allow-origin",origin);
  return headers;
 }
 function cors(response,request,env){
@@ -21,11 +29,13 @@ function cors(response,request,env){
  return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
 }
 function corsPreflight(request,env){
- const origin=request.headers.get("Origin")||"";
- if(!allowedOrigins(env).has(origin))return new Response("Origin not allowed",{status:403});
+ const origin=normalizeOrigin(request.headers.get("Origin"));
+ if(!origin||!allowedOrigins(env).has(origin))return new Response("Origin not allowed",{status:403});
  return new Response(null,{status:204,headers:corsHeaders(request,env)});
 }
-function allowedOrigins(env){return new Set([...String(env.ALLOWED_ORIGIN||"").split(",").map(value=>value.trim()).filter(Boolean),"https://kurolab.cc.cd","https://kurogamesmaker.github.io"]);}
+function allowedOrigins(env){
+ return new Set([...String(env.ALLOWED_ORIGIN||"").split(","),"https://kurosns.cc.cd","https://www.kurosns.cc.cd","https://kurolab.cc.cd"].map(normalizeOrigin).filter(Boolean));
+}
 const PROFILE_COLUMNS="id,username,display_name,bio,avatar_url,website,social_links,kuro_id,updated_at";
 const PROFILE_UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function profileFromRow(row){
@@ -118,7 +128,8 @@ async function handleSupabaseProxy(request,env){
  const url=new URL(request.url);
  const path=url.pathname.replace(/^\/api\/supabase-proxy(?=\/)/,"");
  const method=request.method.toUpperCase();
- if(!allowedOrigins(env).has(request.headers.get("origin")||""))return bad("Origin not allowed",403);
+ const origin=normalizeOrigin(request.headers.get("origin"));
+ if(!origin||!allowedOrigins(env).has(origin))return bad("Origin not allowed",403);
  if(!env.SUPABASE_URL||!env.SUPABASE_ANON_KEY)return bad("Supabase環境変数が未設定です",503);
  const authRoute=/^\/auth\/v1\/[A-Za-z0-9/_-]+$/.test(path);
  const profileRoute=path==="/rest/v1/profiles"&&["GET","POST","PATCH"].includes(method);
@@ -128,6 +139,9 @@ async function handleSupabaseProxy(request,env){
  for(const name of ["accept","content-type","prefer","range","x-client-info","x-supabase-api-version","accept-profile","content-profile"]){
   const value=request.headers.get(name);if(value)headers.set(name,value);
  }
+ // The Worker validates this origin before proxying; forward it so Supabase Edge Functions
+ // can apply their own clientApp-specific origin policy.
+ headers.set("origin",origin);
  const authorization=request.headers.get("authorization");
  if(authorization&&!/^Bearer\s+kuro-sns-cloudflare-proxy$/i.test(authorization))headers.set("authorization",authorization);
  headers.set("apikey",env.SUPABASE_ANON_KEY);
@@ -155,8 +169,8 @@ async function handleAuthGate(request,env){
  if(KURO_ID_PATTERN.test(identity))gateIdentity=await createKuroIdGateIdentity(identity);
  const identityHash=await sha256Hex("kuro-auth-identity:"+gateIdentity);
  if(operation==="issue"){
-  const origin=request.headers.get("origin")||"";
-  if(!allowedOrigins(env).has(origin))return bad("Origin not allowed",403);
+  const origin=normalizeOrigin(request.headers.get("origin"));
+  if(!origin||!allowedOrigins(env).has(origin))return bad("Origin not allowed",403);
   const validUsername=/^[A-Za-z0-9_]{3,24}$/.test(identity);
   const validEmail=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(identity)&&identity.length<=254;
   if(!(validUsername||validEmail||KURO_ID_PATTERN.test(identity)))return bad("ログインIDを確認してください",400);
