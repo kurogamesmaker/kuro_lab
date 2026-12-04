@@ -49,6 +49,7 @@ test("D1 AI join returns the refreshed room roster for the normal lobby", async 
 
 test("D1 cancel handlers can preserve a matched human reservation at the AI timeout boundary", async () => {
   const worker = await read("../worker.js");
+  const launcher = await read("../games/play/launcher.js");
   assert.match(worker, /if \(body\.preserveMatched === true\)/);
 
   assert.match(launcher, /action:"sevens_matchmaking_cancel",preserveMatched:msg\.preserveMatched===true/);
@@ -138,7 +139,7 @@ test("D1 matchmaking releases closed-room and timed-out materialization reservat
 
 test("Seven removes only the departing member and closes lobbies with fewer than two players", async () => {
   const sevens = await read("../game-source/published/kuro-game-mwslp23x--4ccccb72-d5db-4098-a7d4-1c28a0755e7b/shared.js");
-  assert.match(sevens, /if\(M\.state==='search'\)resetMatch\(\)/);
+  assert.match(sevens, /M\.state==='search'[\s\S]*?sevensRequest\('sevens_matchmaking_cancel'\)/);
   assert.match(sevens, /sevensRequest\('sevens_matchmaking_cancel'\)/);
   const worker = await read("../worker.js");
   assert.match(worker, /DELETE FROM kuro_d1_matchmaking_queue WHERE game_id=\(SELECT game_id FROM game_online_rooms WHERE id=\? LIMIT 1\)/);
