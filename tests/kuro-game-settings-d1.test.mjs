@@ -189,5 +189,5 @@ test("public game ranking page loads its catalogue, settings, and scores from Cl
   const catalogEnd = rankingPageSource.indexOf(" async function fetchRanking(game,modeInfo){", catalogStart);
   assert.ok(catalogStart >= 0 && catalogEnd > catalogStart);
   const catalogSource = rankingPageSource.slice(catalogStart, catalogEnd);
-  assert.doesNotMatch(catalogSource, /functions\\.invoke\\(["']kurogames-online["']/);
+  assert.equal(catalogSource.includes('functions.invoke("kurogames-online"'), false);
 });
