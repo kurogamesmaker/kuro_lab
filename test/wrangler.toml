@@ -1,55 +1,12 @@
-name = "kuro-sns-test-api"
-main = "kuro-sns-worker.js"
+name = "kuro-sns-interim-api"
+main = "kuro-sns-interim-worker.js"
 compatibility_date = "2026-12-03"
 workers_dev = true
 
 [vars]
-ALLOWED_ORIGIN = "https://kurosns.cc.cd,https://www.kurosns.cc.cd,https://kurolab.cc.cd,https://kurogamesmaker.github.io"
-SUPABASE_URL = "https://cprvpphlfpmiegjiutjn.supabase.co"
+ALLOWED_ORIGIN = "https://kurolab.cc.cd,https://kurosns.cc.cd,https://www.kurosns.cc.cd,https://kurogamesmaker.github.io"
 
-[[d1_databases]]
-binding = "DB_POSTS"
-database_name = "kuro-sns-test-posts"
-database_id = "7f668659-3379-43fb-ae77-bc5c9be97df2"
-migrations_dir = "cloudflare/migrations/posts"
-
-[[d1_databases]]
-binding = "DB_COMMENTS"
-database_name = "kuro-sns-test-comments"
-database_id = "02feb0c9-c556-4449-ae24-e02f90baa467"
-migrations_dir = "cloudflare/migrations/comments"
-
-[[d1_databases]]
-binding = "DB_LIKES"
-database_name = "kuro-sns-test-likes"
-database_id = "83764bbc-3bbf-48f0-a337-92255dc47516"
-migrations_dir = "cloudflare/migrations/likes"
-
-[[d1_databases]]
-binding = "DB_DM"
-database_name = "kuro-sns-test-dm"
-database_id = "6c368a21-4db1-4707-8060-ad1b7ccde9ca"
-migrations_dir = "cloudflare/migrations/dm"
-
-[[d1_databases]]
-binding = "DB_GROUP"
-database_name = "kuro-sns-test-group-chat"
-database_id = "bbc88ddc-08a3-415e-b63c-a3856b8b4791"
-migrations_dir = "cloudflare/migrations/group-chat"
-
-[[d1_databases]]
-binding = "DB_COMMUNITY"
-database_name = "kuro-sns-test-community"
-database_id = "4aaf8329-c4d3-4f91-9871-8e69fd3bb99e"
-migrations_dir = "cloudflare/migrations/community"
-
-[[d1_databases]]
-binding = "DB_SOCIAL"
-database_name = "kuro-sns-test-social"
-database_id = "26cc07a1-bbfd-472e-90bd-199fe7767862"
-migrations_dir = "cloudflare/migrations/social"
-
-[[durable_objects.bindings]]
-name = "REALTIME"
-class_name = "RealtimeHub"
-namespace_id = "b3e465ab635d4c808f04c072cb055cdf"
+[[services]]
+binding = "ORIGIN_API"
+service = "kuro-sns-api"
+environment = "production"
