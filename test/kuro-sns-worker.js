@@ -435,13 +435,12 @@ async function route(request,env,u){
  return bad("未対応のAPIルートです: "+m+" "+p,404);
 }
 export default {async fetch(request,env){
- const requestOrigin=request.headers.get("Origin")||"";
- if(request.method==="OPTIONS")return corsPreflight(request,env);
  const url=new URL(request.url);
- if(url.pathname==="/api/supabase-proxy"||url.pathname.startsWith("/api/supabase-proxy/"))return cors(await handleSupabaseProxy(request,env),request,env);
- if(url.pathname==="/api/auth-gate")return cors(await handleAuthGate(request,env),request,env);
- if(url.pathname==="/api/health")return cors(json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"}),request,env);
  try{
+  if(request.method==="OPTIONS")return corsPreflight(request,env);
+  if(url.pathname==="/api/supabase-proxy"||url.pathname.startsWith("/api/supabase-proxy/"))return cors(await handleSupabaseProxy(request,env),request,env);
+  if(url.pathname==="/api/auth-gate")return cors(await handleAuthGate(request,env),request,env);
+  if(url.pathname==="/api/health")return cors(json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"}),request,env);
   const user=await auth(request,env);
   const realtime=url.pathname.match(/^\/api\/realtime\/(user|dm|group|channel):([A-Za-z0-9_-]+)$/);
   if(realtime){
@@ -459,8 +458,11 @@ export default {async fetch(request,env){
    return await stub.fetch(new Request(target.toString(),request));
   }
   return cors(await route(request,env,user),request,env);
+ }catch(e){
+  console.error("[kuro-sns-worker] request failed",{path:url.pathname,method:request.method,error:String(e?.message||e)});
+  try{return cors(json({error:e.message||"Internal Server Error"},e.status||500),request,env);}
+  catch(corsError){console.error("[kuro-sns-worker] error response failed",String(corsError?.message||corsError));return json({error:"Internal Server Error"},500);}
  }
- catch(e){return cors(json({error:e.message||"Internal Server Error"},e.status||500),request,env);}
 }};
 export class RealtimeHub {
  constructor(state,env){this.state=state;this.env=env;this.sessions=new Map();}
