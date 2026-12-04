@@ -91,7 +91,7 @@ class FakeD1 {
  }
 }
 const PEER_ID="22222222-2222-4222-8222-222222222222";
-const peerProfile={id:PEER_ID,username:"peer_user",display_name:"正しい相手の名前",bio:"",avatar_url:"",website:"",social_links:{},kuro_id:"",updated_at:"2026-12-04T00:00:00.000Z"};
+const peerProfile={id:PEER_ID,username:"peer_user",display_name:"正しい相手の名前",bio:"Supabaseから取得した自己紹介",avatar_url:"https://example.test/avatar.png",website:"",social_links:{},kuro_id:"",updated_at:"2026-12-04T00:00:00.000Z"};
 function mockSupabaseProfiles(t){
  const originalFetch=globalThis.fetch;
  const calls=[];
@@ -167,7 +167,8 @@ test("GET /posts hydrates each author from Supabase instead of D1 payload",async
  const data=await response.json();
  assert.equal(data.items[0].name,"正しい相手の名前");
  assert.equal(data.items[0].handle,"peer_user");
- assert.equal(data.items[0].avatar,"");
+ assert.equal(data.items[0].avatar,"https://example.test/avatar.png");
+ assert.equal(data.items[0].bio,"Supabaseから取得した自己紹介");
 });
 
 test("GET /conversations/:id/messages uses current Supabase profile, not stale message payload",async t=>{
@@ -184,6 +185,8 @@ test("GET /conversations/:id/messages uses current Supabase profile, not stale m
  const data=await response.json();
  assert.equal(data[0].name,"正しい相手の名前");
  assert.equal(data[0].handle,"peer_user");
+ assert.equal(data[0].avatar,"https://example.test/avatar.png");
+ assert.equal(data[0].bio,"Supabaseから取得した自己紹介");
  assert.equal(data[0].replyTo.id,"reply-1");
 });
 
