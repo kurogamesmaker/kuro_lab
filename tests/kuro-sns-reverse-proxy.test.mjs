@@ -84,6 +84,28 @@ test("top-level OAuth navigation derives Origin only from a same-origin KURO SNS
   assert.equal(forwarded.headers.get("origin"), "https://kurolab.cc.cd");
 });
 
+test("same-origin Supabase GET user requests synthesize Origin from the KURO SNS page Referer", async t => {
+  const originalFetch = globalThis.fetch;
+  let forwarded;
+  globalThis.fetch = async request => {
+    forwarded = request;
+    return new Response(JSON.stringify({ id: "user-123" }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const response = await handleKuroSnsApiProxy(new Request(
+    "https://kurolab.cc.cd/kurosns-api/api/supabase-proxy/auth/v1/user",
+    { headers: { referer: "https://kurolab.cc.cd/kurosns/?utm_source=test" } }
+  ));
+
+  assert.equal(response.status, 200);
+  assert.equal(new URL(forwarded.url).pathname, "/api/supabase-proxy/auth/v1/user");
+  assert.equal(forwarded.headers.get("origin"), "https://kurolab.cc.cd");
+});
+
 test("OAuth navigation does not synthesize Origin from an external Referer", async t => {
   const originalFetch = globalThis.fetch;
   let forwarded;

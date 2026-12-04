@@ -66,7 +66,7 @@ export async function handleKuroSnsApiProxy(request) {
     // KURO SNS page Referer and synthesize the allowed origin needed by the backend guard.
     const forwardedHeaders = new Headers(request.headers);
     if (!forwardedHeaders.has("Origin") &&
-        upstreamPath === "/api/supabase-proxy/auth/v1/authorize") {
+        upstreamPath.startsWith("/api/supabase-proxy/")) {
       const referer = request.headers.get("Referer");
       try {
         const refererUrl = new URL(referer || "");
