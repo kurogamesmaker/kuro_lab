@@ -2172,7 +2172,10 @@ function initKuroRankingShowcase(){
  async function initialize(){
   if(!window.kuroGamesDB){showMessage("ランキング通信を準備できませんでした。");return;}
   async function loadRankings(){
-   const {data:published,error:gamesError}=await window.kuroGamesDB.from("game_studio_games").select("id,title,status").eq("status","published").order("published_at",{ascending:false}).limit(60);if(gamesError)throw gamesError;
+   const publishedResponse=await fetch("/api/kuro-d1/published-games?limit=60",{method:"GET",credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json"}});
+   const publishedPayload=await publishedResponse.json().catch(()=>({}));
+   if(!publishedResponse.ok||!Array.isArray(publishedPayload?.data))throw new Error(publishedPayload?.error||"Cloudflareから公開ゲーム一覧を取得できませんでした。");
+   const published=publishedPayload.data;
    const configs=await Promise.all((published||[]).filter(g=>g.id&&g.title).map(async game=>{try{const {data,error}=await window.kuroGamesDB.functions.invoke("kurogames-online",{body:{action:"get_config",gameId:game.id}});if(error)throw error;return data?.features?.ranking===true?game:null;}catch(err){console.debug("Ranking config skipped:",game.id,err);return null;}}));
    const enabled=configs.filter(Boolean);
    return (await Promise.all(enabled.map(async game=>{
