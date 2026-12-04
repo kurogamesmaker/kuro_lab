@@ -128,6 +128,13 @@ test("email login identities pass the D1 rate-limit gate", async () => {
   assert.equal(db.tokens.size, 1);
 });
 
+test("KURO GAMES Supabase and Storage relays stay on the active site origin",()=>{
+  const source=fs.readFileSync(new URL("../games/index.html",import.meta.url),"utf8");
+  assert.ok(source.includes('const KURO_CLOUDFLARE_PROXY_URL=window.location.origin+"/api/cloudflare-relay"'));
+  assert.ok(source.includes('window.location.origin+"/api/kuro-storage-relay":KURO_CLOUDFLARE_PROXY_URL'));
+  assert.equal(source.includes('https://kurolab.cc.cd/api/cloudflare-relay'),false);
+});
+
 test("malformed email identities are rejected by the D1 gate", async () => {
   const db = fakeDb();
   const issued = await handleKuroAuthGate(makeRequest({
