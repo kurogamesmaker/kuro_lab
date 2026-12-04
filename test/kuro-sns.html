@@ -1728,32 +1728,34 @@ const RemoteAPI={
     const password=String(b.password||'');
     if(!identifier)throw new Error('ID・メールアドレス・ユーザーネームを入力してください');
     if(!password)throw new Error('パスワードを入力してください');
-    const isEmail=/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(identifier);
-    if(isEmail){
-      if(supabaseAuth){
-        const {data,error}=await supabaseAuth.auth.signInWithPassword({email:identifier,password});
-        if(error)throw error;
-        if(!data.session)throw new Error('ログインセッションを取得できませんでした');
-        storeAuthSession(data.session);
-      }else{
-        const response=await fetch(KURO_SUPABASE_URL+'/auth/v1/token?grant_type=password',{
-          method:'POST',headers:{'Content-Type':'application/json',apikey:KURO_CONFIG.supabaseAnonKey},
-          body:JSON.stringify({email:identifier,password})
-        });
-        const session=await response.json();
-        if(!response.ok||!session.access_token)throw new Error(session.msg||session.message||session.error_description||'Supabaseログインに失敗しました');
-        storeAuthSession(session);
-      }
-      return R('GET','/me');
-    }
-    const response=await fetch(API_BASE+'/login',{
+    const gateResponse=await fetch(API_BASE+'/auth-gate',{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({name:identifier,handle:identifier,password})
+      body:JSON.stringify({operation:'issue',authAction:'login',identity:identifier})
+    });
+    const gatePayload=await gateResponse.json().catch(()=>({}));
+    if(!gateResponse.ok||!gatePayload.success||!gatePayload.token){
+      throw new Error(gatePayload.message||gatePayload.error||'認証保護サービスで確認できませんでした。再度お試しください。');
+    }
+    const response=await fetch(KURO_SUPABASE_URL+'/functions/v1/username-auth',{
+      method:'POST',
+      headers:{'Content-Type':'application/json',apikey:KURO_CONFIG.supabaseAnonKey},
+      body:JSON.stringify({action:'login',identity:identifier,username:identifier,password,gateToken:gatePayload.token})
     });
     const result=await response.json().catch(()=>({}));
-    if(!response.ok||!(result.token||result.access_token))throw new Error(result.error||result.message||'ID・ユーザーネームでログインできませんでした。入力内容を確認してください');
-    storeAuthSession({access_token:result.token||result.access_token});
-    return result.user||R('GET','/me');
+    if(!response.ok||!result.session||!result.session.access_token||!result.session.refresh_token){
+      throw new Error(result.error||result.message||'ID・メールアドレス・ユーザーネームまたはパスワードが正しくありません');
+    }
+    if(supabaseAuth){
+      const {data,error}=await supabaseAuth.auth.setSession({
+        access_token:result.session.access_token,
+        refresh_token:result.session.refresh_token
+      });
+      if(error)throw error;
+      storeAuthSession(data&&data.session||result.session);
+    }else{
+      storeAuthSession(result.session);
+    }
+    return R('GET','/me');
   },
   signup:async b=>{
     if(!supabaseAuth)throw new Error('Supabase Auth SDKを読み込めませんでした。ページを再読み込みしてください');
