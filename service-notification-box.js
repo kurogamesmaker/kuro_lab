@@ -350,6 +350,22 @@
     return db;
   }
 
+  async function loadPortalAnnouncements(client) {
+    const sessionResult = await client.auth.getSession();
+    if (sessionResult?.error) throw sessionResult.error;
+    const token = sessionResult?.data?.session?.access_token;
+    if (!token) throw new Error("ログイン状態を確認できません。");
+    const response = await fetch("/api/kuro-d1/portal-announcements", {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "Authorization": "Bearer " + token, "Accept": "application/json" }
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload?.error || "お知らせを読み込めませんでした。");
+    return { data: Array.isArray(payload?.announcements) ? payload.announcements : [], error: null };
+  }
+
   async function callEconomyNotifications(client, method = "GET", payload = null) {
     const sessionResult = await client.auth.getSession();
     if (sessionResult?.error) throw sessionResult.error;
@@ -469,7 +485,7 @@
           data: Array.isArray(result?.notifications) ? result.notifications : [],
           error: null
         })),
-        client.from("portal_announcements").select("id,title,body,href,created_at").eq("published", true).order("created_at", { ascending: false }).limit(100)
+        loadPortalAnnouncements(client)
       ]);
       for (const result of [messagesResult, socialResult, announcementsResult]) {
         if (!result) throw new Error("通知データの応答がありません。");
