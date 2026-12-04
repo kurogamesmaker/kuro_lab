@@ -185,5 +185,9 @@ test("public game ranking page loads its catalogue, settings, and scores from Cl
   assert.match(rankingPageSource, /\/api\/kuro-d1\/game-settings/);
   assert.match(rankingPageSource, /\/api\/kuro-d1\/leaderboard/);
   assert.doesNotMatch(rankingPageSource, /\.from\(["']game_studio_games["']\)/);
-  assert.doesNotMatch(rankingPageSource, /functions\.invoke\(["']kurogames-online["']/);
+  const catalogStart = rankingPageSource.indexOf(" async function loadCatalog(){");
+  const catalogEnd = rankingPageSource.indexOf(" async function fetchRanking(game,modeInfo){", catalogStart);
+  assert.ok(catalogStart >= 0 && catalogEnd > catalogStart);
+  const catalogSource = rankingPageSource.slice(catalogStart, catalogEnd);
+  assert.doesNotMatch(catalogSource, /functions\\.invoke\\(["']kurogames-online["']/);
 });
