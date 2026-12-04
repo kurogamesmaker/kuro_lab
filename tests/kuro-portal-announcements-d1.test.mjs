@@ -8,7 +8,6 @@ const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 test("portal announcements are read from Backend D1 for an authenticated KURO account", async () => {
   const originalFetch = globalThis.fetch;
   let capturedSql = "";
-  let capturedValues = [];
   globalThis.fetch = async (url, options) => {
     assert.equal(url, "https://cprvpphlfpmiegjiutjn.supabase.co/auth/v1/user");
     assert.equal(options.headers.Authorization, "Bearer test-access-token");
@@ -23,20 +22,15 @@ test("portal announcements are read from Backend D1 for an authenticated KURO ac
       prepare(sql) {
         capturedSql = sql;
         return {
-          bind(...values) {
-            capturedValues = values;
+          async all() {
             return {
-              async all() {
-                return {
-                  results: [{
-                    id: "announcement-1",
-                    title: "Test",
-                    body: "Published announcement",
-                    href: "/",
-                    created_at: "2026-12-04T00:00:00.000Z"
-                  }]
-                };
-              }
+              results: [{
+                id: "announcement-1",
+                title: "Test",
+                body: "Published announcement",
+                href: "/",
+                created_at: "2026-12-04T00:00:00.000Z"
+              }]
             };
           }
         };
@@ -54,7 +48,6 @@ test("portal announcements are read from Backend D1 for an authenticated KURO ac
     assert.equal(payload.announcements.length, 1);
     assert.match(capturedSql, /FROM portal_announcements/);
     assert.match(capturedSql, /WHERE published=1/);
-    assert.deepEqual(capturedValues, []);
   } finally {
     globalThis.fetch = originalFetch;
   }
