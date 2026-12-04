@@ -1,4 +1,5 @@
 import { handleKuroEconomyRequest } from "./kuro-economy-d1.js";
+import { handleKuroSnsApiProxy, KURO_SNS_API_PROXY_PREFIX } from "./kuro-sns-proxy.js";
 import { findKuroIpBan } from "./kuro-ip-utils.js";
 import { handleKuroD1AdminActivity, handleKuroD1AdminCheck, handleKuroD1SecurityGate } from "./kuro-security-d1.js";
 import { handleKuroD1AdminContent } from "./kuro-admin-content-d1.js";
@@ -5258,6 +5259,12 @@ export default {
       if (ipBanResponse) return ipBanResponse;
     } catch (error) {
       console.error("KURO IP BAN lookup failed", error?.message || error);
+    }
+
+    // KURO SNS API requests are relayed through this Worker to the separate SNS backend account.
+    if (url.pathname === KURO_SNS_API_PROXY_PREFIX ||
+        url.pathname.startsWith(KURO_SNS_API_PROXY_PREFIX + "/")) {
+      return await handleKuroSnsApiProxy(request);
     }
 
     // The dedicated mobile game app has been retired. Keep only its service-worker
