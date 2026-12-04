@@ -23,7 +23,7 @@ test("D1 API UUID validation is defined and accepts canonical identifiers", () =
   const uuidPattern = new RegExp(declaration[1], declaration[2]);
   assert.equal(uuidPattern.test("faa155cb-2143-4361-9a96-dc759d334e46"), true);
   assert.equal(uuidPattern.test("not-a-uuid"), false);
-  assert.match(worker, /handleKuroD1GameCatalogItem[\\s\\S]*?UUID_RE\\.test\\(gameId\\)/);
+  assert.match(worker, /handleKuroD1GameCatalogItem[\s\S]*?UUID_RE\.test\(gameId\)/);
 });
 
 test("Worker routes Daifugo game actions to the dedicated D1 engine", () => {
