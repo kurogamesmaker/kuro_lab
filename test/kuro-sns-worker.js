@@ -78,6 +78,32 @@ const first=async s=>await s.first();
 const run=async s=>await s.run();
 const bad=(m,s=400)=>json({error:m},s);
 const body=async r=>{const b=await parse(r);return b&&typeof b==="object"?b:{}};
+const KURO_ID_PATTERN=/^KURO-[A-Z0-9]{16}$/i;
+async function createKuroIdGateIdentity(value){
+ const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("kuro-auth-kuro-id:"+String(value).toUpperCase()));
+ const hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+ return "kuroid_"+hash.slice(0,16);
+}
+async function proxyAuthGate(request,env){
+ const origin=request.headers.get("origin")||"";
+ if(!env.ALLOWED_ORIGIN||origin!==env.ALLOWED_ORIGIN)return bad("Origin not allowed",403);
+ if(request.method!=="POST")return bad("Method not allowed",405);
+ const b=await body(request),operation=String(b.operation||""),authAction=String(b.authAction||"");
+ const identity=String(b.identity||b.username||"").trim();
+ if(operation!=="issue"||authAction!=="login"||!identity||identity.length>254)return bad("不正な認証リクエストです",400);
+ const gateIdentity=KURO_ID_PATTERN.test(identity)?await createKuroIdGateIdentity(identity):identity;
+ try{
+  const response=await fetch("https://kurolab.cc.cd/api/kuro-auth/gate",{
+   method:"POST",
+   headers:{"content-type":"application/json","origin":"https://kurolab.cc.cd"},
+   body:JSON.stringify({operation:"issue",authAction:"login",identity:gateIdentity})
+  });
+  return json(await parse(response),response.status);
+ }catch(error){
+  console.error("KURO SNS auth gate proxy failed",error?.message||error);
+  return bad("認証保護サービスに接続できません。時間をおいて再度お試しください。",503);
+ }
+}
 function profile(u){return{id:u.id,name:u.name,handle:u.handle,avatar:u.avatar,bio:u.bio,link:u.link,socials:u.socials||{},kuroId:u.kuroId||""};}
 async function resolveUserId(env,value,token){
  const raw=String(value||"").trim();
@@ -332,6 +358,7 @@ export default {async fetch(request,env){
  const origin=env.ALLOWED_ORIGIN||"*";
  if(request.method==="OPTIONS")return cors(new Response(null,{status:204}),origin);
  const url=new URL(request.url);
+ if(url.pathname==="/api/auth-gate")return cors(await proxyAuthGate(request,env),origin);
  if(url.pathname==="/api/health")return cors(json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1"}),origin);
  try{
   const user=await auth(request,env);
