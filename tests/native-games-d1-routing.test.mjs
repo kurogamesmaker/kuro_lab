@@ -245,3 +245,10 @@ test("Tic-tac-toe ranking reads verified HARD CPU events from D1", () => {
   assert.doesNotMatch(edge, /admin\\.from\\("game_tictactoe_verified_events"\\)/);
   assert.doesNotMatch(edge, /admin\\.from\\("kuro_game_user_stats"\\)/);
 });
+
+
+test("Seven Narabe ranking has no fallback to retired Supabase game tables", () => {
+  assert.match(edge, /if \(action === "sevens_leaderboard"\)[\\s\\S]*?api\\/kuro-d1\\/leaderboard/);
+  assert.match(edge, /source: "cloudflare-d1"/);
+  assert.doesNotMatch(edge, /admin\\.from\\("kuro_game_user_stats"\\)/);
+});
