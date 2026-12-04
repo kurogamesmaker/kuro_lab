@@ -716,8 +716,16 @@ export async function handleKuroD1GameSettings(request, env) {
     try {
       const state = await readKuroD1GameSettings(env, gameId);
       if (!state.game || state.game.status !== "published") return json({ error: "game_not_published" }, 404);
+      const ranking = state.features.ranking === true
+        ? await readKuroD1LeaderboardModes(env.KURO_GAME_DATA_DB, gameId, state.features)
+        : { modes: [], modeMetrics: {}, showcaseConfig: sanitizeKuroRankingShowcaseConfig(state.features.rankingShowcaseConfig), source: "cloudflare-d1" };
       return json({
         features: state.features,
+        modes: ranking.modes,
+        modeMetrics: ranking.modeMetrics,
+        showcaseConfig: ranking.showcaseConfig,
+        levels: [],
+        cpuDifficulties: [],
         updatedAt: state.updatedAt,
         source: "cloudflare-d1"
       });
