@@ -23,7 +23,7 @@ self.addEventListener('push', event => {
     badge: '/assets/brand/logo/kurolab_icon_maru_160.png?v=20261122forcefavicon3',
     tag: payload.tag || 'kuro-message',
     renotify: true,
-    data: { url: payload.url || 'https://kurosns.cc.cd/' }
+    data: { url: payload.url || 'https://kurolab.cc.cd/test/kuro-sns/' }
   };
   event.waitUntil(self.registration.showNotification(title, options));
 });
@@ -31,7 +31,7 @@ self.addEventListener('push', event => {
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil((async () => {
-    const fallback = new URL('https://kurosns.cc.cd/');
+    const fallback = new URL('https://kurolab.cc.cd/test/kuro-sns/');
     let targetUrl = fallback;
     try {
       const requested = new URL(event.notification.data?.url || fallback.href, self.location.origin);
@@ -41,7 +41,7 @@ self.addEventListener('notificationclick', event => {
       }
     } catch (_) {}
     const target = targetUrl.href;
-    const appPrefix = 'https://kurosns.cc.cd/';
+    const appPrefix = 'https://kurolab.cc.cd/test/kuro-sns/';
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const appWindow = windows.find(client => client.url.startsWith(appPrefix) && 'focus' in client);
     if (appWindow) {
