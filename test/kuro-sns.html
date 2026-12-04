@@ -1394,19 +1394,20 @@ function ensureDemoData(d){
   d.stories=d.stories.filter(item=>!demoContentIds.has(String(item?.id))&&!demoUserIds.has(String(item?.uid))&&!isDemoRecord(item));
   d.notifs=d.notifs.filter(item=>!demoContentIds.has(String(item?.id))&&!item?.demo&&!demoUserIds.has(String(item?.actorId))&&!isDemoRecord(item));
   d.users=d.users.filter(user=>!demoUserIds.has(String(user?.id))&&!String(user?.handle||'').endsWith('_demo')&&!user?.demo&&!isDemoRecord(user));
-  d.following=Array.isArray(d.following)?d.following.filter(id=>!demoUserIds.has(String(id))):[];
+  d.following=Array.isArray(d.following)?d.following.filter(id=>!demoUserIds.has(String(id))&&!String(id).toLowerCase().startsWith('demo-')):[];
   d.followingByUser=d.followingByUser&&typeof d.followingByUser==='object'?d.followingByUser:{};
   d.followedByUser=d.followedByUser&&typeof d.followedByUser==='object'?d.followedByUser:{};
   for(const map of [d.followingByUser,d.followedByUser]){
     demoUserIds.forEach(id=>delete map[id]);
-    Object.keys(map).forEach(id=>{if(Array.isArray(map[id]))map[id]=map[id].filter(value=>!demoUserIds.has(String(value)))});
+    Object.keys(map).forEach(id=>{if(String(id).toLowerCase().startsWith('demo-'))delete map[id];else if(Array.isArray(map[id]))map[id]=map[id].filter(value=>!demoUserIds.has(String(value))&&!String(value).toLowerCase().startsWith('demo-'))});
   }
   d.convs=d.convs.filter(conversation=>!demoConversationIds.has(String(conversation?.id))&&!String(conversation?.handle||'').endsWith('_demo')&&!isDemoRecord(conversation));
   demoConversationIds.forEach(id=>delete d.msgs[id]);
   Object.keys(d.msgs).forEach(id=>{if(String(id).toLowerCase().startsWith('demo-'))delete d.msgs[id];else if(Array.isArray(d.msgs[id]))d.msgs[id]=d.msgs[id].filter(message=>!demoContentIds.has(String(message?.id))&&!demoUserIds.has(String(message?.uid))&&!isDemoRecord(message))});
   delete d.demoSeeded;
-  d.comms=Array.isArray(d.comms)?d.comms:[];
+  d.comms=Array.isArray(d.comms)?d.comms.filter(c=>!isDemoRecord(c)):[];
   d.comms.forEach(c=>{
+    c.channels=Array.isArray(c.channels)?c.channels.filter(channel=>!isDemoRecord(channel)):[];
     if(!Array.isArray(c.members)||!c.members.length)c.members=[{id:d.user.id,name:d.user.name,handle:d.user.handle,avatar:d.user.avatar||'',role:'owner',online:true}];
     if(!c.invite)c.invite='KURO-'+uid().toUpperCase();
     if(!Array.isArray(c.bans))c.bans=[];
