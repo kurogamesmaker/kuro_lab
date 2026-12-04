@@ -2276,76 +2276,40 @@ async function handle(req: Request) {
   if (action === "sevens_leaderboard") {
     const user = await getUser(req);
     requirePublished(game);
-
-    // D1-first public ranking projection. Fall back to the existing query only
-    // when the D1 read endpoint is temporarily unavailable.
+    requireFeature(settings.features, "ranking");
+    if (game.id !== SEVENS_GAME_ID) {
+      throw new HttpError(404, "七並べのランキングではありません。");
+    }
+    const rankingUrl = new URL("https://kurolab.cc.cd/api/kuro-d1/leaderboard");
+    rankingUrl.searchParams.set("gameId", game.id);
+    rankingUrl.searchParams.set("mode", "online");
+    rankingUrl.searchParams.set("limit", "100");
+    let upstream: Response;
     try {
-      const rankingUrl = new URL("https://kurolab.cc.cd/api/kuro-d1/leaderboard");
-      rankingUrl.searchParams.set("gameId", game.id);
-      rankingUrl.searchParams.set("mode", "online");
-      rankingUrl.searchParams.set("limit", "100");
-      const d1Response = await fetch(rankingUrl.toString(), {
-        method: "GET",
-        headers: {
-          "Accept": "application/json",
-          "Authorization": req.headers.get("authorization") || ""
-        },
+      upstream = await fetch(rankingUrl.toString(), {
+        headers: { "Accept": "application/json" },
         cache: "no-store",
         signal: AbortSignal.timeout(8000)
       });
-      const d1Payload = await d1Response.json().catch(() => null);
-      if (d1Response.ok && Array.isArray(d1Payload?.scores)) {
-        const rows = d1Payload.scores.map((entry: Record<string, unknown>) => {
-          const profile = entry.user && typeof entry.user === "object"
-            ? entry.user as Record<string, unknown>
-            : {};
-          const userId = typeof entry.userId === "string" ? entry.userId : "";
-          return {
-            name: String(profile.display_name || profile.username || "プレイヤー"),
-            userId,
-            wins: Math.max(0, Number(entry.score) || 0)
-          };
-        }).filter((entry) => UUID_RE.test(entry.userId));
-        return reply(200, { rows, myUserId: user.id, period: "all", source: "cloudflare-d1" });
-      }
-      console.warn("[kurogames-online] Sevens D1 leaderboard unavailable; using Supabase fallback", {
-        status: d1Response.status,
-        error: d1Payload?.error || null
-      });
-    } catch (d1Error) {
-      console.warn("[kurogames-online] Sevens D1 leaderboard request failed; using Supabase fallback", d1Error);
+    } catch (_) {
+      throw new HttpError(503, "Cloudflare D1の七並べランキングを取得できませんでした。");
     }
-
-    // Compatibility fallback preserves the existing visibility and sorting
-    // until the D1 mirror is available.
-    const { data: stats, error } = await admin.from("kuro_game_user_stats")
-      .select("user_id, wins, updated_at")
-      .eq("game_id", game.id)
-      .eq("mode", "online")
-      .gt("wins", 0)
-      .order("wins", { ascending: false })
-      .order("updated_at", { ascending: true })
-      .limit(100);
-    if (error) throw new HttpError(500, "七並べランキングを取得できませんでした。");
-
-    const ids = (stats ?? []).map((entry) => entry.user_id);
-    const profiles = new Map<string, string>();
-    if (ids.length) {
-      const { data: profileRows, error: profileError } = await admin.from("profiles")
-        .select("id, username, display_name").in("id", ids);
-      if (profileError) throw new HttpError(500, "ランキングのプレイヤー名を取得できませんでした。");
-      for (const profile of profileRows ?? []) {
-        profiles.set(profile.id, profile.display_name || profile.username || "プレイヤー");
-      }
+    const payload = await upstream.json().catch(() => null);
+    if (!upstream.ok || !payload || !Array.isArray(payload.scores)) {
+      throw new HttpError(upstream.status >= 500 ? 503 : (upstream.status || 503),
+        payload?.error || "七並べランキングを取得できませんでした。");
     }
-
-    const rows = (stats ?? []).map((entry) => ({
-      name: profiles.get(entry.user_id) || "プレイヤー",
-      userId: entry.user_id,
-      wins: Number(entry.wins) || 0,
-    })).sort((a, b) => b.wins - a.wins || a.name.localeCompare(b.name));
-
-    return reply(200, { rows, myUserId: user.id, period: "all", source: "supabase-fallback" });
+    const rows = payload.scores.map((entry: Record<string, unknown>) => {
+      const profile = entry.user && typeof entry.user === "object"
+        ? entry.user as Record<string, unknown>
+        : {};
+      return {
+        name: String(profile.display_name || profile.username || "プレイヤー"),
+        userId: typeof entry.userId === "string" ? entry.userId : "",
+        wins: Math.max(0, Number(entry.score) || 0)
+      };
+    }).filter((entry) => UUID_RE.test(entry.userId));
+    return reply(200, { rows, myUserId: user.id, period: "all", source: "cloudflare-d1" });
   }
 
   if (action === "daifugo_ready_set" || action === "daifugo_ready_state" ||
