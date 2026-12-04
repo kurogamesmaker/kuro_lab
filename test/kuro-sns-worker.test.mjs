@@ -37,6 +37,12 @@ test("health is public and identifies KURO SNS",async()=>{
  assert.equal(response.status,200);
  assert.equal((await response.json()).app,"kuro-sns");
 });
+
+test("health responds with CORS headers for the deployed KURO SNS domain",async()=>{
+ const response=await worker.fetch(new Request("https://example.test/api/health",{headers:{origin:"https://kurolab.cc.cd"}}),{ALLOWED_ORIGIN:"https://kurogamesmaker.github.io"});
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get("access-control-allow-origin"),"https://kurolab.cc.cd");
+});
 test("API requests require Supabase bearer authentication",async()=>{
  const response=await worker.fetch(new Request("https://example.test/api/posts"),env);
  assert.equal(response.status,401);
@@ -275,6 +281,15 @@ test("POST /auth-gate rate-limits each client IP independently",async()=>{
  assert.equal((await issue("203.0.113.13")).status,200);
 });
 
+
+test("POST /auth-gate accepts the deployed KURO SNS domain even when the legacy Pages origin remains configured",async()=>{
+ const env=makeAuthGateEnv();
+ const response=await worker.fetch(new Request("https://example.test/api/auth-gate",{
+  method:"POST",headers:{origin:"https://kurolab.cc.cd","content-type":"application/json","CF-Connecting-IP":"203.0.113.17"},
+  body:JSON.stringify({operation:"issue",authAction:"login",identity:"test_user"})
+ }),env);
+ assert.equal(response.status,200);
+});
 
 test("POST /auth-gate rejects origins outside the configured KURO SNS page",async()=>{
  const env=makeAuthGateEnv();
