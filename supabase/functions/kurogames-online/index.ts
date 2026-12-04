@@ -2265,6 +2265,7 @@ async function handle(req: Request) {
         d1Result?.error || "スコアを登録できませんでした。");
     }
     return reply(200, { ...d1Result, source: "cloudflare-d1" });
+  }
 
   if (action === "save_get" || action === "save_set" || action === "save_delete" || action === "save_list") {
     await getUser(req);
