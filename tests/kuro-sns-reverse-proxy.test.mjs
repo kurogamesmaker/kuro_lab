@@ -64,6 +64,43 @@ test("direct Supabase Auth navigation is mapped through the backend Supabase rel
   assert.equal(forwarded.redirect, "manual");
 });
 
+test("top-level OAuth navigation derives Origin only from a same-origin KURO SNS Referer", async t => {
+  const originalFetch = globalThis.fetch;
+  let forwarded;
+  globalThis.fetch = async request => {
+    forwarded = request;
+    return new Response(null, {
+      status: 302,
+      headers: { location: "https://accounts.google.com/o/oauth2/auth?client_id=test" }
+    });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await handleKuroSnsApiProxy(new Request(
+    "https://kurolab.cc.cd/kurosns-api/auth/v1/authorize?provider=google",
+    { headers: { referer: "https://kurolab.cc.cd/kurosns/" } }
+  ));
+
+  assert.equal(forwarded.headers.get("origin"), "https://kurolab.cc.cd");
+});
+
+test("OAuth navigation does not synthesize Origin from an external Referer", async t => {
+  const originalFetch = globalThis.fetch;
+  let forwarded;
+  globalThis.fetch = async request => {
+    forwarded = request;
+    return new Response(null, { status: 302, headers: { location: "https://accounts.google.com/" } });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await handleKuroSnsApiProxy(new Request(
+    "https://kurolab.cc.cd/kurosns-api/auth/v1/authorize?provider=google",
+    { headers: { referer: "https://attacker.example/" } }
+  ));
+
+  assert.equal(forwarded.headers.get("origin"), null);
+});
+
 test("external OAuth provider redirects are left unchanged", async t => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(null, {

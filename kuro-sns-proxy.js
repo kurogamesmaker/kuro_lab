@@ -62,9 +62,28 @@ export async function handleKuroSnsApiProxy(request) {
 
   try {
     // Preserve method, authorization, content type, request body and WebSocket headers.
+    // Top-level OAuth navigation GETs do not include Origin; accept only a same-origin
+    // KURO SNS page Referer and synthesize the allowed origin needed by the backend guard.
+    const forwardedHeaders = new Headers(request.headers);
+    if (!forwardedHeaders.has("Origin") &&
+        upstreamPath === "/api/supabase-proxy/auth/v1/authorize") {
+      const referer = request.headers.get("Referer");
+      try {
+        const refererUrl = new URL(referer || "");
+        if (refererUrl.origin === pageUrl.origin &&
+            refererUrl.pathname.startsWith("/kurosns/")) {
+          forwardedHeaders.set("Origin", pageUrl.origin);
+        }
+      } catch (_) {
+        // Untrusted or missing Referer is not promoted to an allowed origin.
+      }
+    }
     // The second Request clone disables automatic redirect following for OAuth flows.
     const routedRequest = new Request(upstreamUrl.toString(), request);
-    const upstreamRequest = new Request(routedRequest, { redirect: "manual" });
+    const upstreamRequest = new Request(routedRequest, {
+      redirect: "manual",
+      headers: forwardedHeaders
+    });
     const upstream = await fetch(upstreamRequest);
 
     // A 101 response carries the upgraded WebSocket; do not wrap it in a new Response.
