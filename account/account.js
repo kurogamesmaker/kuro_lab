@@ -114,6 +114,7 @@
         $("accountLoggedOut").hidden = false;
         $("accountUser").hidden = true;
         $("accountPasswordCard").hidden = true;
+        $("accountEmailCard").hidden = true;
         $("accountProfileCard").hidden = true;
         $("accountDeleteCard").hidden = true;
         return;
@@ -126,6 +127,7 @@
       $("accountLoggedOut").hidden = false;
       $("accountUser").hidden = true;
       $("accountPasswordCard").hidden = true;
+      $("accountEmailCard").hidden = true;
       $("accountDeleteCard").hidden = true;
       return;
     }
@@ -149,6 +151,8 @@
     $("accountUser").hidden = false;
     $("accountLoggedOut").hidden = true;
     $("accountPasswordCard").hidden = false;
+    $("accountEmailCard").hidden = false;
+    $("accountCurrentEmail").value = currentUser.email || "";
     $("accountDeleteCard").hidden = false;
 
     $("accountPasswordIntro").textContent = needsSetup
@@ -166,6 +170,44 @@
       setStatus("accountPasswordStatus", "初回パスワードを設定すると、共通アカウントの準備が完了します。", "success");
     }
   }
+
+  $("accountEmailForm").addEventListener("submit", async function (event) {
+    event.preventDefault();
+    if (busy || !currentUser) return;
+    const newEmail = String($("accountNewEmail").value || "").trim().toLowerCase();
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(newEmail) || newEmail.length > 254) {
+      setStatus("accountEmailStatus", "有効なメールアドレスを入力してください。", "error");
+      return;
+    }
+    if (newEmail === String(currentUser.email || "").toLowerCase()) {
+      setStatus("accountEmailStatus", "現在と同じメールアドレスです。", "error");
+      return;
+    }
+    busy = true;
+    const button = $("accountEmailSubmit");
+    setBusy(button, true, "確認メール送信中…");
+    setStatus("accountEmailStatus", "", "");
+    try {
+      const auth = await client.auth.getUser();
+      if (auth.error || !auth.data?.user || auth.data.user.id !== currentUser.id) {
+        throw new Error("ログイン状態を確認できません。再ログインしてください。");
+      }
+      const { data, error } = await client.auth.updateUser(
+        { email: newEmail },
+        { emailRedirectTo: location.origin + "/account/?email_changed=1" }
+      );
+      if (error) throw error;
+      $("accountNewEmail").value = "";
+      setStatus("accountEmailStatus", "変更先のメールアドレスに確認メールを送信しました。メール内のリンクを開くと変更が完了します。確認が終わるまでは現在のアドレスでログインできます。", "success");
+    } catch (error) {
+      console.error("KURO account email update failed", error);
+      const message = error && error.message || "確認メールを送信できませんでした。";
+      setStatus("accountEmailStatus", message, "error");
+    } finally {
+      busy = false;
+      setBusy(button, false, "確認メールを送信");
+    }
+  });
 
   $("accountBioForm").addEventListener("submit", async function (event) {
     event.preventDefault();
@@ -431,6 +473,7 @@
       $("accountUser").hidden = true;
       $("accountProfileCard").hidden = true;
       $("accountPasswordCard").hidden = true;
+      $("accountEmailCard").hidden = true;
       $("accountDeleteCard").hidden = true;
       $("accountLoggedOut").hidden = false;
     }
