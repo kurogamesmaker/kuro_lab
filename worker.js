@@ -3964,6 +3964,7 @@ async function handleKuroD1Leaderboard(request, env) {
       if (!["wins", "win_rate", "current_streak", "best_streak"].includes(metric)) {
         return json({ error: "invalid_metric" }, 400);
       }
+      // viewerId is used only to return public ranking statistics for the signed-in viewer.
       const viewerId = url.searchParams.get("viewerId") || "";
       if (viewerId && !UUID_RE.test(viewerId)) return json({ error: "invalid_user_id" }, 400);
       const result = await database.prepare(`
