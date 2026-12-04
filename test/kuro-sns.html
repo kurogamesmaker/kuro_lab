@@ -1389,10 +1389,11 @@ function ensureDemoData(d){
   const demoUserIds=new Set(['demo-user-game','demo-user-pixel','demo-user-daily','demo-user-friend']);
   const demoConversationIds=new Set(['demo-conv-pixel']);
   const demoContentIds=new Set(['demo-post-game-1','demo-post-pixel-1','demo-post-daily-1','demo-reply-pixel-1','demo-reply-game-1','demo-story-game','demo-story-pixel','demo-notif-1','demo-msg-pixel-1']);
-  d.posts=d.posts.filter(item=>!demoContentIds.has(String(item?.id))&&!demoUserIds.has(String(item?.uid))&&!item?.demo);
-  d.stories=d.stories.filter(item=>!demoContentIds.has(String(item?.id))&&!demoUserIds.has(String(item?.uid)));
-  d.notifs=d.notifs.filter(item=>!demoContentIds.has(String(item?.id))&&!item?.demo&&!demoUserIds.has(String(item?.actorId)));
-  d.users=d.users.filter(user=>!demoUserIds.has(String(user?.id))&&!String(user?.handle||'').endsWith('_demo')&&!user?.demo);
+  const isDemoRecord=item=>!!(item&&(item.demo===true||item.isDemo===true||item.is_demo===true||String(item.id||'').toLowerCase().startsWith('demo-')||String(item.uid||'').toLowerCase().startsWith('demo-')||String(item.handle||'').toLowerCase().endsWith('_demo')));
+  d.posts=d.posts.filter(item=>!demoContentIds.has(String(item?.id))&&!demoUserIds.has(String(item?.uid))&&!isDemoRecord(item));
+  d.stories=d.stories.filter(item=>!demoContentIds.has(String(item?.id))&&!demoUserIds.has(String(item?.uid))&&!isDemoRecord(item));
+  d.notifs=d.notifs.filter(item=>!demoContentIds.has(String(item?.id))&&!item?.demo&&!demoUserIds.has(String(item?.actorId))&&!isDemoRecord(item));
+  d.users=d.users.filter(user=>!demoUserIds.has(String(user?.id))&&!String(user?.handle||'').endsWith('_demo')&&!user?.demo&&!isDemoRecord(user));
   d.following=Array.isArray(d.following)?d.following.filter(id=>!demoUserIds.has(String(id))):[];
   d.followingByUser=d.followingByUser&&typeof d.followingByUser==='object'?d.followingByUser:{};
   d.followedByUser=d.followedByUser&&typeof d.followedByUser==='object'?d.followedByUser:{};
@@ -1400,9 +1401,9 @@ function ensureDemoData(d){
     demoUserIds.forEach(id=>delete map[id]);
     Object.keys(map).forEach(id=>{if(Array.isArray(map[id]))map[id]=map[id].filter(value=>!demoUserIds.has(String(value)))});
   }
-  d.convs=d.convs.filter(conversation=>!demoConversationIds.has(String(conversation?.id))&&!String(conversation?.handle||'').endsWith('_demo'));
+  d.convs=d.convs.filter(conversation=>!demoConversationIds.has(String(conversation?.id))&&!String(conversation?.handle||'').endsWith('_demo')&&!isDemoRecord(conversation));
   demoConversationIds.forEach(id=>delete d.msgs[id]);
-  Object.keys(d.msgs).forEach(id=>{if(Array.isArray(d.msgs[id]))d.msgs[id]=d.msgs[id].filter(message=>!demoContentIds.has(String(message?.id))&&!demoUserIds.has(String(message?.uid)))});
+  Object.keys(d.msgs).forEach(id=>{if(String(id).toLowerCase().startsWith('demo-'))delete d.msgs[id];else if(Array.isArray(d.msgs[id]))d.msgs[id]=d.msgs[id].filter(message=>!demoContentIds.has(String(message?.id))&&!demoUserIds.has(String(message?.uid))&&!isDemoRecord(message))});
   delete d.demoSeeded;
   d.comms=Array.isArray(d.comms)?d.comms:[];
   d.comms.forEach(c=>{
@@ -2364,7 +2365,7 @@ function postEl(p,full){
   const a=h('article','post text'),b=h('div');a.dataset.postId=p.id||'';a.dataset.postUid=p.uid||'';b.style.cssText='flex:1;min-width:0';
   const top=h('div');top.style.cssText='display:flex;align-items:center;gap:6px;flex-wrap:wrap';
   const nm=h('span','name',p.name);nm.onclick=()=>openUser(p.handle);
-  top.append(nm,h('span','meta','@'+p.handle+' · '+ago(p.ts)+(p.demo?' · デモ':'')));
+  top.append(nm,h('span','meta','@'+p.handle+' · '+ago(p.ts)));
   if(p.editedAt)top.appendChild(h('span','kuro-edited-label','編集済み'));
   if(p.pinned)top.appendChild(h('span','kuro-pinned-label','プロフィール固定'));
   const tools=h('div','post-tools');
