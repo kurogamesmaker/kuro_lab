@@ -103,7 +103,7 @@ async function handleAuthGate(request,env){
   const origin=request.headers.get("origin")||"";
   if(!env.ALLOWED_ORIGIN||origin!==env.ALLOWED_ORIGIN)return bad("Origin not allowed",403);
   const validUsername=/^[A-Za-z0-9_]{3,24}$/.test(identity);
-  const validEmail=/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(identity)&&identity.length<=254;
+  const validEmail=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(identity)&&identity.length<=254;
   if(!(validUsername||validEmail||KURO_ID_PATTERN.test(identity)))return bad("ログインIDを確認してください",400);
   const ip=String(request.headers.get("CF-Connecting-IP")||"").trim();
   if(!ip||ip.length>64)return bad("認証保護サービスを利用できません",503);
