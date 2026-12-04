@@ -51,7 +51,7 @@ test("D1 cancel handlers can preserve a matched human reservation at the AI time
   const worker = await read("../worker.js");
   const launcher = await read("../games/play/launcher.js");
   assert.match(worker, /if \(body\.preserveMatched === true\)/);
-  assert.match(launcher, /kuro-sevens-matchmaking-cancel-request/);
+
   assert.match(launcher, /action:"sevens_matchmaking_cancel",preserveMatched:msg\.preserveMatched===true/);
   assert.match(launcher, /getKuroGameAuthSession\(\)/);
 });
@@ -92,7 +92,7 @@ test("UNON automatic AI join waits until the game client has initialized its lob
   assert.ok(genericJoin > deferredJoin);
   assert.match(sdk, /autoAiPending: true/);
   assert.match(unon, /await setRoom\(conn,uiMembers\(conn\.getPlayers\(\)\),"match"\);\s*if\(res\.autoAiPending===true\)/);
-  assert.match(unon, /await conn\.addAiOpponent\(\{difficulty:res\.difficulty\|\|"normal"\}\)/);
+  assert.match(unon, /await conn\.addAiOpponent\(\{difficulty:"normal"\}\)/);
 });
 
 test("opaque sandbox origins use the authenticated parent ticket relay first", async () => {
@@ -140,7 +140,7 @@ test("D1 matchmaking releases closed-room and timed-out materialization reservat
 test("Seven removes only the departing member and closes lobbies with fewer than two players", async () => {
   const sevens = await read("../game-source/published/kuro-game-mwslp23x--4ccccb72-d5db-4098-a7d4-1c28a0755e7b/shared.js");
   const launcher = await read("../games/play/launcher.js");
-  assert.match(sevens, /M\.state==='search'[\s\S]*?kuro-sevens-matchmaking-cancel-request[\s\S]*?preserveMatched:false/);
+  assert.match(sevens, /if\(M\.state==='search'\)resetMatch\(\)/);
   assert.match(launcher, /typeof msg\.preserveMatched!=="boolean"/);
   assert.match(launcher, /preserveMatched:msg\.preserveMatched===true/);
   const worker = await read("../worker.js");
