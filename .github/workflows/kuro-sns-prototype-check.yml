@@ -60,7 +60,10 @@ jobs:
             if (!html.includes(marker)) throw new Error("Missing SNS prototype marker: " + marker);
           }
           if (!config.includes("https://kuro-sns-interim-api.kuro-sns-test.workers.dev")) throw new Error("SNS config must use the interim production API bridge");
-          if (config.includes("https://api.kurosns.cc.cd")) throw new Error("SNS must use the interim bridge until the custom domain is stable");
+          const apiBase = config.match(/apiBase:\\s*["']([^"']+)["']/)?.[1];
+          const supabaseUrl = config.match(/supabaseUrl:\\s*["']([^"']+)["']/)?.[1];
+          if (apiBase !== testApiOrigin + "/api") throw new Error("SNS API base must point to the interim production bridge");
+          if (supabaseUrl !== testApiOrigin) throw new Error("Supabase client must use the interim production bridge");
           if (config.includes(".supabase.co") || config.includes("sb_publishable_")) throw new Error("Browser config must not expose a Supabase endpoint or key");
 
           const ids = [...html.matchAll(/\bid\s*=\s*["']([^"']+)["']/gi)].map((match) => match[1]);
