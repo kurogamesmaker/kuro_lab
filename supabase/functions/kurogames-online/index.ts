@@ -1228,79 +1228,6 @@ async function reconcilePendingVerifiedSessions(userId:string,gameId:string) {
 }
 
 
-async function loadHardTictactoeStats(gameId: string, rule: string | null = null) {
-  const PAGE_SIZE = 1000;
-  const events: Array<{ user_id: string; result: string; created_at: string; submission_id: string }> = [];
-  for (let offset = 0; offset < 50000; offset += PAGE_SIZE) {
-    let query = admin.from("game_tictactoe_verified_events")
-      .select("user_id,result,created_at,submission_id")
-      .eq("game_id", gameId)
-      .eq("cpu_difficulty", "HARD")
-      .order("created_at", { ascending: true })
-      .order("submission_id", { ascending: true })
-      .range(offset, offset + PAGE_SIZE - 1);
-    if (rule) query = query.eq("rule", rule);
-    const { data, error } = await query;
-    if (error) {
-      console.error("[kurogames-online] hard CPU tic-tac-toe event read failed", error);
-      throw new HttpError(500, "〇✕ゲームの最強CPUランキング記録を取得できませんでした。");
-    }
-    const page = (data ?? []) as typeof events;
-    events.push(...page);
-    if (page.length < PAGE_SIZE) break;
-  }
-
-  const byUser = new Map<string, {
-    user_id: string; played: number; wins: number; losses: number; draws: number;
-    current_streak: number; best_streak: number; updated_at: string;
-  }>();
-  for (const event of events) {
-    let stats = byUser.get(event.user_id);
-    if (!stats) {
-      stats = {
-        user_id: event.user_id, played: 0, wins: 0, losses: 0, draws: 0,
-        current_streak: 0, best_streak: 0, updated_at: event.created_at,
-      };
-      byUser.set(event.user_id, stats);
-    }
-    stats.played += 1;
-    if (event.result === "win") {
-      stats.wins += 1;
-      stats.current_streak += 1;
-      stats.best_streak = Math.max(stats.best_streak, stats.current_streak);
-    } else {
-      if (event.result === "loss") stats.losses += 1;
-      else if (event.result === "draw") stats.draws += 1;
-      stats.current_streak = 0;
-    }
-    stats.updated_at = event.created_at;
-  }
-  return Array.from(byUser.values());
-}
-
-async function loadHardUnonSoloScores(gameId: string, limit: number) {
-  // Hard CPU wins are kept as a separate aggregate row, not as play-by-play events.
-  const { data, error } = await admin.from("kuro_game_user_stats")
-    .select("user_id, wins, mode, last_played_at, updated_at, metadata")
-    .eq("game_id", gameId)
-    .eq("mode", "wins-solo-hard")
-    .contains("metadata", { metric: "wins", source: "unon-solo-server", serverVerified: "unon-solo-v1", cpuDifficulty: "hard" })
-    .gt("wins", 0)
-    .order("wins", { ascending: false })
-    .order("updated_at", { ascending: true })
-    .limit(limit);
-  if (error) {
-    console.error("[kurogames-online] UNON hard CPU aggregate read failed", error);
-    throw new HttpError(500, "UNONの最強CPUランキング記録を取得できませんでした。");
-  }
-  return (data ?? []).map((row) => ({
-    user_id: row.user_id,
-    score: Number(row.wins) || 0,
-    mode: "wins-solo",
-    created_at: row.last_played_at || row.updated_at,
-  }));
-}
-
 async function handle(req: Request) {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS_HEADERS });
   if (req.method !== "POST") throw new HttpError(405, "POSTで呼び出してください。");
@@ -1574,7 +1501,6 @@ async function handle(req: Request) {
     if (game.id !== "2dbd6773-2684-4f00-973e-c46acbc348e7") {
       throw new HttpError(404, "〇✕ゲームのランキングではありません。");
     }
-
     const rule = typeof body.rule === "string" ? body.rule.trim() : "normal";
     if (!["normal", "vanish", "gobble", "reverse"].includes(rule)) {
       throw new HttpError(400, "ランキングルールが正しくありません。");
@@ -1583,100 +1509,31 @@ async function handle(req: Request) {
     if (!["wins", "win_rate", "current_streak", "best_streak"].includes(metric)) {
       throw new HttpError(400, "ランキング項目が正しくありません。");
     }
-
     const viewer = await getOptionalUser(req);
     if (viewer) await reconcilePendingVerifiedSessions(viewer.id, game.id);
-
-    const statsRows = await loadHardTictactoeStats(game.id, rule);
-    const mergedStats = new Map<string, any>();
-    for (const row of statsRows) mergedStats.set(row.user_id, {
-      user_id: row.user_id,
-      played: Number(row.played) || 0,
-      wins: Number(row.wins) || 0,
-      losses: Number(row.losses) || 0,
-      draws: Number(row.draws) || 0,
-      current_streak: Number(row.current_streak) || 0,
-      best_streak: Number(row.best_streak) || 0,
-      updated_at: row.updated_at,
-      recordType: "verified-hard-cpu",
-    });
-
-    const entries = Array.from(mergedStats.values()).map(row => {
-      const played = Number(row.played) || 0;
-      const wins = Number(row.wins) || 0;
-      const losses = Number(row.losses) || 0;
-      const draws = Number(row.draws) || 0;
-      const currentStreak = Number(row.current_streak) || 0;
-      const bestStreak = Number(row.best_streak) || 0;
-      const score = metric === "win_rate"
-        ? (played ? Math.round((wins / played) * 1000) / 10 : 0)
-        : metric === "current_streak" ? currentStreak
-        : metric === "best_streak" ? bestStreak
-        : wins;
-      return {userId:row.user_id,played,wins,losses,draws,currentStreak,bestStreak,updatedAt:row.updated_at,score,recordType:row.recordType};
-    });
-
-    // 勝率ランキングは10試合以上のプレイヤーだけを対象にする。
-    const ranked = entries
-      .filter(entry => metric === "wins" ? entry.wins > 0 : metric === "win_rate" ? entry.played >= 10 : true)
-      .sort((a, b) =>
-        b.score - a.score ||
-        b.wins - a.wins ||
-        b.played - a.played ||
-        String(a.updatedAt).localeCompare(String(b.updatedAt))
-      );
-
-    const mine = viewer ? entries.find(entry => entry.userId === viewer.id) : null;
-    const visible = ranked.slice(0, 100);
-    const profileIds = Array.from(new Set([
-      ...visible.map(entry => entry.userId),
-      ...(viewer ? [viewer.id] : [])
-    ]));
-    const profileMap = new Map<string, { username: string; display_name: string }>();
-    if (profileIds.length) {
-      const { data: profiles, error } = await admin.from("profiles")
-        .select("id, username, display_name")
-        .in("id", profileIds);
-      if (error) throw new HttpError(500, "ランキングのプレイヤー名を取得できませんでした。");
-      for (const profile of profiles ?? []) {
-        profileMap.set(profile.id, {
-          username: profile.username || "プレイヤー",
-          display_name: profile.display_name || profile.username || "プレイヤー"
-        });
-      }
+    const rankingUrl = new URL("https://kurolab.cc.cd/api/kuro-d1/leaderboard");
+    rankingUrl.searchParams.set("gameId", game.id);
+    rankingUrl.searchParams.set("mode", rule);
+    rankingUrl.searchParams.set("metric", metric);
+    rankingUrl.searchParams.set("limit", "100");
+    if (viewer) rankingUrl.searchParams.set("viewerId", viewer.id);
+    let upstream: Response;
+    try {
+      upstream = await fetch(rankingUrl.toString(), {
+        headers: { "Accept": "application/json" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000)
+      });
+    } catch (_) {
+      throw new HttpError(503, "Cloudflare D1のランキングを取得できませんでした。");
     }
-
-    const rows = visible.map((entry, index) => {
-      const profile = profileMap.get(entry.userId);
-      const name = profile?.display_name || profile?.username || "プレイヤー";
-      return {
-        rank: index + 1,
-        score: entry.score,
-        user: { username: profile?.username || name, display_name: name, name }
-      };
-    });
-
-    let me: Record<string, unknown> | null = null;
-    if (viewer) {
-      const qualified = metric !== "win_rate" || (mine?.played ?? 0) >= 10;
-      const rankIndex = qualified ? ranked.findIndex(entry => entry.userId === viewer.id) : -1;
-      me = {
-        rank: rankIndex >= 0 ? rankIndex + 1 : null,
-        qualified,
-        played: mine?.played ?? 0,
-        wins: mine?.wins ?? 0,
-        losses: mine?.losses ?? 0,
-        draws: mine?.draws ?? 0,
-        currentStreak: mine?.currentStreak ?? 0,
-        bestStreak: mine?.bestStreak ?? 0
-      };
+    const payload = await upstream.json().catch(() => null);
+    if (!upstream.ok || !payload || !Array.isArray(payload.rows)) {
+      throw new HttpError(upstream.status >= 500 ? 503 : (upstream.status || 503),
+        payload?.error || "Cloudflare D1のランキングを取得できませんでした。");
     }
-
-    return reply(200, { rule, metric, rows, me });
+    return reply(200, payload);
   }
-
-
-
 
   if (action === "sushi_start") {
     const user=await getUser(req);
