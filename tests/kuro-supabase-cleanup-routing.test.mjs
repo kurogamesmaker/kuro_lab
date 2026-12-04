@@ -15,7 +15,8 @@ test("Supabase cleanup keeps sync allowlist aligned with retained table routes",
 
   assert.match(sync, /const SYNC_TABLES = new Set\(Object\.keys\(SYNC_TARGETS\)\)/);
   assert.equal(new Set(targetTables).size, targetTables.length, "sync source table names must be unique");
-  assert.ok(targetTables.length >= 30, "all retained SNS/account mirror tables should remain routable");
+  assert.ok(targetTables.length >= 15, "remaining account, game, and Store mirror tables should remain routable");
+  assert.doesNotMatch(sync, /"SNS"/, "retired SNS D1 must not remain a sync destination");
   assert.ok(!targetTables.includes("kuro_economy_processed_events"));
   assert.ok(!targetTables.includes("kuro_economy_schema_meta"));
 
@@ -34,6 +35,9 @@ test("Supabase cleanup keeps sync allowlist aligned with retained table routes",
     "kuro_level_thresholds", "kuro_level_users", "kuro_store_design_drafts",
     "kuro_store_equipped_items", "kuro_store_items", "kuro_store_studio_members",
     "kuro_store_transactions", "kuro_store_user_inventory", "kurogames_home_banners",
+    "chat_conversations", "chat_message_hides", "chat_message_reads", "chat_messages",
+    "follows", "group_chat_members", "group_chat_mentions", "group_chat_message_reads",
+    "group_chat_messages", "group_conversations", "post_likes", "post_replies", "posts",
     "portal_favorites", "portal_history", "portal_preferences",
     "portal_request_notifications", "portal_requests", "public_chat_daily_stats",
     "public_chat_messages", "usage_events", "werewolf_action_receipts",
