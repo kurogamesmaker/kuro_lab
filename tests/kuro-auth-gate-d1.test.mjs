@@ -72,6 +72,15 @@ test("D1 limits each Cloudflare-observed IP to eight username auth preflights pe
   assert.equal((await blocked.json()).error,"rate_limited");
 });
 
+test("KURO GAMES apex and www origins can issue login proofs",async()=>{
+  const db=fakeDb();
+  for (const origin of ["https://kurogame.cc.cd","https://www.kurogame.cc.cd"]) {
+    const response=await issue(db,"login",USERNAME,"203.0.113.21",origin);
+    assert.equal(response.status,200,origin);
+    assert.equal((await response.json()).success,true);
+  }
+});
+
 test("proof cannot be consumed for another username or authentication action",async()=>{
   const db=fakeDb();
   const token=(await (await issue(db,"register")).json()).token;
@@ -93,6 +102,8 @@ test("issue requires a recognized origin and Cloudflare connection IP",async()=>
 test("username-auth consumes the Cloudflare anti-abuse gate then delegates passwords to Supabase Auth",()=>{
   const source=fs.readFileSync(new URL("../supabase/functions/username-auth/index.ts",import.meta.url),"utf8");
   assert.ok(source.includes('const CLOUDFLARE_URL = "https://kurolab.cc.cd"'));
+  assert.ok(source.includes('"https://kurogame.cc.cd"'));
+  assert.ok(source.includes('"https://www.kurogame.cc.cd"'));
   assert.ok(source.includes("async function consumeGate"));
   assert.ok(source.includes('operation: "consume"'));
   assert.ok(source.includes("gateToken"));
