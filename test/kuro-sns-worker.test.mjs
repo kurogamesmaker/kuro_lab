@@ -340,7 +340,7 @@ test("KURO SNS login consumes the test Worker gate and uses Supabase username-au
  const authFunction=fs.readFileSync(new URL("../supabase/functions/username-auth/index.ts",import.meta.url),"utf8");
  assert.ok(html.includes("API_BASE+'/auth-gate'"));
  assert.ok(html.includes("clientApp:'kuro-sns-test'"));
- assert.ok(html.includes("KURO_SUPABASE_URL+'/functions/v1/username-auth'"));
+ assert.ok(html.includes("API_BASE+'/supabase-proxy/functions/v1/username-auth'"));
  assert.equal(html.includes("API_BASE+'/login'"),false);
  assert.ok(authFunction.includes("KURO_ID_PATTERN"));
  assert.ok(authFunction.includes('eq("kuro_id"'));
@@ -381,11 +381,47 @@ test("KURO SNS login uses the Supabase username-auth function, not the nonexiste
  const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
  const authFunction=fs.readFileSync(new URL("../supabase/functions/username-auth/index.ts",import.meta.url),"utf8");
  assert.ok(html.includes("API_BASE+'/auth-gate'"));
- assert.ok(html.includes("KURO_SUPABASE_URL+'/functions/v1/username-auth'"));
+ assert.ok(html.includes("API_BASE+'/supabase-proxy/functions/v1/username-auth'"));
  assert.equal(html.includes("API_BASE+'/login'"),false);
  assert.ok(authFunction.includes("KURO_ID_PATTERN"));
  assert.ok(authFunction.includes('eq("kuro_id"'));
  assert.ok(authFunction.includes("createKuroIdGateIdentity"));
  assert.ok(authFunction.includes(String.raw`const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;`));
  assert.ok(authFunction.includes("https://kurogamesmaker.github.io"));
+});
+
+test("Supabase Auth requests are proxied through the Cloudflare Worker",async t=>{
+ const originalFetch=globalThis.fetch;
+ let captured=null;
+ globalThis.fetch=async(input,init={})=>{
+  const url=new URL(typeof input==="string"?input:input.url);
+  captured={url,init};
+  return jsonResponse({session:{access_token:"proxy-token"}},200);
+ };
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const response=await worker.fetch(new Request("https://example.test/api/supabase-proxy/auth/v1/signup",{
+  method:"POST",headers:{origin:"https://kurolab.cc.cd","content-type":"application/json",apikey:"browser-placeholder"},
+  body:JSON.stringify({email:"test@example.invalid",password:"test-password"})
+ }),{ALLOWED_ORIGIN:"https://kurolab.cc.cd",SUPABASE_URL,SUPABASE_ANON_KEY});
+ assert.equal(response.status,200);
+ assert.equal(captured.url.origin,SUPABASE_URL);
+ assert.equal(captured.url.pathname,"/auth/v1/signup");
+ assert.equal(captured.init.headers.get("apikey"),SUPABASE_ANON_KEY);
+ assert.equal(captured.init.headers.get("origin"),null);
+ assert.deepEqual(await response.json(),{session:{access_token:"proxy-token"}});
+});
+
+test("Supabase proxy rejects unapproved paths",async()=>{
+ const response=await worker.fetch(new Request("https://example.test/api/supabase-proxy/rest/v1/users",{headers:{origin:"https://kurolab.cc.cd"}}),{ALLOWED_ORIGIN:"https://kurolab.cc.cd",SUPABASE_URL,SUPABASE_ANON_KEY});
+ assert.equal(response.status,404);
+});
+
+test("KURO SNS browser config contains only the Cloudflare proxy endpoint",()=>{
+ const config=fs.readFileSync(new URL("./kuro-sns-config.js",import.meta.url),"utf8");
+ const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
+ assert.match(config,/kuro-sns-test-api\.kuro-sns-test\.workers\.dev\/api\/supabase-proxy/);
+ assert.equal(config.includes(".supabase.co"),false);
+ assert.equal(config.includes("sb_publishable_"),false);
+ assert.ok(html.includes("global:{fetch:supabaseProxyFetch}"));
+ assert.ok(html.includes("API_BASE+'/supabase-proxy/functions/v1/username-auth'"));
 });
