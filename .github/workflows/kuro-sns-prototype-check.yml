@@ -51,7 +51,7 @@ jobs:
           for (const marker of requiredMarkers) {
             if (!html.includes(marker)) throw new Error("Missing SNS prototype marker: " + marker);
           }
-          if (!config.includes("kuro-sns-test-api.kuro-sns-test.workers.dev")) throw new Error("SNS config must use the Cloudflare Worker origin");
+          if (!config.includes("api.kurosns.cc.cd")) throw new Error("SNS config must use the Cloudflare Worker origin");
           if (config.includes(".supabase.co") || config.includes("sb_publishable_")) throw new Error("Browser config must not expose a Supabase endpoint or key");
 
           const ids = [...html.matchAll(/\bid\s*=\s*["']([^"']+)["']/gi)].map((match) => match[1]);
