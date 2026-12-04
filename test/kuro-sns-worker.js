@@ -428,7 +428,7 @@ export class RealtimeHub {
     return {limited:false};
    });
    if(result.limited)return json({success:false,error:"rate_limited",message:"試行回数が多すぎます。10分ほど待ってから再度お試しください。"},429);
-   return json({success:true,expiresAt});
+   return json({success:true,token,expiresAt});
   }
   if(request.method==="POST"&&path==="/consume"){
    const input=await request.json().catch(()=>null);
