@@ -4,7 +4,7 @@ compatibility_date = "2026-12-03"
 workers_dev = true
 
 [vars]
-ALLOWED_ORIGIN = "https://kurogamesmaker.github.io"
+ALLOWED_ORIGIN = "https://kurolab.cc.cd,https://kurogamesmaker.github.io"
 
 [[d1_databases]]
 binding = "DB_POSTS"
