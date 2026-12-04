@@ -3960,31 +3960,93 @@ async function handleKuroD1Leaderboard(request, env) {
       if (!["normal", "vanish", "gobble", "reverse"].includes(mode)) {
         return json({ error: "invalid_mode" }, 400);
       }
+      const metric = url.searchParams.get("metric") || "wins";
+      if (!["wins", "win_rate", "current_streak", "best_streak"].includes(metric)) {
+        return json({ error: "invalid_metric" }, 400);
+      }
+      const viewerId = url.searchParams.get("viewerId") || "";
+      if (viewerId && !UUID_RE.test(viewerId)) return json({ error: "invalid_user_id" }, 400);
       const result = await database.prepare(`
         SELECT
-          e.user_id,
-          SUM(CASE WHEN e.result = 'win' THEN 1 ELSE 0 END) AS score,
-          MAX(e.created_at) AS created_at,
-          p.kuro_id,
-          p.username,
-          p.avatar_url
+          e.user_id,e.result,e.created_at,e.submission_id,
+          p.kuro_id,p.username,p.avatar_url
         FROM game_tictactoe_verified_events e
         LEFT JOIN profiles p ON p.id = e.user_id
         WHERE e.game_id = ?
           AND e.rule = ?
           AND e.cpu_difficulty = 'HARD'
-        GROUP BY e.user_id
-        HAVING SUM(CASE WHEN e.result = 'win' THEN 1 ELSE 0 END) > 0
-        ORDER BY score DESC, created_at ASC
-        LIMIT ?
-      `).bind(gameId, mode, limit).all();
-      const rows = Array.isArray(result?.results) ? result.results : [];
+        ORDER BY e.created_at ASC,e.submission_id ASC
+        LIMIT 50000
+      `).bind(gameId, mode).all();
+      const byUser = new Map();
+      for (const event of (Array.isArray(result?.results) ? result.results : [])) {
+        const userId = String(event.user_id || "");
+        if (!UUID_RE.test(userId)) continue;
+        let stats = byUser.get(userId);
+        if (!stats) {
+          stats = {
+            user_id: userId,played: 0,wins: 0,losses: 0,draws: 0,
+            current_streak: 0,best_streak: 0,updated_at: event.created_at || null,
+            kuro_id: event.kuro_id || null,username: event.username || "プレイヤー",
+            avatar_url: event.avatar_url || null
+          };
+          byUser.set(userId, stats);
+        }
+        stats.played += 1;
+        if (event.result === "win") {
+          stats.wins += 1;
+          stats.current_streak += 1;
+          stats.best_streak = Math.max(stats.best_streak, stats.current_streak);
+        } else {
+          if (event.result === "loss") stats.losses += 1;
+          else if (event.result === "draw") stats.draws += 1;
+          stats.current_streak = 0;
+        }
+        stats.updated_at = event.created_at || stats.updated_at;
+        stats.kuro_id = event.kuro_id || stats.kuro_id;
+        stats.username = event.username || stats.username;
+        stats.avatar_url = event.avatar_url || stats.avatar_url;
+      }
+      const entries = Array.from(byUser.values()).map(stats => ({
+        ...stats,
+        score: metric === "win_rate"
+          ? (stats.played ? Math.round((stats.wins / stats.played) * 1000) / 10 : 0)
+          : metric === "current_streak" ? stats.current_streak
+          : metric === "best_streak" ? stats.best_streak
+          : stats.wins
+      }));
+      const ranked = entries
+        .filter(entry => metric === "wins" ? entry.wins > 0 : metric === "win_rate" ? entry.played >= 10 : true)
+        .sort((a,b) =>
+          b.score-a.score || b.wins-a.wins || b.played-a.played ||
+          String(a.updated_at || "").localeCompare(String(b.updated_at || ""))
+        );
+      const visible = ranked.slice(0,100);
+      const rows = visible.map((entry,index) => {
+        const username = entry.username || "プレイヤー";
+        return {
+          rank:index+1,score:entry.score,
+          user:{username,display_name:username,name:username}
+        };
+      });
+      const scores = visible.map((entry,index) => rankingScore({
+        user_id:entry.user_id,score:entry.score,created_at:entry.updated_at,
+        kuro_id:entry.kuro_id,username:entry.username,avatar_url:entry.avatar_url
+      },index,mode,metric,{recordType:"verified-hard-cpu"}));
+      let me = null;
+      if (viewerId) {
+        const mine = entries.find(entry => entry.user_id === viewerId) || null;
+        const qualified = metric !== "win_rate" || (mine?.played ?? 0) >= 10;
+        const rankIndex = qualified ? ranked.findIndex(entry => entry.user_id === viewerId) : -1;
+        me = {
+          rank:rankIndex >= 0 ? rankIndex+1 : null,qualified,
+          played:mine?.played ?? 0,wins:mine?.wins ?? 0,
+          losses:mine?.losses ?? 0,draws:mine?.draws ?? 0,
+          currentStreak:mine?.current_streak ?? 0,bestStreak:mine?.best_streak ?? 0
+        };
+      }
       return json({
-        mode,
-        metric: "wins",
-        cpuDifficulty: "HARD",
-        scores: rows.map((row, index) => rankingScore(row, index, mode, "wins", { recordType: "verified-hard-cpu" })),
-        source: "cloudflare-d1"
+        mode,metric,cpuDifficulty:"HARD",scores,rows,me,source:"cloudflare-d1"
       });
     }
 
