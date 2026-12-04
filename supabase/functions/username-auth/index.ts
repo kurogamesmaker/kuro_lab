@@ -2,6 +2,8 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 
 const ALLOWED_ORIGINS = new Set([
   "https://kurolab.cc.cd",
+  "https://kurosns.cc.cd",
+  "https://www.kurosns.cc.cd",
   "https://www.kurolab.cc.cd",
   "https://admin.kurolab.cc.cd",
   "https://kurogamesmaker.github.io",
@@ -50,8 +52,8 @@ async function createKuroIdGateIdentity(value: string) {
 async function consumeGate(action: string, identity: string, gateToken: string, origin: string | null, clientApp = "") {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (origin) headers.Origin = origin;
-  const gateUrl = clientApp === "kuro-sns-test"
-    ? "https://kuro-sns-test-api.kuro-sns-test.workers.dev/api/auth-gate"
+  const gateUrl = clientApp === "kuro-sns"
+    ? "https://api.kurosns.cc.cd/api/auth-gate"
     : CLOUDFLARE_URL + "/api/kuro-auth/gate";
   const response = await fetch(gateUrl, {
     method: "POST",
@@ -112,8 +114,8 @@ Deno.serve(async (req: Request) => {
     const password = String(body?.password || "");
     const gateToken = String(body?.gateToken || "");
     const clientApp = String(body?.clientApp || "");
-    if (clientApp && clientApp !== "kuro-sns-test") return reply({ error: "不正な認証リクエストです。" }, 400, origin);
-    if (clientApp === "kuro-sns-test" && origin !== "https://kurogamesmaker.github.io") return reply({ error: "Origin not allowed" }, 403, origin);
+    if (clientApp && clientApp !== "kuro-sns") return reply({ error: "不正な認証リクエストです。" }, 400, origin);
+    if (clientApp === "kuro-sns" && origin !== "https://kurosns.cc.cd" && origin !== "https://www.kurosns.cc.cd" && origin !== "https://kurolab.cc.cd") return reply({ error: "Origin not allowed" }, 403, origin);
 
     if (action === "change_username") {
       const username = String(body?.username || "").trim();
