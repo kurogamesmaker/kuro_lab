@@ -122,6 +122,20 @@ test("SNS page-view events preserve the sns activity source", async () => {
   });
 });
 
+test("KURO Games origins are allowed for D1 usage events", async () => {
+  for (const origin of ["https://kurogame.cc.cd", "https://www.kurogame.cc.cd"]) {
+    const db = fakeDb();
+    const response = await handleKuroD1UsageEvents(post({
+      events: [{ event_name: "page_view", page_key: "games" }]
+    }, "sb_publishable_example", origin), { KURO_ADMIN_DB: db });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.identity, "guest");
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), origin);
+    assert.equal(db.statements.length, 1);
+  }
+});
+
 test("guest telemetry never accepts a client-supplied account ID or updates account activity", async () => {
   const db = fakeDb();
   const response = await handleKuroD1UsageEvents(post({
