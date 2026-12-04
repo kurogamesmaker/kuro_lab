@@ -2,7 +2,7 @@ const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:
 const now=()=>Date.now(), id=()=>crypto.randomUUID();
 const parse=async r=>{try{return await r.json()}catch{return{}}};
 const payload=row=>({...row,...(row.payload?JSON.parse(row.payload):{})});
-function cors(response,origin="*"){const h=new Headers(response.headers);h.set("access-control-allow-origin",origin);h.set("access-control-allow-methods","GET,POST,PATCH,PUT,DELETE,OPTIONS");h.set("access-control-allow-headers","authorization,content-type");h.set("access-control-max-age","86400");return new Response(response.body,{status:response.status,headers:h});}
+function cors(response,origin="*"){const h=new Headers(response.headers);h.set("access-control-allow-origin",origin);h.set("access-control-allow-methods","GET,POST,PATCH,PUT,DELETE,OPTIONS");h.set("access-control-allow-headers","authorization,content-type,apikey,x-client-info,x-supabase-api-version");h.append("vary","Origin");h.set("access-control-max-age","86400");return new Response(response.body,{status:response.status,headers:h});}
 const PROFILE_COLUMNS="id,username,display_name,bio,avatar_url,website,social_links,kuro_id,updated_at";
 const PROFILE_UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function profileFromRow(row){
@@ -355,7 +355,9 @@ async function route(request,env,u){
  return bad("未対応のAPIルートです: "+m+" "+p,404);
 }
 export default {async fetch(request,env){
- const origin=env.ALLOWED_ORIGIN||"*";
+ const requestOrigin=request.headers.get("Origin")||"";
+ const allowedOrigins=new Set(["https://kurolab.cc.cd","https://kurogamesmaker.github.io",env.ALLOWED_ORIGIN].filter(Boolean));
+ const origin=allowedOrigins.has(requestOrigin)?requestOrigin:(env.ALLOWED_ORIGIN||"https://kurolab.cc.cd");
  if(request.method==="OPTIONS")return cors(new Response(null,{status:204}),origin);
  const url=new URL(request.url);
  if(url.pathname==="/api/auth-gate")return cors(await proxyAuthGate(request,env),origin);
