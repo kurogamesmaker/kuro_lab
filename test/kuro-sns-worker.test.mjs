@@ -274,6 +274,6 @@ test("KURO SNS login uses the Supabase username-auth function, not the nonexiste
  assert.ok(authFunction.includes("KURO_ID_PATTERN"));
  assert.ok(authFunction.includes('eq("kuro_id"'));
  assert.ok(authFunction.includes("createKuroIdGateIdentity"));
- assert.ok(authFunction.includes(String.raw`const EMAIL_PATTERN = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/;`));
+ assert.ok(authFunction.includes(String.raw`const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;`));
  assert.ok(authFunction.includes("https://kurogamesmaker.github.io"));
 });
