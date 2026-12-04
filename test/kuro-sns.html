@@ -4405,14 +4405,18 @@ document.addEventListener('keydown',e=>{
   if(e.key==='n'){e.preventDefault();go('home');ta.focus()}
 });
 (async()=>{
-  if(REMOTE_API_ENABLED){try{const r=await fetch(API_BASE+'/health',{cache:'no-store'});REMOTE=r.ok&&(await r.json()).app==='kuro-sns'}catch(e){}}
-  if(REMOTE)API=RemoteAPI;window.dispatchEvent(new Event('kuro-sns-api-ready'));
+  if(REMOTE_API_ENABLED){
+    API=RemoteAPI;
+    try{const r=await fetch(API_BASE+'/health',{cache:'no-store'});REMOTE=r.ok&&(await r.json()).app==='kuro-sns'}
+    catch(e){REMOTE=false;console.error('KURO SNS API health check failed:',e)}
+  }
+  window.dispatchEvent(new Event('kuro-sns-api-ready'));
   $('#lform').hidden=!REMOTE;
-  $('#llocalform').hidden=REMOTE;
+  $('#llocalform').hidden=REMOTE_API_ENABLED;
   $('#auth-social-divider').hidden=!REMOTE;
   $('#auth-socials').hidden=!REMOTE;
   $('#auth-login-switch').hidden=!REMOTE;
-  $('#lmode').textContent=REMOTE?'Supabase Authでログイン・新規登録できます。':ls?'ローカルモード:データはこのブラウザ内にのみ保存されます。':'この環境ではブラウザ保存が使えないため、ページを閉じるとデータは消えます。';
+  $('#lmode').textContent=REMOTE?'Supabase Authでログイン・新規登録できます。':REMOTE_API_ENABLED?'サーバーに接続できません。ローカル保存には切り替えず、接続が復旧するまで投稿・ログインを停止しています。ページを再読み込みしてください。':ls?'ローカルモード:データはこのブラウザ内にのみ保存されます。':'この環境ではブラウザ保存が使えないため、ページを閉じるとデータは消えます。';
   showAuthMode('login');
   if(REMOTE_API_ENABLED&&supabaseAuth){
     try{
