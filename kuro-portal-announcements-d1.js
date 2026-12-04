@@ -20,7 +20,7 @@ function failure(status, message) {
 
 async function authenticatedUser(request) {
   const authorization = request.headers.get("Authorization") || "";
-  const token = authorization.match(/^Bearer\\s+(.+)$/i)?.[1]?.trim() || "";
+  const token = authorization.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || "";
   if (!token || token.length > 8192) {
     failure(401, "ログイン状態を確認できません。再ログインしてください。");
   }
