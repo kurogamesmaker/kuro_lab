@@ -2,7 +2,7 @@ const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:
 const now=()=>Date.now(), id=()=>crypto.randomUUID();
 const parse=async r=>{try{return await r.json()}catch{return{}}};
 const payload=row=>({...row,...(row.payload?JSON.parse(row.payload):{})});
-function cors(response,origin="*"){const h=new Headers(response.headers);h.set("access-control-allow-origin",origin);h.set("access-control-allow-methods","GET,POST,PATCH,PUT,DELETE,OPTIONS");h.set("access-control-allow-headers","authorization,content-type,apikey,x-client-info,x-supabase-api-version");h.append("vary","Origin");h.set("access-control-max-age","86400");return new Response(response.body,{status:response.status,headers:h});}
+function cors(response,request,env){const requestOrigin=request.headers.get("Origin")||"";const h=new Headers(response.headers);if(allowedOrigins(env).has(requestOrigin))h.set("access-control-allow-origin",requestOrigin);else h.delete("access-control-allow-origin");h.set("access-control-allow-methods","GET,POST,PATCH,PUT,DELETE,OPTIONS");h.set("access-control-allow-headers","authorization,content-type,apikey,x-client-info,x-supabase-api-version");h.set("vary","Origin");h.set("access-control-max-age","86400");return new Response(response.body,{status:response.status,headers:h});}
 function allowedOrigins(env){return new Set([...String(env.ALLOWED_ORIGIN||"").split(",").map(value=>value.trim()).filter(Boolean),"https://kurolab.cc.cd","https://kurogamesmaker.github.io"]);}
 const PROFILE_COLUMNS="id,username,display_name,bio,avatar_url,website,social_links,kuro_id,updated_at";
 const PROFILE_UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -382,12 +382,13 @@ async function route(request,env,u){
 }
 export default {async fetch(request,env){
  const requestOrigin=request.headers.get("Origin")||"";
- const allowedOrigins=new Set(["https://kurolab.cc.cd","https://kurogamesmaker.github.io",env.ALLOWED_ORIGIN].filter(Boolean));
- const origin=allowedOrigins.has(requestOrigin)?requestOrigin:(env.ALLOWED_ORIGIN||"https://kurolab.cc.cd");
- if(request.method==="OPTIONS")return cors(new Response(null,{status:204}),origin);
+ if(request.method==="OPTIONS"){
+  if(!allowedOrigins(env).has(requestOrigin))return new Response(null,{status:403});
+  return cors(new Response(null,{status:204}),request,env);
+ }
  const url=new URL(request.url);
- if(url.pathname==="/api/auth-gate")return cors(await handleAuthGate(request,env),origin);
- if(url.pathname==="/api/health")return cors(json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"}),origin);
+ if(url.pathname==="/api/auth-gate")return cors(await handleAuthGate(request,env),request,env);
+ if(url.pathname==="/api/health")return cors(json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"}),request,env);
  try{
   const user=await auth(request,env);
   const realtime=url.pathname.match(/^\/api\/realtime\/(user|dm|group|channel):([A-Za-z0-9_-]+)$/);
@@ -405,9 +406,9 @@ export default {async fetch(request,env){
    const target=new URL(request.url);target.pathname="/ws";target.searchParams.set("userId",user.id);
    return await stub.fetch(new Request(target.toString(),request));
   }
-  return cors(await route(request,env,user),origin);
+  return cors(await route(request,env,user),request,env);
  }
- catch(e){return cors(json({error:e.message||"Internal Server Error"},e.status||500),origin);}
+ catch(e){return cors(json({error:e.message||"Internal Server Error"},e.status||500),request,env);}
 }};
 export class RealtimeHub {
  constructor(state,env){this.state=state;this.env=env;this.sessions=new Map();}

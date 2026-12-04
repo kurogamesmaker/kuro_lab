@@ -43,6 +43,24 @@ test("health responds with CORS headers for the deployed KURO SNS domain",async(
  assert.equal(response.status,200);
  assert.equal(response.headers.get("access-control-allow-origin"),"https://kurolab.cc.cd");
 });
+test("preflight OPTIONS returns explicit CORS headers for the production KURO SNS origin",async()=>{
+ const response=await worker.fetch(new Request("https://example.test/api/auth-gate",{
+  method:"OPTIONS",headers:{origin:"https://kurolab.cc.cd","access-control-request-method":"POST","access-control-request-headers":"content-type"}
+ }),{ALLOWED_ORIGIN:"https://kurogamesmaker.github.io"});
+ assert.equal(response.status,204);
+ assert.equal(response.headers.get("access-control-allow-origin"),"https://kurolab.cc.cd");
+ assert.match(response.headers.get("access-control-allow-methods"),/POST/);
+ assert.match(response.headers.get("access-control-allow-headers"),/content-type/i);
+});
+
+test("preflight OPTIONS rejects unapproved origins without reflecting them",async()=>{
+ const response=await worker.fetch(new Request("https://example.test/api/auth-gate",{
+  method:"OPTIONS",headers:{origin:"https://attacker.example","access-control-request-method":"POST","access-control-request-headers":"content-type"}
+ }),{ALLOWED_ORIGIN:"https://kurogamesmaker.github.io"});
+ assert.equal(response.status,403);
+ assert.equal(response.headers.get("access-control-allow-origin"),null);
+});
+
 test("API requests require Supabase bearer authentication",async()=>{
  const response=await worker.fetch(new Request("https://example.test/api/posts"),env);
  assert.equal(response.status,401);
