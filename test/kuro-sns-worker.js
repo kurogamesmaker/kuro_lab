@@ -107,7 +107,7 @@ async function handleSupabaseProxy(request,env){
   const value=request.headers.get(name);if(value)headers.set(name,value);
  }
  const authorization=request.headers.get("authorization");
- if(authorization&&!/^Bearer\\s+kuro-sns-cloudflare-proxy$/i.test(authorization))headers.set("authorization",authorization);
+ if(authorization&&!/^Bearer\s+kuro-sns-cloudflare-proxy$/i.test(authorization))headers.set("authorization",authorization);
  headers.set("apikey",env.SUPABASE_ANON_KEY);
  let requestBody;
  if(!["GET","HEAD"].includes(method)){
