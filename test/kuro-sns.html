@@ -1659,6 +1659,47 @@ let token=''; try{
 const supabaseAuth = REMOTE_API_ENABLED && window.supabase && typeof window.supabase.createClient==='function'
   ? window.supabase.createClient(KURO_SUPABASE_URL,KURO_CONFIG.supabaseAnonKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}})
   : null;
+
+/* Supabase profiles をアカウント情報の正本として使用する */
+const SUPABASE_PROFILE_FIELDS='id,username,display_name,bio,avatar_url,website,social_links';
+function mapSupabaseProfile(profile,base={}){
+  if(!profile)return base;
+  return {...base,id:profile.id||base.id,handle:profile.username||base.handle||'',name:profile.display_name||base.name||profile.username||'ユーザー',bio:profile.bio||'',avatar:profile.avatar_url||'',link:profile.website||'',socials:profile.social_links&&typeof profile.social_links==='object'?profile.social_links:{}};
+}
+async function fetchSupabaseProfile({id,username}={}){
+  if(!supabaseAuth)return null;
+  let query=supabaseAuth.from('profiles').select(SUPABASE_PROFILE_FIELDS).limit(1);
+  if(id)query=query.eq('id',id);
+  else if(username)query=query.eq('username',String(username).replace(/^@/,''));
+  else return null;
+  const {data,error}=await query.maybeSingle();
+  if(error)throw error;
+  return data||null;
+}
+async function hydrateSupabaseProfile(base){
+  if(!supabaseAuth)return base;
+  const authResult=await supabaseAuth.auth.getUser(),authUser=authResult.data&&authResult.data.user;
+  if(!authUser)return base;
+  const profile=await fetchSupabaseProfile({id:authUser.id});
+  if(profile)return mapSupabaseProfile(profile,base||{});
+  if(!base||!base.handle)return base;
+  const fallback={id:authUser.id,username:String(base.handle).replace(/^@/,''),display_name:base.name||authUser.user_metadata&&authUser.user_metadata.name||base.handle,bio:base.bio||'',avatar_url:base.avatar||'',website:base.link||'',social_links:base.socials||{}};
+  const {data,error}=await supabaseAuth.from('profiles').upsert(fallback,{onConflict:'id'}).select(SUPABASE_PROFILE_FIELDS).single();
+  if(error)throw error;
+  return mapSupabaseProfile(data,base);
+}
+async function saveSupabaseProfile(values){
+  if(!supabaseAuth)throw new Error('Supabaseに接続できません');
+  const {data,error:authError}=await supabaseAuth.auth.getUser();
+  if(authError)throw authError;
+  const authUser=data&&data.user;
+  if(!authUser)throw new Error('ログインセッションがありません');
+  const profile={id:authUser.id,username:String(ME&&ME.handle||authUser.user_metadata&&authUser.user_metadata.handle||'').replace(/^@/,''),display_name:values.name,bio:values.bio||'',avatar_url:values.avatar||'',website:values.link||'',social_links:values.socials||{}};
+  if(!profile.username)throw new Error('ユーザーIDを確認できません。再ログインしてください');
+  const {data:updated,error}=await supabaseAuth.from('profiles').upsert(profile,{onConflict:'id'}).select(SUPABASE_PROFILE_FIELDS).single();
+  if(error)throw error;
+  return mapSupabaseProfile(updated,ME||{});
+}
 function storeAuthSession(session){
   if(!session||!session.access_token)return;
   token=session.access_token;
@@ -1672,7 +1713,15 @@ if(supabaseAuth){
 }
 const R=(m,p,b)=>fetch(API_BASE+p,{method:m,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:b?JSON.stringify(b):undefined}).then(async r=>{if(!r.ok){if(r.status===401&&token&&p!=='/login'){token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}ME=null;$('#login').hidden=false;showAuthMode('login')}let m='';try{m=(await r.json()).error}catch(e){}throw Object.assign(new Error(m||r.status),{friendly:!!m})}return r.status===204?null:r.json()});
 const RemoteAPI={
-  me:()=>token?R('GET','/me').catch(()=>null):Promise.resolve(null),
+  me:async()=>{
+     const base=token?await R('GET','/me').catch(()=>null):null;
+     if(!supabaseAuth)return base;
+     try{
+       const {data}=await supabaseAuth.auth.getUser();
+       if(!data||!data.user)return base;
+       return await hydrateSupabaseProfile(base||{id:data.user.id,handle:data.user.user_metadata&&data.user.user_metadata.handle||'',name:data.user.user_metadata&&data.user.user_metadata.name||''});
+     }catch(error){console.warn('Supabase profile load failed:',error);return base}
+   },
   login:async b=>{
     if(!REMOTE_API_ENABLED)throw new Error('Supabase接続設定がありません');
     const identifier=String(b.identifier||b.email||b.handle||'').trim();
@@ -1726,7 +1775,11 @@ const RemoteAPI={
     else if(token&&REMOTE_API_ENABLED)try{await fetch(KURO_SUPABASE_URL+'/auth/v1/logout',{method:'POST',headers:{apikey:KURO_CONFIG.supabaseAnonKey,authorization:'Bearer '+token}})}catch(_){}
     token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}
   },
-  updateMe:b=>R('PATCH','/me',b),
+  updateMe:async b=>{
+     const updated=await saveSupabaseProfile(b);
+     try{await R('PATCH','/me',b)}catch(error){console.warn('Legacy profile mirror update skipped:',error)}
+     return updated;
+   },
   feed:o=>R('GET','/posts?'+new URLSearchParams(Object.fromEntries(Object.entries(o).filter(([,v])=>v)))),
   createPost:b=>R('POST','/posts',b),deletePost:id=>R('DELETE','/posts/'+id),
   react:(id,k,on)=>R(on?'PUT':'DELETE','/posts/'+id+'/'+k),
@@ -1760,7 +1813,12 @@ const RemoteAPI={
   messages:i=>R('GET','/conversations/'+i+'/messages'),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
   setConvMuted:(id,muted)=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return Promise.resolve(true)},
   notifs:()=>R('GET','/notifications'),readNotifs:()=>R('POST','/notifications/read'),
-  trends:()=>R('GET','/trends'),post:id=>R('GET','/posts/'+id),user:h=>R('GET','/users/'+encodeURIComponent(h)),follow:(h,on)=>R(on?'PUT':'DELETE','/users/'+encodeURIComponent(h)+'/follow'),users:q=>R('GET','/users?q='+encodeURIComponent(q||'')),
+  trends:()=>R('GET','/trends'),post:id=>R('GET','/posts/'+id),user:async h=>{
+     const base=await R('GET','/users/'+encodeURIComponent(h));
+     if(!supabaseAuth)return base;
+     try{const profile=await fetchSupabaseProfile({username:h});return profile?mapSupabaseProfile(profile,base):base}
+     catch(error){console.warn('Supabase public profile load failed:',error);return base}
+   },follow:(h,on)=>R(on?'PUT':'DELETE','/users/'+encodeURIComponent(h)+'/follow'),users:q=>R('GET','/users?q='+encodeURIComponent(q||'')),
   upload:async f=>{const r=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});if(!r.ok)throw new Error(r.status);return (await r.json()).url}
 };
 const CHAT_PREFS_KEY='kuro-sns-chat-prefs-v1';
