@@ -183,29 +183,29 @@
       setStatus("accountEmailStatus", "現在と同じメールアドレスです。", "error");
       return;
     }
+    if (!window.confirm("確認メールなしでメールアドレスを変更します。よろしいですか？")) return;
     busy = true;
     const button = $("accountEmailSubmit");
-    setBusy(button, true, "確認メール送信中…");
+    setBusy(button, true, "変更中…");
     setStatus("accountEmailStatus", "", "");
     try {
       const auth = await client.auth.getUser();
       if (auth.error || !auth.data?.user || auth.data.user.id !== currentUser.id) {
         throw new Error("ログイン状態を確認できません。再ログインしてください。");
       }
-      const { data, error } = await client.auth.updateUser(
-        { email: newEmail },
-        { emailRedirectTo: location.origin + "/account/?email_changed=1" }
-      );
+      const { data, error } = await client.functions.invoke("change-email", { body: { email: newEmail } });
       if (error) throw error;
+      if (!data?.success) throw new Error(data?.error || "メールアドレスを変更できませんでした。");
+      currentUser = { ...currentUser, email: data.email || newEmail };
+      $("accountCurrentEmail").value = currentUser.email;
       $("accountNewEmail").value = "";
-      setStatus("accountEmailStatus", "変更先のメールアドレスに確認メールを送信しました。メール内のリンクを開くと変更が完了します。確認が終わるまでは現在のアドレスでログインできます。", "success");
+      setStatus("accountEmailStatus", "メールアドレスを変更しました。次回から新しいアドレスでログインできます。", "success");
     } catch (error) {
       console.error("KURO account email update failed", error);
-      const message = error && error.message || "確認メールを送信できませんでした。";
-      setStatus("accountEmailStatus", message, "error");
+      setStatus("accountEmailStatus", error?.message || "メールアドレスを変更できませんでした。", "error");
     } finally {
       busy = false;
-      setBusy(button, false, "確認メールを送信");
+      setBusy(button, false, "メールアドレスを変更");
     }
   });
 
