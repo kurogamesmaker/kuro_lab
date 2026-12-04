@@ -10,6 +10,7 @@ const workerSource = read("../worker.js");
 const edgeSource = read("../supabase/functions/kurogames-online/index.ts");
 const onlineUiSource = read("../game-studio/online.html");
 const studioCoreSource = read("../game-studio/code-core-v4.js");
+const rankingPageSource = read("../games/ranking/index.html");
 const syncSource = read("../kuro-data-sync.js");
 
 const start = settingsSource.indexOf("const KURO_GAME_SETTINGS_DEFAULTS");
@@ -177,4 +178,12 @@ test("legacy gameplay feature checks load settings from Cloudflare D1, not Postg
   assert.ok(authorityStart >= 0 && authorityEnd > authorityStart);
   assert.match(syncSource.slice(authorityStart, authorityEnd), /"game_online_settings"/);
   assert.match(workerSource, /onlineDb\.prepare\(\s*"SELECT features FROM game_online_settings/);
+});
+
+test("public game ranking page loads its catalogue, settings, and scores from Cloudflare D1", () => {
+  assert.match(rankingPageSource, /\/api\/kuro-d1\/published-games\?limit=60/);
+  assert.match(rankingPageSource, /\/api\/kuro-d1\/game-settings/);
+  assert.match(rankingPageSource, /\/api\/kuro-d1\/leaderboard/);
+  assert.doesNotMatch(rankingPageSource, /\.from\(["']game_studio_games["']\)/);
+  assert.doesNotMatch(rankingPageSource, /functions\.invoke\(["']kurogames-online["']/);
 });
