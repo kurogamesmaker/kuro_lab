@@ -4,8 +4,10 @@ const ALLOWED_ORIGINS = new Set([
   "https://kurolab.cc.cd",
   "https://www.kurolab.cc.cd",
   "https://admin.kurolab.cc.cd",
+  "https://kurogamesmaker.github.io",
 ]);
 const USERNAME_PATTERN = /^[A-Za-z0-9_]{3,24}$/;
+const KURO_ID_PATTERN = /^KURO-[A-Z0-9]{16}$/i;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const GENERIC_LOGIN_ERROR = "ユーザーネームまたはパスワードが正しくありません。";
 const CLOUDFLARE_URL = "https://kurolab.cc.cd";
@@ -37,7 +39,13 @@ function escapeLike(value: string) {
   return value.replace(/[\\%_]/g, character => "\\" + character);
 }
 function validIdentity(value: string, action: string) {
-  return USERNAME_PATTERN.test(value) || (action === "login" && value.length <= 254 && EMAIL_PATTERN.test(value));
+  return USERNAME_PATTERN.test(value) || (action === "login" && (KURO_ID_PATTERN.test(value) || (value.length <= 254 && EMAIL_PATTERN.test(value))));
+}
+async function createKuroIdGateIdentity(value: string) {
+  const normalized = String(value).toUpperCase();
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("kuro-auth-kuro-id:" + normalized));
+  const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  return "kuroid_" + hash.slice(0, 16);
 }
 async function consumeGate(action: string, identity: string, gateToken: string, origin: string | null) {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -52,11 +60,12 @@ async function consumeGate(action: string, identity: string, gateToken: string, 
   return { response, result };
 }
 async function findAuthUser(admin: any, identity: string) {
-  if (USERNAME_PATTERN.test(identity)) {
-    const { data, error } = await admin.from("profiles")
-      .select("id,username")
-      .ilike("username", escapeLike(identity))
-      .maybeSingle();
+  if (USERNAME_PATTERN.test(identity) || KURO_ID_PATTERN.test(identity)) {
+    const isKuroId = KURO_ID_PATTERN.test(identity);
+    const query = admin.from("profiles").select("id,username");
+    const { data, error } = isKuroId
+      ? await query.eq("kuro_id", identity.toUpperCase()).maybeSingle()
+      : await query.ilike("username", escapeLike(identity)).maybeSingle();
     if (error) throw error;
     if (!data?.id) return null;
     const lookup = await admin.auth.admin.getUserById(data.id);
@@ -133,7 +142,10 @@ Deno.serve(async (req: Request) => {
     }
     if (!/^[a-f0-9]{64}$/i.test(gateToken)) return reply({ error: "認証情報がありません。再読み込みしてもう一度お試しください。" }, 403, origin);
 
-    const gate = await consumeGate(action, identity, gateToken, origin);
+    const gateIdentity = action === "login" && KURO_ID_PATTERN.test(identity)
+      ? await createKuroIdGateIdentity(identity)
+      : identity;
+    const gate = await consumeGate(action, gateIdentity, gateToken, origin);
     if (!gate.response.ok || gate.result?.success !== true) {
       return reply({ error: gate.result?.message || "認証情報の有効期限が切れました。もう一度お試しください。" }, gate.response.status === 429 ? 429 : gate.response.status >= 500 ? 503 : 403, origin);
     }
