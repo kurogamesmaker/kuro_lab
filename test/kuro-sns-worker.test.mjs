@@ -51,6 +51,8 @@ test("preflight OPTIONS returns explicit CORS headers for the production KURO SN
  assert.equal(response.headers.get("access-control-allow-origin"),"https://kurolab.cc.cd");
  assert.match(response.headers.get("access-control-allow-methods"),/POST/);
  assert.match(response.headers.get("access-control-allow-headers"),/content-type/i);
+ assert.match(response.headers.get("access-control-allow-headers"),/accept-profile/i);
+ assert.match(response.headers.get("access-control-allow-headers"),/prefer/i);
 });
 
 test("preflight OPTIONS rejects unapproved origins without reflecting them",async()=>{
