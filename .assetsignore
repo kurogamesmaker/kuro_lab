@@ -20,6 +20,4 @@ bun.lock
 bun.lockb
 pnpm-lock.yaml
 yarn.lock
-tailwind.config.js
-sns/tailwind.input.css
 game-source/
