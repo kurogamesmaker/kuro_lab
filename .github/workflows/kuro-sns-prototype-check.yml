@@ -22,6 +22,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Test KURO SNS Cloudflare Worker and Supabase proxy
+        run: node --test test/kuro-sns-worker.test.mjs
       - name: Check the actual inline SNS application
         run: |
           node <<'NODE'
@@ -34,8 +36,11 @@ jobs:
           }
           new Function(inlineScripts[0][2]);
 
+          const config = fs.readFileSync("test/kuro-sns-config.js", "utf8");
           const requiredMarkers = [
-            'const REMOTE_API_ENABLED = false;',
+            'const REMOTE_API_ENABLED = !!(KURO_CONFIG.apiBase && KURO_SUPABASE_URL && KURO_CONFIG.supabaseAnonKey);',
+            'global:{fetch:supabaseProxyFetch}',
+            "API_BASE+'/supabase-proxy/functions/v1/username-auth'",
             'id="view-home"',
             'id="view-community"',
             'id="view-chat"',
@@ -46,6 +51,8 @@ jobs:
           for (const marker of requiredMarkers) {
             if (!html.includes(marker)) throw new Error("Missing SNS prototype marker: " + marker);
           }
+          if (!config.includes("kuro-sns-test-api.kuro-sns-test.workers.dev")) throw new Error("SNS config must use the Cloudflare Worker origin");
+          if (config.includes(".supabase.co") || config.includes("sb_publishable_")) throw new Error("Browser config must not expose a Supabase endpoint or key");
 
           const ids = [...html.matchAll(/\bid\s*=\s*["']([^"']+)["']/gi)].map((match) => match[1]);
           const seen = new Set();
@@ -55,5 +62,5 @@ jobs:
             seen.add(id);
           }
           if (duplicates.size) throw new Error("Duplicate SNS element IDs: " + [...duplicates].join(", "));
-          console.log("KURO SNS inline application syntax, local-only mode, and ID checks passed");
+          console.log("KURO SNS inline syntax, Cloudflare-only Supabase routing, and ID checks passed");
           NODE
