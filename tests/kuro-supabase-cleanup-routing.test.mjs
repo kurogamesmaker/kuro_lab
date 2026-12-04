@@ -106,3 +106,21 @@ test("Cloudflare Worker no longer falls back to deleted Supabase game room table
   assert.match(worker, /Supabase public game room tables were retired; D1 is the only room authority/);
   assert.doesNotMatch(worker, /return fallback\(\)/);
 });
+
+
+test("Games profile XP notification state declares its previous level", () => {
+  const profile = read("kuro-profile.js");
+  assert.match(profile, /var levelXpKnownLevel = 1/);
+  assert.match(profile, /levelXpKnownLevel = 1/);
+});
+
+test("Shared notification box loads portal announcements from authenticated Backend D1", () => {
+  const notificationBox = read("service-notification-box.js");
+  const worker = read("worker.js");
+  const endpoint = read("kuro-portal-announcements-d1.js");
+  assert.match(notificationBox, /api\\/kuro-d1\\/portal-announcements/);
+  assert.doesNotMatch(notificationBox, /from\\(["']portal_announcements["']\\)/);
+  assert.match(worker, /handleKuroD1PortalAnnouncements/);
+  assert.match(endpoint, /KURO_BACKEND_DB/);
+  assert.match(endpoint, /WHERE published=1/);
+});
