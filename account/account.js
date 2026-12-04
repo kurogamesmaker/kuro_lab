@@ -175,7 +175,7 @@
     event.preventDefault();
     if (busy || !currentUser) return;
     const newEmail = String($("accountNewEmail").value || "").trim().toLowerCase();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(newEmail) || newEmail.length > 254) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(newEmail) || newEmail.length > 254) {
       setStatus("accountEmailStatus", "有効なメールアドレスを入力してください。", "error");
       return;
     }
