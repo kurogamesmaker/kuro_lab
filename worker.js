@@ -2,6 +2,7 @@ import { handleKuroEconomyRequest } from "./kuro-economy-d1.js";
 import { findKuroIpBan } from "./kuro-ip-utils.js";
 import { handleKuroD1AdminActivity, handleKuroD1AdminCheck, handleKuroD1SecurityGate } from "./kuro-security-d1.js";
 import { handleKuroD1AdminContent } from "./kuro-admin-content-d1.js";
+import { handleKuroD1PortalAnnouncements } from "./kuro-portal-announcements-d1.js";
 import { handleKuroD1UsageEvents } from "./kuro-usage-events-d1.js";
 import { handleKuroAuthGate } from "./kuro-auth-gate-d1.js";
 import { handleKuroD1Studio, handleKuroD1GameSettings } from "./kuro-studio-d1.js";
@@ -5410,6 +5411,15 @@ export default {
       } catch (error) {
         console.error("KURO D1 admin activity failed", error?.message || error);
         return json({ error: "ユーザー活動データを取得できませんでした。" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-d1/portal-announcements") {
+      try {
+        return await handleKuroD1PortalAnnouncements(request, env);
+      } catch (error) {
+        console.error("KURO D1 portal announcements failed", error?.message || error);
+        return json({ error: "お知らせを取得できませんでした。" }, Number(error?.status) || 503);
       }
     }
 
