@@ -3,6 +3,7 @@ const now=()=>Date.now(), id=()=>crypto.randomUUID();
 const parse=async r=>{try{return await r.json()}catch{return{}}};
 const payload=row=>({...row,...(row.payload?JSON.parse(row.payload):{})});
 function cors(response,origin="*"){const h=new Headers(response.headers);h.set("access-control-allow-origin",origin);h.set("access-control-allow-methods","GET,POST,PATCH,PUT,DELETE,OPTIONS");h.set("access-control-allow-headers","authorization,content-type,apikey,x-client-info,x-supabase-api-version");h.append("vary","Origin");h.set("access-control-max-age","86400");return new Response(response.body,{status:response.status,headers:h});}
+function allowedOrigins(env){return new Set([...String(env.ALLOWED_ORIGIN||"").split(",").map(value=>value.trim()).filter(Boolean),"https://kurolab.cc.cd","https://kurogamesmaker.github.io"]);}
 const PROFILE_COLUMNS="id,username,display_name,bio,avatar_url,website,social_links,kuro_id,updated_at";
 const PROFILE_UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function profileFromRow(row){
@@ -101,7 +102,7 @@ async function handleAuthGate(request,env){
  const identityHash=await sha256Hex("kuro-auth-identity:"+gateIdentity);
  if(operation==="issue"){
   const origin=request.headers.get("origin")||"";
-  if(!env.ALLOWED_ORIGIN||origin!==env.ALLOWED_ORIGIN)return bad("Origin not allowed",403);
+  if(!allowedOrigins(env).has(origin))return bad("Origin not allowed",403);
   const validUsername=/^[A-Za-z0-9_]{3,24}$/.test(identity);
   const validEmail=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(identity)&&identity.length<=254;
   if(!(validUsername||validEmail||KURO_ID_PATTERN.test(identity)))return bad("ログインIDを確認してください",400);
