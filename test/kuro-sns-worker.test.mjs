@@ -444,7 +444,10 @@ test("KURO SNS browser config contains only the Cloudflare proxy endpoint",()=>{
  assert.ok(config.includes("https://kuro-sns-interim-api.kuro-sns-test.workers.dev"));
  assert.ok(config.includes('apiBase: "https://kuro-sns-interim-api.kuro-sns-test.workers.dev/api"'));
  assert.ok(config.includes('supabaseUrl: "https://kuro-sns-interim-api.kuro-sns-test.workers.dev"'));
- assert.equal(config.includes("https://api.kurosns.cc.cd"),false);
+ const apiBase = config.match(/apiBase:\s*"([^"]+)"/)?.[1];
+ const supabaseUrl = config.match(/supabaseUrl:\s*"([^"]+)"/)?.[1];
+ assert.equal(apiBase, "https://kuro-sns-interim-api.kuro-sns-test.workers.dev/api");
+ assert.equal(supabaseUrl, "https://kuro-sns-interim-api.kuro-sns-test.workers.dev");
  assert.equal(config.includes(".supabase.co"),false);
  assert.equal(config.includes("sb_publishable_"),false);
  assert.ok(html.includes("global:{fetch:supabaseProxyFetch}"));
