@@ -276,6 +276,33 @@ test("POST /auth-gate rate-limits each client IP independently",async()=>{
  assert.equal((await issue("203.0.113.13")).status,200);
 });
 
+
+test("POST /auth-gate rejects origins outside the configured KURO SNS page",async()=>{
+ const env=makeAuthGateEnv();
+ const response=await worker.fetch(new Request("https://example.test/api/auth-gate",{
+  method:"POST",headers:{origin:"https://attacker.example","content-type":"application/json","CF-Connecting-IP":"203.0.113.15"},
+  body:JSON.stringify({operation:"issue",authAction:"login",identity:"test_user"})
+ }),env);
+ assert.equal(response.status,403);
+});
+
+test("KURO ID gate proof can be consumed using the Supabase-side normalized identity",async()=>{
+ const env=makeAuthGateEnv(),kuroId="KURO-0123456789ABCDEF";
+ const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("kuro-auth-kuro-id:"+kuroId));
+ const hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+ const gateIdentity="kuroid_"+hash.slice(0,16);
+ const issue=await worker.fetch(new Request("https://example.test/api/auth-gate",{
+  method:"POST",headers:{origin:env.ALLOWED_ORIGIN,"content-type":"application/json","CF-Connecting-IP":"203.0.113.16"},
+  body:JSON.stringify({operation:"issue",authAction:"login",identity:kuroId})
+ }),env);
+ const {token}=await issue.json();
+ const consume=await worker.fetch(new Request("https://example.test/api/auth-gate",{
+  method:"POST",headers:{"content-type":"application/json"},
+  body:JSON.stringify({operation:"consume",authAction:"login",identity:gateIdentity,token})
+ }),env);
+ assert.equal(consume.status,200);
+});
+
 test("KURO SNS login consumes the test Worker gate and uses Supabase username-auth for email, username and KURO ID",()=>{
  const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
  const authFunction=fs.readFileSync(new URL("../supabase/functions/username-auth/index.ts",import.meta.url),"utf8");
