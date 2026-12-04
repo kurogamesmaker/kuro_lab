@@ -49,6 +49,25 @@ test("Profile requests preserve the real user token and use the Worker proxy",as
   assert.equal(captured.headers.get("apikey"),env.SUPABASE_ANON_KEY);
 });
 
+
+test("Username auth proxy forwards the validated origin to the Supabase Edge Function",async t=>{
+  const originalFetch=globalThis.fetch;
+  let captured;
+  globalThis.fetch=async(input,init={})=>{
+    captured={url:new URL(typeof input==="string"?input:input.url),headers:new Headers(init.headers),body:init.body};
+    return json({ok:true});
+  };
+  t.after(()=>{globalThis.fetch=originalFetch});
+  const response=await worker.fetch(new Request("https://worker.example/api/supabase-proxy/functions/v1/username-auth",{
+    method:"POST",
+    headers:{origin:"https://kurolab.cc.cd","content-type":"application/json",apikey:"kuro-sns-cloudflare-proxy"},
+    body:JSON.stringify({action:"login",clientApp:"kuro-sns"})
+  }),env);
+  assert.equal(response.status,200);
+  assert.equal(captured.url.pathname,"/functions/v1/username-auth");
+  assert.equal(captured.headers.get("origin"),"https://kurolab.cc.cd");
+  assert.equal(captured.headers.get("apikey"),env.SUPABASE_ANON_KEY);
+});
 test("Proxy rejects unapproved Supabase paths and unapproved origins",async()=>{
   const blockedPath=await worker.fetch(new Request("https://worker.example/api/supabase-proxy/rest/v1/users",{
     headers:{origin:"https://kurolab.cc.cd"}
