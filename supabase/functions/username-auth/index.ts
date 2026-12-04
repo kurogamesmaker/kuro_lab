@@ -6,6 +6,8 @@ const ALLOWED_ORIGINS = new Set([
   "https://www.kurosns.cc.cd",
   "https://www.kurolab.cc.cd",
   "https://admin.kurolab.cc.cd",
+  "https://kurogame.cc.cd",
+  "https://www.kurogame.cc.cd",
   "https://kurogamesmaker.github.io",
 ]);
 const USERNAME_PATTERN = /^[A-Za-z0-9_]{3,24}$/;
