@@ -42,37 +42,13 @@
 
   function getDb() {
     const client = window.kuroGamesDB || window.kuroSNSDB || window.kuroPortalDB || null;
-    if (client && window.KuroD1Chat) window.KuroD1Chat.install(client);
     return client;
   }
 
   function ensureD1ChatAdapter(client) {
-    if (!client) return Promise.resolve(null);
-    if (window.KuroD1Chat) {
-      window.KuroD1Chat.install(client);
-      return Promise.resolve(client);
-    }
-    if (!window.__kuroD1ChatAdapterPromise) {
-      window.__kuroD1ChatAdapterPromise = new Promise((resolve,reject) => {
-        const existing = document.querySelector('script[data-kuro-d1-chat-adapter]');
-        if (existing) {
-          existing.addEventListener('load',resolve,{once:true});
-          existing.addEventListener('error',reject,{once:true});
-          return;
-        }
-        const script = document.createElement('script');
-        script.src = '/kuro-chat-d1-client.js?v=20261128d2';
-        script.async = true;
-        script.dataset.kuroD1ChatAdapter = '1';
-        script.onload = resolve;
-        script.onerror = () => reject(new Error('D1チャットクライアントを読み込めませんでした。'));
-        document.head.appendChild(script);
-      });
-    }
-    return window.__kuroD1ChatAdapterPromise.then(() => {
-      if (window.KuroD1Chat) window.KuroD1Chat.install(client);
-      return client;
-    });
+    // The deployed Worker has no /api/kuro-d1/chat route or KURO_SNS_DB binding yet.
+    // Keep notification/profile chat queries on the existing Supabase client.
+    return Promise.resolve(client || null);
   }
 
   let db = getDb();
