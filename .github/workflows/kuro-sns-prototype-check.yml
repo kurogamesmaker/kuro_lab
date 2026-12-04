@@ -59,7 +59,7 @@ jobs:
           for (const marker of requiredMarkers) {
             if (!html.includes(marker)) throw new Error("Missing SNS prototype marker: " + marker);
           }
-          const testApiOrigin = "https://kuro-sns-interim-api.kuro-sns-test.workers.dev";
+          const testApiOrigin = "https://interim-api.kurosns.cc.cd";
           const apiBase = config.match(/apiBase:\s*["']([^"']+)["']/)?.[1];
           const supabaseUrl = config.match(/supabaseUrl:\s*["']([^"']+)["']/)?.[1];
           if (apiBase !== testApiOrigin + "/api") throw new Error("SNS API base must point to the interim production bridge");
