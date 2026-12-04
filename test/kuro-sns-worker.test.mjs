@@ -265,6 +265,23 @@ test("POST /auth-gate rejects origins outside the configured KURO SNS site",asyn
  assert.equal(called,false);
 });
 
+
+test("user realtime WebSocket route accepts the authenticated Supabase user room",async t=>{
+ mockSupabase(t);
+ let forwarded=null;
+ const realtime={
+  idFromName:name=>name,
+  get:name=>({fetch:async request=>{forwarded={name,request};return new Response("forwarded",{status:200});}})
+ };
+ const response=await worker.fetch(new Request("https://example.test/api/realtime/user:"+USER_ID,{
+  headers:{authorization:"Bearer verified-access-token",upgrade:"websocket"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,REALTIME:realtime});
+ assert.equal(response.status,200);
+ assert.equal(forwarded.name,"user:"+USER_ID);
+ assert.equal(new URL(forwarded.request.url).pathname,"/ws");
+ assert.equal(new URL(forwarded.request.url).searchParams.get("userId"),USER_ID);
+});
+
 test("KURO SNS login uses the Supabase username-auth function, not the nonexistent Worker /login route",()=>{
  const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
  const authFunction=fs.readFileSync(new URL("../supabase/functions/username-auth/index.ts",import.meta.url),"utf8");
