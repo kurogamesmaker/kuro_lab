@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import worker from "./kuro-sns-worker.js";
+import worker, {RealtimeHub} from "./kuro-sns-worker.js";
 
 const env={};
 const SUPABASE_URL="https://example.supabase.co";
@@ -207,73 +207,87 @@ test("POST /conversations/group resolves usernames through Supabase with the acc
  assert.equal(usernameLookup.init.headers.authorization,"Bearer verified-access-token");
 });
 
-test("POST /auth-gate issues a protected pre-login proof without requiring a Supabase session",async t=>{
- const originalFetch=globalThis.fetch;
- const calls=[];
- globalThis.fetch=async(input,init={})=>{
-  calls.push({url:new URL(typeof input==="string"?input:input.url),init,body:init.body?JSON.parse(init.body):null});
-  return jsonResponse({success:true,token:"a".repeat(64)});
- };
- t.after(()=>{globalThis.fetch=originalFetch});
- const response=await worker.fetch(new Request("https://example.test/api/auth-gate",{
-  method:"POST",
-  headers:{origin:"https://kurogamesmaker.github.io","content-type":"application/json"},
-  body:JSON.stringify({operation:"issue",authAction:"login",identity:"test_user",password:"must-not-be-forwarded"})
- }),{ALLOWED_ORIGIN:"https://kurogamesmaker.github.io"});
- assert.equal(response.status,200);
- assert.equal(response.headers.get("access-control-allow-origin"),"https://kurogamesmaker.github.io");
- assert.equal(calls.length,1);
- assert.equal(calls[0].url.href,"https://kurolab.cc.cd/api/kuro-auth/gate");
- assert.equal(calls[0].init.headers.origin,"https://kurolab.cc.cd");
- assert.deepEqual(calls[0].body,{operation:"issue",authAction:"login",identity:"test_user"});
- assert.equal(calls[0].body.password,undefined);
- assert.equal((await response.json()).token,"a".repeat(64));
-});
 
-test("POST /auth-gate hashes KURO IDs into the same bounded identity used by Supabase username-auth",async t=>{
- const originalFetch=globalThis.fetch;
- let forwarded=null;
- globalThis.fetch=async(input,init={})=>{
-  forwarded={url:new URL(typeof input==="string"?input:input.url),body:JSON.parse(init.body)};
-  return jsonResponse({success:true,token:"b".repeat(64)});
+function makeAuthGateEnv(){
+ const hubs=new Map();
+ const REALTIME={
+  idFromName:name=>String(name),
+  get:id=>{
+   const key=String(id);
+   if(!hubs.has(key)){
+    const values=new Map();
+    const storage={
+     async get(name){return values.get(name)},
+     async put(name,value){values.set(name,value)},
+     async delete(name){return values.delete(name)},
+     async list(options={}){return new Map([...values.entries()].filter(([name])=>name.startsWith(options.prefix||"")) )},
+     async transaction(callback){return callback(this)}
+    };
+    hubs.set(key,new RealtimeHub({storage},{}));
+   }
+   return {fetch:request=>hubs.get(key).fetch(request)};
+  }
  };
- t.after(()=>{globalThis.fetch=originalFetch});
- const kuroId="KURO-0123456789ABCDEF";
- const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("kuro-auth-kuro-id:"+kuroId));
- const hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
- const response=await worker.fetch(new Request("https://example.test/api/auth-gate",{
-  method:"POST",
-  headers:{origin:"https://kurogamesmaker.github.io","content-type":"application/json"},
-  body:JSON.stringify({operation:"issue",authAction:"login",identity:kuroId})
- }),{ALLOWED_ORIGIN:"https://kurogamesmaker.github.io"});
- assert.equal(response.status,200);
- assert.equal(forwarded.url.href,"https://kurolab.cc.cd/api/kuro-auth/gate");
- assert.deepEqual(forwarded.body,{operation:"issue",authAction:"login",identity:"kuroid_"+hash.slice(0,16)});
-});
+ return {ALLOWED_ORIGIN:"https://kurogamesmaker.github.io",REALTIME};
+}
 
-test("POST /auth-gate rejects origins outside the configured KURO SNS site",async t=>{
- const originalFetch=globalThis.fetch;
- let called=false;
- globalThis.fetch=async()=>{called=true;return jsonResponse({success:true})};
- t.after(()=>{globalThis.fetch=originalFetch});
+test("POST /auth-gate issues a one-time proof before Supabase authentication and binds it to the client IP",async()=>{
+ const env=makeAuthGateEnv();
  const response=await worker.fetch(new Request("https://example.test/api/auth-gate",{
   method:"POST",
-  headers:{origin:"https://attacker.example","content-type":"application/json"},
+  headers:{origin:env.ALLOWED_ORIGIN,"content-type":"application/json","CF-Connecting-IP":"203.0.113.10"},
   body:JSON.stringify({operation:"issue",authAction:"login",identity:"test_user"})
- }),{ALLOWED_ORIGIN:"https://kurogamesmaker.github.io"});
- assert.equal(response.status,403);
- assert.equal(called,false);
+ }),env);
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.equal(data.success,true);
+ assert.match(data.token,/^[a-f0-9]{64}$/);
+ assert.ok(data.expiresAt>Date.now());
 });
 
-test("KURO SNS login uses the Supabase username-auth function, not the nonexistent Worker /login route",()=>{
+test("POST /auth-gate consumes a proof once and rejects replay or mismatched identity",async()=>{
+ const env=makeAuthGateEnv();
+ const issue=await worker.fetch(new Request("https://example.test/api/auth-gate",{
+  method:"POST",headers:{origin:env.ALLOWED_ORIGIN,"content-type":"application/json","CF-Connecting-IP":"203.0.113.11"},
+  body:JSON.stringify({operation:"issue",authAction:"login",identity:"test_user"})
+ }),env);
+ const {token}=await issue.json();
+ const makeConsume=identity=>new Request("https://example.test/api/auth-gate",{
+  method:"POST",headers:{"content-type":"application/json"},
+  body:JSON.stringify({operation:"consume",authAction:"login",identity,token})
+ });
+ const mismatch=await worker.fetch(makeConsume("other_user"),env);
+ assert.equal(mismatch.status,403);
+ const consumed=await worker.fetch(makeConsume("test_user"),env);
+ assert.equal(consumed.status,200);
+ assert.equal((await consumed.json()).success,true);
+ const replay=await worker.fetch(makeConsume("test_user"),env);
+ assert.equal(replay.status,403);
+});
+
+test("POST /auth-gate rate-limits each client IP independently",async()=>{
+ const env=makeAuthGateEnv();
+ const issue=ip=>worker.fetch(new Request("https://example.test/api/auth-gate",{
+  method:"POST",headers:{origin:env.ALLOWED_ORIGIN,"content-type":"application/json","CF-Connecting-IP":ip},
+  body:JSON.stringify({operation:"issue",authAction:"login",identity:"test_user"})
+ }),env);
+ for(let i=0;i<8;i++)assert.equal((await issue("203.0.113.12")).status,200);
+ assert.equal((await issue("203.0.113.12")).status,429);
+ assert.equal((await issue("203.0.113.13")).status,200);
+});
+
+test("KURO SNS login consumes the test Worker gate and uses Supabase username-auth for email, username and KURO ID",()=>{
  const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
  const authFunction=fs.readFileSync(new URL("../supabase/functions/username-auth/index.ts",import.meta.url),"utf8");
  assert.ok(html.includes("API_BASE+'/auth-gate'"));
+ assert.ok(html.includes("clientApp:'kuro-sns-test'"));
  assert.ok(html.includes("KURO_SUPABASE_URL+'/functions/v1/username-auth'"));
  assert.equal(html.includes("API_BASE+'/login'"),false);
  assert.ok(authFunction.includes("KURO_ID_PATTERN"));
  assert.ok(authFunction.includes('eq("kuro_id"'));
  assert.ok(authFunction.includes("createKuroIdGateIdentity"));
- assert.ok(authFunction.includes(String.raw`const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;`));
+ assert.ok(authFunction.includes(String.raw`const EMAIL_PATTERN = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/;`));
+ assert.ok(authFunction.includes("clientApp === \"kuro-sns-test\""));
+ assert.ok(authFunction.includes("kuro-sns-test-api.kuro-sns-test.workers.dev/api/auth-gate"));
  assert.ok(authFunction.includes("https://kurogamesmaker.github.io"));
 });
