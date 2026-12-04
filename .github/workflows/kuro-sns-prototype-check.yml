@@ -6,6 +6,12 @@ on:
       - main
     paths:
       - "test/kuro-sns.html"
+      - "test/kuro-sns-config.js"
+      - "test/kuro-sns-worker.js"
+      - "test/kuro-sns-worker.test.mjs"
+      - "test/kuro-sns-supabase-proxy.test.mjs"
+      - "test/wrangler.toml"
+      - "test/cloudflare/**"
       - ".github/workflows/kuro-sns-prototype-check.yml"
   workflow_dispatch:
 
@@ -23,7 +29,7 @@ jobs:
         with:
           node-version: 22
       - name: Test KURO SNS Cloudflare Worker and Supabase proxy
-        run: node --test test/kuro-sns-supabase-proxy.test.mjs
+        run: node --test test/kuro-sns-worker.test.mjs test/kuro-sns-supabase-proxy.test.mjs
       - name: Check the actual inline SNS application
         run: |
           node <<'NODE'
