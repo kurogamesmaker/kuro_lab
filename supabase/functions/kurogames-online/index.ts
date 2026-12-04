@@ -661,19 +661,28 @@ async function persistSevensCompletedResults(roomId: string, completedResults: u
   if (seenPlacements.size !== playerCount) {
     throw new HttpError(503, "七並べの最終順位が不足しています。");
   }
-  // This insert intentionally remains on PostgreSQL: its existing INSERT
-  // triggers create the verified win event and aggregate win/loss records.
-  // ON CONFLICT DO NOTHING makes retries safe after a D1 state commit.
-  // KURO AI uses a stable synthetic player UUID that is deliberately not
-  // an auth.users row. Preserve its placement for human rating calculations,
-  // but only persist actual account holders into the Auth-linked result table.
+  // The result table was retired from Supabase. Persist each real account's
+  // verified placement directly to D1; roomId is the idempotency key per user.
+  // KURO AI keeps its seat for placement/rating calculations but has no Auth row.
   const persistableRows = rows.filter(row => isPersistableSevensResultUserId(row.user_id));
-  if (!persistableRows.length) return;
-  const { error } = await admin.from("game_sevens_results")
-    .upsert(persistableRows, { onConflict: "room_id,user_id", ignoreDuplicates: true });
-  if (error) {
-    console.error("[kurogames-online] Seven result trigger sink failed", error);
-    throw new HttpError(503, "七並べの勝敗記録を確定できませんでした。もう一度同期してください。");
+  for (const row of persistableRows) {
+    await requestD1GameResult("record_event", {
+      game_id: SEVENS_GAME_ID,
+      user_id: row.user_id,
+      mode: "online",
+      submission_id: roomId,
+      game_type: "sevens",
+      result: row.placement === 1 ? "win" : "loss",
+      metadata: {
+        metric: "wins",
+        source: "sevens-server",
+        serverVerified: true,
+        roomId,
+        placement: row.placement,
+        playerCount,
+        ratingDelta: row.rating_delta
+      }
+    });
   }
 }
 
