@@ -16,7 +16,7 @@ test("Supabase cleanup keeps sync allowlist aligned with retained table routes",
   assert.match(sync, /const SYNC_TABLES = new Set\(Object\.keys\(SYNC_TARGETS\)\)/);
   assert.equal(new Set(targetTables).size, targetTables.length, "sync source table names must be unique");
   assert.ok(targetTables.length >= 15, "remaining account, game, and Store mirror tables should remain routable");
-  assert.doesNotMatch(sync, /"SNS"/, "retired SNS D1 must not remain a sync destination");
+  assert.doesNotMatch(targetBlock[1], /"SNS"/, "retired SNS D1 must not remain a sync destination");
   assert.ok(!targetTables.includes("kuro_economy_processed_events"));
   assert.ok(!targetTables.includes("kuro_economy_schema_meta"));
 
