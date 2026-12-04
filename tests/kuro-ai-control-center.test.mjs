@@ -342,10 +342,10 @@ test("UNON, Seven's, and Daifugo clients load their adjustable wait settings fro
   assert.match(sdk, /Date\.now\(\) - state\.startedAt < state\.waitMs/);
   assert.match(sdk, /difficulty: state\.difficulty/);
   assert.match(sevens, /var SEVENS_AI_MATCH_WAIT_MS=30000/);
-  assert.match(sevens, /sevensLoadAiMatchConfig/);
-  assert.match(sevens, /ai-matchmaking-config\?gameId=/);
-  assert.match(sevens, /SEVENS_AI_MATCH_DIFFICULTY/);
-  assert.match(unon, /difficulty:res\.difficulty\|\|"normal"/);
+  assert.match(sevens, /async function sevensTryAiFallback/);
+  assert.match(sevens, /sevensRequestAiOpponent/);
+
+  assert.match(unon, /await conn\.addAiOpponent\(\{difficulty:"normal"\}\)/);
   new Script(sdk, { filename: "game-studio/kurog-online.js" });
   new Script(sevens, { filename: "sevens/shared.js" });
   new Script(unon, { filename: "unon/extra.js" });
