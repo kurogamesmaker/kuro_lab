@@ -978,3 +978,8 @@ test("Kurogamesmaker gateway fails closed when IP attestation secret is missing"
  assert.equal(response.status,503);
  assert.equal((await response.json()).code,"IP_ATTESTATION_UNAVAILABLE");
 });
+
+test("KUROLAB HTML Content Security Policy allows blob-backed video playback",()=>{
+ const source=fs.readFileSync(new URL("../worker.js",import.meta.url),"utf8");
+ assert.match(source,/media-src[^;]*blob:/);
+});
