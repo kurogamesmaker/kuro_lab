@@ -570,3 +570,78 @@ a{color:inherit}
   html{scroll-behavior:auto}
   *,*::before,*::after{transition:none!important;animation:none!important}
 }
+
+
+/* Final light-surface coverage for specialized panels */
+#opsAdminSection .ops-overview-donut:before{background:#fff!important}
+#opsAdminSection .ops-overview-bar-track{background:#e8edf4!important}
+#opsAdminSection .ops-live-metrics span{
+  padding:10px 12px;border:1px solid #e6ebf2;border-radius:9px;
+  background:#f8fafc!important;color:#526176!important;
+}
+#opsAdminSection .ops-personal-user-list{background:#f8fafc!important;border-color:#e4eaf2!important}
+#opsAdminSection .ops-personal-selected{
+  background:#eff5ff!important;border:1px solid #d8e6ff!important;color:#2457b8!important;
+}
+#opsAdminSection .ops-personal-user-row{color:#344256!important}
+#opsAdminSection .ops-personal-user-row:hover,
+#opsAdminSection .ops-personal-user-row.selected{background:#edf4ff!important;border-color:#cbdcf8!important;color:#1e56b5!important}
+#opsAdminSection .ops-coin-game{
+  background:#fff!important;border:1px solid #e4eaf2!important;border-radius:13px!important;
+  box-shadow:var(--shadow-sm);
+}
+#opsAdminSection .ops-coin-game[open]>.ops-coin-game-summary{
+  background:#f8fbff!important;border-bottom:1px solid #e8edf4!important;
+}
+#opsAdminSection .ops-coin-game-icon{background:#edf4ff!important;color:#245eb6}
+#opsAdminSection .ops-coin-game-status{background:#eaf7ef!important;color:#18734f!important}
+#opsAdminSection .ops-coin-mode{
+  background:#f9fbfd!important;border:1px solid #e5eaf1!important;border-radius:11px!important;
+}
+#opsAdminSection .ops-coin-mode-fields select,
+#opsAdminSection .ops-coin-mode-fields input,
+#opsAdminSection .ops-coin-label input,
+#opsAdminSection .ops-coin-tier input:not([type=checkbox]),
+#opsAdminSection .ops-coin-ratio-inputs input{
+  background:#fff!important;color:#263348!important;border-color:#dce4ee!important;
+}
+#opsAdminSection .ops-coin-ratio-inputs label{color:#5e6b80!important}
+#opsAdminSection .ops-level-settings-grid>label:not(.ops-check){color:#5e6b80!important}
+#opsAdminSection .ops-level-game-row,
+#opsAdminSection .ops-level-threshold-row{border-color:#e8edf4!important}
+#opsAdminSection .ops-level-game-copy strong{color:#344256!important}
+#opsAdminSection .ops-user-avatar{
+  background:#edf4ff!important;border:1px solid #d8e4f5!important;color:#245eb6!important;
+}
+#opsAdminSection .ops-user-avatar-fallback{
+  background:#e7f0ff!important;color:#245eb6!important;
+}
+#opsUserDetailDialog .ops-user-game-card{
+  background:#f9fbfd!important;border:1px solid #e5eaf1!important;border-radius:11px!important;
+}
+#opsUserDetailDialog .ops-user-game-icon{
+  background:#edf4ff!important;border-color:#d8e4f5!important;color:#245eb6;
+}
+#opsUserDetailDialog .ops-user-adjust-preview{
+  background:#f1f6ff!important;border:1px solid #dce8fb!important;color:#344256!important;
+}
+#opsAdminSection .ops-terminal-head{
+  background:#f7f9fc!important;border-color:#e8edf4!important;color:#64748b!important;
+}
+#opsAdminSection .ops-terminal-body{background:#fff!important;color:#475569!important}
+#opsAdminSection .ops-terminal-label{color:#64748b!important}
+#opsAdminSection .ops-terminal-value{color:#344256!important}
+#opsAdminSection .ops-terminal-ok{color:#16845b!important}
+#opsAdminSection .ops-terminal-warn{color:#a56a0a!important}
+#opsAdminSection .ops-terminal-bad{color:#c24141!important}
+#opsAdminSection .ops-terminal-dim{color:#8793a5!important}
+#opsAdminSection .sns-tabs button{color:#68758a!important}
+#opsAdminSection .sns-tabs button.active{background:#eff5ff!important;border-color:#d7e5ff!important;color:#2457b8!important}
+#opsAdminSection .analytics-card,
+#opsAdminSection .analytics-mini{
+  background:#fff!important;border-color:#e4eaf2!important;color:#344256!important;
+}
+#opsAdminSection .analytics-card h3,
+#opsAdminSection .analytics-mini strong{color:#27364d!important}
+#opsAdminSection .analytics-range{background:#fbfcfe!important;color:#263348!important;border-color:#dce4ee!important}
+#opsAdminSection .analytics-chart text{fill:#7d899b!important}
