@@ -177,6 +177,110 @@ test("production page configuration uses only the same-origin KURO Lab relay", (
   assert.match(config, /supabaseUrl:\s*window\.location\.origin\s*\+\s*["']\/kurosns-api["']/);
   assert.doesNotMatch(config, /api\.kurosns\.cc\.cd/);
   assert.match(html, /kuro-sns-config\.js\?v=20261204-account-a-proxy1/);
-  assert.match(worker, /handleKuroSnsApiProxy\(request\)/);
+  assert.match(worker, /handleKuroSnsApiProxy\(request, env\)/);
   assert.match(worker, /KURO_SNS_API_PROXY_PREFIX/);
+});
+
+
+test("auth-gate proxy signs the Cloudflare-observed visitor IP and replaces spoofed attestations", async t => {
+  const originalFetch = globalThis.fetch;
+  let forwarded;
+  globalThis.fetch = async request => {
+    forwarded = request;
+    return new Response(JSON.stringify({ success: true }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const secret = "test-shared-gateway-secret-0123456789";
+  const clientIp = "203.0.113.44";
+  const request = new Request("https://kurolab.cc.cd/kurosns-api/api/auth-gate", {
+    method: "POST",
+    headers: {
+      origin: "https://kurolab.cc.cd",
+      "content-type": "application/json",
+      "cf-connecting-ip": clientIp,
+      "x-kuro-client-ip": "198.51.100.77",
+      "x-kuro-client-ip-timestamp": "1",
+      "x-kuro-client-ip-signature": "0".repeat(64)
+    },
+    body: JSON.stringify({ operation: "issue", authAction: "login", identity: "test_user" })
+  });
+
+  const response = await handleKuroSnsApiProxy(request, {
+    KURO_GATEWAY_IP_HMAC_SECRET: secret
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(new URL(forwarded.url).pathname, "/api/auth-gate");
+  assert.equal(forwarded.headers.get("x-kuro-client-ip"), clientIp);
+
+  const timestamp = forwarded.headers.get("x-kuro-client-ip-timestamp");
+  assert.match(timestamp, /^[0-9]{13}$/);
+  const signature = forwarded.headers.get("x-kuro-client-ip-signature");
+  assert.match(signature, /^[a-f0-9]{64}$/);
+
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["verify"]
+  );
+  const signatureBytes = Uint8Array.from(signature.match(/../g), value => parseInt(value, 16));
+  const payload = [timestamp, clientIp, "POST", "/api/auth-gate"].join("|");
+  assert.equal(
+    await crypto.subtle.verify("HMAC", key, signatureBytes, new TextEncoder().encode(payload)),
+    true
+  );
+});
+
+test("auth-gate proxy fails closed when the shared secret or edge visitor IP is missing", async t => {
+  const originalFetch = globalThis.fetch;
+  let upstreamCalled = false;
+  globalThis.fetch = async () => {
+    upstreamCalled = true;
+    return new Response("unexpected");
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const url = "https://kurolab.cc.cd/kurosns-api/api/auth-gate";
+  const withIp = new Request(url, {
+    method: "POST",
+    headers: { "cf-connecting-ip": "203.0.113.45" },
+    body: JSON.stringify({ operation: "issue", authAction: "login", identity: "test_user" })
+  });
+  const noSecret = await handleKuroSnsApiProxy(withIp, {});
+  assert.equal(noSecret.status, 503);
+
+  const noIp = await handleKuroSnsApiProxy(new Request(url, {
+    method: "POST",
+    body: JSON.stringify({ operation: "issue", authAction: "login", identity: "test_user" })
+  }), { KURO_GATEWAY_IP_HMAC_SECRET: "test-shared-gateway-secret" });
+  assert.equal(noIp.status, 503);
+  assert.equal(upstreamCalled, false);
+});
+
+test("non-auth SNS API routes do not forward browser-supplied gateway attestations", async t => {
+  const originalFetch = globalThis.fetch;
+  let forwarded;
+  globalThis.fetch = async request => {
+    forwarded = request;
+    return new Response("ok", { status: 200 });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await handleKuroSnsApiProxy(new Request("https://kurolab.cc.cd/kurosns-api/api/posts", {
+    headers: {
+      "x-kuro-client-ip": "198.51.100.99",
+      "x-kuro-client-ip-timestamp": "1",
+      "x-kuro-client-ip-signature": "0".repeat(64)
+    }
+  }));
+
+  assert.equal(forwarded.headers.get("x-kuro-client-ip"), null);
+  assert.equal(forwarded.headers.get("x-kuro-client-ip-timestamp"), null);
+  assert.equal(forwarded.headers.get("x-kuro-client-ip-signature"), null);
 });
