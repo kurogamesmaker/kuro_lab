@@ -2805,7 +2805,7 @@ let C={list:[],available:[],cid:null,chs:[],chid:null,mem:[],mq:''};
 let communityListRequestId=0,channelListRequestId=0,memberListRequestId=0,communityMessageRequestId=0,communitySearchRequestId=0,communitySendBusy=false;
 const cur=()=>C.list.find(x=>String(x.id)===String(C.cid));
 const isAdmin=c=>!!c&&(c.role==='owner'||c.role==='admin'||c.role==='moderator'||['manageChannels','manageMembers','moderateMessages'].some(permission=>typeof hasCommunityPermission==='function'&&hasCommunityPermission(c,permission)));
-const canManageCommunity=c=>!!c&&(c.role==='owner'||c.role==='admin'||(typeof hasCommunityPermission==='function'&&hasCommunityPermission(c,'manageMembers')));
+const canManageCommunity=c=>!!c&&(c.role==='owner'||c.role==='admin');
 const RL={owner:'オーナー',admin:'管理者',moderator:'モデレーター',member:'メンバー'},RK={owner:4,admin:3,moderator:2,member:1};
 function updateCommunityComposer(channel=cur()&&C.chs.find(x=>String(x.id)===String(C.chid))){
   const community=cur(),enabled=!!channel&&!!community&&hasCommunityPermission(community,'sendMessages'),input=$('#cinput');
@@ -2858,7 +2858,7 @@ function renderRail(){
 async function loadChs(){
   const community=cur(),communityId=community&&community.id,requestId=++channelListRequestId,list=$('#chlist');
   $('#cname').textContent=community?community.name:'コミュニティがありません';
-  $('#cheadbtn').disabled=!community;$('#cq').disabled=!community;$('#mtoggle').disabled=!community;list.innerHTML='';
+  $('#cheadbtn').hidden=!canManageCommunity(community);$('#cheadbtn').disabled=!canManageCommunity(community);$('#cq').disabled=!community;$('#mtoggle').disabled=!community;list.innerHTML='';
   if(!community){
     C.chs=[];C.chid=null;C.mem=[];renderMembers();
     list.appendChild(h('div','hint','左の＋からコミュニティを作るか、招待コードで参加できます。'));
@@ -3197,7 +3197,7 @@ function hasCommunityPermission(community,permission){
 }
 function canManageChannels(community){return isAdmin(community)&&hasCommunityPermission(community,'manageChannels')}
 function openCommSettings(){
-  const c=cur();if(!c)return;
+  const c=cur();if(!c||!canManageCommunity(c))return toast('コミュニティ設定は管理者のみ利用できます。');
   const isOwner=c.role==='owner',adm=canManageCommunity(c),moderate=isAdmin(c);
   openWorkspacePage(c.name+' のコミュニティ設定',(page,close)=>{
     const layout=h('div','community-settings'),nav=h('nav','community-settings-nav'),main=h('div','community-settings-main');
