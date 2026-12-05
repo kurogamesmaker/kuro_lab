@@ -67,6 +67,28 @@ test("KURO LAB rejects unsigned or invalidly signed events", async () => {
   assert.equal(db.calls.length, 0);
 });
 
+test("KURO LAB applies KURO SNS read sync to all mirrored notification databases", async () => {
+  const backend = new CaptureD1();
+  const admin = new CaptureD1();
+  const store = new CaptureD1();
+  const request = await signedRequest("https://kurolab.cc.cd/api/kuro-sns-notifications", SECRET, {
+    action: "read", user_id: USER, ids: [NOTICE]
+  });
+  const response = await handleKuroSnsNotificationBridge(request, {
+    KURO_SNS_NOTIFICATION_SECRET: SECRET,
+    KURO_BACKEND_DB: backend,
+    KURO_ADMIN_DB: admin,
+    KURO_STORE_DB: store
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, updated: 1 });
+  for (const db of [backend, admin, store]) {
+    assert.equal(db.calls.length, 1);
+    assert.match(db.calls[0].sql, /UPDATE notifications SET read_at/);
+    assert.deepEqual(db.calls[0].args.slice(1), [USER, NOTICE]);
+  }
+});
+
 test("KURO SNS accepts a valid signed LAB read-sync request", async () => {
   const db = new CaptureD1();
   const request = await signedRequest("https://api.kurosns.cc.cd/api/notifications/read-sync", SECRET, { action: "read", user_id: USER, ids: [NOTICE] });
