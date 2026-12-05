@@ -87,7 +87,9 @@ export default {
 
     try {
       const incoming = new URL(request.url);
-      const upstreamUrl = new URL(incoming.pathname + incoming.search, UPSTREAM_ORIGIN);
+      const upstreamUrl = new URL(UPSTREAM_ORIGIN);
+      upstreamUrl.pathname = incoming.pathname;
+      upstreamUrl.search = incoming.search;
       const upstreamRequest = new Request(upstreamUrl.toString(), request);
       const upstreamResponse = await fetch(upstreamRequest);
       return addCors(upstreamResponse, origin);
