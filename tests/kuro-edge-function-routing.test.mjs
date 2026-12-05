@@ -157,14 +157,18 @@ test("KURO Admin user details combine points and XP in one authenticated D1 view
   assert.match(page, /勝率/);
 });
 
-test("KURO Admin user list returns profile avatars and renders a safe fallback", () => {
+test("KURO Admin user list renders profile and equipped store avatars with a safe fallback", () => {
   const edge = read("supabase/functions/admin-console/index.ts");
   const page = read("admin/index.html");
+  const economy = read("kuro-economy-d1.js");
   assert.ok(edge.includes('select("id,username,display_name,avatar_url").in("id", ids)'));
   assert.ok(edge.includes("avatar_url: profile?.avatar_url || null"));
-  assert.ok(page.includes('data-user-avatar src='));
+  assert.ok(page.includes('"/api/kuro-economy/public-cosmetics?userIds="'));
+  assert.ok(page.includes("data-user-avatar-host"));
+  assert.ok(page.includes("opsRenderUserAvatar(host,user)"));
   assert.ok(page.includes("ops-user-avatar-fallback"));
   assert.ok(page.includes('addEventListener("error"'));
+  assert.ok(economy.includes('if (rawUserIds) return { users, source: "cloudflare-d1" };'));
 });
 
 test("username-auth remains reachable before login without weakening other protected relay endpoints", () => {
