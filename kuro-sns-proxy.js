@@ -123,11 +123,28 @@ export async function handleKuroSnsApiProxy(request, env = {}) {
       // Supabase REST/Auth/Storage/Functions are served by the KUROLAB Worker
       // directly. The separate SNS API host does not own this route.
       const allowedOrigins = new Set(["https://kurolab.cc.cd", "https://www.kurolab.cc.cd"]);
-      const origin = forwardedHeaders.get("Origin") || "";
+      let origin = forwardedHeaders.get("Origin") || "";
+      if (!origin) {
+        const fetchSite = String(request.headers.get("Sec-Fetch-Site") || "").toLowerCase();
+        const fetchMode = String(request.headers.get("Sec-Fetch-Mode") || "").toLowerCase();
+        const fetchDest = String(request.headers.get("Sec-Fetch-Dest") || "").toLowerCase();
+        const sameOriginFetch = fetchSite === "same-origin" &&
+          (fetchMode === "cors" || fetchMode === "same-origin") && fetchDest === "empty";
+        let sameOriginReferer = false;
+        try {
+          const refererUrl = new URL(request.headers.get("Referer") || "");
+          sameOriginReferer = refererUrl.origin === pageUrl.origin &&
+            (refererUrl.pathname.startsWith("/kurosns/") ||
+             refererUrl.pathname.startsWith("/kuro-sns/") ||
+             refererUrl.pathname === "/test/kuro-sns.html");
+        } catch (_) {}
+        if (sameOriginFetch || sameOriginReferer) origin = pageUrl.origin;
+      }
       if (!allowedOrigins.has(origin)) {
         return errorResponse("origin_not_allowed", 403, "Supabase proxy origin is not allowed");
       }
-      const supabasePath = path;
+      const proxyPrefix = "/api/supabase-proxy";
+      const supabasePath = path.startsWith(proxyPrefix + "/") ? path.slice(proxyPrefix.length) : path;
       if (!SUPABASE_PATH_PREFIXES.some(prefix => supabasePath.startsWith(prefix))) {
         return errorResponse("route_not_allowed", 404, "Supabase route not found");
       }
