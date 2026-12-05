@@ -2,8 +2,8 @@ const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:
 const now=()=>Date.now(), id=()=>crypto.randomUUID();
 const parse=async r=>{try{return await r.json()}catch{return{}}};
 const payload=row=>({...row,...(row.payload?JSON.parse(row.payload):{})});
-const CORS_METHODS="GET,POST,PATCH,PUT,DELETE,OPTIONS";
-const CORS_HEADERS="authorization,content-type,apikey,x-client-info,x-supabase-api-version,accept-profile,content-profile,prefer,range,cache-control,x-upsert,x-file-size,x-metadata";
+const CORS_METHODS="GET,HEAD,POST,PATCH,PUT,DELETE,OPTIONS";
+const CORS_HEADERS="authorization,content-type,apikey,x-client-info,x-supabase-api-version,x-supabase-client-platform,x-supabase-client-platform-version,x-supabase-client-runtime,x-supabase-client-runtime-version,x-supabase-client-env,accept,accept-profile,content-profile,prefer,range,cache-control,x-upsert,x-file-size,x-metadata,x-requested-with";
 function normalizeOrigin(value){
  try{
   const parsed=new URL(String(value||""));
@@ -17,7 +17,8 @@ function corsHeaders(request,env){
   "access-control-allow-methods":CORS_METHODS,
   "access-control-allow-headers":CORS_HEADERS,
   "access-control-max-age":"86400",
-  "access-control-expose-headers":"cf-ray",
+  "access-control-expose-headers":"content-range,range,cf-ray,x-supabase-api-version",
+  "access-control-allow-credentials":"true",
   "vary":"Origin"
  });
  if(origin&&allowedOrigins(env).has(origin))headers.set("access-control-allow-origin",origin);
