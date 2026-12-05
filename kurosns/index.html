@@ -4179,14 +4179,15 @@ function clearSelectedConversation(){
   $('#chatbody').replaceChildren(chatEmptyState('トークを選んでください','左側の一覧から会話を選ぶと、ここにメッセージが表示されます。'));
 }
 function buildGroupMemberPicker(users,selectedIds=new Set()){
-  const search=h('input','tool-field');search.type='search';search.placeholder='名前・IDで検索';search.setAttribute('aria-label','参加メンバーを検索');
+  const search=h('input','tool-field');search.type='search';search.placeholder='名前・IDで検索';search.setAttribute('aria-label','フォロー中のユーザーを検索');
   const count=h('div','hint','0人選択中'),container=h('div','group-picker'),items=[];
-  (users||[]).forEach(user=>{
+  // Only people the current user follows may be invited to or selected in a group.
+  (users||[]).filter(user=>user&&user.isFollowing===true).forEach(user=>{
     const label=h('label'),check=h('input');check.type='checkbox';check.value=user.handle||'';check.checked=selectedIds.has(String(user.id));
     label.dataset.search=((user.name||'')+' '+(user.handle||'')).toLocaleLowerCase();
     label.append(check,document.createTextNode((user.name||'ユーザー')+'  @'+(user.handle||'')));container.appendChild(label);items.push({label,check});
   });
-  if(!items.length)container.appendChild(h('div','hint','選択できるメンバーがいません'));
+  if(!items.length)container.appendChild(h('div','hint','フォロー中のユーザーがいません'));
   const refresh=()=>{const query=search.value.trim().toLocaleLowerCase();let selected=0;items.forEach(({label,check})=>{label.hidden=!!query&&!label.dataset.search.includes(query);if(check.checked)selected++});count.textContent=selected+'人選択中'};
   search.addEventListener('input',refresh);container.addEventListener('change',refresh);refresh();
   return {search,count,container,getHandles:()=>items.filter(item=>item.check.checked).map(item=>item.check.value).filter(Boolean)};
