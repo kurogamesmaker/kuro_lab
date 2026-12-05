@@ -381,6 +381,21 @@ test("auth-gate proxy fails closed when the private signing key or edge visitor 
   assert.equal(upstreamCalled, false);
 });
 
+test("production KURO SNS story tray stays visible and accepts the API items envelope", () => {
+  const html = fs.readFileSync(new URL("../kurosns/index.html", import.meta.url), "utf8");
+  const feedHead = html.indexOf('<div class="feedhead">');
+  const storyTray = html.indexOf('<div class="stories" id="stories"');
+  const feedScroll = html.indexOf('<div class="feedscroll" id="feed">');
+  const composer = html.indexOf('<div class="composer">', feedScroll);
+  assert.ok(feedHead >= 0 && storyTray > feedHead && feedScroll > storyTray,
+    "story tray must sit between the home header and the independently scrolling feed");
+  assert.ok(composer > feedScroll, "composer must remain inside the scrolling feed");
+  assert.match(html, /Array\.isArray\(result\?\.items\)\s*\?\s*result\.items/,
+    "story loader must accept the API's { items: [...] } response");
+  assert.match(html, /catch\(error\)\{[\s\S]*?renderStories\(\);/,
+    "story tray must still render its own-story entry when the remote API fails");
+});
+
 test("non-auth SNS API routes do not forward browser-supplied gateway attestations", async t => {
   const originalFetch = globalThis.fetch;
   let forwarded;
