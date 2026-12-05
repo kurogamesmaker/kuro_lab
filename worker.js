@@ -1,4 +1,4 @@
-import { handleKuroEconomyRequest } from "./kuro-economy-d1.js";
+import { handleKuroEconomyRequest, handleKuroSnsNotificationBridge } from "./kuro-economy-d1.js";
 import { handleKuroSnsApiProxy, KURO_SNS_API_PROXY_PREFIX } from "./kuro-sns-proxy.js";
 import { findKuroIpBan } from "./kuro-ip-utils.js";
 import { handleKuroD1AdminActivity, handleKuroD1AdminCheck, handleKuroD1SecurityGate } from "./kuro-security-d1.js";
@@ -5633,6 +5633,11 @@ export default {
         console.error("KURO D1 migration health handler failed", error?.message || error);
         return json({ error: "D1 migration diagnostics unavailable." }, 503);
       }
+    }
+
+    if (url.pathname === "/api/kuro-sns-notifications") {
+      try { return await handleKuroSnsNotificationBridge(request, env); }
+      catch (error) { console.error("KURO SNS notification bridge failed", error?.message || error); return json({ error: "通知を受信できませんでした。" }, Number(error?.status) || 502); }
     }
 
     if (url.pathname === "/api/kuro-economy/admin" || url.pathname === "/api/kuro-economy/store" || url.pathname === "/api/kuro-economy/notifications" || url.pathname === "/api/kuro-economy/level-activity" || url.pathname === "/api/kuro-economy/public-cosmetics") {

@@ -389,6 +389,11 @@
         return actorId ? "/sns/?profile=" + encodeURIComponent(actorId) : "";
       }
       if (item.type === "message") {
+        if (isUuid(item.group_id)) {
+          const params = new URLSearchParams({ group: item.group_id });
+          if (isUuid(item.message_id)) params.set("message", item.message_id);
+          return "/sns/?" + params.toString();
+        }
         return actorId ? "/sns/?chat=" + encodeURIComponent(actorId) : "";
       }
       if (item.type === "mention") {

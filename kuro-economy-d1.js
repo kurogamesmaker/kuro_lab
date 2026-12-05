@@ -692,7 +692,88 @@ async function handleLevelActivity(db, user) {
   return { level: level || null, ledger };
 }
 
-async function handleNotifications(request, db, user, mirrorDbs = []) {
+const KURO_SNS_NOTIFICATION_TYPES = new Set(["follow","follow_back","like","reply","message","mention"]);
+async function kuroHmacHex(secret, value) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value)));
+  return Array.from(signature, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+function kuroSafeHexEqual(left, right) {
+  if (typeof left !== "string" || typeof right !== "string" || left.length !== right.length) return false;
+  let diff = 0;
+  for (let i = 0; i < left.length; i++) diff |= left.charCodeAt(i) ^ right.charCodeAt(i);
+  return diff === 0;
+}
+async function syncSnsReadState(env, userId, action, ids = []) {
+  const secret = String(env?.KURO_SNS_NOTIFICATION_SECRET || "");
+  if (!secret) { console.warn("KURO SNS read sync skipped: bridge secret is not configured"); return; }
+  const raw = JSON.stringify({ action, user_id: userId, ids });
+  const timestamp = String(Date.now());
+  try {
+    const signature = await kuroHmacHex(secret, timestamp + "." + raw);
+    const response = await fetch("https://api.kurosns.cc.cd/api/notifications/read-sync", {
+      method: "POST", headers: { "content-type": "application/json", "x-kuro-sns-timestamp": timestamp, "x-kuro-sns-signature": signature },
+      body: raw, signal: AbortSignal.timeout(3500)
+    });
+    if (!response.ok) console.warn("KURO SNS read sync returned", response.status);
+  } catch (error) {
+    console.warn("KURO SNS read sync unavailable:", String(error?.message || error).slice(0, 160));
+  }
+}
+export async function handleKuroSnsNotificationBridge(request, env = {}) {
+  if (request.method !== "POST") return response({ error: "POST required" }, 405);
+  const secret = String(env?.KURO_SNS_NOTIFICATION_SECRET || "");
+  if (!secret) return response({ error: "KURO SNS notification bridge is not configured" }, 503);
+  const raw = await request.text();
+  if (new TextEncoder().encode(raw).byteLength > 16384) return response({ error: "Request too large" }, 413);
+  const timestamp = String(request.headers.get("x-kuro-sns-timestamp") || "");
+  const signature = String(request.headers.get("x-kuro-sns-signature") || "").toLowerCase();
+  const timestampNumber = Number(timestamp);
+  if (!/^[0-9]{10,16}$/.test(timestamp) || !Number.isFinite(timestampNumber) || Math.abs(Date.now() - timestampNumber) > 300000) return response({ error: "Invalid bridge timestamp" }, 401);
+  const expected = await kuroHmacHex(secret, timestamp + "." + raw);
+  if (!/^[a-f0-9]{64}$/.test(signature) || !kuroSafeHexEqual(signature, expected)) return response({ error: "Invalid bridge signature" }, 401);
+  let body;
+  try { body = raw ? JSON.parse(raw) : {}; } catch (_) { return response({ error: "Invalid JSON body" }, 400); }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return response({ error: "Invalid JSON body" }, 400);
+  const db = env?.KURO_BACKEND_DB;
+  if (!db || typeof db.prepare !== "function") return response({ error: "Notification database unavailable" }, 503);
+  const isUuid = value => typeof value === "string" && new RegExp("^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", "i").test(value);
+  const action = String(body.action || "");
+  if (action === "notification") {
+    const item = body.notification && typeof body.notification === "object" ? body.notification : {};
+    const id = String(item.id || ""), recipientId = String(item.recipient_id || ""), actorId = String(item.actor_id || ""), type = String(item.type || "");
+    if (!isUuid(id) || !isUuid(recipientId) || !isUuid(actorId) || !KURO_SNS_NOTIFICATION_TYPES.has(type)) return response({ error: "Invalid SNS notification" }, 400);
+    const date = new Date(item.created_at || Date.now());
+    if (!Number.isFinite(date.getTime())) return response({ error: "Invalid notification timestamp" }, 400);
+    const groupId = isUuid(item.group_id) ? item.group_id : null;
+    const messageId = isUuid(item.message_id) ? item.message_id : null;
+    const sourceDetails = item.notification_details && typeof item.notification_details === "object" && !Array.isArray(item.notification_details) ? item.notification_details : {};
+    const details = { source: "kurosns" };
+    for (const key of ["post_id","comment_id","parent_reply_id","conversation_id","story_id","channel_id"]) if (isUuid(sourceDetails[key])) details[key] = sourceDetails[key];
+    const result = await db.prepare("INSERT OR IGNORE INTO notifications(id,recipient_id,actor_id,type,created_at,read_at,group_id,message_id,notification_details) VALUES(?,?,?,?,?,NULL,?,?,?)")
+      .bind(id, recipientId, actorId, type, date.toISOString(), groupId, messageId, JSON.stringify(details)).run();
+    return response({ ok: true, duplicate: Number(result?.meta?.changes || 0) === 0 });
+  }
+  if (action === "read") {
+    const userId = String(body.user_id || ""), ids = Array.isArray(body.ids) ? Array.from(new Set(body.ids.filter(isUuid))) : [];
+    if (!isUuid(userId) || !ids.length || ids.length > 200) return response({ error: "Invalid read sync request" }, 400);
+    const placeholders = ids.map(() => "?").join(",");
+    const result = await db.prepare("UPDATE notifications SET read_at=? WHERE recipient_id=? AND id IN (" + placeholders + ") AND read_at IS NULL")
+      .bind(isoNow(), userId, ...ids).run();
+    return response({ ok: true, updated: Number(result?.meta?.changes || 0) });
+  }
+  if (action === "read_all") {
+    const userId = String(body.user_id || "");
+    if (!isUuid(userId)) return response({ error: "Invalid read sync user" }, 400);
+    const placeholders = Array.from(KURO_SNS_NOTIFICATION_TYPES, () => "?").join(",");
+    const result = await db.prepare("UPDATE notifications SET read_at=? WHERE recipient_id=? AND type IN (" + placeholders + ") AND read_at IS NULL")
+      .bind(isoNow(), userId, ...KURO_SNS_NOTIFICATION_TYPES).run();
+    return response({ ok: true, updated: Number(result?.meta?.changes || 0) });
+  }
+  return response({ error: "Unsupported bridge action" }, 400);
+}
+
+async function handleNotifications(request, db, user, mirrorDbs = [], env = {}) {
   const sources = Array.from(new Set([db, ...mirrorDbs].filter(source => source && typeof source.prepare === "function")));
   if (!sources.length) throw new KuroEconomyError(503, "通知データベースに接続できません。");
   const url = new URL(request.url);
@@ -755,7 +836,9 @@ async function handleNotifications(request, db, user, mirrorDbs = []) {
     const results = await Promise.all(sources.map(source => source.prepare(
       "UPDATE notifications SET read_at=? WHERE id=? AND recipient_id=? AND read_at IS NULL"
     ).bind(isoNow(), id, user.id).run()));
-    return { ok: true, updated: Math.max(0, ...results.map(result => Number(result?.meta?.changes || 0))) };
+    const updated = Math.max(0, ...results.map(result => Number(result?.meta?.changes || 0)));
+    await syncSnsReadState(env, user.id, "read", [id]);
+    return { ok: true, updated };
   }
   if (action === "mark_read_many") {
     const ids = Array.isArray(body.ids) ? Array.from(new Set(body.ids.map(value => String(value || "")).filter(value => UUID_RE.test(value)))) : [];
@@ -764,13 +847,17 @@ async function handleNotifications(request, db, user, mirrorDbs = []) {
     const results = await Promise.all(sources.map(source => source.prepare(
       "UPDATE notifications SET read_at=? WHERE recipient_id=? AND read_at IS NULL AND id IN (" + placeholders + ")"
     ).bind(isoNow(), user.id, ...ids).run()));
-    return { ok: true, updated: Math.max(0, ...results.map(result => Number(result?.meta?.changes || 0))) };
+    const updated = Math.max(0, ...results.map(result => Number(result?.meta?.changes || 0)));
+    await syncSnsReadState(env, user.id, "read", ids);
+    return { ok: true, updated };
   }
   if (action === "mark_all_read") {
     const results = await Promise.all(sources.map(source => source.prepare(
       "UPDATE notifications SET read_at=? WHERE recipient_id=? AND read_at IS NULL"
     ).bind(isoNow(), user.id).run()));
-    return { ok: true, updated: Math.max(0, ...results.map(result => Number(result?.meta?.changes || 0))) };
+    const updated = Math.max(0, ...results.map(result => Number(result?.meta?.changes || 0)));
+    await syncSnsReadState(env, user.id, "read_all");
+    return { ok: true, updated };
   }
   throw new KuroEconomyError(400, "通知操作が正しくありません。");
 }
@@ -896,7 +983,7 @@ export async function handleKuroEconomyRequest(request, env) {
     }
     if (isNotifications) {
       const notificationMirrors = [env?.KURO_SNS_DB, env?.KURO_STORE_DB, env?.KURO_ADMIN_DB];
-      const data = await handleNotifications(request, db, user, notificationMirrors);
+      const data = await handleNotifications(request, db, user, notificationMirrors, env);
       return response(data, 200, origin);
     }
     if (request.method !== "POST") throw new KuroEconomyError(405, "POST required");
