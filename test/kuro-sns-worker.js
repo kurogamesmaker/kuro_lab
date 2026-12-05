@@ -3,7 +3,7 @@ const now=()=>Date.now(), id=()=>crypto.randomUUID();
 const parse=async r=>{try{return await r.json()}catch{return{}}};
 const payload=row=>({...row,...(row.payload?JSON.parse(row.payload):{})});
 const CORS_METHODS="GET,POST,PATCH,PUT,DELETE,OPTIONS";
-const CORS_HEADERS="authorization,content-type,apikey,x-client-info,x-supabase-api-version,accept-profile,content-profile,prefer,range";
+const CORS_HEADERS="authorization,content-type,apikey,x-client-info,x-supabase-api-version,accept-profile,content-profile,prefer,range,cache-control,x-upsert,x-file-size,x-metadata";
 function normalizeOrigin(value){
  try{
   const parsed=new URL(String(value||""));
@@ -128,15 +128,20 @@ async function handleSupabaseProxy(request,env){
  const url=new URL(request.url);
  const path=url.pathname.replace(/^\/api\/supabase-proxy(?=\/)/,"");
  const method=request.method.toUpperCase();
+ const avatarUuid="[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
+ const avatarFilename="avatar-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.(?:jpg|jpeg|png|webp)";
+ const storageAvatarUploadRoute=new RegExp("^/storage/v1/object/avatars/"+avatarUuid+"/"+avatarFilename+"$","i").test(path)&&method==="POST";
+ const storageAvatarPublicReadRoute=new RegExp("^/storage/v1/object/public/avatars/"+avatarUuid+"/[A-Za-z0-9._-]+\\.(?:jpg|jpeg|png|webp)$","i").test(path)&&method==="GET";
  const origin=normalizeOrigin(request.headers.get("origin"));
- if(!origin||!allowedOrigins(env).has(origin))return bad("Origin not allowed",403);
+ const hasOriginHeader=Boolean(request.headers.get("origin"));
+ if((!origin||!allowedOrigins(env).has(origin))&&!(storageAvatarPublicReadRoute&&!hasOriginHeader))return bad("Origin not allowed",403);
  if(!env.SUPABASE_URL||!env.SUPABASE_ANON_KEY)return bad("Supabase環境変数が未設定です",503);
  const authRoute=/^\/auth\/v1\/[A-Za-z0-9/_-]+$/.test(path);
  const profileRoute=path==="/rest/v1/profiles"&&["GET","POST","PATCH"].includes(method);
  const usernameAuthRoute=path==="/functions/v1/username-auth"&&method==="POST";
- if(!(authRoute&&["GET","POST","PUT","PATCH","DELETE"].includes(method))&&!profileRoute&&!usernameAuthRoute)return bad("Supabase proxy route is not allowed",404);
+ if(!(authRoute&&["GET","POST","PUT","PATCH","DELETE"].includes(method))&&!profileRoute&&!usernameAuthRoute&&!storageAvatarUploadRoute&&!storageAvatarPublicReadRoute)return bad("Supabase proxy route is not allowed",404);
  const headers=new Headers();
- for(const name of ["accept","content-type","prefer","range","x-client-info","x-supabase-api-version","accept-profile","content-profile"]){
+ for(const name of ["accept","content-type","prefer","range","x-client-info","x-supabase-api-version","accept-profile","content-profile","cache-control","x-upsert","x-file-size","x-metadata"]){
   const value=request.headers.get(name);if(value)headers.set(name,value);
  }
  // The Worker validates this origin before proxying; forward it so Supabase Edge Functions
@@ -147,15 +152,16 @@ async function handleSupabaseProxy(request,env){
  headers.set("apikey",env.SUPABASE_ANON_KEY);
  let requestBody;
  if(!["GET","HEAD"].includes(method)){
+  const maxBodyBytes=storageAvatarUploadRoute?5*1024*1024:1024*1024;
   const declared=Number(request.headers.get("content-length")||0);
-  if(declared>1024*1024)return bad("Request body is too large",413);
+  if(declared>maxBodyBytes)return bad("Request body is too large",413);
   requestBody=await request.arrayBuffer();
-  if(requestBody.byteLength>1024*1024)return bad("Request body is too large",413);
+  if(requestBody.byteLength>maxBodyBytes)return bad("Request body is too large",413);
  }
  const target=env.SUPABASE_URL.replace(/\/$/,"")+path+url.search;
  const upstream=await fetch(target,{method,headers,body:requestBody,redirect:"manual"});
  const responseHeaders=new Headers();
- for(const name of ["content-type","cache-control","content-range","preference-applied","content-location","location","retry-after","x-total-count"]){
+ for(const name of ["content-type","cache-control","content-range","content-length","etag","last-modified","accept-ranges","content-disposition","preference-applied","content-location","location","retry-after","x-total-count"]){
   const value=upstream.headers.get(name);if(value)responseHeaders.set(name,value);
  }
  return new Response(upstream.body,{status:upstream.status,statusText:upstream.statusText,headers:responseHeaders});
