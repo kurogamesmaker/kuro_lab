@@ -476,6 +476,46 @@ test("POST /auth-gate accepts ordinary email addresses and rejects malformed one
  assert.equal((await issue("person@@example.com")).status,400);
 });
 
+test("RealtimeHub negotiates KURO SNS protocol with the Workers WebSocket API",async t=>{
+ const originalPair=globalThis.WebSocketPair;
+ const originalResponse=globalThis.Response;
+ let acceptArgs=null;
+ const server=new EventTarget();
+ server.accept=(...args)=>{acceptArgs=args;};
+ server.send=()=>{};
+ server.readyState=1;
+ const client={};
+ globalThis.WebSocketPair=class {
+  constructor(){this[0]=client;this[1]=server;}
+ };
+ globalThis.Response=class extends originalResponse {
+  constructor(body,init={}){
+   if(init.status===101)return {status:101,headers:new Headers(init.headers),webSocket:init.webSocket};
+   return new originalResponse(body,init);
+  }
+ };
+ t.after(()=>{
+  globalThis.WebSocketPair=originalPair;
+  globalThis.Response=originalResponse;
+ });
+ const hub=new RealtimeHub({storage:{}},{});
+ const response=await hub.fetch(new Request("https://realtime.internal/ws?userId="+USER_ID,{
+  headers:{upgrade:"websocket","sec-websocket-protocol":"kuro-sns, bearer.test-token"}
+ }));
+ assert.equal(response.status,101);
+ assert.deepEqual(acceptArgs,[]);
+ assert.equal(response.headers.get("sec-websocket-protocol"),"kuro-sns");
+ assert.equal(response.webSocket,client);
+});
+
+test("RealtimeHub rejects WebSocket handshakes without the KURO SNS application protocol",async()=>{
+ const hub=new RealtimeHub({storage:{}},{});
+ const response=await hub.fetch(new Request("https://realtime.internal/ws?userId="+USER_ID,{
+  headers:{upgrade:"websocket","sec-websocket-protocol":"bearer.test-token"}
+ }));
+ assert.equal(response.status,400);
+});
+
 test("user realtime WebSocket route accepts the authenticated Supabase user room",async t=>{
  mockSupabase(t);
  let forwarded=null;
