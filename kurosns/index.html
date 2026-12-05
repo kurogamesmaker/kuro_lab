@@ -2336,9 +2336,19 @@ function stopEvents(){
   if(eventsHeartbeatTimer){clearInterval(eventsHeartbeatTimer);eventsHeartbeatTimer=null}
   const socket=es;es=null;if(socket){socket.onclose=null;try{socket.close()}catch(_){}}
 }
-function startEvents(){
-  if(!REMOTE||es||!token||!ME||eventsManuallyStopped)return;
+let eventsStarting=false;
+async function startEvents(){
+  if(!REMOTE||es||eventsStarting||!token||!ME||eventsManuallyStopped)return;
+  eventsStarting=true;
   try{
+    // WebSocket接続前にSupabase SDKから最新セッションを取得し、期限切れトークンを使わない。
+    if(supabaseAuth){
+      const {data,error}=await supabaseAuth.auth.getSession();
+      if(error)throw error;
+      if(data&&data.session&&data.session.access_token)storeAuthSession(data.session);
+      else return;
+    }
+    if(!token||!ME||eventsManuallyStopped||es)return;
     const socketBase=API_BASE.startsWith('https://')?'wss://'+API_BASE.slice(8):API_BASE.startsWith('http://')?'ws://'+API_BASE.slice(7):API_BASE;
     const socket=new WebSocket(socketBase+'/realtime/user:'+encodeURIComponent(ME.id),['kuro-sns','bearer.'+token]);es=socket;
     socket.onopen=()=>{
@@ -2360,6 +2370,7 @@ function startEvents(){
     };
     socket.onerror=()=>{try{socket.close()}catch(_){}};
   }catch(error){console.warn('Realtime connection failed',error);es=null;scheduleEventsReconnect()}
+  finally{eventsStarting=false}
 }
 addEventListener('online',()=>{
   if(!es){eventsRetryDelay=1000;startEvents()}
