@@ -1761,6 +1761,33 @@ const R=async(m,p,b)=>{
   }
   return response.status===204?null:response.json();
 };
+async function readSupabaseFollowStats(targetId,viewerId){
+  if(!supabaseAuth)throw new Error('Supabaseに接続できません');
+  const [followersResult,followingResult,viewerResult]=await Promise.all([
+    supabaseAuth.from('follows').select('follower_id',{count:'exact',head:true}).eq('following_id',targetId),
+    supabaseAuth.from('follows').select('following_id',{count:'exact',head:true}).eq('follower_id',targetId),
+    viewerId&&String(viewerId)!==String(targetId)
+      ?supabaseAuth.from('follows').select('follower_id').eq('follower_id',viewerId).eq('following_id',targetId).maybeSingle()
+      :Promise.resolve({data:null,error:null})
+  ]);
+  if(followersResult.error)throw followersResult.error;
+  if(followingResult.error)throw followingResult.error;
+  if(viewerResult.error)throw viewerResult.error;
+  return {followers:Number(followersResult.count)||0,following:Number(followingResult.count)||0,isFollowing:!!viewerResult.data};
+}
+async function readSupabaseRelationshipUsers(ownerId,kind){
+  const followers=kind==='followers';
+  const relation=followers
+    ?await supabaseAuth.from('follows').select('follower_id,created_at').eq('following_id',ownerId).order('created_at',{ascending:false}).limit(500)
+    :await supabaseAuth.from('follows').select('following_id,created_at').eq('follower_id',ownerId).order('created_at',{ascending:false}).limit(500);
+  if(relation.error)throw relation.error;
+  const ids=(relation.data||[]).map(row=>String(followers?row.follower_id:row.following_id)).filter(Boolean);
+  if(!ids.length)return [];
+  const profiles=await supabaseAuth.from('profiles').select(SUPABASE_PROFILE_FIELDS).in('id',ids);
+  if(profiles.error)throw profiles.error;
+  const byId=new Map((profiles.data||[]).map(profile=>[String(profile.id),profile]));
+  return ids.map(id=>byId.get(id)).filter(Boolean).map(profile=>mapSupabaseProfile(profile,{id:profile.id,handle:profile.username}));
+}
 const RemoteAPI={
   me:async()=>{
      const base=token?await R('GET','/me').catch(()=>null):null;
@@ -1866,49 +1893,64 @@ const RemoteAPI={
   notifs:()=>R('GET','/notifications'),readNotifs:()=>R('POST','/notifications/read'),
   trends:()=>R('GET','/trends'),post:id=>R('GET','/posts/'+id),user:async h=>{
      if(!supabaseAuth)return R('GET','/users/'+encodeURIComponent(h));
-     let profile=null;
-     try{profile=await fetchSupabaseProfile({username:h})}catch(error){console.warn('Supabase public profile load failed:',error)}
+     const handle=String(h||'').replace(/^@/,'').trim();
+     const profile=await fetchSupabaseProfile({username:handle});
+     if(!profile)return R('GET','/users/'+encodeURIComponent(handle));
      let base=null;
-     try{base=await R('GET','/users/'+encodeURIComponent(h))}catch(error){if(!profile)throw error}
-     return profile?mapSupabaseProfile(profile,base||{id:profile.id,handle:profile.username}):base;
+     try{base=await R('GET','/users/'+encodeURIComponent(handle))}catch(error){console.warn('KURO SNS supplemental profile data unavailable:',error)}
+     const auth=await supabaseAuth.auth.getUser();
+     if(auth.error)throw auth.error;
+     const viewer=auth.data&&auth.data.user;
+     const follows=await readSupabaseFollowStats(profile.id,viewer&&viewer.id);
+     return {...(base||{}),...mapSupabaseProfile(profile,base||{}),followers:follows.followers,following:follows.following,isFollowing:follows.isFollowing};
    },
   relationships:async h=>{
+    if(!supabaseAuth)throw new Error('Supabaseに接続できません');
     const handle=String(h||'').replace(/^@/,'').trim();
     if(!handle)throw new Error('ユーザーIDを確認してください');
-    const endpoint='/users/'+encodeURIComponent(handle);
-    const [followerRows,followingRows]=await Promise.all([
-      R('GET',endpoint+'/followers'),
-      R('GET',endpoint+'/following')
+    const owner=await fetchSupabaseProfile({username:handle});
+    if(!owner)throw new Error('ユーザーが見つかりません');
+    const [followers,following,viewerRows]=await Promise.all([
+      readSupabaseRelationshipUsers(owner.id,'followers'),
+      readSupabaseRelationshipUsers(owner.id,'following'),
+      ME&&ME.id
+        ?supabaseAuth.from('follows').select('following_id').eq('follower_id',ME.id)
+        :Promise.resolve({data:[],error:null})
     ]);
-    const normalize=rows=>(Array.isArray(rows)?rows:[])
-      .filter(person=>person&&person.id!=null)
-      .map(person=>({
-        ...person,
-        handle:String(person.handle||'').replace(/^@/,''),
-        avatar:person.avatar||person.avatar_url||''
-      }));
-    const followers=normalize(followerRows);
-    const following=normalize(followingRows);
-    const ownerFollowingIds=new Set(following.map(person=>String(person.id)));
+    if(viewerRows.error)throw viewerRows.error;
+    const viewerFollowingIds=new Set((viewerRows.data||[]).map(row=>String(row.following_id)));
     const followerIds=new Set(followers.map(person=>String(person.id)));
+    const ownerFollowingIds=new Set(following.map(person=>String(person.id)));
     const mutualIds=new Set([...followerIds].filter(id=>ownerFollowingIds.has(id)));
-    const viewerHandle=String(ME&&ME.handle||'').replace(/^@/,'').trim();
-    let viewerFollowingIds=ownerFollowingIds;
-    if(viewerHandle&&viewerHandle.toLowerCase()!==handle.toLowerCase()){
-      const ownRows=await R('GET','/users/'+encodeURIComponent(viewerHandle)+'/following');
-      viewerFollowingIds=new Set(normalize(ownRows).map(person=>String(person.id)));
-    }
-    const decorate=person=>({
-      ...person,
-      isMutual:mutualIds.has(String(person.id)),
-      viewerFollows:viewerFollowingIds.has(String(person.id))
-    });
-    return{
-      followers:followers.map(decorate),
-      following:following.map(decorate)
-    };
+    const decorate=person=>({...person,isMutual:mutualIds.has(String(person.id)),viewerFollows:viewerFollowingIds.has(String(person.id))});
+    return {followers:followers.map(decorate),following:following.map(decorate)};
   },
-  follow:(h,on)=>R(on?'PUT':'DELETE','/users/'+encodeURIComponent(h)+'/follow'),users:q=>R('GET','/users?q='+encodeURIComponent(q||'')),
+  follow:async(h,on)=>{
+    if(!supabaseAuth)throw new Error('Supabaseに接続できません');
+    const target=await fetchSupabaseProfile({username:String(h||'').replace(/^@/,'').trim()});
+    if(!target)throw new Error('フォロー先のユーザーが見つかりません');
+    const auth=await supabaseAuth.auth.getUser();
+    if(auth.error)throw auth.error;
+    const viewer=auth.data&&auth.data.user;
+    if(!viewer)throw new Error('フォローするにはログインしてください');
+    if(String(viewer.id)===String(target.id))throw new Error('自分自身はフォローできません');
+    if(on){
+      const result=await supabaseAuth.from('follows').insert({follower_id:viewer.id,following_id:target.id});
+      if(result.error&&result.error.code!=='23505')throw result.error;
+    }else{
+      const result=await supabaseAuth.from('follows').delete().eq('follower_id',viewer.id).eq('following_id',target.id);
+      if(result.error)throw result.error;
+    }
+    return true;
+  },
+  users:async q=>{
+    const rows=await R('GET','/users?q='+encodeURIComponent(q||''));
+    if(!supabaseAuth||!ME)return rows;
+    const result=await supabaseAuth.from('follows').select('following_id').eq('follower_id',ME.id);
+    if(result.error)throw result.error;
+    const following=new Set((result.data||[]).map(row=>String(row.following_id)));
+    return (Array.isArray(rows)?rows:[]).map(person=>({...person,isFollowing:following.has(String(person.id))}));
+  },
   upload:async f=>{const r=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||data.message||('アップロードに失敗しました (HTTP '+r.status+')'));if(!data.url)throw new Error('アップロード先からURLが返されませんでした');return data.url},
   uploadVideo:async file=>{
     const mime=String(file&&file.type||'').toLowerCase();
