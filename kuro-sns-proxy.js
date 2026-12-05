@@ -29,12 +29,25 @@ function errorResponse(code, status, message) {
   });
 }
 
+async function signGatewayClientIp(secret, ip, timestamp, method, pathname) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const payload = [timestamp, ip, method, pathname].join("|");
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
+  return Array.from(new Uint8Array(signature), value => value.toString(16).padStart(2, "0")).join("");
+}
+
 /**
  * Relays KURO SNS API, Supabase paths, and authenticated WebSocket upgrades
  * to the fixed backend origin. WebSocket handshakes are explicitly upgraded
  * with fetch() and returned using the upstream webSocket handle.
  */
-export async function handleKuroSnsApiProxy(request) {
+export async function handleKuroSnsApiProxy(request, env = {}) {
   const pageUrl = new URL(request.url);
   const prefix = KURO_SNS_API_PROXY_PREFIX;
   const path = pageUrl.pathname.slice(prefix.length) || "/";
@@ -66,6 +79,41 @@ export async function handleKuroSnsApiProxy(request) {
     // OAuth top-level navigation GETs do not include Origin. Only synthesize it
     // for a same-origin KURO SNS Referer; never trust an arbitrary Referer.
     const forwardedHeaders = new Headers(request.headers);
+
+    // Never relay browser-supplied gateway attestations. The trusted visitor IP
+    // is read at this Worker edge and signed here for the separate SNS account.
+    for (const name of [
+      "x-kuro-client-ip",
+      "x-kuro-client-ip-timestamp",
+      "x-kuro-client-ip-signature"
+    ]) {
+      forwardedHeaders.delete(name);
+    }
+
+    if (!isWebSocket && request.method === "POST" && upstreamPath === "/api/auth-gate") {
+      const secret = String(env.KURO_GATEWAY_IP_HMAC_SECRET || "");
+      const clientIp = String(request.headers.get("CF-Connecting-IP") || "").trim();
+      if (!secret || !clientIp || clientIp.length > 64 || /[\\s,]/.test(clientIp)) {
+        return errorResponse(
+          "ip_attestation_unavailable",
+          503,
+          "ログイン保護用の接続情報を確認できません。"
+        );
+      }
+
+      const timestamp = String(Date.now());
+      const signature = await signGatewayClientIp(
+        secret,
+        clientIp,
+        timestamp,
+        request.method,
+        upstreamPath
+      );
+      forwardedHeaders.set("x-kuro-client-ip", clientIp);
+      forwardedHeaders.set("x-kuro-client-ip-timestamp", timestamp);
+      forwardedHeaders.set("x-kuro-client-ip-signature", signature);
+    }
+
     if (!forwardedHeaders.has("Origin") &&
         upstreamPath.startsWith("/api/supabase-proxy/")) {
       const referer = request.headers.get("Referer");
