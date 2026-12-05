@@ -29,16 +29,21 @@ function errorResponse(code, status, message) {
   });
 }
 
-async function signGatewayClientIp(secret, ip, timestamp, method, pathname) {
+async function signGatewayClientIp(privateJwkText, ip, timestamp, method, pathname) {
+  const privateJwk = JSON.parse(privateJwkText);
   const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
+    "jwk",
+    privateJwk,
+    { name: "ECDSA", namedCurve: "P-256" },
     false,
     ["sign"]
   );
   const payload = [timestamp, ip, method, pathname].join("|");
-  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
+  const signature = await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" },
+    key,
+    new TextEncoder().encode(payload)
+  );
   return Array.from(new Uint8Array(signature), value => value.toString(16).padStart(2, "0")).join("");
 }
 
@@ -91,9 +96,9 @@ export async function handleKuroSnsApiProxy(request, env = {}) {
     }
 
     if (!isWebSocket && request.method === "POST" && upstreamPath === "/api/auth-gate") {
-      const secret = String(env.KURO_GATEWAY_IP_HMAC_SECRET || "");
+      const privateJwkText = String(env.KURO_GATEWAY_IP_PRIVATE_JWK || "");
       const clientIp = String(request.headers.get("CF-Connecting-IP") || "").trim();
-      if (!secret || !clientIp || clientIp.length > 64 || /[\\s,]/.test(clientIp)) {
+      if (!privateJwkText || !clientIp || clientIp.length > 64 || /[\\s,]/.test(clientIp)) {
         return errorResponse(
           "ip_attestation_unavailable",
           503,
@@ -103,7 +108,7 @@ export async function handleKuroSnsApiProxy(request, env = {}) {
 
       const timestamp = String(Date.now());
       const signature = await signGatewayClientIp(
-        secret,
+        privateJwkText,
         clientIp,
         timestamp,
         request.method,
