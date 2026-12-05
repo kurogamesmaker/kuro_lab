@@ -813,3 +813,26 @@ a{color:inherit}
   #opsAdminSection>.ops-shell-nav{scroll-snap-type:x proximity}
   #opsAdminSection .ops-nav-group{scroll-snap-align:start}
 }
+
+
+/* Accessible favorite controls sit beside links instead of inside buttons */
+#opsAdminSection .ops-nav-item-wrap{position:relative;display:flex;align-items:stretch;width:100%;min-width:0}
+#opsAdminSection .ops-nav-item-wrap>.ops-nav-tab{flex:1;min-width:0}
+#opsAdminSection .ops-nav-item-wrap>button.ops-nav-star{
+  position:absolute;z-index:2;right:5px;top:50%;transform:translateY(-50%);
+  width:23px!important;min-width:23px!important;height:25px;min-height:25px!important;
+  display:grid!important;place-items:center;padding:0!important;margin:0;
+  border:0!important;border-radius:6px!important;background:transparent!important;
+  color:#aab4c2!important;font-size:15px!important;font-weight:700;line-height:1;
+  opacity:.2;box-shadow:none!important;cursor:pointer;
+}
+#opsAdminSection .ops-nav-item-wrap:hover>button.ops-nav-star,
+#opsAdminSection .ops-nav-item-wrap>button.ops-nav-star:focus-visible,
+#opsAdminSection .ops-nav-item-wrap>button.ops-nav-star[aria-pressed="true"]{opacity:1}
+#opsAdminSection .ops-nav-item-wrap>button.ops-nav-star[aria-pressed="true"]{color:#c38a12!important}
+#opsAdminSection .ops-nav-item-wrap>button.ops-nav-star:hover{background:#fff7e5!important;color:#a56a0a!important}
+#opsAdminSection .ops-nav-item-wrap>.ops-nav-tab.active+.ops-nav-star{color:#b7791f!important}
+@media(max-width:980px){
+ #opsAdminSection .ops-nav-item-wrap{width:auto;min-width:max-content}
+ #opsAdminSection .ops-nav-item-wrap>.ops-nav-tab{min-width:max-content}
+}
