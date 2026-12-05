@@ -2541,7 +2541,7 @@ async function getDiscoverData(){
     const activityScore=hours<24?5:hours<168?3:hours<720?1:0;
     return{...user,posts:posts.length,interestMatches,contentMatches:[],commonFollowing:[],commonFollowers:[],isMutual:user.isMutual===true,lastActiveAt,activityScore,score:interestMatches.length*6+activityScore,reasons:[...(interestMatches.length?['興味タグ一致: '+interestMatches.map(t=>'#'+t).join('・')]:[]),...(hours<24?['24時間以内に活動']:hours<168?['最近活動']:[])]};
   }));
-  return{users:rows,interestOptions:Object.entries(options).sort((a,b)=>b[1]-a[1]).map(([tag,count])=>({tag,count})),selectedInterests:readDiscoverPrefs(),remoteLimited:true};
+  return{users:rows,interestOptions:Object.entries(options).sort((a,b)=>b[1]-a[1]).map(([tag,count])=>({tag,count})),selectedInterests:readDiscoverPrefs()};
 }
 async function saveDiscoverInterests(tags){
   const clean=[...new Set(tags)].slice(0,8);
