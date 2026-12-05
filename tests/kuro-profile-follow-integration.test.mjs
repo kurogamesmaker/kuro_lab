@@ -25,7 +25,7 @@ test("KUROLAB profile loads follower and following lists from the shared SNS API
 });
 
 test("KURO SNS production Worker exposes public counts and authenticated follow routes", () => {
-  const worker = read("../kurosns/kuro-sns-worker.js");
+  const worker = read("kurosns/kuro-sns-worker.js");
   assert.match(worker, /\/api\/public\/users\/\(\[\^\/\]\+\)/);
   assert.match(worker, /FROM follows WHERE followed_id=\?/);
   assert.match(worker, /FROM follows WHERE follower_id=\?/);
