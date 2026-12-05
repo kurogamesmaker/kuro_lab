@@ -219,7 +219,7 @@ class FakeD1 {
   return {bind(...args){return{
    run:async()=>{owner.calls.push({sql,args});return typeof owner.runValue==="function"?owner.runValue(sql,args):{success:true};},
    all:async()=>({results:typeof owner.allRows==="function"?(owner.allRows(sql,args)||[]):(owner.allRows||[])}),
-   first:async()=>typeof owner.firstValue==="function"?owner.firstValue(sql,args):(owner.firstValue??null)
+   first:async()=>{owner.calls.push({sql,args,kind:"first"});return typeof owner.firstValue==="function"?owner.firstValue(sql,args):(owner.firstValue??null)}
   }}};
  }
 }
