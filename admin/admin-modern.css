@@ -667,17 +667,10 @@ a{color:inherit}
 }
 #opsAdminSection .ops-nav-group:last-child{padding-bottom:0!important;border-bottom:0}
 #opsAdminSection .ops-nav-group-toggle{
-  width:100%;min-height:27px;display:flex;align-items:center;justify-content:space-between;gap:8px;
+  width:100%;min-height:27px;display:flex;align-items:center;justify-content:flex-start;gap:8px;
   padding:4px 8px;border:0;border-radius:7px;background:transparent;color:#8a95a6;
   text-align:left;font:750 9px/1.4 Inter,"Noto Sans JP",system-ui,sans-serif;letter-spacing:.045em;
-  cursor:pointer;
 }
-#opsAdminSection .ops-nav-group-toggle:hover{background:#f6f8fb;color:#536176}
-#opsAdminSection .ops-nav-group-toggle b{
-  display:inline-block;color:#a2adbb;font-size:12px;font-weight:700;transition:transform .16s;
-}
-#opsAdminSection .ops-nav-group.is-collapsed .ops-nav-group-toggle b{transform:rotate(-90deg)}
-#opsAdminSection .ops-nav-group.is-collapsed>:not(.ops-nav-group-toggle){display:none!important}
 #opsAdminSection .ops-nav-group button.ops-nav-tab{
   position:relative;padding-right:34px!important;min-height:37px;
 }
@@ -697,7 +690,6 @@ a{color:inherit}
 /* Favorites group */
 #opsAdminSection .ops-favorites-group{padding:0 0 9px!important;border-bottom:1px solid #e9edf3!important}
 #opsAdminSection .ops-favorites-group .ops-nav-group-toggle{color:#9b741f}
-#opsAdminSection .ops-favorites-group .ops-nav-group-toggle:hover{background:#fffaf0}
 #opsAdminSection .ops-favorites-list{display:grid;gap:3px;padding:0 2px}
 #opsAdminSection .ops-favorite-link{
   width:100%;min-height:34px;display:flex;align-items:center;justify-content:space-between;gap:8px;
