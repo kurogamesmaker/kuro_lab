@@ -467,7 +467,7 @@ test("Kurogamesmaker SNS gateway answers allowed CORS preflight locally",async()
   headers:{
    origin:"https://kurolab.cc.cd",
    "access-control-request-method":"GET",
-   "access-control-request-headers":"authorization,apikey,content-type"
+   "access-control-request-headers":"authorization,apikey,content-type,x-supabase-client-platform"
   }
  }));
  assert.equal(response.status,204);
@@ -475,6 +475,7 @@ test("Kurogamesmaker SNS gateway answers allowed CORS preflight locally",async()
  assert.match(response.headers.get("access-control-allow-methods"),/GET/);
  assert.match(response.headers.get("access-control-allow-headers"),/authorization/i);
  assert.match(response.headers.get("access-control-allow-headers"),/apikey/i);
+ assert.match(response.headers.get("access-control-allow-headers"),/x-supabase-client-platform/i);
 });
 
 test("Kurogamesmaker SNS gateway blocks unapproved browser origins",async()=>{
@@ -551,10 +552,64 @@ test("Kurogamesmaker SNS gateway never changes the fixed upstream host for slash
   return new Response("ok",{status:200});
  };
  t.after(()=>{globalThis.fetch=originalFetch});
- const response=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd//untrusted.example/api/health",{
+ const response=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd/api//untrusted.example/api/health",{
   headers:{origin:"https://kurolab.cc.cd"}
  }));
  assert.equal(response.status,200);
  assert.equal(new URL(captured.url).origin,"https://api.kurosns.cc.cd");
- assert.equal(new URL(captured.url).pathname,"//untrusted.example/api/health");
+ assert.equal(new URL(captured.url).pathname,"/api//untrusted.example/api/health");
+});
+
+
+test("Kurogamesmaker SNS gateway rejects non-API paths and unsupported methods",async()=>{
+ const pathResponse=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd/robots.txt",{
+  headers:{origin:"https://kurolab.cc.cd"}
+ }));
+ assert.equal(pathResponse.status,404);
+ assert.equal((await pathResponse.json()).code,"ROUTE_NOT_FOUND");
+ const methodResponse=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd/api/health",{
+  method:"TRACE",
+  headers:{origin:"https://kurolab.cc.cd"}
+ }));
+ assert.equal(methodResponse.status,405);
+ assert.equal((await methodResponse.json()).code,"METHOD_NOT_ALLOWED");
+});
+
+test("LIVE: Kurogamesmaker gateway reaches production health and Supabase username-auth proxy",{
+ skip: process.env.GITHUB_ACTIONS !== "true"
+},async()=>{
+ const base="https://sns-api.kurolab.cc.cd";
+ const origin="https://kurolab.cc.cd";
+ const preflight=await fetch(base+"/api/supabase-proxy/functions/v1/username-auth",{
+  method:"OPTIONS",
+  headers:{
+   Origin:origin,
+   "Access-Control-Request-Method":"POST",
+   "Access-Control-Request-Headers":"authorization,apikey,content-type,x-client-info,x-supabase-api-version,x-supabase-client-platform"
+  },
+  signal:AbortSignal.timeout(15000)
+ });
+ assert.equal(preflight.status,204,"Gateway preflight must succeed");
+ assert.equal(preflight.headers.get("access-control-allow-origin"),origin);
+ const allowedHeaders=(preflight.headers.get("access-control-allow-headers")||"").toLowerCase();
+ for(const header of ["authorization","apikey","content-type","x-client-info","x-supabase-api-version","x-supabase-client-platform"]){
+  assert.ok(allowedHeaders.split(",").map(value=>value.trim()).includes(header),`CORS must allow ${header}`);
+ }
+
+ const health=await fetch(base+"/api/health",{
+  headers:{Origin:origin,Accept:"application/json"},
+  signal:AbortSignal.timeout(15000)
+ });
+ assert.equal(health.status,200,"Gateway must reach KURO SNS production health");
+ assert.equal(health.headers.get("access-control-allow-origin"),origin);
+ assert.equal((await health.json()).app,"kuro-sns");
+
+ const authProbe=await fetch(base+"/api/supabase-proxy/functions/v1/username-auth",{
+  method:"POST",
+  headers:{Origin:origin,"Content-Type":"application/json",apikey:"kuro-sns-cloudflare-proxy"},
+  body:JSON.stringify({}),
+  signal:AbortSignal.timeout(15000)
+ });
+ assert.equal(authProbe.status,400,"Supabase username-auth must be reached and reject the intentionally empty payload");
+ assert.equal(authProbe.headers.get("access-control-allow-origin"),origin);
 });
