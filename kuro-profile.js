@@ -409,27 +409,41 @@
   }
 
   async function loadPublicProfile(db, userId, viewerId) {
-    try {
-      var payload = await loadD1PublicProfile(userId, viewerId);
+    if (db && typeof db.from === "function") {
+      var results = await Promise.all([
+        db.from("profiles")
+          .select("id,username,display_name,kuro_id,avatar_url,bio,created_at")
+          .eq("id", userId).maybeSingle(),
+        db.from("follows").select("follower_id", { count: "exact", head: true }).eq("following_id", userId),
+        db.from("follows").select("following_id", { count: "exact", head: true }).eq("follower_id", userId),
+        viewerId && String(viewerId) !== String(userId)
+          ? db.from("follows").select("follower_id").eq("follower_id", viewerId).eq("following_id", userId).maybeSingle()
+          : Promise.resolve({ data: null, error: null })
+      ]);
+      var profileResult = results[0], followersResult = results[1], followingResult = results[2], viewerFollowResult = results[3];
+      if (profileResult.error) throw profileResult.error;
+      if (followersResult.error) throw followersResult.error;
+      if (followingResult.error) throw followingResult.error;
+      if (viewerFollowResult.error) throw viewerFollowResult.error;
       return {
-        data: payload.profile,
-        counts: payload.counts || { followers: null, following: null },
-        isFollowing: Boolean(payload.isFollowing),
+        data: profileResult.data,
+        counts: {
+          followers: Number(followersResult.count) || 0,
+          following: Number(followingResult.count) || 0
+        },
+        isFollowing: Boolean(viewerFollowResult.data),
         error: null,
-        source: "cloudflare-sns-d1"
+        source: "supabase-follows"
       };
-    } catch (d1Error) {
-      console.warn("KURO SNS D1 public profile fallback:", d1Error);
-      if (!db) throw d1Error;
-      var fallback = await db.from("profiles")
-        .select("id,username,display_name,kuro_id,avatar_url,bio,created_at")
-        .eq("id", userId).maybeSingle();
-      return Object.assign({}, fallback, {
-        counts: { followers: null, following: null },
-        isFollowing: false,
-        source: "supabase-profile-fallback"
-      });
     }
+    var payload = await loadD1PublicProfile(userId, viewerId);
+    return {
+      data: payload.profile,
+      counts: payload.counts || { followers: null, following: null },
+      isFollowing: Boolean(payload.isFollowing),
+      error: null,
+      source: "cloudflare-sns-d1"
+    };
   }
 
   function renderSocial(profile, counts, isSelf, signedIn) {
