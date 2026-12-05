@@ -1,0 +1,98 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const source = readFileSync(new URL("../suspension-guard.js", import.meta.url), "utf8");
+const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const ISSUER = "https://cprvpphlfpmiegjiutjn.supabase.co/auth/v1";
+
+function jwt({ sub = USER_ID, iss = ISSUER, exp }) {
+  const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+  return encode({ alg: "none" }) + "." + encode({ sub, iss, exp }) + ".signature";
+}
+
+function storedSession(accessToken) {
+  return JSON.stringify({
+    access_token: accessToken,
+    user: { id: USER_ID, is_anonymous: false }
+  });
+}
+
+async function runGuard(storageEntries) {
+  const requests = [];
+  const storageEvents = [];
+  const windowEvents = {};
+  const documentEvents = {};
+  const localStorage = {
+    getItem(key) {
+      return Object.prototype.hasOwnProperty.call(storageEntries, key) ? storageEntries[key] : null;
+    }
+  };
+  const context = {
+    location: { pathname: "/kurosns/", replace() {} },
+    localStorage,
+    document: {
+      documentElement: { style: {} },
+      visibilityState: "visible",
+      addEventListener(name, callback) { documentEvents[name] = callback; }
+    },
+    window: {
+      setTimeout() { return 1; },
+      clearTimeout() {},
+      setInterval() { return 2; },
+      addEventListener(name, callback) { windowEvents[name] = callback; }
+    },
+    fetch: async (url, options) => {
+      requests.push({ url, options });
+      return { ok: true, status: 200, json: async () => ({ suspended: false }) };
+    },
+    AbortController,
+    atob,
+    Date,
+    console
+  };
+  vm.runInNewContext(source, context, { filename: "suspension-guard.js" });
+  await new Promise(resolve => setImmediate(resolve));
+  return { requests, windowEvents, documentEvents, storageEvents };
+}
+
+test("suspension guard ignores expired tokens instead of sending a guaranteed 401", async () => {
+  const expired = jwt({ exp: Math.floor(Date.now() / 1000) - 30 });
+  const { requests } = await runGuard({
+    "sb-cprvpphlfpmiegjiutjn-auth-token": storedSession(expired)
+  });
+  assert.equal(requests.length, 0);
+});
+
+test("suspension guard ignores tokens issued by another Supabase project", async () => {
+  const token = jwt({
+    iss: "https://other-project.supabase.co/auth/v1",
+    exp: Math.floor(Date.now() / 1000) + 3600
+  });
+  const { requests } = await runGuard({
+    "sb-cprvpphlfpmiegjiutjn-auth-token": storedSession(token)
+  });
+  assert.equal(requests.length, 0);
+});
+
+test("suspension guard uses the valid session stored by the same-origin SNS proxy", async () => {
+  const token = jwt({ exp: Math.floor(Date.now() / 1000) + 3600 });
+  const { requests } = await runGuard({
+    "sb-kurolab-auth-token": storedSession(token)
+  });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, "/api/kuro-d1/admin-activity");
+  assert.equal(requests[0].options.headers.Authorization, "Bearer " + token);
+});
+
+test("suspension guard prefers a fresh session over an expired legacy session", async () => {
+  const expired = jwt({ exp: Math.floor(Date.now() / 1000) - 30 });
+  const fresh = jwt({ exp: Math.floor(Date.now() / 1000) + 3600 });
+  const { requests } = await runGuard({
+    "sb-cprvpphlfpmiegjiutjn-auth-token": storedSession(expired),
+    "sb-kurolab-auth-token": storedSession(fresh)
+  });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].options.headers.Authorization, "Bearer " + fresh);
+});
