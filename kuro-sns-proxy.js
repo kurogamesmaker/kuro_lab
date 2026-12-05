@@ -124,8 +124,10 @@ export async function handleKuroSnsApiProxy(request, env = {}) {
       const referer = request.headers.get("Referer");
       try {
         const refererUrl = new URL(referer || "");
-        if (refererUrl.origin === pageUrl.origin &&
-            refererUrl.pathname.startsWith("/kurosns/")) {
+        const isKuroSnsPage =
+          /^\/(?:kuro-?sns)(?:\/|$)/i.test(refererUrl.pathname) ||
+          /^\/test\/kuro-sns\.html$/i.test(refererUrl.pathname);
+        if (refererUrl.origin === pageUrl.origin && isKuroSnsPage) {
           forwardedHeaders.set("Origin", pageUrl.origin);
         }
       } catch (_) {
