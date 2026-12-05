@@ -5264,7 +5264,7 @@ export default {
     // KURO SNS API requests are relayed through this Worker to the separate SNS backend account.
     if (url.pathname === KURO_SNS_API_PROXY_PREFIX ||
         url.pathname.startsWith(KURO_SNS_API_PROXY_PREFIX + "/")) {
-      return await handleKuroSnsApiProxy(request);
+      return await handleKuroSnsApiProxy(request, env);
     }
 
     // The dedicated mobile game app has been retired. Keep only its service-worker
