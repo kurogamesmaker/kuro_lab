@@ -1871,7 +1871,44 @@ const RemoteAPI={
      let base=null;
      try{base=await R('GET','/users/'+encodeURIComponent(h))}catch(error){if(!profile)throw error}
      return profile?mapSupabaseProfile(profile,base||{id:profile.id,handle:profile.username}):base;
-   },follow:(h,on)=>R(on?'PUT':'DELETE','/users/'+encodeURIComponent(h)+'/follow'),users:q=>R('GET','/users?q='+encodeURIComponent(q||'')),
+   },
+  relationships:async h=>{
+    const handle=String(h||'').replace(/^@/,'').trim();
+    if(!handle)throw new Error('ユーザーIDを確認してください');
+    const endpoint='/users/'+encodeURIComponent(handle);
+    const [followerRows,followingRows]=await Promise.all([
+      R('GET',endpoint+'/followers'),
+      R('GET',endpoint+'/following')
+    ]);
+    const normalize=rows=>(Array.isArray(rows)?rows:[])
+      .filter(person=>person&&person.id!=null)
+      .map(person=>({
+        ...person,
+        handle:String(person.handle||'').replace(/^@/,''),
+        avatar:person.avatar||person.avatar_url||''
+      }));
+    const followers=normalize(followerRows);
+    const following=normalize(followingRows);
+    const ownerFollowingIds=new Set(following.map(person=>String(person.id)));
+    const followerIds=new Set(followers.map(person=>String(person.id)));
+    const mutualIds=new Set([...followerIds].filter(id=>ownerFollowingIds.has(id)));
+    const viewerHandle=String(ME&&ME.handle||'').replace(/^@/,'').trim();
+    let viewerFollowingIds=ownerFollowingIds;
+    if(viewerHandle&&viewerHandle.toLowerCase()!==handle.toLowerCase()){
+      const ownRows=await R('GET','/users/'+encodeURIComponent(viewerHandle)+'/following');
+      viewerFollowingIds=new Set(normalize(ownRows).map(person=>String(person.id)));
+    }
+    const decorate=person=>({
+      ...person,
+      isMutual:mutualIds.has(String(person.id)),
+      viewerFollows:viewerFollowingIds.has(String(person.id))
+    });
+    return{
+      followers:followers.map(decorate),
+      following:following.map(decorate)
+    };
+  },
+  follow:(h,on)=>R(on?'PUT':'DELETE','/users/'+encodeURIComponent(h)+'/follow'),users:q=>R('GET','/users?q='+encodeURIComponent(q||'')),
   upload:async f=>{const r=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||data.message||('アップロードに失敗しました (HTTP '+r.status+')'));if(!data.url)throw new Error('アップロード先からURLが返されませんでした');return data.url},
   uploadVideo:async file=>{
     const mime=String(file&&file.type||'').toLowerCase();
