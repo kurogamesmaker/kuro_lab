@@ -4887,6 +4887,40 @@ async function handleKuroD1PlayerGameStats(request, env) {
   }
 }
 
+async function handleKuroD1PublicProfile(request, env) {
+  if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+  const userId = new URL(request.url).searchParams.get("id") || "";
+  if (!validKuroPublicUserId(userId)) return json({ error: "invalid_user_id" }, 400);
+
+  const database = env?.KURO_STORE_DB;
+  if (!database) return json({ error: "Cloudflare D1 is unavailable." }, 503);
+
+  try {
+    const row = await database.prepare(
+      "SELECT * FROM profiles WHERE id = ? LIMIT 1"
+    ).bind(userId).first();
+    if (!row) return json({ error: "profile_not_found" }, 404);
+
+    // Explicit public projection: never expose private account or authentication columns.
+    const profile = {
+      id: String(row.id),
+      username: row.username == null ? null : String(row.username),
+      display_name: row.display_name == null ? null : String(row.display_name),
+      kuro_id: row.kuro_id == null ? null : String(row.kuro_id),
+      avatar_url: row.avatar_url == null ? null : String(row.avatar_url),
+      bio: row.bio == null ? null : String(row.bio),
+      social_links: row.social_links == null ? null : row.social_links,
+      created_at: row.created_at == null ? null : String(row.created_at)
+    };
+    return json({ profile, source: "cloudflare-d1" }, 200, {
+      "cache-control": "no-store"
+    });
+  } catch (error) {
+    console.error("KURO D1 public profile read failed", error?.message || error);
+    return json({ error: "profile_unavailable" }, 503);
+  }
+}
+
 async function handleKuroD1PublicPlayerSummary(request, env) {
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
   const userId = new URL(request.url).searchParams.get("userId") || "";
@@ -5558,6 +5592,15 @@ export default {
       } catch (error) {
         console.error("KURO D1 player game stats endpoint failed", error?.message || error);
         return json({ error: "player_game_stats_unavailable" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-d1/public-profiles") {
+      try {
+        return await handleKuroD1PublicProfile(request, env);
+      } catch (error) {
+        console.error("KURO D1 public profile read failed", error?.message || error);
+        return json({ error: "profile_unavailable" }, 503);
       }
     }
 
