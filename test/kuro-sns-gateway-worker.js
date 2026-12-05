@@ -7,13 +7,18 @@ const ALLOWED_ORIGINS = new Set([
   "https://kurogamesmaker.github.io"
 ]);
 
-const ALLOW_METHODS = "GET,POST,PUT,PATCH,DELETE,OPTIONS";
+const ALLOW_METHODS = "GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS";
 const ALLOW_HEADERS = [
   "authorization",
   "apikey",
   "content-type",
   "x-client-info",
   "x-supabase-api-version",
+  "x-supabase-client-platform",
+  "x-supabase-client-platform-version",
+  "x-supabase-client-runtime",
+  "x-supabase-client-runtime-version",
+  "x-supabase-client-env",
   "accept",
   "accept-profile",
   "content-profile",
@@ -85,8 +90,15 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders(origin) });
     }
 
+    if (!["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"].includes(request.method)) {
+      return jsonError(405, "METHOD_NOT_ALLOWED", "このHTTPメソッドは許可されていません。", origin);
+    }
+
     try {
       const incoming = new URL(request.url);
+      if (!incoming.pathname.startsWith("/api/")) {
+        return jsonError(404, "ROUTE_NOT_FOUND", "このAPIルートは公開されていません。", origin);
+      }
       const upstreamUrl = new URL(UPSTREAM_ORIGIN);
       upstreamUrl.pathname = incoming.pathname;
       upstreamUrl.search = incoming.search;
