@@ -541,3 +541,20 @@ test("Kurogamesmaker SNS gateway returns a CORS-enabled 502 when production is u
  assert.equal(response.headers.get("access-control-allow-origin"),"https://kurolab.cc.cd");
  assert.equal((await response.json()).code,"UPSTREAM_UNAVAILABLE");
 });
+
+
+test("Kurogamesmaker SNS gateway never changes the fixed upstream host for slash-prefixed paths",async t=>{
+ const originalFetch=globalThis.fetch;
+ let captured=null;
+ globalThis.fetch=async request=>{
+  captured=request;
+  return new Response("ok",{status:200});
+ };
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const response=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd//untrusted.example/api/health",{
+  headers:{origin:"https://kurolab.cc.cd"}
+ }));
+ assert.equal(response.status,200);
+ assert.equal(new URL(captured.url).origin,"https://api.kurosns.cc.cd");
+ assert.equal(new URL(captured.url).pathname,"//untrusted.example/api/health");
+});
