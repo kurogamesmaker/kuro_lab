@@ -98,7 +98,7 @@ export async function handleKuroSnsApiProxy(request, env = {}) {
     if (!isWebSocket && request.method === "POST" && upstreamPath === "/api/auth-gate") {
       const privateJwkText = String(env.KURO_GATEWAY_IP_PRIVATE_JWK || "");
       const clientIp = String(request.headers.get("CF-Connecting-IP") || "").trim();
-      if (!privateJwkText || !clientIp || clientIp.length > 64 || /[\\s,]/.test(clientIp)) {
+      if (!privateJwkText || !clientIp || clientIp.length > 64 || clientIp.includes(",") || /\s/.test(clientIp)) {
         return errorResponse(
           "ip_attestation_unavailable",
           503,
