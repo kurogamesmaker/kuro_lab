@@ -445,8 +445,8 @@ test("KURO SNS browser config routes API and Supabase through the Kurogamesmaker
  assert.ok(config.includes("https://sns-api.kurolab.cc.cd"));
  assert.ok(config.includes('apiBase: "https://sns-api.kurolab.cc.cd/api"'));
  assert.ok(config.includes('supabaseUrl: "https://sns-api.kurolab.cc.cd"'));
- const apiBase = config.match(/apiBase:\\s*"([^"]+)"/)?.[1];
- const supabaseUrl = config.match(/supabaseUrl:\\s*"([^"]+)"/)?.[1];
+ const apiBase = config.split('apiBase: "')[1]?.split('"')[0];
+ const supabaseUrl = config.split('supabaseUrl: "')[1]?.split('"')[0];
  assert.equal(apiBase, "https://sns-api.kurolab.cc.cd/api");
  assert.equal(supabaseUrl, "https://sns-api.kurolab.cc.cd");
  assert.equal(config.includes("interim-api.kurosns.cc.cd"),false);
