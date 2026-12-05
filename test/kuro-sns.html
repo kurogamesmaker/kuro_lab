@@ -1865,7 +1865,7 @@ const RemoteAPI={
      const followingIds=(followingResult.data||[]).map(row=>String(row.following_id));
      const mapped=mapSupabaseProfile(profile,base||{id:profile.id,handle:profile.username});
      return {...mapped,followers:followerIds.length,following:followingIds.length,
-       isFollowing:!!viewerFollow,isMutual:!!viewerFollow&&followerIds.includes(viewerId),commonFollowing:[]};
+       isFollowing:!!viewerFollow,isMutual:!!viewerFollow&&followingIds.includes(viewerId),commonFollowing:[]};
    },
   follow:async(h,on)=>{
     if(!supabaseAuth)throw new Error('Supabaseに接続できません');
