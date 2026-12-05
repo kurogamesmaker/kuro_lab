@@ -2622,7 +2622,6 @@ function renderDiscover(data){
     ?'興味タグ '+(selected.size)+'件・投稿内容・共通フォロー・活動状況をもとに順位付けしています。'
     :discoverMode==='active'?'最近投稿やストーリーを更新したユーザーです。':'あなたと共通のフォロー・フォロワーがいるユーザーです。';
   const box=$('#discover-users');box.innerHTML='';
-  if(data.remoteLimited)box.appendChild(h('div','discover-summary','サーバー接続中：共通フォロー・相互フォローの詳細は、サーバーAPI対応後に表示されます。'));
   if(!users.length){
     const messages={
       recommended:'おすすめできるユーザーがまだいません。興味タグを選ぶか、投稿にハッシュタグを付けると候補が増えます。',
