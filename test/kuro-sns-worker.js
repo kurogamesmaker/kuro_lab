@@ -495,10 +495,8 @@ async function route(request,env,u){
   if(snsIds.length)await run(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL AND id IN ("+snsIds.map(()=>"?").join(",")+")",now(),u.id,...snsIds));
   const adminIds=ids.filter(value=>value.startsWith("lab-admin:")).map(value=>value.slice("lab-admin:".length)).filter(value=>/^[0-9a-f-]{36}$/i.test(value));
   if(adminIds.length){
-   const timestamp=now();
-   for(const messageId of adminIds){
-    await supabaseRest(env,u._accessToken,"admin_message_reads",{method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body:{message_id:messageId,user_id:u.id,read_at:new Date(timestamp).toISOString()}});
-   }
+   const timestamp=new Date(now()).toISOString();
+   await supabaseRest(env,u._accessToken,"admin_message_reads",{method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body:adminIds.map(messageId=>({message_id:messageId,user_id:u.id,read_at:timestamp}))});
   }
   return json({ok:true,updated:snsIds.length+adminIds.length});
  }
