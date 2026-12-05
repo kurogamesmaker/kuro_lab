@@ -408,17 +408,27 @@
 
   async function getFollowCounts(db, userId) {
     try {
-      var payload = await kuroSnsPublicApi("/users/" + encodeURIComponent(userId));
-      return { followers: Number(payload.followers || 0), following: Number(payload.following || 0) };
+      var results = await Promise.all([
+        db.from("follows").select("*", { count: "exact", head: true }).eq("following_id", userId),
+        db.from("follows").select("*", { count: "exact", head: true }).eq("follower_id", userId)
+      ]);
+      if (results[0].error) throw results[0].error;
+      if (results[1].error) throw results[1].error;
+      return {
+        followers: Number(results[0].count || 0),
+        following: Number(results[1].count || 0)
+      };
     } catch (error) {
-      console.warn("KURO SNS shared follow-count read failed:", error);
+      console.warn("KURO Supabase follow-count read failed:", error);
       return { followers: null, following: null };
     }
   }
 
   async function getD1FollowState(db, viewerId, targetId) {
-    var payload = await kuroSnsApi("/users/" + encodeURIComponent(targetId));
-    return Boolean(payload.isFollowing);
+    var result = await db.from("follows").select("follower_id")
+      .eq("follower_id", viewerId).eq("following_id", targetId).maybeSingle();
+    if (result.error) throw result.error;
+    return Boolean(result.data);
   }
 
   function renderSocial(profile, counts, isSelf, signedIn) {
@@ -669,16 +679,21 @@
     var button = content.querySelector(".kuro-profile-follow-toggle");
     if (button) button.disabled = true;
     try {
-      var wasFollowing = viewerFollowsProfile;
-      await kuroSnsApi("/users/" + encodeURIComponent(targetId) + "/follow", {
-        method: wasFollowing ? "DELETE" : "PUT"
-      });
-      if (!wasFollowing) {
+      if (viewerFollowsProfile) {
+        var removed = await db.from("follows").delete()
+          .eq("follower_id", user.id).eq("following_id", targetId);
+        if (removed.error) throw removed.error;
+      } else {
+        var added = await db.from("follows").insert({
+          follower_id: user.id,
+          following_id: targetId
+        });
+        if (added.error) throw added.error;
         sendKuroProfilePush(db, { type: "follow", targetUserId: targetId })
           .then(function (result) {
             if (result && result.sent === 0) console.warn("KURO follow push not delivered:", result);
           })
-          .catch(function (pushError) { console.warn("KURO Cloudflare follow push skipped:", pushError); });
+          .catch(function (pushError) { console.warn("KURO follow push skipped:", pushError); });
       }
       await refreshProfile();
     } catch (error) {
@@ -714,18 +729,28 @@
     var isFollowers = kind === "followers";
     var rows = [];
     try {
-      var listPayload = await kuroSnsApi("/users/" + encodeURIComponent(targetId) + "/" + kind);
-      if (!Array.isArray(listPayload)) throw new Error("KURO SNS follow list is invalid");
-      rows = listPayload.map(function (person) {
-        return {
-          id: person.id,
-          username: person.handle || "",
-          display_name: person.name || person.handle || "KUROユーザー",
-          avatar_url: person.avatar || ""
-        };
-      });
-    } catch (snsError) {
-      console.warn("KURO SNS shared follow-list read failed:", snsError);
+      var relationQuery = db.from("follows")
+        .select(isFollowers ? "follower_id,created_at" : "following_id,created_at")
+        .eq(isFollowers ? "following_id" : "follower_id", targetId)
+        .order("created_at", { ascending: false })
+        .limit(100);
+      var relationResult = await relationQuery;
+      if (relationResult.error) throw relationResult.error;
+      var userIds = (relationResult.data || []).map(function (item) {
+        return String(isFollowers ? item.follower_id : item.following_id);
+      }).filter(Boolean);
+      if (userIds.length) {
+        var profileResult = await db.from("profiles")
+          .select("id,username,display_name,avatar_url")
+          .in("id", userIds);
+        if (profileResult.error) throw profileResult.error;
+        var profileMap = new Map((profileResult.data || []).map(function (profile) {
+          return [String(profile.id), profile];
+        }));
+        rows = userIds.map(function (id) { return profileMap.get(id); }).filter(Boolean);
+      }
+    } catch (followListError) {
+      console.warn("KURO Supabase follow-list read failed:", followListError);
       panel.innerHTML = '<p class="kuro-profile-empty">フォロー情報を読み込めませんでした。ログイン状態と通信を確認してください。</p>';
       return;
     }
