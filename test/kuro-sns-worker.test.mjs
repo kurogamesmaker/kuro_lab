@@ -91,6 +91,73 @@ test("unknown unauthenticated API routes are not exposed",async()=>{
  const response=await worker.fetch(new Request("https://example.test/api/admin"),env);
  assert.equal(response.status,401);
 });
+test("Supabase avatar uploads are proxied with the authenticated user path and binary body",async t=>{
+ const originalFetch=globalThis.fetch;
+ let captured=null;
+ globalThis.fetch=async(input,init={})=>{
+  captured={url:new URL(input),init,body:init.body?new Uint8Array(init.body):new Uint8Array()};
+  return jsonResponse({Key:"avatars/"+USER_ID+"/avatar-11111111-1111-4111-8111-111111111112.jpg"},200);
+ };
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const fileBytes=new Uint8Array([0xff,0xd8,0xff,0x00,0x01]);
+ const path="/api/supabase-proxy/storage/v1/object/avatars/"+USER_ID+"/avatar-11111111-1111-4111-8111-111111111112.jpg";
+ const response=await worker.fetch(new Request("https://example.test"+path,{
+  method:"POST",
+  headers:{origin:"https://kurolab.cc.cd",authorization:"Bearer verified-access-token","content-type":"image/jpeg","cache-control":"3600","x-upsert":"false"},
+  body:fileBytes
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY});
+ assert.equal(response.status,200);
+ assert.equal(captured.url.origin,SUPABASE_URL);
+ assert.equal(captured.url.pathname,"/storage/v1/object/avatars/"+USER_ID+"/avatar-11111111-1111-4111-8111-111111111112.jpg");
+ assert.equal(captured.init.method,"POST");
+ assert.equal(captured.init.headers.authorization,"Bearer verified-access-token");
+ assert.equal(captured.init.headers.apikey,SUPABASE_ANON_KEY);
+ assert.equal(captured.init.headers["cache-control"],"3600");
+ assert.equal(captured.init.headers["x-upsert"],"false");
+ assert.deepEqual([...captured.body],[...fileBytes]);
+});
+
+test("public Supabase avatar images can be fetched through the Cloudflare proxy without an Origin header",async t=>{
+ const originalFetch=globalThis.fetch;
+ const bytes=new Uint8Array([0x89,0x50,0x4e,0x47]);
+ let target="";
+ globalThis.fetch=async input=>{
+  target=String(input);
+  return new Response(bytes,{status:200,headers:{"content-type":"image/png","cache-control":"public, max-age=3600","etag":"avatar-test"}});
+ };
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const path="/api/supabase-proxy/storage/v1/object/public/avatars/"+USER_ID+"/avatar-11111111-1111-4111-8111-111111111112.png";
+ const response=await worker.fetch(new Request("https://example.test"+path),{SUPABASE_URL,SUPABASE_ANON_KEY});
+ assert.equal(response.status,200);
+ assert.equal(target,SUPABASE_URL+path.replace("/api/supabase-proxy",""));
+ assert.equal(response.headers.get("content-type"),"image/png");
+ assert.match(response.headers.get("cache-control"),/max-age=3600/);
+ assert.equal(response.headers.get("etag"),"avatar-test");
+ assert.deepEqual([...new Uint8Array(await response.arrayBuffer())],[...bytes]);
+});
+
+test("Supabase Storage proxy rejects non-avatar objects and unsafe avatar paths",async()=>{
+ const badBucket=await worker.fetch(new Request("https://example.test/api/supabase-proxy/storage/v1/object/avatars-other/"+USER_ID+"/avatar-11111111-1111-4111-8111-111111111112.png",{
+  method:"POST",headers:{origin:"https://kurolab.cc.cd","content-type":"image/png"},body:new Uint8Array([1])
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY});
+ assert.equal(badBucket.status,404);
+ const badFolder=await worker.fetch(new Request("https://example.test/api/supabase-proxy/storage/v1/object/avatars/other/avatar-11111111-1111-4111-8111-111111111112.png",{
+  method:"POST",headers:{origin:"https://kurolab.cc.cd","content-type":"image/png"},body:new Uint8Array([1])
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY});
+ assert.equal(badFolder.status,404);
+});
+
+test("frontend profile icons upload to Supabase avatars and route public reads through the Cloudflare proxy",()=>{
+ const source=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
+ assert.match(source,/storage\.from\(['"]avatars['"]\)\.upload/);
+ assert.match(source,/storage\.from\(['"]avatars['"]\)\.getPublicUrl/);
+ assert.match(source,/function avatarImageSource\(/);
+ assert.match(source,/API_BASE\+'\/supabase-proxy'\+imageUrl\.pathname/);
+ assert.match(source,/pickAvatarUpload/);
+ assert.match(source,/API\.uploadAvatar/);
+ assert.match(source,/avatar_url:values\.avatar/);
+});
+
 test("GET /me reads the canonical Supabase public.profiles row without D1 profile storage",async t=>{
  const calls=mockSupabase(t);
  const response=await worker.fetch(new Request("https://example.test/api/me",{headers:{authorization:"Bearer verified-access-token"}}),{SUPABASE_URL,SUPABASE_ANON_KEY});
@@ -483,6 +550,20 @@ test("Kurogamesmaker SNS gateway answers allowed CORS preflight locally",async()
  assert.match(response.headers.get("access-control-allow-headers"),/authorization/i);
  assert.match(response.headers.get("access-control-allow-headers"),/apikey/i);
  assert.match(response.headers.get("access-control-allow-headers"),/x-supabase-client-platform/i);
+});
+
+test("Kurogamesmaker SNS gateway CORS permits Supabase Storage avatar upload headers",async()=>{
+ const response=await gatewayWorker.fetch(new Request("https://kuro-sns-gateway.kurogamesmaker.workers.dev/api/supabase-proxy/storage/v1/object/avatars/"+USER_ID+"/avatar-11111111-1111-4111-8111-111111111112.jpg",{
+  method:"OPTIONS",
+  headers:{
+   origin:"https://kurolab.cc.cd",
+   "access-control-request-method":"POST",
+   "access-control-request-headers":"authorization,apikey,content-type,cache-control,x-upsert"
+  }
+ }));
+ assert.equal(response.status,204);
+ const allowed=(response.headers.get("access-control-allow-headers")||"").toLowerCase().split(",").map(value=>value.trim());
+ for(const header of ["authorization","apikey","content-type","cache-control","x-upsert"])assert.ok(allowed.includes(header),"CORS must allow "+header);
 });
 
 test("Kurogamesmaker SNS gateway blocks unapproved browser origins",async()=>{
