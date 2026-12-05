@@ -57,6 +57,13 @@ test("KURO SNS notifications include KURO LAB admin messages and non-duplicated 
       { id: "announcement-1", title: "重複するお知らせ", body: "重複", href: "/news/", created_at: "2026-12-05T05:00:00.000Z" },
       { id: "announcement-2", title: "KURO LABのお知らせ", body: "新着情報", href: "/updates/", created_at: "2026-12-05T03:00:00.000Z" }
     ]);
+    if (url.hostname === "kurolab.cc.cd" && url.pathname === "/api/kuro-economy/notifications") return response({
+      notifications: [
+        { id: "33333333-3333-4333-8333-333333333333", type: "coin_reward", created_at: "2026-12-05T02:00:00.000Z", read_at: null, notification_details: { amount: 25, description: "ゲーム報酬", balanceAfter: 125 } },
+        { id: "44444444-4444-4444-8444-444444444444", type: "level_up", created_at: "2026-12-05T01:00:00.000Z", read_at: null, notification_details: { fromLevel: 2, toLevel: 3 } },
+        { id: "55555555-5555-4555-8555-555555555555", type: "like", created_at: "2026-12-05T00:00:00.000Z", read_at: null, notification_details: {} }
+      ]
+    });
     throw new Error("Unexpected mocked request: " + url.pathname);
   };
   t.after(() => { globalThis.fetch = originalFetch; });
@@ -71,13 +78,16 @@ test("KURO SNS notifications include KURO LAB admin messages and non-duplicated 
 
   assert.equal(result.status, 200);
   const notifications = await result.json();
-  assert.equal(notifications.length, 3);
+  assert.equal(notifications.length, 5);
   const admin = notifications.find(item => item.id === "lab-admin:message-1");
   assert.equal(admin.read, true);
   assert.equal(admin.source, "KURO LAB");
   assert.equal(notifications.find(item => item.id === "lab-admin:message-2").read, false);
   assert.ok(notifications.some(item => item.id === "lab-announcement:announcement-2"));
   assert.equal(notifications.some(item => item.id === "lab-announcement:announcement-1"), false);
+  assert.ok(notifications.some(item => item.id === "lab-economy:33333333-3333-4333-8333-333333333333" && item.text.includes("+25 P")));
+  assert.ok(notifications.some(item => item.id === "lab-economy:44444444-4444-4444-8444-444444444444" && item.text.includes("レベルアップ")));
+  assert.equal(notifications.some(item => item.id === "lab-economy:55555555-5555-4555-8555-555555555555"), false);
   assert.ok(calls.some(call => call.url.pathname === "/rest/v1/admin_messages"));
   assert.ok(calls.some(call => call.url.pathname === "/rest/v1/portal_announcements"));
 });
