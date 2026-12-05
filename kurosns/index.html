@@ -2184,7 +2184,17 @@ function appendRealtimeCommunityMessage(event){
   if(box.querySelector('[data-community-message-id="'+CSS.escape(String(message.id))+'"]'))return;
   if(!box.querySelector('[data-community-message-id]'))box.replaceChildren();
   const wasAtBottom=box.scrollHeight-box.scrollTop-box.clientHeight<90,oldHeight=box.scrollHeight,oldTop=box.scrollTop;
-  const incoming={...message,mine:false};box.appendChild(msgEl(incoming,ch));communityMessagesCache.push(incoming);communityLastMessageSignature='';
+  const senderId=String(message.senderId||message.uid||message.authorId||'');
+  const sender=C.mem.find(member=>String(member.id)===senderId);
+  const incoming={
+    ...message,
+    uid:message.uid||senderId,
+    name:message.name||(sender&&sender.name)||'ユーザー',
+    handle:message.handle||(sender&&sender.handle)||'',
+    avatar:message.avatar||(sender&&sender.avatar)||'',
+    mine:String(ME&&ME.id||'')===senderId
+  };
+  box.appendChild(msgEl(incoming,ch));communityMessagesCache.push(incoming);communityLastMessageSignature='';
   if(wasAtBottom)bottom(box);else box.scrollTop=oldTop+(box.scrollHeight-oldHeight);
 }
 function handleRealtimeEvent(raw){
