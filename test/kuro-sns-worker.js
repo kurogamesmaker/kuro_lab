@@ -171,9 +171,16 @@ async function verifyGatewayClientIpAttestation(request,env){
  const names=["x-kuro-client-ip","x-kuro-client-ip-timestamp","x-kuro-client-ip-signature"];
  const values=names.map(name=>request.headers.get(name));
  if(values.every(value=>!value)){
-  // A direct browser request has no CF-Worker header. Never fall back to the
-  // shared cross-zone Worker IP for an unsigned Worker-to-Worker request.
-  if(request.headers.get("cf-worker"))throw Object.assign(new Error("Signed gateway IP attestation is required"),{status:403});
+  const workerZone=String(request.headers.get("cf-worker")||"").trim().toLowerCase();
+  // This bridge is attached to the same kurosns.cc.cd zone. Cloudflare keeps
+  // the visitor CF-Connecting-IP on same-zone Worker subrequests.
+  if(workerZone==="kurosns.cc.cd"){
+   const ip=String(request.headers.get("cf-connecting-ip")||"").trim();
+   if(!ip||ip.length>64||/[\\s,]/.test(ip))throw Object.assign(new Error("Trusted same-zone Worker IP is missing"),{status:403});
+   return ip;
+  }
+  // Cross-zone Worker calls must continue to present a signed IP attestation.
+  if(workerZone)throw Object.assign(new Error("Signed gateway IP attestation is required"),{status:403});
   return null;
  }
  const [ip,timestampText,signature]=values;
