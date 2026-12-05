@@ -1840,7 +1840,7 @@ const RemoteAPI={
   leaveGroupConv:id=>R('DELETE','/groups/'+id),
   messages:i=>R('GET','/conversations/'+i+'/messages'),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
   setConvMuted:(id,muted)=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return Promise.resolve(true)},
-  notifs:()=>R('GET','/notifications'),readNotifs:()=>R('POST','/notifications/read'),
+  notifs:()=>R('GET','/notifications'),readNotif:id=>R('POST','/notifications/read',{ids:[id]}),readNotifs:ids=>R('POST','/notifications/read',ids?{ids}:{}),
   trends:()=>R('GET','/trends'),post:id=>R('GET','/posts/'+id),user:async h=>{
      if(!supabaseAuth)return R('GET','/users/'+encodeURIComponent(h));
      let profile=null;
@@ -4031,11 +4031,12 @@ $('#chimg').onclick=async()=>{
 
 let notificationFilter='all';
 const NOTIFICATION_FILTERS=[
-  ['all','すべて'],['unread','未読'],['follow','フォロー'],['mention','メンション'],['reply','返信'],['like','いいね'],['dm','DM'],['community','コミュニティ']
+  ['all','すべて'],['unread','未読'],['lab','KURO LAB'],['follow','フォロー'], ['mention','メンション'],['reply','返信'],['like','いいね'],['dm','DM'],['community','コミュニティ']
 ];
 function getNotificationKind(notification){
   const kind=String(notification.kind||notification.type||notification.event||'').toLowerCase();
   const text=String(notification.text||'').toLowerCase();
+  if(kind.startsWith('lab_'))return 'lab';
   if(kind.includes('follow')||text.includes('フォロー'))return 'follow';
   if(kind.includes('mention')||text.includes('メンション'))return 'mention';
   if(kind.includes('reply')||text.includes('返信'))return 'reply';
@@ -4046,9 +4047,11 @@ function getNotificationKind(notification){
 }
 async function markNotificationRead(notification){
   if(!notification||notification.read)return;
-  if(REMOTE){toast('個別の既読操作はサーバーAPI対応後に利用できます');return}
   try{
-    if(typeof API.readNotif==='function')await API.readNotif(notification.id);
+    if(notification.kind==='lab_announcement'){
+      const userId=String(ME?.id||''),key='kuro-notification-preferences:'+userId;let prefs={};try{prefs=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch(_){}
+      const ids=Array.isArray(prefs.readAnnouncements)?prefs.readAnnouncements:[];if(!ids.includes(notification.id))ids.push(notification.id);prefs.readAnnouncements=ids.slice(-300);localStorage.setItem(key,JSON.stringify(prefs));
+    }else if(typeof API.readNotif==='function')await API.readNotif(notification.id);
     else await API.readNotifs();
     notification.read=true;
     await Promise.all([loadNotifs(),badges(true)]);
@@ -4062,6 +4065,9 @@ async function loadNotifs(){
     if(requestId!==notificationLoadRequestId||!$('#view-notif').classList.contains('active'))return;
     box.innerHTML='';
     const prefs=preferences.notificationPrefs||{},muted=(preferences.mutedWords||[]).map(word=>String(word).trim().toLowerCase()).filter(Boolean);
+    const userId=String(ME?.id||'');let sharedPrefs={};try{sharedPrefs=JSON.parse(localStorage.getItem('kuro-notification-preferences:'+userId)||'{}')||{}}catch(_){}
+    const readAnnouncements=new Set(Array.isArray(sharedPrefs.readAnnouncements)?sharedPrefs.readAnnouncements:[]);
+    list.forEach(notification=>{if(notification.kind==='lab_announcement'&&readAnnouncements.has(notification.id))notification.read=true});
   const allowed=list.filter(notification=>{
     const kind=getNotificationKind(notification),prefKey=kind==='other'?null:kind;
     if(prefKey&&prefs[prefKey]===false)return false;
@@ -4079,8 +4085,9 @@ async function loadNotifs(){
     const kind=getNotificationKind(notification),entry=h('div','notif'+(notification.read?'':' unread')+(kind==='follow'?' notif-follow':''));
     const avatar=h('div','avatar c5');avatar.style.cssText='width:44px;height:44px;flex:none';avatar.appendChild(ic(kind==='follow'?'user':kind==='dm'?'message':kind==='community'?'users':'bell'));
     const main=h('div','notif-main');main.append(h('span',null,notification.text||'通知'),h('small',null,ago(notification.ts)));
-    const label=NOTIFICATION_FILTERS.find(item=>item[0]===kind)?.[1]||'その他';main.appendChild(h('small','notif-kind-label',label+'通知'));
-    main.onclick=async()=>{await markNotificationRead(notification);if(notification.postId)openThread(notification.postId);else if(notification.handle)openUser(notification.handle)};
+    if(notification.body)main.appendChild(h('small',null,String(notification.body).slice(0,500)));
+    const label=NOTIFICATION_FILTERS.find(item=>item[0]===kind)?.[1]||'その他';main.appendChild(h('small','notif-kind-label',(notification.source==='KURO LAB'?'KURO LAB · ':'')+label+'通知'));
+    main.onclick=async()=>{await markNotificationRead(notification);if(notification.postId)openThread(notification.postId);else if(notification.handle)openUser(notification.handle);else if(notification.href&&kind==='lab'){try{const target=new URL(String(notification.href),'https://kurolab.cc.cd');if(['kurolab.cc.cd','www.kurolab.cc.cd','kurosns.cc.cd','www.kurosns.cc.cd'].includes(target.hostname)&&['https:','http:'].includes(target.protocol))location.assign(target.href)}catch(_){}}};
     const actions=h('div','notif-actions');
     if(!notification.read){const read=h('button','notif-read','既読');read.type='button';read.onclick=()=>markNotificationRead(notification);actions.appendChild(read)}
     else actions.appendChild(h('span','caption','既読'));
@@ -4094,7 +4101,13 @@ async function loadNotifs(){
   }catch(error){if(requestId===notificationLoadRequestId){console.warn('通知の読み込みに失敗しました',error);box.replaceChildren(h('div','hint','通知を読み込めませんでした。再度お試しください'))}}
 }
 $('#readall').onclick=async()=>{
-  try{await API.readNotifs();await Promise.all([loadNotifs(),badges(true)]);toast('すべての通知を既読にしました')}
+  try{
+    const current=await API.notifs(),unread=current.filter(item=>!item.read),ids=unread.filter(item=>item.kind!=='lab_announcement').map(item=>item.id);
+    if(ids.length)await API.readNotifs(ids);
+    const userId=String(ME?.id||''),key='kuro-notification-preferences:'+userId;let sharedPrefs={};try{sharedPrefs=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch(_){}
+    const readIds=Array.isArray(sharedPrefs.readAnnouncements)?sharedPrefs.readAnnouncements:[];unread.filter(item=>item.kind==='lab_announcement').forEach(item=>{if(!readIds.includes(item.id))readIds.push(item.id)});
+    sharedPrefs.readAnnouncements=readIds.slice(-300);localStorage.setItem(key,JSON.stringify(sharedPrefs));
+    await Promise.all([loadNotifs(),badges(true)]);toast('すべての通知を既読にしました')}
   catch(error){toast(error.message||'通知を既読にできませんでした')}
 };
 
