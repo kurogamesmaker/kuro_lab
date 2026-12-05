@@ -59,11 +59,11 @@ jobs:
           for (const marker of requiredMarkers) {
             if (!html.includes(marker)) throw new Error("Missing SNS prototype marker: " + marker);
           }
-          const testApiOrigin = "https://interim-api.kurosns.cc.cd";
-          const apiBase = config.match(/apiBase:\s*["']([^"']+)["']/)?.[1];
-          const supabaseUrl = config.match(/supabaseUrl:\s*["']([^"']+)["']/)?.[1];
-          if (apiBase !== testApiOrigin + "/api") throw new Error("SNS API base must point to the interim production bridge");
-          if (supabaseUrl !== testApiOrigin) throw new Error("Supabase client must use the interim production bridge");
+          const gatewayOrigin = "https://kuro-sns-gateway.kurogamesmaker.workers.dev";
+          const apiBase = config.match(/apiBase:\\s*["']([^"']+)["']/)?.[1];
+          const supabaseUrl = config.match(/supabaseUrl:\\s*["']([^"']+)["']/)?.[1];
+          if (apiBase !== gatewayOrigin + "/api") throw new Error("SNS API base must point to the Kurogamesmaker workers.dev gateway");
+          if (supabaseUrl !== gatewayOrigin) throw new Error("Supabase client must use the Kurogamesmaker workers.dev gateway");
           if (config.includes(".supabase.co") || config.includes("sb_publishable_")) throw new Error("Browser config must not expose a Supabase endpoint or key");
 
           const ids = [...html.matchAll(/\bid\s*=\s*["']([^"']+)["']/gi)].map((match) => match[1]);
@@ -74,5 +74,5 @@ jobs:
             seen.add(id);
           }
           if (duplicates.size) throw new Error("Duplicate SNS element IDs: " + [...duplicates].join(", "));
-          console.log("KURO SNS inline syntax, Cloudflare-only Supabase routing, and ID checks passed");
+          console.log("KURO SNS inline syntax, signed gateway IP routing, Cloudflare-only Supabase routing, and ID checks passed");
           NODE
