@@ -4,23 +4,24 @@ import fs from "node:fs";
 
 const read = path => fs.readFileSync(new URL("../" + path, import.meta.url), "utf8");
 
-test("KUROLAB profile reads shared follow counts from the production KURO SNS API", () => {
+test("KUROLAB profile reads follower and following counts directly from Supabase", () => {
   const profile = read("kuro-profile.js");
-  assert.match(profile, /kuroSnsPublicApi\("\/users\/"\s*\+\s*encodeURIComponent\(userId\)\)/);
-  assert.match(profile, /followers:\s*Number\(payload\.followers/);
-  assert.match(profile, /following:\s*Number\(payload\.following/);
+  assert.match(profile, /db\.from\("follows"\)\.select\("\*",\s*\{\s*count:\s*"exact",\s*head:\s*true\s*\}\)\.eq\("following_id",\s*userId\)/);
+  assert.match(profile, /db\.from\("follows"\)\.select\("\*",\s*\{\s*count:\s*"exact",\s*head:\s*true\s*\}\)\.eq\("follower_id",\s*userId\)/);
 });
 
-test("KUROLAB profile reads follow state and toggles follow through the authenticated SNS API", () => {
+test("KUROLAB profile reads follow state from Supabase and writes follows under RLS", () => {
   const profile = read("kuro-profile.js");
-  assert.match(profile, /kuroSnsApi\("\/users\/"\s*\+\s*encodeURIComponent\(targetId\)\)/);
-  assert.match(profile, /method:\s*wasFollowing\s*\?\s*"DELETE"\s*:\s*"PUT"/);
-  assert.match(profile, /Authorization",\s*"Bearer "\s*\+\s*token/);
+  assert.match(profile, /db\.from\("follows"\)\.select\("follower_id"\)/);
+  assert.match(profile, /db\.from\("follows"\)\.delete\(\)[\s\S]*?\.eq\("follower_id",\s*user\.id\)\.eq\("following_id",\s*targetId\)/);
+  assert.match(profile, /db\.from\("follows"\)\.insert\(\{[\s\S]*?follower_id:\s*user\.id,[\s\S]*?following_id:\s*targetId/);
+  assert.match(profile, /getSupabaseFollowState\(db,\s*viewerUser\.id,\s*id\)/);
 });
 
-test("KUROLAB profile loads follower and following lists from the shared SNS API", () => {
+test("KUROLAB profile loads follower and following lists from Supabase profiles", () => {
   const profile = read("kuro-profile.js");
-  assert.match(profile, /kuroSnsApi\("\/users\/"\s*\+\s*encodeURIComponent\(targetId\)\s*\+\s*"\/"\s*\+\s*kind\)/);
+  assert.match(profile, /db\.from\("follows"\)[\s\S]*?\.order\("created_at",\s*\{\s*ascending:\s*false\s*\}\)/);
+  assert.match(profile, /db\.from\("profiles"\)[\s\S]*?\.in\("id",\s*userIds\)/);
   assert.match(profile, /kind !== "followers" && kind !== "following"/);
 });
 
