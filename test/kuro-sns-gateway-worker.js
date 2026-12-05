@@ -124,7 +124,7 @@ export default {
       if (incoming.pathname === "/api/auth-gate") {
         const secret = String(env.KURO_GATEWAY_IP_HMAC_SECRET || "");
         const clientIp = String(request.headers.get("CF-Connecting-IP") || "").trim();
-        if (!secret || !clientIp || clientIp.length > 64 || /[\\s,]/.test(clientIp)) {
+        if (!secret || !clientIp || clientIp.length > 64 || /[\s,]/.test(clientIp)) {
           return jsonError(503, "IP_ATTESTATION_UNAVAILABLE", "ログイン保護用の接続情報を確認できません。", origin);
         }
         const timestamp = String(Date.now());
