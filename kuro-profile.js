@@ -503,7 +503,13 @@
       currentProfile = profile;
       viewerUser = results[3];
       if (viewerUser && viewerUser.id !== id) {
-        viewerFollowsProfile = await getD1FollowState(db, viewerUser.id, id);
+        try {
+          viewerFollowsProfile = await getD1FollowState(db, viewerUser.id, id);
+        } catch (followStateError) {
+          // Follow status is optional; a failure must never block the profile itself.
+          viewerFollowsProfile = false;
+          console.warn("KURO profile follow-state read skipped:", followStateError);
+        }
       }
       if (thisRequest !== requestId) return;
       var isSelf = !!viewerUser && viewerUser.id === id;
