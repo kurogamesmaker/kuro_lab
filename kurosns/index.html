@@ -4512,13 +4512,14 @@ $('#chatgroupinfo').onclick=async()=>{
       }
     }
     const isOwner=!infoUnavailable&&(info.role==='owner'||(!REMOTE&&String(current.createdBy)===String(ME&&ME.id)));
+    const canAttemptRename=isOwner||infoUnavailable;
     dlg('グループチャット設定',(box,close)=>{
       const intro=h('p','hint','グループ名、参加メンバー、通知、退出をここから管理できます。');
       const name=inp(info.name||current.name,40,'グループ名');
-      name.disabled=!isOwner||infoUnavailable;
+      name.disabled=!canAttemptRename;
       const nameSection=h('section','group-settings-section');
       nameSection.append(sec('グループ名'),fld('グループ名',name));
-      if(infoUnavailable)nameSection.appendChild(h('div','hint','APIの更新待ちのため、グループ名の編集権限を確認できません。'));
+      if(infoUnavailable)nameSection.appendChild(h('div','hint','メンバー情報APIの更新前のため、編集権限は保存時にサーバーで確認されます。'));
       else if(!isOwner)nameSection.appendChild(h('div','hint','グループ名を変更できるのはオーナーです。'));
       else nameSection.appendChild(h('div','hint','グループ名は40文字以内で設定できます。'));
 
@@ -4575,7 +4576,7 @@ $('#chatgroupinfo').onclick=async()=>{
       dangerSection.appendChild(leave);
 
       const actions=[];
-      if(isOwner){
+      if(canAttemptRename){
         const save=bx('変更を保存','',async()=>{
           if(!name.value.trim())return toast('グループ名を入力してください');
           if(name.value.trim()===(info.name||current.name))return toast('変更はありません');
