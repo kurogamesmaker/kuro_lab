@@ -172,23 +172,25 @@ async function verifyGatewayClientIpAttestation(request,env){
  const values=names.map(name=>request.headers.get(name));
  if(values.every(value=>!value)){
   const workerZone=String(request.headers.get("cf-worker")||"").trim().toLowerCase();
-  // This bridge is attached to the same kurosns.cc.cd zone. Cloudflare keeps
-  // the visitor CF-Connecting-IP on same-zone Worker subrequests.
+  // Same-zone SNS proxy requests retain the visitor IP at Cloudflare's edge.
   if(workerZone==="kurosns.cc.cd"){
    const ip=String(request.headers.get("cf-connecting-ip")||"").trim();
- if(!ip||ip.length>64||ip.includes(",")||/\s/.test(ip)||!/^[0-9]{13}$/.test(timestampText||"")||
+   if(!ip||ip.length>64||ip.includes(",")||/\s/.test(ip)){
+    throw Object.assign(new Error("Trusted same-zone Worker IP is missing"),{status:403});
+   }
    return ip;
   }
-  // Cross-zone Worker calls must continue to present a signed IP attestation.
+  // Cross-zone Worker calls must prove that the visitor IP was observed at the edge.
   if(workerZone)throw Object.assign(new Error("Signed gateway IP attestation is required"),{status:403});
   return null;
  }
+
  const [ip,timestampText,signature]=values;
  const hmacSecret=String(env.KURO_GATEWAY_IP_HMAC_SECRET||"");
  const publicJwkText=String(env.KURO_GATEWAY_IP_PUBLIC_JWK||"");
  const timestamp=Number(timestampText);
  const reject=()=>{throw Object.assign(new Error("Gateway IP attestation is invalid"),{status:403});};
- if(!ip||ip.length>64||/[\\s,]/.test(ip)||!/^[0-9]{13}$/.test(timestampText||"")||
+ if(!ip||ip.length>64||ip.includes(",")||/\s/.test(ip)||!/^[0-9]{13}$/.test(timestampText||"")||
     !Number.isFinite(timestamp)||Math.abs(Date.now()-timestamp)>120000||
     !/^(?:[a-f0-9]{64}|[a-f0-9]{128})$/i.test(signature||""))reject();
 
