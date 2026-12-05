@@ -146,7 +146,7 @@ async function handleSupabaseProxy(request,env){
  }
  // The Worker validates this origin before proxying; forward it so Supabase Edge Functions
  // can apply their own clientApp-specific origin policy.
- headers.set("origin",origin);
+ if(origin)headers.set("origin",origin);
  const authorization=request.headers.get("authorization");
  if(authorization&&!/^Bearer\s+kuro-sns-cloudflare-proxy$/i.test(authorization))headers.set("authorization",authorization);
  headers.set("apikey",env.SUPABASE_ANON_KEY);
