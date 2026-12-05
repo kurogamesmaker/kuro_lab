@@ -926,6 +926,28 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
   .auth-panel h2{font-size:21px}
 }
 
+
+/* X-style compact reply panel: keep the conversation inside its post card. */
+.inline-thread{display:flex;flex-direction:column;gap:8px;width:100%;max-height:250px;box-sizing:border-box;margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--bg);overflow:hidden}
+.inline-thread[hidden]{display:none!important}
+.inline-thread-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
+.inline-thread-head strong{font-size:12px}
+.inline-thread-close{width:28px;height:28px;border:0;border-radius:50%;background:transparent;color:var(--muted);font-size:20px;cursor:pointer}
+.inline-thread-list{min-height:0;max-height:155px;overflow-y:auto;overscroll-behavior:contain}
+.inline-thread-list:empty{display:none}
+.inline-thread-list>.reply-branch{margin:0 0 7px!important;padding:0 0 7px;border-bottom:1px solid var(--line)}
+.inline-thread-list .post{padding:7px 0;border:0;border-radius:0;background:transparent;box-shadow:none}
+.inline-thread-list .post .avatar{width:30px!important;height:30px!important;flex:none}
+.inline-thread-list .post .body{font-size:12px}
+.inline-thread-list .post .actions{padding-top:5px}
+.inline-thread-list .post .actions .act{font-size:11px}
+.inline-thread-empty{padding:8px 2px;color:var(--muted);font-size:12px}
+.inline-thread-composer{display:flex;align-items:flex-end;gap:8px;flex:none;padding-top:7px;border-top:1px solid var(--line)}
+.inline-thread-composer textarea{flex:1;min-width:0;min-height:36px;max-height:64px;resize:vertical;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-size:12px}
+.inline-thread-composer button{height:36px;flex:none;padding:0 13px;border:0;border-radius:18px;background:var(--accent);color:#fff;font-size:12px;font-weight:800}
+.inline-thread-composer button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:680px){.inline-thread{max-height:225px;padding:8px}.inline-thread-list{max-height:125px}.inline-thread-composer textarea{min-height:34px}}
+
 </style>
 </head>
 <body>
@@ -2769,12 +2791,12 @@ function postEl(p,full){
   }
   top.appendChild(tools);
   const body=h('div','body');rich(body,p.text||'');
-  if(!full)body.onclick=e=>{if(!e.target.closest('.lnk,a'))openThread(p.id)};
+  if(!full)body.onclick=e=>{if(!e.target.closest('.lnk,a'))openInlineThread(p.id,a)};
   b.append(top,body);
   postMediaList(p).forEach(media=>{const url=safeImg(media.url);if(!url)return;if(media.type==='video'){const video=h('video','post-video');video.src=url;video.controls=true;video.playsInline=true;video.preload='metadata';video.setAttribute('aria-label','投稿動画');b.appendChild(video)}else{const image=h('img','pimg');image.src=url;image.loading='lazy';image.alt='添付画像';b.appendChild(image)}});
   const ac=h('div','actions');
   const btn=(icon,label,n,cls,fn)=>{const x=h('button','act'+(cls?' '+cls:''));x.setAttribute('aria-label',label);x.append(ic(icon));if(n!=null)x.appendChild(h('span','cnt',n));x.onclick=fn;return x};
-  ac.appendChild(btn('reply','返信',p.replies||0,'',()=>{if(full){window.Kuro.setReplyParent(p.id);$('#rtext').focus()}else openThread(p.id)}));
+  ac.appendChild(btn('reply','返信',p.replies||0,'',()=>{if(full){const panel=a.closest('.inline-thread'),input=panel&&panel.querySelector('textarea');if(input){input.dataset.parentPostId=String(p.id);input.placeholder='返信先: @'+(p.handle||'ユーザー');input.focus()}else{window.Kuro.setReplyParent(p.id);$('#rtext').focus()}}else openInlineThread(p.id,a)}));
   [['repost','リポスト','reposts','reposted','rt','repost'],['heart','いいね','likes','liked','like','like']].forEach(([icon,label,key,flag,cls,kind])=>{
     let n=p[key]||0,on=!!p[flag];
     const x=btn(icon,label,n,cls,async()=>{
@@ -2790,6 +2812,46 @@ function postEl(p,full){
   b.appendChild(ac);const A=av(p.name,48,p.avatar);A.onclick=()=>openUser(p.handle);a.append(A,b);return a;
 }
 function openThread(id){tid=id;replyParentId=null;$('#rtext').placeholder='返信を投稿';go('thread')}
+
+function openInlineThread(id,article){
+  if(!article||!article.isConnected)return;
+  const current=article.querySelector(':scope > .inline-thread');
+  if(current){current.hidden=!current.hidden;if(!current.hidden)current.querySelector('textarea')?.focus();return}
+  const panel=h('section','inline-thread');panel.setAttribute('aria-label','投稿への返信');
+  const head=h('div','inline-thread-head'),heading=h('strong',null,'返信'),close=h('button','inline-thread-close','×');
+  close.type='button';close.setAttribute('aria-label','返信欄を閉じる');close.onclick=()=>panel.remove();head.append(heading,close);
+  const list=h('div','inline-thread-list');
+  const form=h('form','inline-thread-composer'),input=h('textarea');input.maxLength=200;input.rows=1;input.placeholder='返信を投稿';input.setAttribute('aria-label','返信内容');
+  const send=h('button',null,'返信');send.type='submit';send.disabled=true;
+  input.addEventListener('input',()=>{send.disabled=!input.value.trim()});
+  form.append(input,send);
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();const text=input.value.trim();if(!text||send.disabled)return;
+    const parent=input.dataset.parentPostId||String(id);send.disabled=true;
+    try{
+      await API.createPost({text,parent});input.value='';delete input.dataset.parentPostId;input.placeholder='返信を投稿';
+      await loadInlineThread(id,panel);
+      const count=article.querySelector('.actions .act[aria-label="返信"] .cnt');
+      if(count)count.textContent=String((Number(count.textContent)||0)+1);
+    }catch(error){toast(error.message||'返信を投稿できませんでした')}
+    finally{send.disabled=!input.value.trim()}
+  });
+  panel.append(head,list,form);article.appendChild(panel);
+  loadInlineThread(id,panel).then(()=>{if(panel.isConnected)input.focus()});
+}
+async function loadInlineThread(id,panel){
+  const list=panel.querySelector('.inline-thread-list');if(!list)return;
+  const request=(panel._requestId||0)+1;panel._requestId=request;list.replaceChildren(h('div','inline-thread-empty','返信を読み込み中…'));
+  try{
+    const result=await API.post(String(id));
+    if(!panel.isConnected||panel._requestId!==request)return;
+    list.replaceChildren();
+    if(!Array.isArray(result.replies)||!result.replies.length){list.appendChild(h('div','inline-thread-empty','まだ返信はありません。最初の返信を投稿しましょう。'));return}
+    await renderReplyBranches(result.replies,list,0,new Set([String(id)]),{count:0});
+    if(!panel.isConnected||panel._requestId!==request)return;
+    if(!list.children.length)list.appendChild(h('div','inline-thread-empty','表示できる返信はありません'));
+  }catch(error){if(panel.isConnected&&panel._requestId===request){list.replaceChildren(h('div','inline-thread-empty','返信を読み込めませんでした。もう一度お試しください'));console.warn('インライン返信の読み込みに失敗しました',error)}}
+}
 function openUser(hd){viewHandle=hd===ME.handle?null:hd;go('profile')}
 async function renderReplyBranches(replies,container,depth,ancestors,budget){
   if(depth>4||!Array.isArray(replies))return;
