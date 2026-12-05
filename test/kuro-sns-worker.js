@@ -184,15 +184,27 @@ async function verifyGatewayClientIpAttestation(request,env){
   return null;
  }
  const [ip,timestampText,signature]=values;
- const secret=String(env.KURO_GATEWAY_IP_HMAC_SECRET||"");
+ const hmacSecret=String(env.KURO_GATEWAY_IP_HMAC_SECRET||"");
+ const publicJwkText=String(env.KURO_GATEWAY_IP_PUBLIC_JWK||"");
  const timestamp=Number(timestampText);
  const reject=()=>{throw Object.assign(new Error("Gateway IP attestation is invalid"),{status:403});};
- if(!secret||!ip||ip.length>64||/[\s,]/.test(ip)||!/^[0-9]{13}$/.test(timestampText||"")||
-    !Number.isFinite(timestamp)||Math.abs(Date.now()-timestamp)>120000||!/^[a-f0-9]{64}$/i.test(signature||""))reject();
- const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+ if(!ip||ip.length>64||/[\\s,]/.test(ip)||!/^[0-9]{13}$/.test(timestampText||"")||
+    !Number.isFinite(timestamp)||Math.abs(Date.now()-timestamp)>120000||
+    !/^(?:[a-f0-9]{64}|[a-f0-9]{128})$/i.test(signature||""))reject();
+
  const payload=[timestampText,ip,request.method,new URL(request.url).pathname].join("|");
  const signatureBytes=Uint8Array.from(signature.match(/../g),value=>parseInt(value,16));
- const valid=await crypto.subtle.verify("HMAC",key,signatureBytes,new TextEncoder().encode(payload));
+ let valid=false;
+ if(signature.length===128&&publicJwkText){
+  let publicJwk;
+  try{publicJwk=JSON.parse(publicJwkText)}catch(_){reject()}
+  if(publicJwk?.kty!=="EC"||publicJwk?.crv!=="P-256"||!publicJwk.x||!publicJwk.y)reject();
+  const key=await crypto.subtle.importKey("jwk",publicJwk,{name:"ECDSA",namedCurve:"P-256"},false,["verify"]);
+  valid=await crypto.subtle.verify({name:"ECDSA",hash:"SHA-256"},key,signatureBytes,new TextEncoder().encode(payload));
+ }else if(signature.length===64&&hmacSecret){
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(hmacSecret),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+  valid=await crypto.subtle.verify("HMAC",key,signatureBytes,new TextEncoder().encode(payload));
+ }
  if(!valid)reject();
  return ip;
 }
