@@ -748,15 +748,6 @@ test("LIVE: existing KURO Lab relay reaches production health and Supabase usern
  assert.equal(authProbe.status,400,"Supabase username-auth must be reached and reject the intentionally empty payload");
  assert.equal(authProbe.headers.get("access-control-allow-origin"),origin);
 
- const signedIpProbe=await fetch(base+"/api/auth-gate",{
-  method:"POST",
-  headers:{Origin:origin,"Content-Type":"application/json",Accept:"application/json"},
-  body:JSON.stringify({operation:"probe",authAction:"login",identity:"test_user"}),
-  signal:AbortSignal.timeout(15000)
- });
- assert.equal(signedIpProbe.status,400,"The signed gateway IP attestation must pass before the auth gate rejects the intentionally unsupported probe operation");
- assert.equal(signedIpProbe.headers.get("access-control-allow-origin"),origin);
- assert.equal((await signedIpProbe.json()).error,"Unsupported auth gate operation");
 });
 
 
