@@ -235,3 +235,73 @@ test("D1 banner edits preserve background color, icon, and schedule when the leg
     assert.equal(update.values[12], "2026-12-02T01:00:00.000Z");
   });
 });
+
+test("D1 admin content lists portal announcements from Backend D1", async () => {
+  await withAuthFetch(async () => {
+    const adminDb = fakeDb({
+      first: async sql => /FROM admin_users/.test(sql) ? { user_id: USER_ID, role: "admin" } : null
+    });
+    const rows = [{
+      id: BANNER_ID, title: "Service notice", body: "Maintenance complete",
+      href: "/status/", published: 1, created_at: "2026-12-05T00:00:00.000Z",
+      starts_at: "2026-12-05T00:00:00.000Z", ends_at: null
+    }];
+    const backendDb = fakeDb({
+      all: async sql => /FROM portal_announcements/.test(sql) ? { results: rows } : { results: [] }
+    });
+    const response = await handleKuroD1AdminContent(makeRequest("list_announcements"), envWith(adminDb, backendDb));
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.source, "cloudflare-d1");
+    assert.equal(result.announcements[0].published, true);
+    assert.ok(backendDb.calls.some(call => /FROM portal_announcements/.test(call.sql)));
+  });
+});
+
+test("D1 admin content creates a portal announcement and records an Admin audit", async () => {
+  await withAuthFetch(async () => {
+    const adminDb = fakeDb({
+      first: async sql => /FROM admin_users/.test(sql) ? { user_id: USER_ID, role: "admin" } : null
+    });
+    const backendDb = fakeDb({
+      first: async sql => /FROM portal_announcements WHERE id=\?/.test(sql) ? {
+        id: BANNER_ID, title: "Service notice", body: "Maintenance complete",
+        href: "/status/", published: 1, created_at: "2026-12-05T00:00:00.000Z",
+        starts_at: "2026-12-05T00:00:00.000Z", ends_at: null
+      } : null
+    });
+    const response = await handleKuroD1AdminContent(makeRequest("save_announcement", {
+      title: "Service notice",
+      content: "Maintenance complete",
+      href: "/status/",
+      published: true,
+      starts_at: "2026-12-05T00:00:00.000Z",
+      ends_at: null
+    }), envWith(adminDb, backendDb));
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.announcement.id, BANNER_ID);
+    assert.equal(result.announcement.published, true);
+    assert.ok(backendDb.calls.some(call => /INSERT INTO portal_announcements/.test(call.sql)));
+    assert.ok(adminDb.calls.some(call => /INSERT INTO admin_audit_logs/.test(call.sql)));
+  });
+});
+
+test("D1 admin content unpublishes a portal announcement and records an Admin audit", async () => {
+  await withAuthFetch(async () => {
+    const adminDb = fakeDb({
+      first: async sql => /FROM admin_users/.test(sql) ? { user_id: USER_ID, role: "admin" } : null
+    });
+    const backendDb = fakeDb({
+      first: async sql => /SELECT id,title FROM portal_announcements/.test(sql)
+        ? { id: BANNER_ID, title: "Service notice" }
+        : null
+    });
+    const response = await handleKuroD1AdminContent(makeRequest("unpublish_announcement", { id: BANNER_ID }), envWith(adminDb, backendDb));
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.ok, true);
+    assert.ok(backendDb.calls.some(call => /UPDATE portal_announcements SET published=0/.test(call.sql)));
+    assert.ok(adminDb.calls.some(call => /INSERT INTO admin_audit_logs/.test(call.sql)));
+  });
+});
