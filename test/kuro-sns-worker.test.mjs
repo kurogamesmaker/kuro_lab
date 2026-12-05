@@ -443,13 +443,13 @@ test("KURO SNS browser config routes API and Supabase through the Kurogamesmaker
  const config=fs.readFileSync(new URL("./kuro-sns-config.js",import.meta.url),"utf8");
  const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
  const gateway=fs.readFileSync(new URL("./kuro-sns-gateway-worker.js",import.meta.url),"utf8");
- assert.ok(config.includes("https://sns-api.kurolab.cc.cd"));
- assert.ok(config.includes('apiBase: "https://sns-api.kurolab.cc.cd/api"'));
- assert.ok(config.includes('supabaseUrl: "https://sns-api.kurolab.cc.cd"'));
+ assert.ok(config.includes("https://kuro-sns-gateway.kurogamesmaker.workers.dev"));
+ assert.ok(config.includes('apiBase: "https://kuro-sns-gateway.kurogamesmaker.workers.dev/api"'));
+ assert.ok(config.includes('supabaseUrl: "https://kuro-sns-gateway.kurogamesmaker.workers.dev"'));
  const apiBase = config.split('apiBase: "')[1]?.split('"')[0];
  const supabaseUrl = config.split('supabaseUrl: "')[1]?.split('"')[0];
- assert.equal(apiBase, "https://sns-api.kurolab.cc.cd/api");
- assert.equal(supabaseUrl, "https://sns-api.kurolab.cc.cd");
+ assert.equal(apiBase, "https://kuro-sns-gateway.kurogamesmaker.workers.dev/api");
+ assert.equal(supabaseUrl, "https://kuro-sns-gateway.kurogamesmaker.workers.dev");
  assert.equal(config.includes("interim-api.kurosns.cc.cd"),false);
  assert.equal(config.includes(".supabase.co"),false);
  assert.equal(config.includes("sb_publishable_"),false);
@@ -462,7 +462,7 @@ test("KURO SNS browser config routes API and Supabase through the Kurogamesmaker
 
 
 test("Kurogamesmaker SNS gateway answers allowed CORS preflight locally",async()=>{
- const response=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd/api/health",{
+ const response=await gatewayWorker.fetch(new Request("https://kuro-sns-gateway.kurogamesmaker.workers.dev/api/health",{
   method:"OPTIONS",
   headers:{
    origin:"https://kurolab.cc.cd",
@@ -479,7 +479,7 @@ test("Kurogamesmaker SNS gateway answers allowed CORS preflight locally",async()
 });
 
 test("Kurogamesmaker SNS gateway blocks unapproved browser origins",async()=>{
- const response=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd/api/health",{
+ const response=await gatewayWorker.fetch(new Request("https://kuro-sns-gateway.kurogamesmaker.workers.dev/api/health",{
   headers:{origin:"https://attacker.example"}
  }));
  assert.equal(response.status,403);
@@ -498,7 +498,7 @@ test("Kurogamesmaker SNS gateway forwards API paths and authorization to product
   });
  };
  t.after(()=>{globalThis.fetch=originalFetch});
- const response=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd/api/posts?limit=10",{
+ const response=await gatewayWorker.fetch(new Request("https://kuro-sns-gateway.kurogamesmaker.workers.dev/api/posts?limit=10",{
   headers:{origin:"https://kurolab.cc.cd",authorization:"Bearer test-access-token",accept:"application/json"}
  }));
  assert.equal(captured.url,"https://api.kurosns.cc.cd/api/posts?limit=10");
@@ -519,7 +519,7 @@ test("Kurogamesmaker SNS gateway forwards the app Supabase proxy path to the pro
   });
  };
  t.after(()=>{globalThis.fetch=originalFetch});
- const response=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd/api/supabase-proxy/auth/v1/token?grant_type=password",{
+ const response=await gatewayWorker.fetch(new Request("https://kuro-sns-gateway.kurogamesmaker.workers.dev/api/supabase-proxy/auth/v1/token?grant_type=password",{
   method:"POST",
   headers:{origin:"https://kurolab.cc.cd",apikey:"browser-proxy-key","content-type":"application/json"},
   body:JSON.stringify({email:"test@example.invalid",password:"test-password"})
@@ -535,7 +535,7 @@ test("Kurogamesmaker SNS gateway returns a CORS-enabled 502 when production is u
  const originalFetch=globalThis.fetch;
  globalThis.fetch=async()=>{throw new Error("mock upstream failure")};
  t.after(()=>{globalThis.fetch=originalFetch});
- const response=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd/api/health",{
+ const response=await gatewayWorker.fetch(new Request("https://kuro-sns-gateway.kurogamesmaker.workers.dev/api/health",{
   headers:{origin:"https://kurolab.cc.cd"}
  }));
  assert.equal(response.status,502);
@@ -552,7 +552,7 @@ test("Kurogamesmaker SNS gateway never changes the fixed upstream host for slash
   return new Response("ok",{status:200});
  };
  t.after(()=>{globalThis.fetch=originalFetch});
- const response=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd/api//untrusted.example/api/health",{
+ const response=await gatewayWorker.fetch(new Request("https://kuro-sns-gateway.kurogamesmaker.workers.dev/api//untrusted.example/api/health",{
   headers:{origin:"https://kurolab.cc.cd"}
  }));
  assert.equal(response.status,200);
@@ -562,12 +562,12 @@ test("Kurogamesmaker SNS gateway never changes the fixed upstream host for slash
 
 
 test("Kurogamesmaker SNS gateway rejects non-API paths and unsupported methods",async()=>{
- const pathResponse=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd/robots.txt",{
+ const pathResponse=await gatewayWorker.fetch(new Request("https://kuro-sns-gateway.kurogamesmaker.workers.dev/robots.txt",{
   headers:{origin:"https://kurolab.cc.cd"}
  }));
  assert.equal(pathResponse.status,404);
  assert.equal((await pathResponse.json()).code,"ROUTE_NOT_FOUND");
- const methodResponse=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd/api/health",{
+ const methodResponse=await gatewayWorker.fetch(new Request("https://kuro-sns-gateway.kurogamesmaker.workers.dev/api/health",{
   method:"PURGE",
   headers:{origin:"https://kurolab.cc.cd"}
  }));
@@ -578,7 +578,7 @@ test("Kurogamesmaker SNS gateway rejects non-API paths and unsupported methods",
 test("LIVE: Kurogamesmaker gateway reaches production health and Supabase username-auth proxy",{
  skip: process.env.GITHUB_ACTIONS !== "true"
 },async()=>{
- const base="https://sns-api.kurolab.cc.cd";
+ const base="https://kuro-sns-gateway.kurogamesmaker.workers.dev";
  const origin="https://kurolab.cc.cd";
  const preflight=await fetch(base+"/api/supabase-proxy/functions/v1/username-auth",{
   method:"OPTIONS",
