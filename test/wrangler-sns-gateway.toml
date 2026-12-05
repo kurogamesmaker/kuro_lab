@@ -1,6 +1,8 @@
 name = "kuro-sns-gateway"
 main = "kuro-sns-gateway-worker.js"
 compatibility_date = "2026-12-05"
-workers_dev = false
+workers_dev = true
+preview_urls = false
 
-# Custom Worker Domain is attached separately in the Kurogamesmaker Cloudflare account.
+# workers.dev is used to avoid the zone-wide Bot Fight Mode on kurolab.cc.cd.
+# The kurolab.cc.cd custom domain remains attached as a secondary endpoint.
