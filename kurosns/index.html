@@ -87,7 +87,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .iconbtn{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:50%}
 .iconbtn:hover{background:#F0F0F8}
 .composer .btn{height:40px;padding:0 20px}
-.stories{display:flex;align-items:flex-start;gap:10px;min-height:148px;padding:10px 20px 12px;background:#fff;border-bottom:1px solid var(--line);overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none}
+.stories{display:flex;flex:none;align-items:flex-start;gap:10px;min-height:148px;padding:10px 20px 12px;background:#fff;border-bottom:1px solid var(--line);overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none}
 .stories::-webkit-scrollbar{display:none}
 .story{width:88px;flex:0 0 88px;display:flex;flex-direction:column;align-items:center;gap:5px;font-size:12px;border:0;background:transparent;color:var(--ink);cursor:pointer;scroll-snap-align:start}
 .story-bubble-slot{width:100%;height:42px;flex:none;display:flex;align-items:flex-end;justify-content:center;overflow:visible}
@@ -1079,8 +1079,8 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 <section class="view active" id="view-home">
   <div class="feedcol">
     <div class="feedhead"><h1>ホーム</h1><div class="tabs" id="feedtabs"><button class="on">おすすめ</button><button>フォロー中</button><button>最新</button><button>人気</button><button>保存</button></div><div class="feed-displaybar"><span>並び順は上のタブで変更</span><select id="saved-collection-filter" aria-label="保存コレクションで絞り込み" hidden><option value="">すべての保存</option></select><button type="button" id="saved-collections-manage" hidden>コレクション管理</button><button type="button" id="feed-density" aria-pressed="false">表示: 標準</button></div></div>
+    <div class="stories" id="stories" aria-label="ストーリー一覧" tabindex="0"></div>
     <div class="feedscroll" id="feed">
-      <div class="stories" id="stories" aria-label="ストーリー一覧" tabindex="0"></div>
       <div class="composer"><span id="myav"></span><div class="box">
         <label class="sr" for="composer">投稿内容</label>
         <textarea id="composer" maxlength="200" placeholder="いまどうしてる?(Ctrl+Enterで投稿)"></textarea>
@@ -2556,11 +2556,16 @@ async function loadStories(){
   try{
     const result=await API.stories();
     if(requestId!==storyLoadRequestId||!ME||String(ME.id)!==userId)return;
-    storyList=(Array.isArray(result)?result:[]).filter(story=>(story.expiresAt||0)>Date.now());
+    const items=Array.isArray(result)?result:(Array.isArray(result?.items)?result.items:[]);
+    storyList=items.filter(story=>story&&Number(story.expiresAt)>Date.now());
     loadStorySeenIds();
     renderStories();
   }catch(error){
-    if(requestId===storyLoadRequestId){console.warn('ストーリーの読み込みに失敗しました',error)}
+    if(requestId===storyLoadRequestId&&ME&&String(ME.id)===userId){
+      loadStorySeenIds();
+      renderStories();
+      console.warn('ストーリーの読み込みに失敗しました',error);
+    }
   }
 }
 function latestStoryItem(items){
