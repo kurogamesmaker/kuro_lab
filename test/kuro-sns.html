@@ -1847,8 +1847,101 @@ const RemoteAPI={
      try{profile=await fetchSupabaseProfile({username:h})}catch(error){console.warn('Supabase public profile load failed:',error)}
      let base=null;
      try{base=await R('GET','/users/'+encodeURIComponent(h))}catch(error){if(!profile)throw error}
-     return profile?mapSupabaseProfile(profile,base||{id:profile.id,handle:profile.username}):base;
-   },follow:(h,on)=>R(on?'PUT':'DELETE','/users/'+encodeURIComponent(h)+'/follow'),users:q=>R('GET','/users?q='+encodeURIComponent(q||'')),
+     if(!profile)return base;
+     const [followersResult,followingResult]=await Promise.all([
+       supabaseAuth.from('follows').select('follower_id').eq('following_id',profile.id),
+       supabaseAuth.from('follows').select('following_id').eq('follower_id',profile.id)
+     ]);
+     if(followersResult.error)throw followersResult.error;
+     if(followingResult.error)throw followingResult.error;
+     const viewerId=String(ME&&ME.id||profile.id);
+     let viewerFollow=null;
+     if(viewerId!==String(profile.id)){
+       const result=await supabaseAuth.from('follows').select('follower_id').eq('follower_id',viewerId).eq('following_id',profile.id).maybeSingle();
+       if(result.error)throw result.error;
+       viewerFollow=result.data;
+     }
+     const followerIds=(followersResult.data||[]).map(row=>String(row.follower_id));
+     const followingIds=(followingResult.data||[]).map(row=>String(row.following_id));
+     const mapped=mapSupabaseProfile(profile,base||{id:profile.id,handle:profile.username});
+     return {...mapped,followers:followerIds.length,following:followingIds.length,
+       isFollowing:!!viewerFollow,isMutual:!!viewerFollow&&followerIds.includes(viewerId),commonFollowing:[]};
+   },
+  follow:async(h,on)=>{
+    if(!supabaseAuth)throw new Error('Supabaseに接続できません');
+    const {data:authData,error:authError}=await supabaseAuth.auth.getUser();
+    if(authError)throw authError;
+    const viewer=authData&&authData.user;
+    if(!viewer||!viewer.id)throw new Error('フォローするにはログインしてください');
+    const target=await fetchSupabaseProfile({username:h});
+    if(!target||!target.id)throw new Error('ユーザーが見つかりません');
+    if(String(viewer.id)===String(target.id))throw new Error('自分自身はフォローできません');
+    if(on){
+      const result=await supabaseAuth.from('follows').insert({follower_id:viewer.id,following_id:target.id});
+      if(result.error&&result.error.code!=='23505')throw result.error;
+    }else{
+      const result=await supabaseAuth.from('follows').delete().eq('follower_id',viewer.id).eq('following_id',target.id);
+      if(result.error)throw result.error;
+    }
+    return {ok:true};
+  },
+  relationships:async h=>{
+    if(!supabaseAuth)throw new Error('Supabaseに接続できません');
+    const owner=await fetchSupabaseProfile({username:h});
+    if(!owner||!owner.id)throw new Error('ユーザーが見つかりません');
+    const [followersResult,followingResult,authResult]=await Promise.all([
+      supabaseAuth.from('follows').select('follower_id,created_at').eq('following_id',owner.id).order('created_at',{ascending:false}).limit(500),
+      supabaseAuth.from('follows').select('following_id,created_at').eq('follower_id',owner.id).order('created_at',{ascending:false}).limit(500),
+      supabaseAuth.auth.getUser()
+    ]);
+    if(followersResult.error)throw followersResult.error;
+    if(followingResult.error)throw followingResult.error;
+    if(authResult.error)throw authResult.error;
+    const viewerId=String(authResult.data&&authResult.data.user&&authResult.data.user.id||'');
+    const followerIds=(followersResult.data||[]).map(row=>String(row.follower_id));
+    const followingIds=(followingResult.data||[]).map(row=>String(row.following_id));
+    const allIds=[...new Set([...followerIds,...followingIds])];
+    let profiles=[];
+    if(allIds.length){
+      const result=await supabaseAuth.from('profiles').select('id,username,display_name,avatar_url').in('id',allIds);
+      if(result.error)throw result.error;
+      profiles=result.data||[];
+    }
+    const profileMap=new Map(profiles.map(row=>[String(row.id),row]));
+    const viewerFollowing=new Set();
+    if(viewerId){
+      const result=await supabaseAuth.from('follows').select('following_id').eq('follower_id',viewerId).in('following_id',allIds);
+      if(result.error)throw result.error;
+      (result.data||[]).forEach(row=>viewerFollowing.add(String(row.following_id)));
+    }
+    const followerSet=new Set(followerIds),followingSet=new Set(followingIds);
+    const mapPerson=(id,ownerFollows)=>{const row=profileMap.get(String(id));if(!row)return null;const viewerFollows=viewerFollowing.has(String(id));const reciprocal=ownerFollows?followerSet.has(String(id)):followingSet.has(String(id));return{id:String(row.id),name:String(row.display_name||row.username||'KUROユーザー'),handle:String(row.username||''),avatar:String(row.avatar_url||''),viewerFollows,isFollowing:viewerFollows,isMutual:reciprocal};};
+    return {
+      followers:followerIds.map(id=>mapPerson(id,false)).filter(Boolean),
+      following:followingIds.map(id=>mapPerson(id,true)).filter(Boolean)
+    };
+  },
+  users:async q=>{
+    if(!supabaseAuth)return R('GET','/users?q='+encodeURIComponent(q||''));
+    const value=String(q||'').trim().replace(/[,%()]/g,' ').slice(0,60);
+    let query=supabaseAuth.from('profiles').select('id,username,display_name,avatar_url,bio').order('updated_at',{ascending:false}).limit(50);
+    if(value)query=query.or('username.ilike.%'+value+'%,display_name.ilike.%'+value+'%');
+    const [profilesResult,authResult]=await Promise.all([query,supabaseAuth.auth.getUser()]);
+    if(profilesResult.error)throw profilesResult.error;
+    if(authResult.error)throw authResult.error;
+    const viewerId=String(authResult.data&&authResult.data.user&&authResult.data.user.id||'');
+    let followed=new Set();
+    if(viewerId){
+      const followsResult=await supabaseAuth.from('follows').select('following_id').eq('follower_id',viewerId);
+      if(followsResult.error)throw followsResult.error;
+      followed=new Set((followsResult.data||[]).map(row=>String(row.following_id)));
+    }
+    return (profilesResult.data||[]).filter(row=>String(row.id)!==viewerId).map(row=>({
+      id:String(row.id),name:String(row.display_name||row.username||'KUROユーザー'),
+      handle:String(row.username||''),avatar:String(row.avatar_url||''),bio:String(row.bio||''),
+      isFollowing:followed.has(String(row.id))
+    }));
+  },
   upload:async f=>{const r=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});if(!r.ok)throw new Error(r.status);return (await r.json()).url},
   uploadAvatar:async file=>{
     if(!supabaseAuth)throw new Error('Supabaseに接続できません');
