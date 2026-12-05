@@ -185,21 +185,19 @@ test("same-origin KURO SNS requests synthesize Origin for both /kurosns/ and /ku
   ]);
 });
 
-test("OAuth navigation does not synthesize Origin from an external Referer", async t => {
+test("OAuth navigation rejects an external Referer instead of trusting it", async t => {
   const originalFetch = globalThis.fetch;
-  let forwarded;
-  globalThis.fetch = async request => {
-    forwarded = request;
-    return new Response(null, { status: 302, headers: { location: "https://accounts.google.com/" } });
-  };
+  let called = false;
+  globalThis.fetch = async () => { called = true; return new Response("unexpected"); };
   t.after(() => { globalThis.fetch = originalFetch; });
 
-  await handleKuroSnsApiProxy(new Request(
+  const response = await handleKuroSnsApiProxy(new Request(
     "https://kurolab.cc.cd/kurosns-api/auth/v1/authorize?provider=google",
     { headers: { referer: "https://attacker.example/" } }
   ));
 
-  assert.equal(forwarded.headers.get("origin"), null);
+  assert.equal(response.status, 403);
+  assert.equal(called, false);
 });
 
 test("external OAuth provider redirects are left unchanged", async t => {
