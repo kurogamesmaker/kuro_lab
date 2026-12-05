@@ -3,10 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>KURO SNS</title>
-<meta name="description" content="投稿、ストーリー、コミュニティ、チャットでつながるKURO SNS。">
+<title>Kuro SNS</title>
 <link rel="canonical" href="https://kurolab.cc.cd/kurosns/">
-<!-- Supabase traffic is routed through the KURO SNS production Cloudflare Worker. -->
+<!-- KURO SNS production UI. Backend requests are routed through the same-origin Cloudflare API proxy. -->
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
 <style>
 :root{
@@ -1255,12 +1254,12 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 </section>
 </main></div>
 
-<script src="./kuro-sns-config.js?v=20261204-account-a-proxy1"></script>
+<script src="./kuro-sns-config.js?v=20261205-test-migration1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
 <script>
 /* =====================================================================
  *  Kuro SNS — 接続設定
- *  本番環境ではCloudflare Worker経由のRemoteAPIを使用し、設定がない場合のみローカル保存へフォールバックします。
+ *  このテストページはローカル保存を標準とし、設定ファイルにAPI URLとSupabase公開キーがある場合はCloudflare Worker経由のRemoteAPIを使用します。
 
  *  RemoteAPI が呼ぶエンドポイント(JSON, 認証は Authorization: Bearer <token>):
  *   POST /login {name,handle,password} -> {token,user}      GET /me -> user
@@ -1296,10 +1295,23 @@ const REMOTE_API_ENABLED = !!(KURO_CONFIG.apiBase && KURO_SUPABASE_URL && KURO_C
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const ic=n=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('class','i');s.innerHTML='<use href="#'+n+'"/>';return s};
-const av=(name,px,url)=>{const e=h('div','avatar c'+(([...name].reduce((a,c)=>a+c.charCodeAt(0),0)%5)+1),[...name][0]||'?');e.style.cssText='width:'+px+'px;height:'+px+'px;font-size:'+px*.38+'px';const u=safeImg(url);if(u){e.textContent='';const i=h('img');i.src=u;i.alt='';e.appendChild(i)}return e};
+const av=(name,px,url)=>{const initial=[...String(name||'')][0]||'?';const e=h('div','avatar c'+(([...String(name||'')].reduce((a,c)=>a+c.charCodeAt(0),0)%5)+1),initial);e.style.cssText='width:'+px+'px;height:'+px+'px;font-size:'+px*.38+'px';const u=avatarImageSource(url);if(u){e.textContent='';const i=h('img');i.src=u;i.alt='';i.onerror=()=>{i.remove();e.textContent=initial};e.appendChild(i)}return e};
 const tm=ts=>new Date(ts).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});
 const ago=ts=>{const m=Math.floor((Date.now()-ts)/6e4);return m<1?'たった今':m<60?m+'分':m<1440?Math.floor(m/60)+'時間':new Date(ts).toLocaleDateString('ja-JP',{month:'numeric',day:'numeric'})};
 const safeImg=u=>/^(https?:\/\/|data:image\/|\/)/.test(u||'')?u:'';
+function avatarImageSource(value){
+  const safe=safeImg(value);
+  if(!safe||!KURO_SUPABASE_URL||!API_BASE)return safe;
+  try{
+    const imageUrl=new URL(safe,window.location.href);
+    const supabaseOrigin=new URL(KURO_SUPABASE_URL).origin;
+    const isProjectStorage=imageUrl.hostname==='cprvpphlfpmiegjiutjn.supabase.co';
+    if((imageUrl.origin===supabaseOrigin||isProjectStorage)&&/^\/storage\/v1\/object\/public\/avatars\//i.test(imageUrl.pathname)){
+      return API_BASE+'/supabase-proxy'+imageUrl.pathname+imageUrl.search;
+    }
+  }catch(_){}
+  return safe;
+}
 const bottom=e=>{e.scrollTop=e.scrollHeight};
 function rich(el,t){
   const re=/(https?:\/\/[^\s<]+)|(#[^\s#@]+)|(@[A-Za-z0-9_.\u3040-\u30ff\u4e00-\u9fff]+)/g;let i=0,m;
@@ -1391,23 +1403,25 @@ function ensureDemoData(d){
   const demoUserIds=new Set(['demo-user-game','demo-user-pixel','demo-user-daily','demo-user-friend']);
   const demoConversationIds=new Set(['demo-conv-pixel']);
   const demoContentIds=new Set(['demo-post-game-1','demo-post-pixel-1','demo-post-daily-1','demo-reply-pixel-1','demo-reply-game-1','demo-story-game','demo-story-pixel','demo-notif-1','demo-msg-pixel-1']);
-  d.posts=d.posts.filter(item=>!demoContentIds.has(String(item?.id))&&!demoUserIds.has(String(item?.uid))&&!item?.demo);
-  d.stories=d.stories.filter(item=>!demoContentIds.has(String(item?.id))&&!demoUserIds.has(String(item?.uid)));
-  d.notifs=d.notifs.filter(item=>!demoContentIds.has(String(item?.id))&&!item?.demo&&!demoUserIds.has(String(item?.actorId)));
-  d.users=d.users.filter(user=>!demoUserIds.has(String(user?.id))&&!String(user?.handle||'').endsWith('_demo')&&!user?.demo);
-  d.following=Array.isArray(d.following)?d.following.filter(id=>!demoUserIds.has(String(id))):[];
+  const isDemoRecord=item=>!!(item&&(item.demo===true||item.isDemo===true||item.is_demo===true||String(item.id||'').toLowerCase().startsWith('demo-')||String(item.uid||'').toLowerCase().startsWith('demo-')||String(item.handle||'').toLowerCase().endsWith('_demo')));
+  d.posts=d.posts.filter(item=>!demoContentIds.has(String(item?.id))&&!demoUserIds.has(String(item?.uid))&&!isDemoRecord(item));
+  d.stories=d.stories.filter(item=>!demoContentIds.has(String(item?.id))&&!demoUserIds.has(String(item?.uid))&&!isDemoRecord(item));
+  d.notifs=d.notifs.filter(item=>!demoContentIds.has(String(item?.id))&&!item?.demo&&!demoUserIds.has(String(item?.actorId))&&!isDemoRecord(item));
+  d.users=d.users.filter(user=>!demoUserIds.has(String(user?.id))&&!String(user?.handle||'').endsWith('_demo')&&!user?.demo&&!isDemoRecord(user));
+  d.following=Array.isArray(d.following)?d.following.filter(id=>!demoUserIds.has(String(id))&&!String(id).toLowerCase().startsWith('demo-')):[];
   d.followingByUser=d.followingByUser&&typeof d.followingByUser==='object'?d.followingByUser:{};
   d.followedByUser=d.followedByUser&&typeof d.followedByUser==='object'?d.followedByUser:{};
   for(const map of [d.followingByUser,d.followedByUser]){
     demoUserIds.forEach(id=>delete map[id]);
-    Object.keys(map).forEach(id=>{if(Array.isArray(map[id]))map[id]=map[id].filter(value=>!demoUserIds.has(String(value)))});
+    Object.keys(map).forEach(id=>{if(String(id).toLowerCase().startsWith('demo-'))delete map[id];else if(Array.isArray(map[id]))map[id]=map[id].filter(value=>!demoUserIds.has(String(value))&&!String(value).toLowerCase().startsWith('demo-'))});
   }
-  d.convs=d.convs.filter(conversation=>!demoConversationIds.has(String(conversation?.id))&&!String(conversation?.handle||'').endsWith('_demo'));
+  d.convs=d.convs.filter(conversation=>!demoConversationIds.has(String(conversation?.id))&&!String(conversation?.handle||'').endsWith('_demo')&&!isDemoRecord(conversation));
   demoConversationIds.forEach(id=>delete d.msgs[id]);
-  Object.keys(d.msgs).forEach(id=>{if(Array.isArray(d.msgs[id]))d.msgs[id]=d.msgs[id].filter(message=>!demoContentIds.has(String(message?.id))&&!demoUserIds.has(String(message?.uid)))});
+  Object.keys(d.msgs).forEach(id=>{if(String(id).toLowerCase().startsWith('demo-'))delete d.msgs[id];else if(Array.isArray(d.msgs[id]))d.msgs[id]=d.msgs[id].filter(message=>!demoContentIds.has(String(message?.id))&&!demoUserIds.has(String(message?.uid))&&!isDemoRecord(message))});
   delete d.demoSeeded;
-  d.comms=Array.isArray(d.comms)?d.comms:[];
+  d.comms=Array.isArray(d.comms)?d.comms.filter(c=>!isDemoRecord(c)):[];
   d.comms.forEach(c=>{
+    c.channels=Array.isArray(c.channels)?c.channels.filter(channel=>!isDemoRecord(channel)):[];
     if(!Array.isArray(c.members)||!c.members.length)c.members=[{id:d.user.id,name:d.user.name,handle:d.user.handle,avatar:d.user.avatar||'',role:'owner',online:true}];
     if(!c.invite)c.invite='KURO-'+uid().toUpperCase();
     if(!Array.isArray(c.bans))c.bans=[];
@@ -1677,7 +1691,7 @@ const supabaseAuth = REMOTE_API_ENABLED && window.supabase && typeof window.supa
 const SUPABASE_PROFILE_FIELDS='id,username,display_name,bio,avatar_url,website,social_links';
 function mapSupabaseProfile(profile,base={}){
   if(!profile)return base;
-  return {...base,id:profile.id||base.id,handle:profile.username||base.handle||'',name:profile.display_name||base.name||profile.username||'ユーザー',bio:profile.bio??base.bio??'',avatar:profile.avatar_url||base.avatar||'',link:profile.website||base.link||'',socials:profile.social_links&&typeof profile.social_links==='object'?profile.social_links:(base.socials||{})};
+  return {...base,id:profile.id||base.id,handle:profile.username||base.handle||'',name:profile.display_name||base.name||profile.username||'ユーザー',bio:profile.bio??base.bio??'',avatar:String(profile.avatar_url||''),link:profile.website||base.link||'',socials:profile.social_links&&typeof profile.social_links==='object'?profile.social_links:(base.socials||{})};
 }
 async function fetchSupabaseProfile({id,username}={}){
   if(!supabaseAuth)return null;
@@ -1696,7 +1710,7 @@ async function hydrateSupabaseProfile(base){
   const profile=await fetchSupabaseProfile({id:authUser.id});
   if(profile)return mapSupabaseProfile(profile,base||{});
   if(!base||!base.handle)return base;
-  const fallback={id:authUser.id,username:String(base.handle).replace(/^@/,''),display_name:base.name||authUser.user_metadata&&authUser.user_metadata.name||base.handle,bio:base.bio||'',avatar_url:base.avatar||'',website:base.link||'',social_links:base.socials||{}};
+  const fallback={id:authUser.id,username:String(base.handle).replace(/^@/,''),display_name:base.name||authUser.user_metadata&&authUser.user_metadata.name||base.handle,bio:base.bio||'',avatar_url:'',website:base.link||'',social_links:base.socials||{}};
   const {data,error}=await supabaseAuth.from('profiles').upsert(fallback,{onConflict:'id'}).select(SUPABASE_PROFILE_FIELDS).single();
   if(error)throw error;
   return mapSupabaseProfile(data,base);
@@ -1836,7 +1850,27 @@ const RemoteAPI={
      try{base=await R('GET','/users/'+encodeURIComponent(h))}catch(error){if(!profile)throw error}
      return profile?mapSupabaseProfile(profile,base||{id:profile.id,handle:profile.username}):base;
    },follow:(h,on)=>R(on?'PUT':'DELETE','/users/'+encodeURIComponent(h)+'/follow'),users:q=>R('GET','/users?q='+encodeURIComponent(q||'')),
-  upload:async f=>{const r=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});if(!r.ok)throw new Error(r.status);return (await r.json()).url}
+  upload:async f=>{const r=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});if(!r.ok)throw new Error(r.status);return (await r.json()).url},
+  uploadAvatar:async file=>{
+    if(!supabaseAuth)throw new Error('Supabaseに接続できません');
+    const mime=String(file&&file.type||'').toLowerCase();
+    const extensions={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'};
+    const extension=extensions[mime];
+    if(!extension)throw new Error('アイコン画像はJPEG・PNG・WebPに対応しています');
+    if(!file.size||file.size>5*1024*1024)throw new Error('アイコン画像は5MB以下にしてください');
+    const {data:authData,error:authError}=await supabaseAuth.auth.getUser();
+    if(authError)throw authError;
+    const user=authData&&authData.user;
+    if(!user||!user.id)throw new Error('ログインセッションを確認できません');
+    const path=String(user.id)+'/avatar-'+crypto.randomUUID()+'.'+extension;
+    const {data:uploaded,error}=await supabaseAuth.storage.from('avatars').upload(path,file,{
+      cacheControl:'3600',contentType:mime,upsert:false
+    });
+    if(error)throw error;
+    const {data:publicAsset}=supabaseAuth.storage.from('avatars').getPublicUrl(uploaded.path);
+    if(!publicAsset||!publicAsset.publicUrl)throw new Error('SupabaseのアイコンURLを取得できません');
+    return publicAsset.publicUrl;
+  }
 };
 const CHAT_PREFS_KEY='kuro-sns-chat-prefs-v1';
 function chatPrefsStorageKey(){return CHAT_PREFS_KEY+':'+(ME&&ME.id?String(ME.id):'guest')}
@@ -1848,6 +1882,7 @@ let API=LocalAPI,REMOTE=false;
 let ME=null;
 const pick=()=>new Promise(res=>{const f=$('#file');f.value='';f.onchange=()=>res(f.files[0]||null);f.click()});
 const pickUpload=async()=>{const f=await pick();return f?API.upload(f):''};
+const pickAvatarUpload=async()=>{const f=await pick();return f?(typeof API.uploadAvatar==='function'?API.uploadAvatar(f):API.upload(f)):''};
 const NAVIGATION_CACHE_MS=1800;
 const navigationLoads=new Map();
 let activeNavigationKey='';
@@ -2366,7 +2401,7 @@ function postEl(p,full){
   const a=h('article','post text'),b=h('div');a.dataset.postId=p.id||'';a.dataset.postUid=p.uid||'';b.style.cssText='flex:1;min-width:0';
   const top=h('div');top.style.cssText='display:flex;align-items:center;gap:6px;flex-wrap:wrap';
   const nm=h('span','name',p.name);nm.onclick=()=>openUser(p.handle);
-  top.append(nm,h('span','meta','@'+p.handle+' · '+ago(p.ts)+(p.demo?' · デモ':'')));
+  top.append(nm,h('span','meta','@'+p.handle+' · '+ago(p.ts)));
   if(p.editedAt)top.appendChild(h('span','kuro-edited-label','編集済み'));
   if(p.pinned)top.appendChild(h('span','kuro-pinned-label','プロフィール固定'));
   const tools=h('div','post-tools');
@@ -3210,7 +3245,7 @@ function openCommSettings(){
       createPanel.append(field('ロール名',createName),field('ロールカラー',makePalette(createColor,next=>{createColor=next})),row(create,settingButton('キャンセル','ghost',()=>{createPanel.hidden=true})));
       const add=settingButton('＋ ロールを作成','',()=>{closeEditor();createPanel.hidden=!createPanel.hidden});
       box.append(list,row(add),editor,createPanel);
-      box.append(h('div','community-settings-note','カスタムロールとメンバーへの複数付与は、このブラウザ内に保存されます。複数ユーザーで共有するには、Supabase/TiDB側にロール・割当データとAPI権限検証を追加する必要があります。'));
+      box.append(h('div','community-settings-note','カスタムロールとメンバーへの複数付与は、このテストページのブラウザ内に保存されます。複数ユーザーで共有するには、Supabase/TiDB側にロール・割当データとAPI権限検証を追加する必要があります。'));
       main.appendChild(box);
     }
     async function renderMembers(){
@@ -4295,7 +4330,7 @@ async function saveProfileEdit(){
   }
 }
 ['#ename','#ebio','#elink','#esx','#esinstagram','#esdiscord','#esline'].forEach(selector=>$(selector).addEventListener('input',paintProfileEditor));
-$('#eavatar').onclick=async()=>{try{const url=await pickUpload();if(url){eav=url;paintProfileEditor();toast('写真を更新しました。保存すると反映されます')}}catch(error){toast(error.message||'写真を変更できませんでした')}};
+$('#eavatar').onclick=async()=>{try{const url=await pickAvatarUpload();if(url){eav=url;paintProfileEditor();toast('Supabaseに写真をアップロードしました。保存すると反映されます')}}catch(error){toast(error.message||'写真を変更できませんでした')}};
 $('#eavatar-clear').onclick=()=>{eav='';paintProfileEditor()};
 $('#editbtn').onclick=()=>{
   const links=ME.socials||{};eav=ME.avatar||'';
