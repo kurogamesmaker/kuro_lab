@@ -542,9 +542,13 @@
 .ops-user-management-callout{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 16px;padding:16px 18px;border:1px solid #344b66;border-radius:13px;background:linear-gradient(110deg,#14283b,#151d2c)}
 .ops-user-management-callout strong{display:block;font-size:14px}.ops-user-management-callout p{margin:4px 0 0;color:var(--muted);font-size:12px}
 .ops-user-identity{display:flex;align-items:center;gap:11px;min-width:210px}
-.ops-user-avatar{display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;overflow:hidden;border:1px solid #36516d;border-radius:50%;background:#101f31}
+.ops-user-avatar{position:relative;display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;overflow:visible;border:1px solid #36516d;border-radius:50%;background:#101f31}
+.ops-user-avatar-content{position:relative;z-index:1;display:grid;place-items:center;width:100%;height:100%;overflow:hidden;border:inherit;border-radius:50%;background:inherit}
 .ops-user-avatar-image{display:block;width:100%;height:100%;object-fit:cover}
 .ops-user-avatar-fallback{display:grid;place-items:center;width:100%;height:100%;border-radius:50%;background:linear-gradient(145deg,#23415a,#122235);color:#a9d8f7;font-size:15px;font-weight:800}
+.ops-user-avatar-frame-image{position:absolute;inset:-5px;z-index:3;display:block;width:calc(100% + 10px);height:calc(100% + 10px);object-fit:contain;pointer-events:none}
+.ops-user-avatar-frame-under .ops-user-avatar-content{z-index:2}
+.ops-user-avatar-frame-under .ops-user-avatar-frame-image{z-index:1}
 .ops-user-identity-copy{display:grid;min-width:0;gap:2px}
 .ops-user-identity-copy strong,.ops-user-identity-copy small{overflow-wrap:anywhere}
 .ops-user-detail-button{margin-top:8px;padding:5px 9px;font-size:11px}
@@ -557,8 +561,12 @@
 .ops-user-detail-loading{padding:34px 12px;text-align:center;color:var(--muted)}
 .ops-user-detail-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}
 .ops-user-detail-heading{display:flex;align-items:center;gap:14px;min-width:0}.ops-user-detail-heading-copy{min-width:0}
-.ops-user-detail-avatar{display:grid;place-items:center;flex:0 0 64px;width:64px;height:64px;overflow:hidden;border:1px solid #36516d;border-radius:50%;background:linear-gradient(145deg,#23415a,#122235);color:#a9d8f7;font-size:21px;font-weight:850}
+.ops-user-detail-avatar{position:relative;display:grid;place-items:center;flex:0 0 64px;width:64px;height:64px;overflow:visible;border:1px solid #36516d;border-radius:50%;background:linear-gradient(145deg,#23415a,#122235);color:#a9d8f7;font-size:21px;font-weight:850}
 .ops-user-detail-avatar img{display:block;width:100%;height:100%;object-fit:cover}
+.ops-user-detail-avatar .ops-user-avatar-content{border-radius:50%}
+.ops-user-detail-avatar .ops-user-avatar-frame-image{position:absolute;inset:-7px;width:calc(100% + 14px);height:calc(100% + 14px);object-fit:contain;z-index:3;pointer-events:none}
+.ops-user-detail-avatar.ops-user-avatar-frame-under .ops-user-avatar-frame-image{z-index:1}
+.ops-user-detail-avatar.ops-user-avatar-frame-under .ops-user-avatar-content{z-index:2}
 .ops-user-game-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:4px 0 14px}
 .ops-user-game-summary-item,.ops-user-social-stat{padding:12px;border:1px solid var(--line);border-radius:10px;background:#0a1422;min-width:0}
 .ops-user-game-summary-item small,.ops-user-social-stat small{display:block;color:var(--muted);font-size:10px}
@@ -1510,7 +1518,7 @@ const productSelect=$("#productSelect");
 function syncProductSelector(){if(productSelect)productSelect.value=activeProduct;}
 
 let rows=[],filter="all",channel=null,seen=new Set(),firstLoad=true;
-let opsUsers=[],opsAuditLogs=[],opsAnnouncements=[],opsMessages=[],opsFlags=[],opsView='overview',editingAnnouncementId=null,opsUsersPage=1,opsUsersTotal=null,opsCanManageAdmins=false;
+let opsUsers=[],opsAuditLogs=[],opsAnnouncements=[],opsMessages=[],opsFlags=[],opsView='overview',editingAnnouncementId=null,opsUsersPage=1,opsUsersTotal=null,opsCanManageAdmins=false,opsUsersCosmeticsRequestId=0;
 let opsUserDetailId=null,opsUserDetailData=null;
 let opsLogEntries=[],opsLogPaused=false,opsLogFilter="all",opsLogSeenKeys=new Set();
 let snsProfiles=[],snsPosts=[],snsReplies=[],snsChatMessages=[],snsTab="posts",snsUserFilterId=null,refreshTimer=null;
@@ -1921,9 +1929,10 @@ function renderOpsUserDetail(){
  const data=opsUserDetailData;if(!data)return;const user=data.user||{},listed=opsUsers.find(row=>row.id===opsUserDetailId)||{},coin=data.coin||{},level=data.level||{};
  const balance=Number(coin.balance||0),totalXp=Number(level.total_xp||0),currentLevel=Math.max(1,Number(level.current_level||1)),name=user.display_name||user.username||listed.display_name||listed.username||user.email||"名称未設定";
  $("#opsUserDetailName").textContent=name;$("#opsUserDetailMeta").textContent=[user.username?"@"+user.username:"",user.kuro_id?"KURO ID："+user.kuro_id:"",user.email||listed.email||""].filter(Boolean).join(" · ");$("#opsUserDetailUuid").textContent="ユーザーID："+opsUserDetailId;
- const avatarHost=$("#opsUserDetailAvatar");avatarHost.replaceChildren();const avatarUrl=user.avatar_url||listed.avatar_url;
- if(avatarUrl){const image=document.createElement("img");image.src=opsAvatarImageUrl(avatarUrl);image.alt="";image.loading="lazy";image.referrerPolicy="no-referrer";image.addEventListener("error",()=>{avatarHost.innerHTML='<span aria-hidden="true">K</span>';},{once:true});avatarHost.appendChild(image);}
- else avatarHost.innerHTML='<span aria-hidden="true">K</span>';
+ const avatarHost=$("#opsUserDetailAvatar"),detailAvatar=Object.assign({},listed,user);
+ detailAvatar.avatar_url=user.avatar_url||listed.avatar_url;
+ detailAvatar.equipped_cosmetics=user.equipped_cosmetics||listed.equipped_cosmetics||{};
+ opsRenderUserAvatar(avatarHost,detailAvatar);
  const state=opsUserAccountState(listed),gameSummary=data.game_summary||{},social=data.social||{},outcomes=Number(gameSummary.total_wins||0)+Number(gameSummary.total_losses||0)+Number(gameSummary.total_draws||0);
  const metrics=[
   ["記録済みプレイ",levelFormat(gameSummary.total_plays||0)+" 回",Number(gameSummary.recorded_game_count||0)+" 本のゲーム"],
@@ -2011,11 +2020,8 @@ function renderOpsUsers(){
   const resetAction=hasRealEmail
     ?'<button class="btn" data-ops-action="reset" data-user-id="'+esc(u.id)+'">再設定メール</button>'
     :'<button class="btn" type="button" disabled title="メール未登録のため送信できません">再設定不可</button>';
-  const avatarUrl=u.avatar_url?opsAvatarImageUrl(u.avatar_url):"";
-  const avatar=avatarUrl
-   ?'<img class="ops-user-avatar-image" data-user-avatar src="'+esc(avatarUrl)+'" alt="" loading="lazy" referrerpolicy="no-referrer">'
-   :'<span class="ops-user-avatar-fallback" aria-hidden="true">K</span>';
-  return '<tr><td><div class="ops-user-identity"><span class="ops-user-avatar">'+avatar+'</span><span class="ops-user-identity-copy"><strong>'+esc(u.display_name||u.username||"名称未設定")+'</strong><small>'+esc(u.email||"メール未登録")+'</small><small>'+esc(u.id)+'</small></span></div><button class="btn ops-user-detail-button" type="button" data-user-detail="'+esc(u.id)+'">詳細・経済管理</button></td>'+
+  const avatar='<span class="ops-user-avatar" data-user-avatar-host="'+esc(u.id)+'" aria-hidden="true"></span>';
+  return '<tr><td><div class="ops-user-identity">'+avatar+'<span class="ops-user-identity-copy"><strong>'+esc(u.display_name||u.username||"名称未設定")+'</strong><small>'+esc(u.email||"メール未登録")+'</small><small>'+esc(u.id)+'</small></span></div><button class="btn ops-user-detail-button" type="button" data-user-detail="'+esc(u.id)+'">詳細・経済管理</button></td>'+
    '<td>'+esc(u.created_at?date(u.created_at):"—")+'</td>'+
    '<td>'+esc(activityAt?date(activityAt):"記録なし")+(activitySourceLabel?'<small>'+esc(activitySourceLabel)+'</small>':"")+'</td>'+
    '<td>'+Number(u.board_count||0)+'</td><td>'+Number(u.widget_count||0)+'</td>'+
@@ -2029,27 +2035,47 @@ function renderOpsUsers(){
     '<button class="btn danger" data-ops-action="delete" data-user-id="'+esc(u.id)+'">削除</button>'+
    '</div></td></tr>';
  }).join("")+'</tbody></table>';
- $("#opsUsersList").querySelectorAll("img[data-user-avatar]").forEach(image=>{
-  image.addEventListener("error",()=>{
-   const fallback=document.createElement("span");
-   fallback.className="ops-user-avatar-fallback";fallback.setAttribute("aria-hidden","true");fallback.textContent="K";
-   image.replaceWith(fallback);
-  },{once:true});
+ $("#opsUsersList").querySelectorAll("[data-user-avatar-host]").forEach(host=>{
+  const user=opsUsers.find(row=>row.id===host.dataset.userAvatarHost);
+  if(user)opsRenderUserAvatar(host,user);
  });
 }
+async function loadOpsUsersEquippedCosmetics(users,requestId){
+ const rows=Array.isArray(users)?users.filter(user=>user&&user.id):[];
+ if(!rows.length)return;
+ const batches=[];
+ for(let i=0;i<rows.length;i+=100)batches.push(rows.slice(i,i+100));
+ const results=await Promise.all(batches.map(async batch=>{
+  const ids=batch.map(user=>user.id);
+  const response=await fetch("/api/kuro-economy/public-cosmetics?userIds="+encodeURIComponent(ids.join(",")),{
+   method:"GET",credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}
+  });
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok||!payload||!payload.users)throw new Error(payload?.error||"装備アイコンを取得できませんでした。");
+  return payload.users;
+ }));
+ if(requestId!==opsUsersCosmeticsRequestId||users!==opsUsers)return;
+ const cosmeticsByUser=Object.assign({},...results);
+ rows.forEach(user=>{user.equipped_cosmetics=cosmeticsByUser[user.id]||{};});
+ renderOpsUsers();
+}
 async function loadOpsUsers(page=opsUsersPage){
+ const requestId=++opsUsersCosmeticsRequestId;
  opsUsersPage=Math.max(1,Number(page)||1);
  $("#opsUsersList").innerHTML='<div class="empty">読み込み中…</div>';
  $("#opsConnection").textContent="アカウント情報を取得中…";
  try{
   const {data,error}=await db.functions.invoke("admin-console",{body:{action:"list_users",page:opsUsersPage}});
+  if(requestId!==opsUsersCosmeticsRequestId)return;
   if(error||data?.error)throw new Error(error?.message||data?.error||"不明なエラー");
   opsUsers=Array.isArray(data?.users)?data.users:[];
   opsCanManageAdmins=data?.can_manage_admins===true;
   opsUsersTotal=data?.total!==null&&data?.total!==undefined&&Number.isFinite(Number(data.total))?Number(data.total):null;
   renderOpsUsers();
+  loadOpsUsersEquippedCosmetics(opsUsers,requestId).catch(error=>console.warn("KURO Admin equipped avatar load failed:",error));
   $("#opsConnection").textContent="接続済み · "+new Date().toLocaleTimeString("ja-JP");
  }catch(error){
+  if(requestId!==opsUsersCosmeticsRequestId)return;
   $("#opsUsersList").innerHTML='<div class="error">読み込みに失敗しました：'+esc(error?.message||"通信エラー")+'</div>';
   $("#opsConnection").textContent="通信エラー";
   console.error("KURO Admin user list failed:",error);
@@ -2388,6 +2414,32 @@ function renderOpsCoinAdjustHistory(rows){
  }).join("")+'</tbody></table>';
 }
 function opsAvatarImageUrl(value){try{const url=new URL(String(value||""),location.origin);if(url.origin==="https://cprvpphlfpmiegjiutjn.supabase.co"&&url.pathname.indexOf("/storage/v1/object/public/")===0)return location.origin+"/api/kuro-storage-relay?resource="+encodeURIComponent(url.pathname+url.search);return url.href;}catch(_){return "";}}
+function opsRenderUserAvatar(host,user){
+ if(!host)return;
+ const profile=user&&typeof user==="object"?user:{};
+ const cosmetics=profile.equipped_cosmetics&&typeof profile.equipped_cosmetics==="object"?profile.equipped_cosmetics:(profile.cosmetics&&typeof profile.cosmetics==="object"?profile.cosmetics:{});
+ const equippedAvatar=cosmetics.avatar&&typeof cosmetics.avatar==="object"?cosmetics.avatar:null;
+ const equippedFrame=cosmetics.frame&&typeof cosmetics.frame==="object"?cosmetics.frame:null;
+ const avatarUrl=opsAvatarImageUrl(equippedAvatar&&equippedAvatar.imageUrl?equippedAvatar.imageUrl:((equippedAvatar&&equippedAvatar.icon)?"":profile.avatar_url));
+ const fallbackText=String(equippedAvatar&&equippedAvatar.icon||"K");
+ const frameUrl=opsAvatarImageUrl(equippedFrame&&equippedFrame.imageUrl);
+ host.replaceChildren();
+ host.classList.toggle("ops-user-avatar-frame-under",!!frameUrl&&String(equippedFrame&&equippedFrame.frameLayerMode||"over")==="under");
+ host.dataset.frameRarity=String(equippedFrame&&equippedFrame.rarity||"");
+ const content=document.createElement("span");content.className="ops-user-avatar-content";content.setAttribute("aria-hidden","true");
+ const showFallback=()=>{
+  const fallback=document.createElement("span");fallback.className="ops-user-avatar-fallback";fallback.textContent=fallbackText;content.replaceChildren(fallback);
+ };
+ if(avatarUrl){
+  const image=document.createElement("img");image.className="ops-user-avatar-image";image.src=avatarUrl;image.alt="";image.loading="lazy";image.referrerPolicy="no-referrer";
+  image.addEventListener("error",showFallback,{once:true});content.appendChild(image);
+ }else showFallback();
+ host.appendChild(content);
+ if(frameUrl){
+  const frame=document.createElement("img");frame.className="ops-user-avatar-frame-image";frame.src=frameUrl;frame.alt="";frame.loading="lazy";frame.referrerPolicy="no-referrer";
+  frame.addEventListener("error",()=>frame.remove(),{once:true});host.appendChild(frame);
+ }
+}
 async function loadOpsCoinAdjustUser(userId,quiet=false){
  const requestId=++opsCoinAdjustSelectionRequest;
  const selected=$("#opsCoinAdjustSelected"),status=$("#opsCoinAdjustStatus");
