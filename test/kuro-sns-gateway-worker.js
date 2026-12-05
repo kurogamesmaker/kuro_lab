@@ -24,6 +24,10 @@ const ALLOW_HEADERS = [
   "content-profile",
   "prefer",
   "range",
+  "cache-control",
+  "x-upsert",
+  "x-file-size",
+  "x-metadata",
   "x-requested-with"
 ].join(",");
 
