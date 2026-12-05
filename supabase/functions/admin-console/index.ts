@@ -245,7 +245,10 @@ Deno.serve(async (req: Request) => {
     const body = await req.json().catch(() => ({}));
     const action = typeof body?.action === "string" ? body.action : "";
 
-    const d1AdminContentActions = new Set(["list_game_banners", "save_game_banner", "delete_game_banner"]);
+    const d1AdminContentActions = new Set([
+      "list_game_banners", "save_game_banner", "delete_game_banner",
+      "list_announcements", "save_announcement", "unpublish_announcement"
+    ]);
     if (d1AdminContentActions.has(action)) {
       const result = await callD1AdminContent(req, body);
       return reply(result, 200, origin);
@@ -450,39 +453,16 @@ Deno.serve(async (req: Request) => {
         }
         return { data: all, error: null };
       };
-      const authorization = req.headers.get("Authorization") || "";
-      const d1ActivityPromise = (async () => {
-        const upstream = await fetch("https://kurolab.cc.cd/api/kuro-d1/sns-posts?action=admin-activity&since=" + encodeURIComponent(since30), {
-          method: "GET",
-          headers: { "Authorization": authorization, "Accept": "application/json" },
-          signal: AbortSignal.timeout(12000)
-        });
-        const payload = await upstream.json().catch(() => ({}));
-        if (!upstream.ok) throw new Error(payload?.error || "Cloudflare D1からSNS集計を取得できませんでした。");
-        return payload;
-      })();
-      const d1ChatStatsPromise = (async () => {
-        const upstream = await fetch("https://kurolab.cc.cd/api/kuro-d1/chat-admin-stats?since=" + encodeURIComponent(since30), {
-          method: "GET",
-          headers: { "Authorization": authorization, "Accept": "application/json" },
-          signal: AbortSignal.timeout(12000)
-        });
-        const payload = await upstream.json().catch(() => ({}));
-        if (!upstream.ok) throw new Error(payload?.error?.message || "Cloudflare D1からチャット統計を取得できませんでした。");
-        return payload;
-      })();
-      const [profileCount, eventResult, d1ChatStats, d1Activity] = await Promise.all([
+      // SNS and chat statistics are intentionally not coupled to this KURO Lab
+      // overview. Their previous D1 endpoints were retired; usage analytics remain
+      // available through the shared Admin activity endpoint.
+      const [profileCount, eventResult] = await Promise.all([
         admin.from("profiles").select("id", { count: "exact", head: true }),
         (async () => {
           const usage = await callD1AdminActivity(req, { action: "usage-events", since: since30, limit: 100000 });
           return { data: Array.isArray(usage.events) ? usage.events : [], error: null };
-        })(),
-        d1ChatStatsPromise,
-        d1ActivityPromise
+        })()
       ]);
-      const postCount = { count: Number(d1Activity?.post_count || 0) };
-      const postRows = { data: Array.isArray(d1Activity?.posts) ? d1Activity.posts : [] };
-      const replyRows = { data: Array.isArray(d1Activity?.replies) ? d1Activity.replies : [] };
       for (const result of [profileCount, eventResult]) {
         if (result.error) throw result.error;
       }
@@ -505,17 +485,9 @@ Deno.serve(async (req: Request) => {
           if (!event.user_id && event.visitor_id) point.guest_users.add(event.visitor_id);
         }
       }
-      for (const row of postRows.data || []) { const point = dailyMap.get(tokyoKey(row.created_at)); if (point) point.posts++; }
-      for (const row of replyRows.data || []) { const point = dailyMap.get(tokyoKey(row.created_at)); if (point) point.replies++; }
-      // Direct and group message totals come from Cloudflare D1. The retired public-lobby tables are no longer queried.
-      for (const row of d1ChatStats.dm_daily || []) {
-        const point = dailyMap.get(row.chat_date);
-        if (point) { const count = Number(row.count) || 0; point.chat += count; point.dm += count; }
-      }
-      for (const row of d1ChatStats.group_daily || []) {
-        const point = dailyMap.get(row.chat_date);
-        if (point) { const count = Number(row.count) || 0; point.chat += count; point.group_chat += count; }
-      }
+      // Legacy social/chat series remain in the response shape for older Admin UI
+      // clients, but are explicitly marked unavailable rather than querying retired
+      // SNS endpoints or presenting stale data as current service activity.
       const rows7 = events.filter((e) => e.created_at >= since7);
       const rows24 = events.filter((e) => e.created_at >= since24);
       const pageViews = events.filter((e) => e.event_name === "page_view");
@@ -545,7 +517,8 @@ Deno.serve(async (req: Request) => {
         else { item.errors++; const code = String(event.status_code || event.error_code || "unknown"); item.status_codes[code] = (item.status_codes[code] || 0) + 1; }
       }
       return reply({
-        generated_at: now.toISOString(), profile_count: profileCount.count || 0, post_count: postCount.count || 0,
+        generated_at: now.toISOString(), profile_count: profileCount.count || 0, post_count: 0,
+        sns_metrics_available: false, chat_metrics_available: false,
         dau: dauUsers.size, mau: mauUsers.size, dau_visitors: dauVisitors.size, mau_visitors: mauVisitors.size,
         dau_guests: dauGuests.size, mau_guests: mauGuests.size, page_views_30d: pageViews.length,
         api_errors_24h: rows24.filter((e) => e.event_name === "api_error").length,
@@ -779,13 +752,28 @@ Deno.serve(async (req: Request) => {
       }
       let portalAnnouncementId: string | null = null;
       if ((serviceScope === "all" || serviceScope === "lab" || serviceScope === "both") && audience === "all") {
-        const { data: portalAnnouncement, error: portalError } = await admin.from("portal_announcements").insert({
-          title, body: content, href: href || null, published: true,
-          starts_at: new Date().toISOString(), ends_at: null
-        }).select("id").single();
-        if (portalError) throw portalError;
-        portalAnnouncementId = portalAnnouncement.id;
+        const portalResult = await callD1AdminContent(req, {
+          action: "save_announcement",
+          title,
+          content,
+          href: href || null,
+          published: true,
+          starts_at: new Date().toISOString(),
+          ends_at: null
+        });
+        portalAnnouncementId = typeof portalResult?.announcement?.id === "string"
+          ? portalResult.announcement.id
+          : null;
+        if (!portalAnnouncementId) throw new Error("Cloudflare D1にポータルお知らせを保存できませんでした。");
       }
+      const rollbackPortalAnnouncement = async () => {
+        if (!portalAnnouncementId) return;
+        try {
+          await callD1AdminContent(req, { action: "unpublish_announcement", id: portalAnnouncementId });
+        } catch (cleanupError) {
+          console.error("[admin-console] portal announcement rollback failed", safeError(cleanupError));
+        }
+      };
       let created;
       try {
         created = await callD1AdminActivity(req, {
@@ -793,12 +781,12 @@ Deno.serve(async (req: Request) => {
           serviceScope, recipientId, portalAnnouncementId
         });
       } catch (error) {
-        if (portalAnnouncementId) await admin.from("portal_announcements").delete().eq("id", portalAnnouncementId);
+        await rollbackPortalAnnouncement();
         throw error;
       }
       const saved = created.message;
       if (!saved?.id) {
-        if (portalAnnouncementId) await admin.from("portal_announcements").delete().eq("id", portalAnnouncementId);
+        await rollbackPortalAnnouncement();
         throw new Error("Cloudflare D1に通知を保存できませんでした。");
       }
       // Keep a compatibility projection for existing notification readers while D1 owns writes.
@@ -820,94 +808,13 @@ Deno.serve(async (req: Request) => {
       const { error: shadowError } = await admin.from("admin_messages").update({ published: false }).eq("id", id);
       if (shadowError) throw shadowError;
       if (data.portal_announcement_id) {
-        const { error: portalError } = await admin.from("portal_announcements")
-          .update({ published: false, ends_at: new Date().toISOString() })
-          .eq("id", data.portal_announcement_id);
-        if (portalError) throw portalError;
+        await callD1AdminContent(req, {
+          action: "unpublish_announcement",
+          id: data.portal_announcement_id
+        });
       }
       return reply({ ok: true, source: "cloudflare-d1" }, 200, origin);
     }
-
-    if (action === "list_announcements") {
-      const { data, error } = await admin
-        .from("portal_announcements")
-        .select("id,title,body,href,published,created_at,starts_at,ends_at")
-        .order("created_at", { ascending: false })
-        .limit(300);
-      if (error) throw error;
-      return reply({ announcements: data || [] }, 200, origin);
-    }
-
-    if (action === "save_announcement") {
-      const id = typeof body.id === "string" ? body.id : "";
-      const title = typeof body.title === "string" ? body.title.trim() : "";
-      const content = typeof body.content === "string" ? body.content.trim() : "";
-      const href = typeof body.href === "string" ? body.href.trim() : "";
-      const published = body.published === true;
-      const startsAt = body.starts_at ? new Date(body.starts_at) : new Date();
-      const endsAt = body.ends_at ? new Date(body.ends_at) : null;
-      if (!title || title.length > 120) return reply({ error: "Title must be 1-120 characters" }, 400, origin);
-      if (!content || content.length > 8000) return reply({ error: "Body must be 1-8000 characters" }, 400, origin);
-      if (href) {
-        try {
-          const parsedUrl = new URL(href);
-          if (parsedUrl.protocol !== "https:") return reply({ error: "Announcement links must use HTTPS" }, 400, origin);
-        } catch {
-          return reply({ error: "Invalid announcement URL" }, 400, origin);
-        }
-      }
-      if (Number.isNaN(startsAt.getTime()) || (endsAt && Number.isNaN(endsAt.getTime()))) {
-        return reply({ error: "Invalid announcement date" }, 400, origin);
-      }
-      if (endsAt && endsAt.getTime() <= startsAt.getTime()) {
-        return reply({ error: "End date must be after start date" }, 400, origin);
-      }
-      const record = {
-        title,
-        body: content,
-        href: href || null,
-        published,
-        starts_at: startsAt.toISOString(),
-        ends_at: endsAt ? endsAt.toISOString() : null
-      };
-      let saved;
-      if (id) {
-        const { data, error } = await admin.from("portal_announcements").update(record).eq("id", id).select("id,title,published").maybeSingle();
-        if (error) throw error;
-        if (!data) return reply({ error: "Announcement not found" }, 404, origin);
-        saved = data;
-      } else {
-        const { data, error } = await admin.from("portal_announcements").insert(record).select("id,title,published").single();
-        if (error) throw error;
-        saved = data;
-      }
-      const { error: auditError } = await writeD1AdminAudit(req, {
-        actor_user_id: caller.id,
-        action: id ? "announcement.update" : "announcement.create",
-        metadata: { announcement_id: saved.id, title: saved.title, published: saved.published }
-      });
-      if (auditError) throw auditError;
-      return reply({ announcement: saved }, 200, origin);
-    }
-
-    if (action === "unpublish_announcement") {
-      const id = typeof body.id === "string" ? body.id : "";
-      if (!id) return reply({ error: "Announcement ID required" }, 400, origin);
-      const { data, error } = await admin.from("portal_announcements")
-        .update({ published: false, ends_at: new Date().toISOString() })
-        .eq("id", id).select("id,title").maybeSingle();
-      if (error) throw error;
-      if (!data) return reply({ error: "Announcement not found" }, 404, origin);
-      const { error: auditError } = await writeD1AdminAudit(req, {
-        actor_user_id: caller.id,
-        action: "announcement.unpublish",
-        metadata: { announcement_id: data.id, title: data.title }
-      });
-      if (auditError) throw auditError;
-      return reply({ ok: true }, 200, origin);
-    }
-
-
 
     if (action === "list_user_reports") {
       const status = typeof body.status === "string" ? body.status : "open";
