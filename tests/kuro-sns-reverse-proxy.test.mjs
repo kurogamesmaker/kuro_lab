@@ -182,7 +182,7 @@ test("production page configuration uses only the same-origin KURO Lab relay", (
 });
 
 
-test("auth-gate proxy signs the Cloudflare-observed visitor IP and replaces spoofed attestations", async t => {
+test("auth-gate proxy signs the Cloudflare-observed visitor IP with ECDSA and replaces spoofed attestations", async t => {
   const originalFetch = globalThis.fetch;
   let forwarded;
   globalThis.fetch = async request => {
@@ -194,7 +194,13 @@ test("auth-gate proxy signs the Cloudflare-observed visitor IP and replaces spoo
   };
   t.after(() => { globalThis.fetch = originalFetch; });
 
-  const secret = "test-shared-gateway-secret-0123456789";
+  const pair = await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["sign", "verify"]
+  );
+  const privateJwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
+  const publicJwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
   const clientIp = "203.0.113.44";
   const request = new Request("https://kurolab.cc.cd/kurosns-api/api/auth-gate", {
     method: "POST",
@@ -210,7 +216,7 @@ test("auth-gate proxy signs the Cloudflare-observed visitor IP and replaces spoo
   });
 
   const response = await handleKuroSnsApiProxy(request, {
-    KURO_GATEWAY_IP_HMAC_SECRET: secret
+    KURO_GATEWAY_IP_PRIVATE_JWK: JSON.stringify(privateJwk)
   });
 
   assert.equal(response.status, 200);
@@ -220,24 +226,29 @@ test("auth-gate proxy signs the Cloudflare-observed visitor IP and replaces spoo
   const timestamp = forwarded.headers.get("x-kuro-client-ip-timestamp");
   assert.match(timestamp, /^[0-9]{13}$/);
   const signature = forwarded.headers.get("x-kuro-client-ip-signature");
-  assert.match(signature, /^[a-f0-9]{64}$/);
+  assert.match(signature, /^[a-f0-9]{128}$/);
 
   const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
+    "jwk",
+    publicJwk,
+    { name: "ECDSA", namedCurve: "P-256" },
     false,
     ["verify"]
   );
   const signatureBytes = Uint8Array.from(signature.match(/../g), value => parseInt(value, 16));
   const payload = [timestamp, clientIp, "POST", "/api/auth-gate"].join("|");
   assert.equal(
-    await crypto.subtle.verify("HMAC", key, signatureBytes, new TextEncoder().encode(payload)),
+    await crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" },
+      key,
+      signatureBytes,
+      new TextEncoder().encode(payload)
+    ),
     true
   );
 });
 
-test("auth-gate proxy fails closed when the shared secret or edge visitor IP is missing", async t => {
+test("auth-gate proxy fails closed when the private signing key or edge visitor IP is missing", async t => {
   const originalFetch = globalThis.fetch;
   let upstreamCalled = false;
   globalThis.fetch = async () => {
@@ -252,13 +263,13 @@ test("auth-gate proxy fails closed when the shared secret or edge visitor IP is 
     headers: { "cf-connecting-ip": "203.0.113.45" },
     body: JSON.stringify({ operation: "issue", authAction: "login", identity: "test_user" })
   });
-  const noSecret = await handleKuroSnsApiProxy(withIp, {});
-  assert.equal(noSecret.status, 503);
+  const noKey = await handleKuroSnsApiProxy(withIp, {});
+  assert.equal(noKey.status, 503);
 
   const noIp = await handleKuroSnsApiProxy(new Request(url, {
     method: "POST",
     body: JSON.stringify({ operation: "issue", authAction: "login", identity: "test_user" })
-  }), { KURO_GATEWAY_IP_HMAC_SECRET: "test-shared-gateway-secret" });
+  }), { KURO_GATEWAY_IP_PRIVATE_JWK: "{}" });
   assert.equal(noIp.status, 503);
   assert.equal(upstreamCalled, false);
 });
