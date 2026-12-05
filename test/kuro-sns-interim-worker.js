@@ -20,10 +20,11 @@ function allowedOrigins(env) {
 function corsHeaders(request, env) {
   const origin = normalizeOrigin(request.headers.get("Origin"));
   const headers = new Headers({
-    "access-control-allow-methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS",
-    "access-control-allow-headers": "authorization,content-type,apikey,x-client-info,x-supabase-api-version,accept-profile,content-profile,prefer,range",
+    "access-control-allow-methods": "GET,HEAD,POST,PATCH,PUT,DELETE,OPTIONS",
+    "access-control-allow-headers": "authorization,content-type,apikey,x-client-info,x-supabase-api-version,x-supabase-client-platform,x-supabase-client-platform-version,x-supabase-client-runtime,x-supabase-client-runtime-version,x-supabase-client-env,accept,accept-profile,content-profile,prefer,range,cache-control,x-upsert,x-file-size,x-metadata,x-requested-with",
     "access-control-max-age": "86400",
-    "access-control-expose-headers": "cf-ray",
+    "access-control-expose-headers": "content-range,range,cf-ray,x-supabase-api-version",
+    "access-control-allow-credentials": "true",
     "cache-control": "no-store",
     "vary": "Origin"
   });
