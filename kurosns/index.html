@@ -927,26 +927,27 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 }
 
 
-/* X-style compact reply panel: keep the conversation inside its post card. */
-.inline-thread{display:flex;flex-direction:column;gap:8px;width:100%;max-height:250px;box-sizing:border-box;margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--bg);overflow:hidden}
+/* X-style reply timeline: replies extend below the original post and use page scrolling. */
+.inline-thread{display:flex;flex-direction:column;gap:0;width:100%;max-height:none;height:auto;box-sizing:border-box;margin-top:10px;padding:0;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;overflow:visible}
 .inline-thread[hidden]{display:none!important}
-.inline-thread-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
+.inline-thread-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;padding:8px 0}
 .inline-thread-head strong{font-size:12px}
 .inline-thread-close{width:28px;height:28px;border:0;border-radius:50%;background:transparent;color:var(--muted);font-size:20px;cursor:pointer}
-.inline-thread-list{min-height:0;max-height:155px;overflow-y:auto;overscroll-behavior:contain}
+.inline-thread-list{display:block;min-height:0;max-height:none;height:auto;overflow:visible;overscroll-behavior:auto}
 .inline-thread-list:empty{display:none}
-.inline-thread-list>.reply-branch{margin:0 0 7px!important;padding:0 0 7px;border-bottom:1px solid var(--line)}
-.inline-thread-list .post{padding:7px 0;border:0;border-radius:0;background:transparent;box-shadow:none}
-.inline-thread-list .post .avatar{width:30px!important;height:30px!important;flex:none}
-.inline-thread-list .post .body{font-size:12px}
-.inline-thread-list .post .actions{padding-top:5px}
-.inline-thread-list .post .actions .act{font-size:11px}
-.inline-thread-empty{padding:8px 2px;color:var(--muted);font-size:12px}
-.inline-thread-composer{display:flex;align-items:flex-end;gap:8px;flex:none;padding-top:7px;border-top:1px solid var(--line)}
-.inline-thread-composer textarea{flex:1;min-width:0;min-height:36px;max-height:64px;resize:vertical;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-size:12px}
-.inline-thread-composer button{height:36px;flex:none;padding:0 13px;border:0;border-radius:18px;background:var(--accent);color:#fff;font-size:12px;font-weight:800}
+.inline-thread-list>.reply-branch{display:block;width:100%;margin:0!important;padding:9px 0;border-bottom:1px solid var(--line);box-sizing:border-box}
+.inline-thread-list .post{padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+.inline-thread-list .post .avatar{width:36px!important;height:36px!important;flex:none}
+.inline-thread-list .post .body{font-size:13px}
+.inline-thread-list .post .actions{padding-top:6px}
+.inline-thread-list .post .actions .act{font-size:12px}
+.inline-thread-empty{padding:12px 2px;color:var(--muted);font-size:12px}
+.inline-thread-composer{display:flex;align-items:flex-end;gap:8px;flex:none;padding:10px 0;border-top:1px solid var(--line);margin-top:2px}
+.inline-thread-composer textarea{flex:1;min-width:0;min-height:38px;max-height:100px;resize:vertical;padding:9px 12px;border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--ink);font:inherit;font-size:13px}
+.inline-thread-composer button{height:36px;flex:none;padding:0 15px;border:0;border-radius:18px;background:var(--accent);color:#fff;font-size:12px;font-weight:800}
 .inline-thread-composer button:disabled{opacity:.45;cursor:not-allowed}
-@media(max-width:680px){.inline-thread{max-height:225px;padding:8px}.inline-thread-list{max-height:125px}.inline-thread-composer textarea{min-height:34px}}
+.inline-thread .reply-branch .reply-branch{margin-left:20px!important;padding-left:10px;border-left:2px solid var(--line)}
+@media(max-width:680px){.inline-thread{max-height:none;padding:0}.inline-thread-list{max-height:none;overflow:visible}.inline-thread-composer textarea{min-height:36px}}
 
 </style>
 </head>
