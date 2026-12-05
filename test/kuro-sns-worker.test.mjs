@@ -780,6 +780,37 @@ test("POST /auth-gate trusts a valid gateway IP attestation instead of the share
  assert.equal(token.slice(0,16),expectedShard);
 });
 
+test("POST /auth-gate verifies an ECDSA IP attestation from the existing KURO Lab Worker",async()=>{
+ const env=makeAuthGateEnv();
+ const pair=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
+ const publicJwk=await crypto.subtle.exportKey("jwk",pair.publicKey);
+ env.KURO_GATEWAY_IP_PUBLIC_JWK=JSON.stringify(publicJwk);
+ const trustedIp="203.0.113.91";
+ const timestamp=String(Date.now());
+ const payload=[timestamp,trustedIp,"POST","/api/auth-gate"].join("|");
+ const signatureBytes=new Uint8Array(await crypto.subtle.sign(
+  {name:"ECDSA",hash:"SHA-256"},pair.privateKey,new TextEncoder().encode(payload)
+ ));
+ const signature=Array.from(signatureBytes,value=>value.toString(16).padStart(2,"0")).join("");
+ const response=await worker.fetch(new Request("https://example.test/api/auth-gate",{
+  method:"POST",
+  headers:{
+   origin:env.ALLOWED_ORIGIN,
+   "content-type":"application/json",
+   "CF-Worker":"kurolab.cc.cd",
+   "x-kuro-client-ip":trustedIp,
+   "x-kuro-client-ip-timestamp":timestamp,
+   "x-kuro-client-ip-signature":signature
+  },
+  body:JSON.stringify({operation:"issue",authAction:"login",identity:"test_user"})
+ }),env);
+ assert.equal(response.status,200);
+ const {token}=await response.json();
+ const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("kuro-auth-ip:"+trustedIp));
+ const expectedShard=Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,"0")).join("").slice(0,16);
+ assert.equal(token.slice(0,16),expectedShard);
+});
+
 test("POST /auth-gate trusts the same-zone KURO SNS bridge and uses the visitor IP",async()=>{
  const env=makeAuthGateEnv();
  const visitorIp="203.0.113.90";
