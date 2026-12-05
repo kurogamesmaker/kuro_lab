@@ -304,6 +304,26 @@ test("GET /posts hydrates each author from Supabase instead of D1 payload",async
  assert.equal(data.items[0].bio,"Supabaseから取得した自己紹介");
 });
 
+test("GET /users/:handle reads follow counts from DB_SOCIAL and post counts from DB_POSTS",async t=>{
+ mockSupabaseProfiles(t);
+ const socialDb=new FakeD1({firstValue:sql=>{
+  if(sql.includes("FROM blocks"))return null;
+  if(sql.includes("SELECT (SELECT COUNT(*) FROM follows"))return{followers:3,following:4};
+  return null;
+ }});
+ const postsDb=new FakeD1({firstValue:sql=>sql.includes("COUNT(*) AS posts FROM posts")?{posts:7}:null});
+ const response=await worker.fetch(new Request("https://example.test/api/users/peer_user",{
+  headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_SOCIAL:socialDb,DB_POSTS:postsDb});
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.equal(data.followers,3);
+ assert.equal(data.following,4);
+ assert.equal(data.posts,7);
+ assert.equal(socialDb.calls.some(call=>/FROM\\s+posts/i.test(call.sql)),false);
+ assert.ok(postsDb.calls.some(call=>call.sql.includes("COUNT(*) AS posts FROM posts")));
+});
+
 test("GET /conversations/:id/messages uses current Supabase profile, not stale message payload",async t=>{
  mockSupabaseProfiles(t);
  const message={id:"message-1",sender_id:PEER_ID,body:"DMの本文",media_json:"[]",created_at:456,payload:JSON.stringify({name:"古いD1表示名",handle:"stale_handle",replyTo:{id:"reply-1"}}),reply_to:null};
