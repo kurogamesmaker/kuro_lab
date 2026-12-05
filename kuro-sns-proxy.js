@@ -121,17 +121,32 @@ export async function handleKuroSnsApiProxy(request, env = {}) {
 
     if (!forwardedHeaders.has("Origin") &&
         upstreamPath.startsWith("/api/supabase-proxy/")) {
+      // Browser Fetch Metadata is not controllable by page JavaScript. It lets
+      // same-origin fetch/XHR requests keep working when privacy settings omit
+      // Referer; require the normal fetch mode and destination as well.
+      const fetchSite = String(request.headers.get("Sec-Fetch-Site") || "").toLowerCase();
+      const fetchMode = String(request.headers.get("Sec-Fetch-Mode") || "").toLowerCase();
+      const fetchDest = String(request.headers.get("Sec-Fetch-Dest") || "").toLowerCase();
+      const trustedSameOriginFetch =
+        fetchSite === "same-origin" &&
+        (fetchMode === "cors" || fetchMode === "same-origin") &&
+        fetchDest === "empty";
+
+      let trustedKuroSnsReferer = false;
       const referer = request.headers.get("Referer");
       try {
         const refererUrl = new URL(referer || "");
         const isKuroSnsPage =
-          /^\/(?:kuro-?sns)(?:\/|$)/i.test(refererUrl.pathname) ||
-          /^\/test\/kuro-sns\.html$/i.test(refererUrl.pathname);
-        if (refererUrl.origin === pageUrl.origin && isKuroSnsPage) {
-          forwardedHeaders.set("Origin", pageUrl.origin);
-        }
+          /^\\/(?:kuro-?sns)(?:\\/|$)/i.test(refererUrl.pathname) ||
+          /^\\/test\\/kuro-sns\\.html$/i.test(refererUrl.pathname);
+        trustedKuroSnsReferer =
+          refererUrl.origin === pageUrl.origin && isKuroSnsPage;
       } catch (_) {
-        // Untrusted or missing Referer is not promoted to an allowed origin.
+        // Missing or external Referer is not trusted by itself.
+      }
+
+      if (trustedSameOriginFetch || trustedKuroSnsReferer) {
+        forwardedHeaders.set("Origin", pageUrl.origin);
       }
     }
 
