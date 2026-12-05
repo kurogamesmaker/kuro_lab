@@ -168,7 +168,7 @@ async function verifyGatewayClientIpAttestation(request,env){
  const secret=String(env.KURO_GATEWAY_IP_HMAC_SECRET||"");
  const timestamp=Number(timestampText);
  const reject=()=>{throw Object.assign(new Error("Gateway IP attestation is invalid"),{status:403});};
- if(!secret||!ip||ip.length>64||/[\\s,]/.test(ip)||!/^[0-9]{13}$/.test(timestampText||"")||
+ if(!secret||!ip||ip.length>64||/[\s,]/.test(ip)||!/^[0-9]{13}$/.test(timestampText||"")||
     !Number.isFinite(timestamp)||Math.abs(Date.now()-timestamp)>120000||!/^[a-f0-9]{64}$/i.test(signature||""))reject();
  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
  const payload=[timestampText,ip,request.method,new URL(request.url).pathname].join("|");
