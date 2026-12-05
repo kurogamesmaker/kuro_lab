@@ -568,7 +568,7 @@ test("Kurogamesmaker SNS gateway rejects non-API paths and unsupported methods",
  assert.equal(pathResponse.status,404);
  assert.equal((await pathResponse.json()).code,"ROUTE_NOT_FOUND");
  const methodResponse=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd/api/health",{
-  method:"TRACE",
+  method:"PURGE",
   headers:{origin:"https://kurolab.cc.cd"}
  }));
  assert.equal(methodResponse.status,405);
@@ -589,7 +589,7 @@ test("LIVE: Kurogamesmaker gateway reaches production health and Supabase userna
   },
   signal:AbortSignal.timeout(15000)
  });
- assert.equal(preflight.status,204,"Gateway preflight must succeed");
+ assert.equal(preflight.status,204,`Gateway preflight must succeed; body=${await preflight.clone().text()}; headers=${JSON.stringify(Object.fromEntries(preflight.headers))}`);
  assert.equal(preflight.headers.get("access-control-allow-origin"),origin);
  const allowedHeaders=(preflight.headers.get("access-control-allow-headers")||"").toLowerCase();
  for(const header of ["authorization","apikey","content-type","x-client-info","x-supabase-api-version","x-supabase-client-platform"]){
