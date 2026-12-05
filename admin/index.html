@@ -4523,6 +4523,9 @@ function opsRenderGlobalSearch(query=""){
  }
  const userMatches=(Array.isArray(opsUsers)?opsUsers:[]).filter(user=>q&&[user.display_name,user.username,user.email,user.id].join(" ").toLocaleLowerCase("ja-JP").includes(q)).slice(0,6);
  userMatches.forEach(user=>add(opsSearchResultButton(user.display_name||user.username||"名称未設定",[user.email||"メール未登録",user.id].join(" · "),{quickUserId:user.id},"👤"),{id:"user:"+user.id}));
+ if(q&&!userMatches.length){
+  add(opsSearchResultButton("ユーザー一覧で検索","一覧を開いて、このキーワードで絞り込みます",{quickUserSearch:query},"👤"),{id:"user-search"});
+ }
  if(!opsSearchItems.length){const empty=document.createElement("div");empty.className="ops-search-empty";empty.textContent=q?"一致する画面やユーザーが見つかりません。":"検索キーワードを入力してください。";results.appendChild(empty);}
  opsSearchActiveIndex=0;opsUpdateSearchSelection();
 }
@@ -4538,6 +4541,7 @@ function opsOpenGlobalSearch(){
 function opsChooseSearchResult(entry){
  if(!entry)return;opsCloseGlobalSearch();
  if(entry.button.dataset.quickUserId){setOpsView("users");openOpsUserDetail(entry.button.dataset.quickUserId);return;}
+ if(entry.button.dataset.quickUserSearch){$("#opsUsersSearch").value=entry.button.dataset.quickUserSearch;setOpsView("users");renderOpsUsers();opsSyncQuickUserFilters();return;}
  if(entry.button.dataset.quickTab)setOpsView(entry.button.dataset.quickTab);
 }
 function opsSyncQuickUserFilters(){
