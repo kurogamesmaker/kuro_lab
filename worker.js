@@ -56,7 +56,7 @@ function applyMaruFavicon(html, requestPath = "") {
   const isSuspensionSupportPath = /^\/account\/suspension(?:\/|$)/i.test(String(requestPath || ""));
   const suspensionGuardTag = isSuspensionSupportPath
     ? ""
-    : '<script id="kuro-suspension-guard-loader" src="/suspension-guard.js?v=20261127abortfix1"></script>';
+    : '<script id="kuro-suspension-guard-loader" src="/suspension-guard.js?v=20261205-authkey-expiry1"></script>';
   const consoleSecurityTag = '<script id="kuro-console-security-loader" src="/kuro-console-security.js?v=' + FORCE_KURO_CONSOLE_SECURITY_VERSION + '" defer></script>';
   let cleanHtml = String(html || "").replace(iconTags, "");
   cleanHtml = cleanHtml.replace(/\/security\/kuro-security-gate\.js(?:\?[^"'\s]*)?/gi,
