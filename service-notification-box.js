@@ -388,6 +388,7 @@
       if (item.type === "follow" || item.type === "follow_back") {
         return actorId ? "/sns/?profile=" + encodeURIComponent(actorId) : "";
       }
+      if (item.type === "community") return "/sns/";
       if (item.type === "message") {
         if (isUuid(item.group_id)) {
           const params = new URLSearchParams({ group: item.group_id });
@@ -515,7 +516,8 @@
           like: name + "さんがあなたの投稿にいいねしました。",
           reply: details.parent_reply_id ? name + "さんがコメントに返信しました。" : name + "さんがあなたの投稿にコメントしました。",
           message: name + "さんからメッセージが届きました。",
-          mention: name + "さんがグループチャットであなたにメンションしました。"
+          mention: name + "さんがグループチャットであなたにメンションしました。",
+          community: name + "さんがコミュニティに投稿しました。"
         };
         next.push({
           key: "social:" + row.id, kind: "social", id: row.id, type: row.type, title: socialTitles[row.type] || name + "さんから通知が届きました。",
