@@ -119,6 +119,70 @@ export async function handleKuroSnsApiProxy(request, env = {}) {
       forwardedHeaders.set("x-kuro-client-ip-signature", signature);
     }
 
+    if (upstreamPath.startsWith("/api/supabase-proxy/")) {
+      // Supabase REST/Auth/Storage/Functions are served by the KUROLAB Worker
+      // directly. The separate SNS API host does not own this route.
+      const allowedOrigins = new Set(["https://kurolab.cc.cd", "https://www.kurolab.cc.cd"]);
+      const origin = forwardedHeaders.get("Origin") || "";
+      if (!allowedOrigins.has(origin)) {
+        return errorResponse("origin_not_allowed", 403, "Supabase proxy origin is not allowed");
+      }
+      const supabasePath = path;
+      if (!SUPABASE_PATH_PREFIXES.some(prefix => supabasePath.startsWith(prefix))) {
+        return errorResponse("route_not_allowed", 404, "Supabase route not found");
+      }
+      const supabaseUrl = new URL(supabasePath, "https://cprvpphlfpmiegjiutjn.supabase.co");
+      supabaseUrl.search = pageUrl.search;
+      const supabaseHeaders = new Headers();
+      const allowedHeaders = [
+        "authorization", "content-type", "accept", "prefer", "range",
+        "if-match", "if-none-match", "cache-control", "accept-profile",
+        "content-profile", "x-client-info", "x-client-version", "x-upsert",
+        "x-storage-api-version"
+      ];
+      for (const name of allowedHeaders) {
+        const value = forwardedHeaders.get(name);
+        if (value) supabaseHeaders.set(name, value);
+      }
+      supabaseHeaders.set("apikey", "sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn");
+      if (!supabaseHeaders.has("authorization")) {
+        supabaseHeaders.set("authorization", "Bearer sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn");
+      }
+      if (request.method === "OPTIONS") {
+        return new Response(null, { status: 204, headers: {
+          "Access-Control-Allow-Origin": origin,
+          "Access-Control-Allow-Methods": "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS",
+          "Access-Control-Allow-Headers": "authorization, apikey, content-type, prefer, accept-profile, content-profile, x-client-info, x-upsert",
+          "Access-Control-Max-Age": "600",
+          "Vary": "Origin"
+        }});
+      }
+      const supabaseRequest = new Request(supabaseUrl.toString(), {
+        method: request.method,
+        headers: supabaseHeaders,
+        body: ["GET", "HEAD"].includes(request.method) ? undefined : request.body,
+        redirect: "manual"
+      });
+      try {
+        const response = await fetch(supabaseRequest);
+        const responseHeaders = new Headers(response.headers);
+        responseHeaders.set("Cache-Control", "no-store");
+        responseHeaders.set("Access-Control-Allow-Origin", origin);
+        responseHeaders.set("Vary", "Origin");
+        return new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: responseHeaders
+        });
+      } catch (error) {
+        console.error("KURO SNS Supabase direct proxy failed", {
+          name: error?.name || "Error",
+          path: supabasePath
+        });
+        return errorResponse("supabase_unavailable", 502, "Supabase is temporarily unavailable");
+      }
+    }
+
     if (!forwardedHeaders.has("Origin") &&
         upstreamPath.startsWith("/api/supabase-proxy/")) {
       // Browser Fetch Metadata is not controllable by page JavaScript. It lets
