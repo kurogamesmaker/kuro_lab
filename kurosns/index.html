@@ -4502,21 +4502,31 @@ $('#chatgroupinfo').onclick=async()=>{
   if(!conv||!conv.group)return;
   const current=conv;
   try{
-    const info=typeof API.groupInfo==='function'?await API.groupInfo(current.id):current;
-    const isOwner=info.role==='owner'||(!REMOTE&&String(current.createdBy)===String(ME&&ME.id));
+    let info=current,infoUnavailable=false;
+    if(typeof API.groupInfo==='function'){
+      try{info=await API.groupInfo(current.id)}
+      catch(error){
+        if(!REMOTE)throw error;
+        info={...current,members:[]};infoUnavailable=true;
+        console.warn('グループのメンバー情報APIはまだ利用できません:',error);
+      }
+    }
+    const isOwner=!infoUnavailable&&(info.role==='owner'||(!REMOTE&&String(current.createdBy)===String(ME&&ME.id)));
     dlg('グループチャット設定',(box,close)=>{
       const intro=h('p','hint','グループ名、参加メンバー、通知、退出をここから管理できます。');
       const name=inp(info.name||current.name,40,'グループ名');
-      name.disabled=!isOwner;
+      name.disabled=!isOwner||infoUnavailable;
       const nameSection=h('section','group-settings-section');
       nameSection.append(sec('グループ名'),fld('グループ名',name));
-      if(!isOwner)nameSection.appendChild(h('div','hint','グループ名を変更できるのはオーナーです。'));
+      if(infoUnavailable)nameSection.appendChild(h('div','hint','APIの更新待ちのため、グループ名の編集権限を確認できません。'));
+      else if(!isOwner)nameSection.appendChild(h('div','hint','グループ名を変更できるのはオーナーです。'));
       else nameSection.appendChild(h('div','hint','グループ名は40文字以内で設定できます。'));
 
       const membersSection=h('section','group-settings-section');
       const members=Array.isArray(info.members)?info.members:[];
       membersSection.append(sec('参加メンバー ('+(members.length||((info.participants||current.participants||[]).length))+'人)'));
       const memberList=h('div','group-settings-members');
+      if(infoUnavailable)membersSection.appendChild(h('div','hint','参加メンバー情報はAPIの更新後に表示されます。'));
       members.forEach(member=>{
         const item=h('div','group-settings-member'),identity=h('div','group-settings-identity'),right=h('div','group-settings-role');
         item.appendChild(av(member.name||'ユーザー',42,member.avatar||''));
