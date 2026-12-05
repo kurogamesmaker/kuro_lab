@@ -6,7 +6,7 @@ import { handleKuroD1AdminContent } from "./kuro-admin-content-d1.js";
 import { handleKuroD1PortalAnnouncements } from "./kuro-portal-announcements-d1.js";
 import { handleKuroD1UsageEvents } from "./kuro-usage-events-d1.js";
 import { handleKuroAuthGate } from "./kuro-auth-gate-d1.js";
-import { handleKuroD1Studio, handleKuroD1GameSettings } from "./kuro-studio-d1.js";
+import { handleKuroD1Studio, handleKuroD1GameSettings, normalizeKuroGameSettingsFeatures } from "./kuro-studio-d1.js";
 import { handleKuroD1GameActivity } from "./kuro-game-activity-d1.js";
 import { SevensD1Error, runKuroD1SevensGameAction, ensureKuroD1SevensMatchRoom } from "./kuro-sevens-game-d1.js";
 import { readKuroD1SevensLeaderboard } from "./kuro-sevens-leaderboard-d1.js";
@@ -3764,7 +3764,34 @@ async function handleKuroD1PublishedGames(request, env) {
       updated_at: row.updated_at == null ? null : String(row.updated_at)
     })).filter(row => row.id && row.title && row.slug);
 
-    return json({ data: rows, source: "cloudflare-d1" });
+    // Include the authoritative ranking switch with the public catalog. This
+    // prevents a transient per-game settings/mode lookup from hiding every game.
+    let settingsByGame = new Map();
+    try {
+      const settingsDatabase = env?.KURO_GAME_ONLINE_DB;
+      if (settingsDatabase) {
+        const settingsResult = await settingsDatabase.prepare(
+          "SELECT game_id, features FROM game_online_settings LIMIT 5000"
+        ).all();
+        settingsByGame = new Map(
+          (Array.isArray(settingsResult?.results) ? settingsResult.results : [])
+            .map(setting => [
+              String(setting.game_id || ""),
+              normalizeKuroGameSettingsFeatures(setting.features)
+            ])
+        );
+      }
+    } catch (error) {
+      console.warn("KURO D1 published catalog ranking flags unavailable", error?.message || error);
+    }
+
+    const catalog = rows.map(row => ({
+      ...row,
+      features: settingsByGame.get(row.id) || {
+        ranking: false, cloudSave: false, multiplayer: false, rankingShowcase: false
+      }
+    }));
+    return json({ data: catalog, source: "cloudflare-d1" });
   } catch (error) {
     console.error("KURO D1 published game catalog read failed", error?.message || error);
     return json({ error: "published_games_unavailable" }, 503);
