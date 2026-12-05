@@ -1689,7 +1689,7 @@ const supabaseAuth = REMOTE_API_ENABLED && window.supabase && typeof window.supa
 const SUPABASE_PROFILE_FIELDS='id,username,display_name,bio,avatar_url,website,social_links';
 function mapSupabaseProfile(profile,base={}){
   if(!profile)return base;
-  return {...base,id:profile.id||base.id,handle:profile.username||base.handle||'',name:profile.display_name||base.name||profile.username||'ユーザー',bio:profile.bio??base.bio??'',avatar:profile.avatar_url||base.avatar||'',link:profile.website||base.link||'',socials:profile.social_links&&typeof profile.social_links==='object'?profile.social_links:(base.socials||{})};
+  return {...base,id:profile.id||base.id,handle:profile.username||base.handle||'',name:profile.display_name||base.name||profile.username||'ユーザー',bio:profile.bio??base.bio??'',avatar:String(profile.avatar_url||''),link:profile.website||base.link||'',socials:profile.social_links&&typeof profile.social_links==='object'?profile.social_links:(base.socials||{})};
 }
 async function fetchSupabaseProfile({id,username}={}){
   if(!supabaseAuth)return null;
@@ -1708,7 +1708,7 @@ async function hydrateSupabaseProfile(base){
   const profile=await fetchSupabaseProfile({id:authUser.id});
   if(profile)return mapSupabaseProfile(profile,base||{});
   if(!base||!base.handle)return base;
-  const fallback={id:authUser.id,username:String(base.handle).replace(/^@/,''),display_name:base.name||authUser.user_metadata&&authUser.user_metadata.name||base.handle,bio:base.bio||'',avatar_url:base.avatar||'',website:base.link||'',social_links:base.socials||{}};
+  const fallback={id:authUser.id,username:String(base.handle).replace(/^@/,''),display_name:base.name||authUser.user_metadata&&authUser.user_metadata.name||base.handle,bio:base.bio||'',avatar_url:'',website:base.link||'',social_links:base.socials||{}};
   const {data,error}=await supabaseAuth.from('profiles').upsert(fallback,{onConflict:'id'}).select(SUPABASE_PROFILE_FIELDS).single();
   if(error)throw error;
   return mapSupabaseProfile(data,base);
