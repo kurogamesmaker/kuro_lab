@@ -335,6 +335,21 @@
   }
 
 
+
+  async function kuroSnsPublicApi(path) {
+    var response = await fetch("/kurosns-api/api/public" + path, {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "Accept": "application/json" }
+    });
+    var payload = await response.json().catch(function () { return null; });
+    if (!response.ok || payload == null || (payload && payload.error)) {
+      throw new Error(payload && (payload.message || payload.error) || "KURO SNSとの通信に失敗しました。");
+    }
+    return payload;
+  }
+
   async function kuroSnsApi(path, options) {
     var db = getDb();
     if (!db || !db.auth || typeof db.auth.getSession !== "function") {
@@ -393,7 +408,7 @@
 
   async function getFollowCounts(db, userId) {
     try {
-      var payload = await kuroSnsApi("/users/" + encodeURIComponent(userId));
+      var payload = await kuroSnsPublicApi("/users/" + encodeURIComponent(userId));
       return { followers: Number(payload.followers || 0), following: Number(payload.following || 0) };
     } catch (error) {
       console.warn("KURO SNS shared follow-count read failed:", error);
