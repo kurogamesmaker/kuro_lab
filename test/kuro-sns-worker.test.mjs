@@ -110,10 +110,10 @@ test("Supabase avatar uploads are proxied with the authenticated user path and b
  assert.equal(captured.url.origin,SUPABASE_URL);
  assert.equal(captured.url.pathname,"/storage/v1/object/avatars/"+USER_ID+"/avatar-11111111-1111-4111-8111-111111111112.jpg");
  assert.equal(captured.init.method,"POST");
- assert.equal(captured.init.headers.authorization,"Bearer verified-access-token");
- assert.equal(captured.init.headers.apikey,SUPABASE_ANON_KEY);
- assert.equal(captured.init.headers["cache-control"],"3600");
- assert.equal(captured.init.headers["x-upsert"],"false");
+ assert.equal(captured.init.headers.get("authorization"),"Bearer verified-access-token");
+ assert.equal(captured.init.headers.get("apikey"),SUPABASE_ANON_KEY);
+ assert.equal(captured.init.headers.get("cache-control"),"3600");
+ assert.equal(captured.init.headers.get("x-upsert"),"false");
  assert.deepEqual([...captured.body],[...fileBytes]);
 });
 
@@ -156,6 +156,8 @@ test("frontend profile icons upload to Supabase avatars and route public reads t
  assert.match(source,/pickAvatarUpload/);
  assert.match(source,/API\.uploadAvatar/);
  assert.match(source,/avatar_url:values\.avatar/);
+ assert.match(source,/avatar:String\(profile\.avatar_url\|\|''\)/);
+ assert.match(source,/avatar_url:''/);
 });
 
 test("GET /me reads the canonical Supabase public.profiles row without D1 profile storage",async t=>{
