@@ -176,7 +176,7 @@ async function verifyGatewayClientIpAttestation(request,env){
   // the visitor CF-Connecting-IP on same-zone Worker subrequests.
   if(workerZone==="kurosns.cc.cd"){
    const ip=String(request.headers.get("cf-connecting-ip")||"").trim();
-   if(!ip||ip.length>64||/[\\s,]/.test(ip))throw Object.assign(new Error("Trusted same-zone Worker IP is missing"),{status:403});
+ if(!ip||ip.length>64||ip.includes(",")||/\s/.test(ip)||!/^[0-9]{13}$/.test(timestampText||"")||
    return ip;
   }
   // Cross-zone Worker calls must continue to present a signed IP attestation.
