@@ -1848,24 +1848,23 @@ const RemoteAPI={
      let base=null;
      try{base=await R('GET','/users/'+encodeURIComponent(h))}catch(error){if(!profile)throw error}
      if(!profile)return base;
-     const [followersResult,followingResult]=await Promise.all([
-       supabaseAuth.from('follows').select('follower_id').eq('following_id',profile.id),
-       supabaseAuth.from('follows').select('following_id').eq('follower_id',profile.id)
-     ]);
-     if(followersResult.error)throw followersResult.error;
-     if(followingResult.error)throw followingResult.error;
      const viewerId=String(ME&&ME.id||profile.id);
-     let viewerFollow=null;
-     if(viewerId!==String(profile.id)){
-       const result=await supabaseAuth.from('follows').select('follower_id').eq('follower_id',viewerId).eq('following_id',profile.id).maybeSingle();
+     const [followersResult,followingResult,viewerFollowResult,reciprocalResult]=await Promise.all([
+       supabaseAuth.from('follows').select('follower_id',{count:'exact',head:true}).eq('following_id',profile.id),
+       supabaseAuth.from('follows').select('following_id',{count:'exact',head:true}).eq('follower_id',profile.id),
+       viewerId!==String(profile.id)
+         ?supabaseAuth.from('follows').select('follower_id').eq('follower_id',viewerId).eq('following_id',profile.id).maybeSingle()
+         :Promise.resolve({data:null,error:null}),
+       viewerId!==String(profile.id)
+         ?supabaseAuth.from('follows').select('following_id').eq('follower_id',profile.id).eq('following_id',viewerId).maybeSingle()
+         :Promise.resolve({data:null,error:null})
+     ]);
+     for(const result of [followersResult,followingResult,viewerFollowResult,reciprocalResult]){
        if(result.error)throw result.error;
-       viewerFollow=result.data;
      }
-     const followerIds=(followersResult.data||[]).map(row=>String(row.follower_id));
-     const followingIds=(followingResult.data||[]).map(row=>String(row.following_id));
      const mapped=mapSupabaseProfile(profile,base||{id:profile.id,handle:profile.username});
-     return {...mapped,followers:followerIds.length,following:followingIds.length,
-       isFollowing:!!viewerFollow,isMutual:!!viewerFollow&&followingIds.includes(viewerId),commonFollowing:[]};
+     return {...mapped,followers:Number(followersResult.count)||0,following:Number(followingResult.count)||0,
+       isFollowing:!!viewerFollowResult.data,isMutual:!!viewerFollowResult.data&&!!reciprocalResult.data,commonFollowing:[]};
    },
   follow:async(h,on)=>{
     if(!supabaseAuth)throw new Error('Supabaseに接続できません');
