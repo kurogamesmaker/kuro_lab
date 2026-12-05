@@ -278,6 +278,25 @@
     return payload.cosmetics;
   }
 
+  async function loadPublicProfileGameStats(userId) {
+    try {
+      var response = await fetch("/api/kuro-d1/public-profile-game-stats?userId=" + encodeURIComponent(String(userId || "")), {
+        method: "GET",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { accept: "application/json" }
+      });
+      var payload = await response.json().catch(function () { return null; });
+      if (!response.ok || !payload || !Array.isArray(payload.stats)) {
+        throw new Error(payload && payload.error || "Cloudflare D1からゲーム記録を取得できませんでした。");
+      }
+      return { data: payload.stats, error: null, source: "cloudflare-d1" };
+    } catch (error) {
+      console.error("KURO public profile game stats load failed:", error);
+      return { data: null, error: error };
+    }
+  }
+
   async function loadD1PublicPlayerSummary(db, userId) {
     var url = "/api/kuro-d1/public-player-summary?userId=" + encodeURIComponent(String(userId || ""));
     try {
@@ -474,7 +493,7 @@
     try {
       var results = await Promise.all([
         loadPublicProfile(db, id),
-        safeRpc(db, "kuro_get_public_profile_game_stats_precise", { p_user_id: id }, []),
+        loadPublicProfileGameStats(id),
         getFollowCounts(db, id),
         getSignedInUser(db),
         loadD1PublicPlayerSummary(db, id).catch(function (error) { return { data: null, error: error }; }),
