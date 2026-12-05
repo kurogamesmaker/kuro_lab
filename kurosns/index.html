@@ -4611,8 +4611,25 @@ async function loadProfile(options={}){
   $('#dmbtn').onclick=async()=>{const c=await API.createConv(u.handle);go('chat');selectConv(c)};
   const r=await API.feed({author:u.id});
   if(requestId!==profileLoadId||!$('#view-profile').classList.contains('active'))return;
+  let relationshipCounts=null;
+  if(typeof API.relationships==='function'){
+    try{
+      const relationData=await API.relationships(u.handle);
+      relationshipCounts={
+        followers:Array.isArray(relationData.followers)?relationData.followers.length:null,
+        following:Array.isArray(relationData.following)?relationData.following.length:null
+      };
+    }catch(error){console.warn('プロフィールのフォロー数取得に失敗しました:',error)}
+  }
+  if(requestId!==profileLoadId||!$('#view-profile').classList.contains('active'))return;
   const st=$('#pstats');st.innerHTML='';
-  [['投稿',u.posts,'posts'],['フォロワー',u.followers,'followers'],['フォロー中',u.following,'following']].forEach(([l,n,key])=>{if(n==null)return;const clickable=key!=='posts'&&typeof API.relationships==='function',s=h(clickable?'button':'span',clickable?'pstat-action':'');if(clickable){s.type='button';s.onclick=()=>showRelationships(u.handle,key)}s.append(h('b',null,n),document.createTextNode(' '+l));st.appendChild(s)});
+  [['投稿',u.posts,'posts'],['フォロワー',relationshipCounts?.followers??u.followers??0,'followers'],['フォロー中',relationshipCounts?.following??u.following??0,'following']].forEach(([l,n,key])=>{
+    const clickable=key!=='posts'&&typeof API.relationships==='function';
+    const item=h(clickable?'button':'span',clickable?'pstat-action':'');
+    if(clickable){item.type='button';item.setAttribute('aria-label',l+'一覧を表示');item.onclick=()=>showRelationships(u.handle,key)}
+    item.append(h('b',null,Number(n)||0),document.createTextNode(' '+l));
+    st.appendChild(item);
+  });
   const pb2=$('#pbody'),g=$('#grid'),listsBox=$('#profile-lists');pb2.innerHTML='';g.innerHTML='';listsBox.innerHTML='';
   r.items.sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||(b.ts||0)-(a.ts||0));
   r.items.forEach(p=>{pb2.appendChild(postEl(p));const media=postMediaList(p)[0];if(media){const url=safeImg(media.url);if(url){const tile=h('div','tile');if(media.type==='video'){const video=h('video');video.src=url;video.controls=true;video.playsInline=true;video.preload='metadata';tile.appendChild(video)}else{const image=h('img');image.src=url;tile.appendChild(image)}g.appendChild(tile)}}});
