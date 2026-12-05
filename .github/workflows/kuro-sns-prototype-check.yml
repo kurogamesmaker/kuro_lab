@@ -59,12 +59,11 @@ jobs:
           for (const marker of requiredMarkers) {
             if (!html.includes(marker)) throw new Error("Missing SNS prototype marker: " + marker);
           }
-          const gatewayOrigin = "https://kuro-sns-gateway.kurogamesmaker.workers.dev";
-          const apiBase = config.match(/apiBase:\s*["']([^"']+)["']/)?.[1];
-          const supabaseUrl = config.match(/supabaseUrl:\s*["']([^"']+)["']/)?.[1];
-          if (apiBase !== gatewayOrigin + "/api") throw new Error("SNS API base must point to the Kurogamesmaker workers.dev gateway");
-          if (supabaseUrl !== gatewayOrigin) throw new Error("Supabase client must use the Kurogamesmaker workers.dev gateway");
-          if (config.includes(".supabase.co") || config.includes("sb_publishable_")) throw new Error("Browser config must not expose a Supabase endpoint or key");
+          const apiBase = config.match(/apiBase:\s*window\.location\.origin\s*\+\s*["']([^"']+)["']/)?.[1];
+          const supabaseUrl = config.match(/supabaseUrl:\s*window\.location\.origin\s*\+\s*["']([^"']+)["']/)?.[1];
+          if (apiBase !== "/kurosns-api/api") throw new Error("SNS API base must use the existing KURO Lab reverse proxy");
+          if (supabaseUrl !== "/kurosns-api") throw new Error("Supabase client must use the existing KURO Lab reverse proxy");
+          if (config.includes("kuro-sns-gateway.kurogamesmaker.workers.dev") || config.includes(".supabase.co") || config.includes("sb_publishable_")) throw new Error("Browser config must not expose a new gateway, Supabase endpoint, or key");
 
           const ids = [...html.matchAll(/\bid\s*=\s*["']([^"']+)["']/gi)].map((match) => match[1]);
           const seen = new Set();
