@@ -424,7 +424,7 @@
     }
   }
 
-  async function getD1FollowState(db, viewerId, targetId) {
+  async function getSupabaseFollowState(db, viewerId, targetId) {
     var result = await db.from("follows").select("follower_id")
       .eq("follower_id", viewerId).eq("following_id", targetId).maybeSingle();
     if (result.error) throw result.error;
@@ -514,7 +514,7 @@
       viewerUser = results[3];
       if (viewerUser && viewerUser.id !== id) {
         try {
-          viewerFollowsProfile = await getD1FollowState(db, viewerUser.id, id);
+          viewerFollowsProfile = await getSupabaseFollowState(db, viewerUser.id, id);
         } catch (followStateError) {
           // Follow status is optional; a failure must never block the profile itself.
           viewerFollowsProfile = false;
