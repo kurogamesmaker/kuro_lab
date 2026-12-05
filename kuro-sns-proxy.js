@@ -137,8 +137,8 @@ export async function handleKuroSnsApiProxy(request, env = {}) {
       try {
         const refererUrl = new URL(referer || "");
         const isKuroSnsPage =
-          /^\\/(?:kuro-?sns)(?:\\/|$)/i.test(refererUrl.pathname) ||
-          /^\\/test\\/kuro-sns\\.html$/i.test(refererUrl.pathname);
+          /^\/(?:kuro-?sns)(?:\/|$)/i.test(refererUrl.pathname) ||
+          /^\/test\/kuro-sns\.html$/i.test(refererUrl.pathname);
         trustedKuroSnsReferer =
           refererUrl.origin === pageUrl.origin && isKuroSnsPage;
       } catch (_) {
