@@ -320,7 +320,7 @@ test("GET /users/:handle reads follow counts from DB_SOCIAL and post counts from
  assert.equal(data.followers,3);
  assert.equal(data.following,4);
  assert.equal(data.posts,7);
- assert.equal(socialDb.calls.some(call=>/FROM\\s+posts/i.test(call.sql)),false);
+ assert.equal(socialDb.calls.some(call=>call.sql.includes("FROM posts")),false);
  assert.ok(postsDb.calls.some(call=>call.sql.includes("COUNT(*) AS posts FROM posts")));
 });
 
