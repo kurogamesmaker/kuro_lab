@@ -570,10 +570,15 @@ export class RealtimeHub {
   }
   if(request.method==="POST"&&path==="/publish"){const event=await request.json();const packet=JSON.stringify({...event,at:Date.now()});for(const socket of this.sessions.keys())if(socket.readyState===1)try{socket.send(packet)}catch{}return json({ok:true});}
   if(request.headers.get("Upgrade")!=="websocket")return new Response("WebSocket required",{status:426});
-  const pair=new WebSocketPair(),client=pair[0],server=pair[1];server.accept("kuro-sns");
+  const requestedProtocols=String(request.headers.get("Sec-WebSocket-Protocol")||"").split(",").map(value=>value.trim()).filter(Boolean);
+  if(!requestedProtocols.includes("kuro-sns"))return new Response("KURO SNS WebSocket subprotocol required",{status:400});
+  const pair=new WebSocketPair(),client=pair[0],server=pair[1];
+  // The current Workers WebSocket.accept() accepts AcceptOptions, not a protocol string.
+  // Negotiate the application subprotocol on the 101 response instead.
+  server.accept();
   const userId=new URL(request.url).searchParams.get("userId")||"anonymous";
   this.sessions.set(server,{userId});server.addEventListener("message",event=>{let data;try{data=JSON.parse(event.data)}catch{return;}if(data.type==="ping")server.send(JSON.stringify({type:"pong",at:Date.now()}));if(data.type==="typing"||data.type==="presence"){const packet=JSON.stringify({...data,userId,at:Date.now()});for(const [socket,meta] of this.sessions)if(socket!==server&&socket.readyState===1)try{socket.send(packet)}catch{}}});
   const cleanup=()=>this.sessions.delete(server);server.addEventListener("close",cleanup);server.addEventListener("error",cleanup);
-  return new Response(null,{status:101,webSocket:client});
+  return new Response(null,{status:101,webSocket:client,headers:{"Sec-WebSocket-Protocol":"kuro-sns"}});
  }
 }
