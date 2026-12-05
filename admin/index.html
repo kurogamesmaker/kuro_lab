@@ -600,7 +600,7 @@
 @media(max-width:760px){.ops-user-detail-overlay{padding:0}.ops-user-detail-panel{width:100%;height:100%;max-height:100vh;border-radius:0;padding:16px}.ops-user-detail-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.ops-user-detail-columns,.ops-user-detail-adjust-grid{grid-template-columns:1fr}.ops-user-management-callout{align-items:stretch;flex-direction:column}.ops-user-management-callout .btn{width:100%}.ops-user-detail-head h2{font-size:21px}}
 @media(max-width:430px){.ops-user-detail-info{grid-template-columns:1fr}.ops-user-detail-footer{align-items:flex-start;flex-direction:column}.ops-user-detail-footer .btn{width:100%}}
 </style>
-<link rel="stylesheet" href="/admin/admin-modern.css?v=20261205-admin-ux-1">
+<link rel="stylesheet" href="/admin/admin-modern.css?v=20261205-admin-ux-2">
 </head>
 <body>
 <section id="loginView" class="login">
@@ -4178,7 +4178,7 @@ $("#opsSuspensionAppealsStatus").addEventListener("change",loadSuspensionAppeals
 $("#opsSuspensionAppealsList").addEventListener("click",e=>{const send=e.target.closest("[data-suspension-send]"),save=e.target.closest("[data-suspension-status-save]");if(send)sendSuspensionAppealReply(send.dataset.suspensionSend,send);if(save)saveSuspensionAppealStatus(save.dataset.suspensionStatusSave,save);});
 ["opsStatusFilter","opsCreatedFilter","opsActivityFilter","opsBoardsFilter"].forEach(id=>$("#"+id).addEventListener("change",renderOpsUsers));
 $("#opsUsersList").addEventListener("click",e=>{const detail=e.target.closest("button[data-user-detail]");if(detail){openOpsUserDetail(detail.dataset.userDetail);return;}const b=e.target.closest("button[data-ops-action]");if(b)runOpsUserAction(b);});
-$("#opsTabs").addEventListener("click",e=>{const b=e.target.closest("button[data-ops-tab]");if(b)setOpsView(b.dataset.opsTab);});
+/* Tab navigation is handled once by the accessible KUROADMIN UX delegate below. */
 $("#opsIpBansRefresh").addEventListener("click",loadOpsIpBans);
 $("#opsIpBanForm").addEventListener("submit",createOpsIpBan);
 $("#opsIpBanList").addEventListener("click",e=>{const b=e.target.closest("[data-ip-ban-revoke]");if(b)revokeOpsIpBan(b.dataset.ipBanRevoke,b);});
@@ -4445,6 +4445,7 @@ function opsWritePreference(key,value){try{localStorage.setItem(key,JSON.stringi
 let opsFavorites=new Set(opsReadPreference(OPS_STORAGE.favorites,[]).filter(id=>OPS_TAB_INFO.some(item=>item.id===id)));
 let opsCollapsedGroups=new Set(opsReadPreference(OPS_STORAGE.collapsed,[]));
 let opsSearchActiveIndex=0,opsSearchItems=[],opsSearchPreviousFocus=null,opsToastTimer=null;
+let opsSearchUsersRequested=false,opsSearchUsersLoading=false;
 function opsShowToast(message){
  const region=$("#opsToastRegion");if(!region)return;region.textContent="";
  const toast=document.createElement("div");toast.className="ops-toast";toast.textContent=message;region.appendChild(toast);region.classList.add("is-visible");
@@ -4515,6 +4516,11 @@ function opsRenderGlobalSearch(query=""){
  const add=(button,item)=>{opsSearchItems.push({button,item});results.appendChild(button);};
  OPS_TAB_INFO.filter(item=>!q||(item.label+" "+item.group+" "+item.keywords).toLocaleLowerCase("ja-JP").includes(q))
   .forEach(item=>add(opsSearchResultButton(item.label,item.group,{quickTab:item.id},"⌘"),item));
+ if(q.length>=2&&!opsSearchUsersRequested&&(!Array.isArray(opsUsers)||opsUsers.length===0)){
+  opsSearchUsersRequested=true;opsSearchUsersLoading=true;
+  const loading=document.createElement("div");loading.className="ops-search-empty";loading.textContent="ユーザー一覧を取得しています…";results.appendChild(loading);
+  Promise.resolve(loadOpsUsers(1)).finally(()=>{opsSearchUsersLoading=false;if(!$("#opsGlobalSearch").hidden)opsRenderGlobalSearch($("#opsGlobalSearchInput").value);});
+ }
  const userMatches=(Array.isArray(opsUsers)?opsUsers:[]).filter(user=>q&&[user.display_name,user.username,user.email,user.id].join(" ").toLocaleLowerCase("ja-JP").includes(q)).slice(0,6);
  userMatches.forEach(user=>add(opsSearchResultButton(user.display_name||user.username||"名称未設定",[user.email||"メール未登録",user.id].join(" · "),{quickUserId:user.id},"👤"),{id:"user:"+user.id}));
  if(!opsSearchItems.length){const empty=document.createElement("div");empty.className="ops-search-empty";empty.textContent=q?"一致する画面やユーザーが見つかりません。":"検索キーワードを入力してください。";results.appendChild(empty);}
