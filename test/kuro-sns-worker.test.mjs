@@ -253,6 +253,13 @@ test("POST /conversations/group resolves usernames through Supabase with the acc
  assert.equal(usernameLookup.init.headers.authorization,"Bearer verified-access-token");
 });
 
+const GATEWAY_IP_SECRET="test-gateway-ip-attestation-secret";
+async function makeGatewayIpAttestation(ip,secret=GATEWAY_IP_SECRET,method="POST",pathname="/api/auth-gate",timestamp=String(Date.now())){
+ const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ const payload=[timestamp,ip,method,pathname].join("|");
+ const signature=Array.from(new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(payload))),value=>value.toString(16).padStart(2,"0")).join("");
+ return {"x-kuro-client-ip":ip,"x-kuro-client-ip-timestamp":timestamp,"x-kuro-client-ip-signature":signature};
+}
 function makeAuthGateEnv(){
  const hubs=new Map();
  const REALTIME={
@@ -273,7 +280,7 @@ function makeAuthGateEnv(){
    return {fetch:(input,init={})=>hubs.get(key).fetch(input instanceof Request?input:new Request(input,init))};
   }
  };
- return {ALLOWED_ORIGIN:"https://kurogamesmaker.github.io",REALTIME};
+ return {ALLOWED_ORIGIN:"https://kurogamesmaker.github.io",REALTIME,KURO_GATEWAY_IP_HMAC_SECRET:GATEWAY_IP_SECRET};
 }
 
 test("POST /auth-gate issues a one-time proof before Supabase authentication and binds it to the client IP",async()=>{
@@ -612,4 +619,82 @@ test("LIVE: Kurogamesmaker gateway reaches production health and Supabase userna
  });
  assert.equal(authProbe.status,400,"Supabase username-auth must be reached and reject the intentionally empty payload");
  assert.equal(authProbe.headers.get("access-control-allow-origin"),origin);
+});
+
+
+test("POST /auth-gate trusts a valid gateway IP attestation instead of the shared cross-zone Worker IP",async()=>{
+ const env=makeAuthGateEnv();
+ const trustedIp="203.0.113.77";
+ const headers={
+  origin:env.ALLOWED_ORIGIN,
+  "content-type":"application/json",
+  "CF-Connecting-IP":"2a06:98c0:3600::103",
+  ...await makeGatewayIpAttestation(trustedIp)
+ };
+ const response=await worker.fetch(new Request("https://example.test/api/auth-gate",{
+  method:"POST",headers,
+  body:JSON.stringify({operation:"issue",authAction:"login",identity:"test_user"})
+ }),env);
+ assert.equal(response.status,200);
+ const {token}=await response.json();
+ const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("kuro-auth-ip:"+trustedIp));
+ const expectedShard=Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,"0")).join("").slice(0,16);
+ assert.equal(token.slice(0,16),expectedShard);
+});
+
+test("POST /auth-gate rejects forged or stale gateway IP attestations",async()=>{
+ const env=makeAuthGateEnv();
+ const valid=await makeGatewayIpAttestation("203.0.113.78");
+ const forged={...valid,"x-kuro-client-ip":"203.0.113.99"};
+ const forgedResponse=await worker.fetch(new Request("https://example.test/api/auth-gate",{
+  method:"POST",
+  headers:{origin:env.ALLOWED_ORIGIN,"content-type":"application/json","CF-Connecting-IP":"2a06:98c0:3600::103",...forged},
+  body:JSON.stringify({operation:"issue",authAction:"login",identity:"test_user"})
+ }),env);
+ assert.equal(forgedResponse.status,403);
+
+ const stale=await makeGatewayIpAttestation("203.0.113.78",GATEWAY_IP_SECRET,"POST","/api/auth-gate",String(Date.now()-180000));
+ const staleResponse=await worker.fetch(new Request("https://example.test/api/auth-gate",{
+  method:"POST",
+  headers:{origin:env.ALLOWED_ORIGIN,"content-type":"application/json",...stale},
+  body:JSON.stringify({operation:"issue",authAction:"login",identity:"test_user"})
+ }),env);
+ assert.equal(staleResponse.status,403);
+});
+
+test("Kurogamesmaker gateway signs the edge-observed IP only for auth-gate and overwrites spoofed headers",async t=>{
+ const originalFetch=globalThis.fetch;
+ let captured=null;
+ globalThis.fetch=async request=>{captured=request;return new Response(JSON.stringify({success:true}),{status:200});};
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const clientIp="203.0.113.88";
+ const response=await gatewayWorker.fetch(new Request("https://kuro-sns-gateway.kurogamesmaker.workers.dev/api/auth-gate",{
+  method:"POST",
+  headers:{
+   origin:"https://kurolab.cc.cd",
+   "content-type":"application/json",
+   "CF-Connecting-IP":clientIp,
+   "x-kuro-client-ip":"198.51.100.123",
+   "x-kuro-client-ip-timestamp":"1",
+   "x-kuro-client-ip-signature":"0".repeat(64)
+  },
+  body:JSON.stringify({operation:"issue",authAction:"login",identity:"test_user"})
+ }),{KURO_GATEWAY_IP_HMAC_SECRET:GATEWAY_IP_SECRET});
+ assert.equal(response.status,200);
+ assert.equal(captured.headers.get("x-kuro-client-ip"),clientIp);
+ const timestamp=captured.headers.get("x-kuro-client-ip-timestamp");
+ assert.match(timestamp,/^[0-9]{13}$/);
+ const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(GATEWAY_IP_SECRET),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+ const signature=Uint8Array.from(captured.headers.get("x-kuro-client-ip-signature").match(/../g),value=>parseInt(value,16));
+ const payload=[timestamp,clientIp,"POST","/api/auth-gate"].join("|");
+ assert.equal(await crypto.subtle.verify("HMAC",key,signature,new TextEncoder().encode(payload)),true);
+});
+
+test("Kurogamesmaker gateway fails closed when IP attestation secret is missing",async()=>{
+ const response=await gatewayWorker.fetch(new Request("https://kuro-sns-gateway.kurogamesmaker.workers.dev/api/auth-gate",{
+  method:"POST",headers:{origin:"https://kurolab.cc.cd","CF-Connecting-IP":"203.0.113.1"},
+  body:JSON.stringify({operation:"issue",authAction:"login",identity:"test_user"})
+ }),{});
+ assert.equal(response.status,503);
+ assert.equal((await response.json()).code,"IP_ATTESTATION_UNAVAILABLE");
 });
