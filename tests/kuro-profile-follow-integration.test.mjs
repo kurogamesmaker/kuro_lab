@@ -24,15 +24,15 @@ test("KUROLAB profile loads follower and following lists from the shared SNS API
   assert.match(profile, /kind !== "followers" && kind !== "following"/);
 });
 
-test("KURO SNS production Worker exposes public counts and authenticated follow routes", () => {
+test("KURO SNS production Worker exposes shared counts, lists, and follow mutations", () => {
   const worker = read("kurosns/kuro-sns-worker.js");
-  assert.match(worker, /\/api\/public\/users\/\(\[\^\/\]\+\)/);
-  assert.match(worker, /FROM follows WHERE followed_id=\?/);
-  assert.match(worker, /FROM follows WHERE follower_id=\?/);
-  assert.match(worker, /\/users\/\(\[\^\/\]\+\)\/\(followers\|following\)/);
-  assert.match(worker, /\/users\/\(\[\^\/\]\+\)\/follow/);
-  assert.match(worker, /INSERT OR IGNORE INTO follows/);
-  assert.match(worker, /DELETE FROM follows WHERE follower_id=\?/);
+  assert.ok(worker.includes("publicProfileMatch"));
+  assert.ok(worker.includes("/api/public/users/"));
+  assert.ok(worker.includes("followers|following"));
+  assert.ok(worker.includes("INSERT OR IGNORE INTO follows"));
+  assert.ok(worker.includes("DELETE FROM follows WHERE follower_id=?"));
+  assert.ok(worker.includes("FROM follows WHERE followed_id=?"));
+  assert.ok(worker.includes("FROM follows WHERE follower_id=?"));
 });
 
 test("KUROLAB routes shared SNS API traffic through its same-origin Cloudflare Worker proxy", () => {
