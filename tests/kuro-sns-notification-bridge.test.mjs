@@ -86,3 +86,23 @@ test("KURO SNS rejects invalid read-sync signatures without touching D1", async 
   assert.equal(response.status, 401);
   assert.equal(db.calls.length, 0);
 });
+
+const COMMUNITY = "66666666-6666-4666-8666-666666666666";
+const CHANNEL = "77777777-7777-4777-8777-777777777777";
+
+test("KURO LAB accepts community notifications and preserves safe community references", async () => {
+  const db = new CaptureD1();
+  const request = await signedRequest("https://kurolab.cc.cd/api/kuro-sns-notifications", SECRET, {
+    action: "notification",
+    notification: {
+      id: NOTICE, recipient_id: USER, actor_id: ACTOR, type: "community", created_at: "2026-12-05T00:00:00.000Z",
+      notification_details: { community_id: COMMUNITY, channel_id: CHANNEL, arbitrary: "drop-me" }
+    }
+  });
+  const response = await handleKuroSnsNotificationBridge(request, { KURO_SNS_NOTIFICATION_SECRET: SECRET, KURO_BACKEND_DB: db });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, duplicate: false });
+  assert.deepEqual(JSON.parse(db.calls[0].args[8]), {
+    source: "kurosns", channel_id: CHANNEL, community_id: COMMUNITY
+  });
+});
