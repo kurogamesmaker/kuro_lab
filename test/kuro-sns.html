@@ -1996,7 +1996,10 @@ async function badges(force=false){
   const task=(async()=>{
     const [cv,nt]=await Promise.all([API.convs(),API.notifs()]);
     setBadge('#navchat',cv.reduce((a,c)=>a+(!c.muted?(c.unread||0):0),0));
-    setBadge('#navnotif',nt.filter(n=>!n.read).length);
+    const userId=String(ME?.id||'');let sharedPrefs={};try{sharedPrefs=JSON.parse(localStorage.getItem('kuro-notification-preferences:'+userId)||'{}')||{}}catch(_){}
+    const readAnnouncements=new Set(Array.isArray(sharedPrefs.readAnnouncements)?sharedPrefs.readAnnouncements:[]);
+    const unread=nt.filter(n=>!n.read&&!(n.kind==='lab_announcement'&&readAnnouncements.has(n.id)));
+    setBadge('#navnotif',unread.length);
     badgeNotificationCache=nt;badgeUpdatedAt=Date.now();return nt;
   })();
   badgePromise=task.finally(()=>{badgePromise=null;});
