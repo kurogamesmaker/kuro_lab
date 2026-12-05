@@ -692,7 +692,7 @@ async function handleLevelActivity(db, user) {
   return { level: level || null, ledger };
 }
 
-const KURO_SNS_NOTIFICATION_TYPES = new Set(["follow","follow_back","like","reply","message","mention"]);
+const KURO_SNS_NOTIFICATION_TYPES = new Set(["follow","follow_back","like","reply","message","mention","community"]);
 async function kuroHmacHex(secret, value) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value)));
@@ -749,7 +749,7 @@ export async function handleKuroSnsNotificationBridge(request, env = {}) {
     const messageId = isUuid(item.message_id) ? item.message_id : null;
     const sourceDetails = item.notification_details && typeof item.notification_details === "object" && !Array.isArray(item.notification_details) ? item.notification_details : {};
     const details = { source: "kurosns" };
-    for (const key of ["post_id","comment_id","parent_reply_id","conversation_id","story_id","channel_id"]) if (isUuid(sourceDetails[key])) details[key] = sourceDetails[key];
+    for (const key of ["post_id","comment_id","parent_reply_id","conversation_id","story_id","channel_id","community_id"]) if (isUuid(sourceDetails[key])) details[key] = sourceDetails[key];
     const result = await db.prepare("INSERT OR IGNORE INTO notifications(id,recipient_id,actor_id,type,created_at,read_at,group_id,message_id,notification_details) VALUES(?,?,?,?,?,NULL,?,?,?)")
       .bind(id, recipientId, actorId, type, date.toISOString(), groupId, messageId, JSON.stringify(details)).run();
     return response({ ok: true, duplicate: Number(result?.meta?.changes || 0) === 0 });
