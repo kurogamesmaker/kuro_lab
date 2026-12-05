@@ -1824,7 +1824,7 @@ const RemoteAPI={
   updateChannel:(id,b)=>R('PATCH','/channels/'+id,b),deleteChannel:id=>R('DELETE','/channels/'+id),
   editChMessage:(c,m,t)=>R('PATCH','/channels/'+c+'/messages/'+m,{text:t}),deleteChMessage:(c,m)=>R('DELETE','/channels/'+c+'/messages/'+m),
   changePassword:(o,n)=>R('POST','/me/password',{old:o,new:n}),deleteAccount:pw=>R('DELETE','/me',{password:pw}),
-  chMessages:i=>R('GET','/channels/'+i+'/messages'),sendChMessage:(i,b)=>R('POST','/channels/'+i+'/messages',b),
+  chMessages:(i,cursor)=>R('GET','/channels/'+i+'/messages?'+new URLSearchParams({limit:40,...(cursor||{})}).toString()),sendChMessage:(i,b)=>R('POST','/channels/'+i+'/messages',b),
   reactChMessage:(ch,id,emoji)=>R('PUT','/channels/'+ch+'/messages/'+id+'/reactions',{emoji}),
   convs:()=>R('GET','/conversations').then(list=>list.map(c=>({...c,muted:readChatPrefs()[c.id]?.muted===true}))),createConv:hd=>R('POST','/conversations',{handle:hd.replace(/^@/,'')}),
   createGroupConv:(name,handles)=>R('POST','/conversations/group',{name,handles}),
@@ -1839,7 +1839,7 @@ const RemoteAPI={
   reports:()=>R('GET','/reports'),
   updateGroupConv:(id,patch)=>R('PATCH','/groups/'+id,patch),
   leaveGroupConv:id=>R('DELETE','/groups/'+id),
-  messages:i=>R('GET','/conversations/'+i+'/messages'),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
+  messages:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:40,...(cursor||{})}).toString()),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
   setConvMuted:(id,muted)=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return Promise.resolve(true)},
   notifs:()=>R('GET','/notifications'),readNotifs:()=>R('POST','/notifications/read'),
   trends:()=>R('GET','/trends'),post:id=>R('GET','/posts/'+id),user:async h=>{
@@ -2073,6 +2073,7 @@ function appendRealtimeChatMessage(event){
   bubble.onclick=e=>{e.stopPropagation();openChatMessageMenu(m,e)};bubble.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();openChatMessageMenu(m,e)};
   bubble.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openChatMessageMenu(m,e)}};
   row.append(av(m.name||conv.name,36,m.avatar),bubble,stamp);body.appendChild(row);
+  if(lastChatMessageKey===conversationId&&!chatMessagesCache.some(item=>String(item.id)===String(m.id))){chatMessagesCache.push(m);chatMessagesCache.sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id).localeCompare(String(b.id)))}
   if(wasAtBottom)bottom(body);else body.scrollTop=oldTop+(body.scrollHeight-oldHeight);
   lastChatMessageKey=conversationId;lastChatMessageSignature='';
   if(typeof API.markRead==='function')API.markRead(conversationId).catch(error=>console.warn('受信メッセージの既読更新に失敗しました',error));
@@ -2085,7 +2086,7 @@ function appendRealtimeCommunityMessage(event){
   if(box.querySelector('[data-community-message-id="'+CSS.escape(String(message.id))+'"]'))return;
   if(!box.querySelector('[data-community-message-id]'))box.replaceChildren();
   const wasAtBottom=box.scrollHeight-box.scrollTop-box.clientHeight<90,oldHeight=box.scrollHeight,oldTop=box.scrollTop;
-  const incoming={...message,mine:false};box.appendChild(msgEl(incoming,ch));communityMessagesCache.push(incoming);
+  const incoming={...message,mine:false};box.appendChild(msgEl(incoming,ch));communityMessagesCache.push(incoming);communityLastMessageSignature='';
   if(wasAtBottom)bottom(box);else box.scrollTop=oldTop+(box.scrollHeight-oldHeight);
 }
 function handleRealtimeEvent(raw){
@@ -2970,7 +2971,7 @@ function msgEl(m,ch){
   d.append(av(m.name,40,m.avatar),w);return d;
 }
 const communityMessageSeenIds=new Map();
-let communityMessageDisplayCount=100,communityMessageDisplayKey='',communityLastMessageKey='',communityLastMessageSignature='',communityMessagesCache=[];
+let communityMessageDisplayCount=100,communityMessageDisplayKey='',communityLastMessageKey='',communityLastMessageSignature='',communityMessagesCache=[],communityMessageNext=null,communityOlderBusy=false;
 function communityMessageMentionsMe(text){
   if(!ME||!ME.handle)return false;
   const value=String(text||'').toLowerCase(),mention='@'+String(ME.handle).toLowerCase();
@@ -3000,38 +3001,48 @@ function notifyCommunityMessageUpdates(messages,community,channel){
 }
 
 async function loadChMsgs(options={}){
-  const silent=options.silent===true,preserveScroll=options.preserveScroll===true;
+  const silent=options.silent===true,preserveScroll=options.preserveScroll===true,olderPage=options.older===true;
+  if(olderPage&&(!communityMessageNext||communityOlderBusy))return;
+  if(olderPage)communityOlderBusy=true;
   const requestId=++communityMessageRequestId,communityId=C.cid,channelId=C.chid,searchQuery=$('#cq').value.trim(),ch=C.chs.find(x=>String(x.id)===String(channelId)),box=$('#cmsgs');
   const oldHeight=box.scrollHeight,oldTop=box.scrollTop,wasAtBottom=oldHeight-oldTop-box.clientHeight<90;
   $('#chtitle').textContent=ch?ch.name:'';const topic=$('#chtopic');topic.textContent=ch&&ch.topic?ch.topic:'';topic.style.display=ch&&ch.topic?'':'none';updateCommunityComposer(ch||null);
-  if(!silent)box.innerHTML='';
-  if(!communityId){box.appendChild(h('div','community-empty','コミュニティを選択してください'));return}
-  if(!ch){box.appendChild(h('div','community-empty','チャンネルを選択してください'));return}
-  if($('#cq').value.trim())return runSearch();
-  if(!silent)box.appendChild(h('div','hint','メッセージを読み込み中…'));
+  if(!communityId){if(olderPage)communityOlderBusy=false;box.replaceChildren(h('div','community-empty','コミュニティを選択してください'));return}
+  if(!ch){if(olderPage)communityOlderBusy=false;box.replaceChildren(h('div','community-empty','チャンネルを選択してください'));return}
+  if($('#cq').value.trim()){if(olderPage)communityOlderBusy=false;return runSearch()}
+  if(!silent&&!olderPage)box.replaceChildren(h('div','hint','メッセージを読み込み中…'));
   try{
-    const response=await API.chMessages(channelId),messages=Array.isArray(response)?response:[];
+    const response=await API.chMessages(channelId,olderPage?communityMessageNext:null);
+    const pageItems=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
     if(requestId!==communityMessageRequestId||String(C.cid)!==String(communityId)||String(C.chid)!==String(channelId)||$('#cq').value.trim()!==searchQuery)return;
-    notifyCommunityMessageUpdates(messages,cur(),ch);
     const messageKey=String(communityId)+':'+String(channelId);
+    const newChannel=communityMessageDisplayKey!==messageKey;
+    if(newChannel){communityMessagesCache=[];communityMessageNext=null;communityMessageDisplayKey=messageKey}
+    const merged=new Map(communityMessagesCache.map(message=>[String(message.id),message]));
+    pageItems.forEach(message=>merged.set(String(message.id),message));
+    communityMessagesCache=[...merged.values()].sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id).localeCompare(String(b.id)));
+    if(olderPage||newChannel||!communityMessageNext)communityMessageNext=response&&response.next||null;
+    const messages=communityMessagesCache;
+    if(!olderPage)notifyCommunityMessageUpdates(pageItems,cur(),ch);
     const signature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo]));
-    if(silent&&messageKey===communityLastMessageKey&&signature===communityLastMessageSignature)return;
-    if(communityMessageDisplayKey!==messageKey){communityMessageDisplayKey=messageKey;communityMessageDisplayCount=100}
-    communityLastMessageKey=messageKey;communityLastMessageSignature=signature;communityMessagesCache=messages;
-    box.innerHTML='';
+    if(silent&&!olderPage&&messageKey===communityLastMessageKey&&signature===communityLastMessageSignature)return;
+    communityLastMessageKey=messageKey;communityLastMessageSignature=signature;
+    box.replaceChildren();
     if(!messages.length)box.appendChild(h('div','community-empty','#'+ch.name+' の最初のメッセージを送ってみましょう。'));
-    const visibleMessages=messages.slice(-communityMessageDisplayCount);
-    if(messages.length>visibleMessages.length){
-      const older=h('button','community-history-more','過去のメッセージをさらに読み込む（残り '+(messages.length-visibleMessages.length)+' 件）');
-      older.type='button';older.onclick=async()=>{communityMessageDisplayCount=Math.min(messages.length,communityMessageDisplayCount+100);await loadChMsgs({preserveScroll:true})};box.appendChild(older);
+    if(communityMessageNext){
+      const older=h('button','community-history-more','過去のメッセージを読み込む');
+      older.type='button';older.onclick=()=>loadChMsgs({older:true,preserveScroll:true});box.appendChild(older);
     }
-    visibleMessages.forEach(message=>box.appendChild(msgEl(message,ch)));
+    messages.forEach(message=>box.appendChild(msgEl(message,ch)));
     if(preserveScroll)box.scrollTop=Math.max(0,oldTop+(box.scrollHeight-oldHeight));
     else if(silent&&!wasAtBottom)box.scrollTop=Math.min(oldTop,Math.max(0,box.scrollHeight-box.clientHeight));
     else bottom(box);
   }catch(error){
-    if(requestId===communityMessageRequestId&&String(C.cid)===String(communityId)&&String(C.chid)===String(channelId)){if(!silent){box.innerHTML='';box.appendChild(h('div','community-empty','メッセージを読み込めませんでした。'));toast(error.message||'メッセージを読み込めませんでした')}else console.warn('コミュニティメッセージの同期に失敗しました',error)}
-  }
+    if(requestId===communityMessageRequestId&&String(C.cid)===String(communityId)&&String(C.chid)===String(channelId)){
+      if(!silent&&!olderPage){box.replaceChildren(h('div','community-empty','メッセージを読み込めませんでした。'));toast(error.message||'メッセージを読み込めませんでした')}
+      else console.warn('コミュニティメッセージの同期に失敗しました',error);
+    }
+  }finally{if(olderPage)communityOlderBusy=false}
 }
 let cqt;$('#cq').addEventListener('input',()=>{clearTimeout(cqt);cqt=setTimeout(runSearch,300)});
 async function runSearch(){
@@ -3885,7 +3896,7 @@ function appendChatReactions(message,target,conversationId){
   });
   if(bar.children.length)target.appendChild(bar);
 }
-let chatMessageLoadId=0,chatMessageDisplayCount=100,lastChatMessageKey='',lastChatMessageSignature='';
+let chatMessageLoadId=0,chatMessageDisplayCount=100,lastChatMessageKey='',lastChatMessageSignature='',chatMessagesCache=[],chatMessageNext=null,chatOlderBusy=false;
 let activeChatMenuMessage=null;
 function closeChatMessageMenu(){
   const menu=$('#chatmessagemenu');if(!menu)return;
@@ -3955,28 +3966,39 @@ function openChatMessageEditor(message){
   },true);
 }
 async function loadMsgs(options={}){
-  const silent=options.silent===true,preserveScroll=options.preserveScroll===true;
+  const silent=options.silent===true,preserveScroll=options.preserveScroll===true,olderPage=options.older===true;
+  if(olderPage&&(!chatMessageNext||chatOlderBusy))return;
+  if(olderPage)chatOlderBusy=true;
   const requestId=++chatMessageLoadId,selectedConversationId=conv&&conv.id;
   const body=$('#chatbody'),oldHeight=body.scrollHeight,oldTop=body.scrollTop,wasAtBottom=oldHeight-oldTop-body.clientHeight<90;
   if(!silent)body.innerHTML='';
-  if(!selectedConversationId){setChatSelectionControls(false);body.appendChild(chatEmptyState('トークを選んでください','左側の一覧から会話を選ぶと、ここにメッセージが表示されます。'));return;}
+  if(!selectedConversationId){if(olderPage)chatOlderBusy=false;setChatSelectionControls(false);body.appendChild(chatEmptyState('トークを選んでください','左側の一覧から会話を選ぶと、ここにメッセージが表示されます。'));return;}
   setChatSelectionControls(true);
   if(!silent)body.appendChild(h('div','hint','メッセージを読み込み中…'));
   let response;
-  try{response=await API.messages(selectedConversationId)}
+  try{response=await API.messages(selectedConversationId,olderPage?chatMessageNext:null)}
   catch(error){
-    if(requestId===chatMessageLoadId){console.warn('メッセージの読み込みに失敗しました',error);if(!silent){body.replaceChildren(h('div','hint','メッセージを読み込めませんでした。再度お試しください'));toast(error.message||'メッセージを読み込めませんでした')}}
+    if(requestId===chatMessageLoadId){console.warn('メッセージの読み込みに失敗しました',error);if(!silent&&!olderPage){body.replaceChildren(h('div','hint','メッセージを読み込めませんでした。再度お試しください'));toast(error.message||'メッセージを読み込めませんでした')}}
+    if(olderPage)chatOlderBusy=false;
     return;
   }
-  if(requestId!==chatMessageLoadId||!conv||String(conv.id)!==String(selectedConversationId)||!$('#view-chat').classList.contains('active'))return;
-  const messages=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
-  const chatMessageKey=String(selectedConversationId),chatSignature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.read]));
+  if(requestId!==chatMessageLoadId||!conv||String(conv.id)!==String(selectedConversationId)||!$('#view-chat').classList.contains('active')){if(olderPage)chatOlderBusy=false;return}
+  if(olderPage)chatOlderBusy=false;
+  const pageItems=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
+  const chatMessageKey=String(selectedConversationId),newConversation=chatMessageKey!==lastChatMessageKey;
+  if(newConversation){chatMessagesCache=[];chatMessageNext=null}
+  const mergedMessages=new Map(chatMessagesCache.map(message=>[String(message.id),message]));
+  pageItems.forEach(message=>mergedMessages.set(String(message.id),message));
+  chatMessagesCache=[...mergedMessages.values()].sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id).localeCompare(String(b.id)));
+  if(olderPage||newConversation||!chatMessageNext)chatMessageNext=response&&response.next||null;
+  const messages=chatMessagesCache;
+  const chatSignature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.read]));
   if(silent&&chatMessageKey===lastChatMessageKey&&chatSignature===lastChatMessageSignature)return;
   if(silent&&typeof API.markRead==='function'){
     try{await API.markRead(selectedConversationId)}catch(error){console.warn('受信メッセージの既読更新に失敗しました',error)}
   }
   if(chatMessageKey!==lastChatMessageKey)chatMessageDisplayCount=100;
-  if(silent)body.innerHTML='';
+  body.innerHTML='';
   lastChatMessageKey=chatMessageKey;lastChatMessageSignature=chatSignature;
   messages.forEach(message=>{
     const extra=ephemeralChatReplies.get(String(message.id));
@@ -3987,11 +4009,8 @@ async function loadMsgs(options={}){
   $('#msgsearchcount').textContent=query?filtered.length+'件 / '+messages.length+'件':'';
   if(query&&!filtered.length)body.appendChild(h('div','hint','一致するメッセージがありません'));
   else if(!filtered.length)body.appendChild(chatEmptyState('まだメッセージがありません','下の入力欄から最初のメッセージを送って会話を始めましょう。'));
-  const visibleMessages=filtered.slice(-chatMessageDisplayCount);
-  if(filtered.length>visibleMessages.length){
-    const older=h('button','community-history-more','過去のメッセージをさらに読み込む（残り '+(filtered.length-visibleMessages.length)+' 件）');older.type='button';
-    older.onclick=async()=>{chatMessageDisplayCount=Math.min(filtered.length,chatMessageDisplayCount+100);await loadMsgs({preserveScroll:true})};body.appendChild(older);
-  }
+  const visibleMessages=filtered;
+  if(chatMessageNext){const older=h('button','community-history-more','過去のメッセージを読み込む');older.type='button';older.onclick=()=>loadMsgs({older:true,preserveScroll:true});body.appendChild(older)}
   visibleMessages.forEach(m=>{
     const row=h('div','msg'+(m.mine?' me':''));row.dataset.messageId=m.id||'';
     const stamp=h('div','stamp',null);stamp.appendChild(h('span',null,tm(m.ts)));
