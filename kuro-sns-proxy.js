@@ -174,11 +174,10 @@ export async function handleKuroSnsApiProxy(request, env = {}) {
           "Vary": "Origin"
         }});
       }
-      const supabaseRequest = new Request(supabaseUrl.toString(), {
-        method: request.method,
-        headers: supabaseHeaders,
-        body: ["GET", "HEAD"].includes(request.method) ? undefined : request.body,
-        redirect: "manual"
+      const routedSupabaseRequest = new Request(supabaseUrl.toString(), request);
+      const supabaseRequest = new Request(routedSupabaseRequest, {
+        redirect: "manual",
+        headers: supabaseHeaders
       });
       try {
         const response = await fetch(supabaseRequest);
