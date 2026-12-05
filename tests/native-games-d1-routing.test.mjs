@@ -259,3 +259,15 @@ test("Seven verified placements are written to D1 instead of the retired Supabas
   assert.ok(edge.includes('source: "sevens-server"'));
   assert.equal(edge.includes('admin.from("game_sevens_results")'), false);
 });
+
+
+test("Number Guess ranking excludes legacy rows explicitly marked rankingEligible false", () => {
+  const numberStart = worker.indexOf('if (gameId === KURO_RANKING_NUMBER_ID)');
+  const numberEnd = worker.indexOf('let metadataFilter = "";', numberStart);
+  assert.ok(numberStart >= 0 && numberEnd > numberStart);
+  const numberRankingSql = worker.slice(numberStart, numberEnd);
+  assert.match(numberRankingSql, /json_extract\(s\.metadata, '\$\.verifiedRanking'\) = 'number-guess-v1'/);
+  assert.match(numberRankingSql, /COALESCE\(json_extract\(s\.metadata, '\$\.rankingEligible'\), 1\) <> 0/);
+  assert.match(numberRankingSql, /s\.best_time_us >= 400000/);
+  assert.match(numberRankingSql, /ORDER BY s\.best_time_us ASC/);
+});
