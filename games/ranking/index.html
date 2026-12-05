@@ -311,11 +311,14 @@ if(window.supabase&&typeof window.supabase.createClient==="function"){
    url.searchParams.set("mode",mode);
    url.searchParams.set("limit","5");
    const headers={accept:"application/json"};
-   const auth=await db.auth.getSession();
-   if(auth.error)throw auth.error;
-   const viewer=auth.data&&auth.data.session&&auth.data.session.user;
-   const accessToken=auth.data&&auth.data.session&&auth.data.session.access_token;
-   if(viewer&&!viewer.is_anonymous&&accessToken)headers.Authorization="Bearer "+accessToken;
+   // Public D1 leaderboards must work even when the optional Supabase SDK is unavailable.
+   if(db&&db.auth&&typeof db.auth.getSession==="function"){
+    const auth=await db.auth.getSession();
+    if(auth.error)throw auth.error;
+    const viewer=auth.data&&auth.data.session&&auth.data.session.user;
+    const accessToken=auth.data&&auth.data.session&&auth.data.session.access_token;
+    if(viewer&&!viewer.is_anonymous&&accessToken)headers.Authorization="Bearer "+accessToken;
+   }
    const response=await fetch(url.toString(),{
     method:"GET",credentials:"same-origin",cache:"no-store",headers:headers
    });
@@ -325,7 +328,8 @@ if(window.supabase&&typeof window.supabase.createClient==="function"){
    }
    data=payload;
   }catch(d1Error){
-   // Preserve the original feature-gated Supabase handler as the fallback.
+   // Preserve the legacy Supabase fallback only when its SDK is actually available.
+   if(!db||!db.functions||typeof db.functions.invoke!=="function")throw d1Error;
    console.debug("D1 leaderboard fallback:",game.id,mode,d1Error);
    const fallback=await db.functions.invoke("kurogames-online",{body:body});
    if(fallback.error)throw fallback.error;
@@ -528,7 +532,7 @@ if(window.supabase&&typeof window.supabase.createClient==="function"){
  levelSelect.addEventListener("change",()=>selectGame(selectedGameId,true));
  refreshButton.addEventListener("click",()=>selectGame(selectedGameId,true));
  async function initialize(){
-  if(!db){showMessage("ランキング通信を準備できませんでした。","ページを再読み込みして、もう一度お試しください。");tabsEl.textContent="ランキングを読み込めませんでした。";return;}
+  // The catalog and public leaderboard are Cloudflare D1 APIs; Supabase is optional.
   try{
    showMessage("ランキング対応ゲームを確認しています。","トップ画面と同じ公開ゲーム・ランキング設定を読み込んでいます。");
    games=await loadCatalog();
