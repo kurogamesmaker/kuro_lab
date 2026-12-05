@@ -6,3 +6,5 @@ preview_urls = false
 
 # workers.dev is used to avoid the zone-wide Bot Fight Mode on kurolab.cc.cd.
 # The kurolab.cc.cd custom domain remains attached as a secondary endpoint.
+
+# KURO_GATEWAY_IP_HMAC_SECRET is provisioned separately as a Worker secret.
