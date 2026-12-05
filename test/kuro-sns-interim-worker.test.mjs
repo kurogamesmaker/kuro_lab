@@ -18,15 +18,21 @@ test("interim bridge preflight allows the active KURO Lab origin", async () => {
     method: "OPTIONS",
     headers: {
       origin: "https://kurolab.cc.cd",
-      "access-control-request-method": "POST",
-      "access-control-request-headers": "authorization,content-type,apikey"
+      "access-control-request-method": "GET",
+      "access-control-request-headers": "authorization,content-type,apikey,x-client-info,x-supabase-api-version,x-supabase-client-platform,x-supabase-client-platform-version,x-supabase-client-runtime,x-supabase-client-runtime-version,x-supabase-client-env,accept-profile,content-profile,prefer,range"
     }
   }), env);
   assert.equal(response.status, 204);
   assert.equal(response.headers.get("access-control-allow-origin"), "https://kurolab.cc.cd");
   assert.match(response.headers.get("access-control-allow-headers"), /authorization/i);
   assert.match(response.headers.get("access-control-allow-headers"), /apikey/i);
-  assert.match(response.headers.get("access-control-allow-methods"), /POST/);
+  assert.match(response.headers.get("access-control-allow-methods"), /GET/);
+  assert.match(response.headers.get("access-control-allow-methods"), /HEAD/);
+  assert.equal(response.headers.get("access-control-allow-credentials"), "true");
+  const allowed = (response.headers.get("access-control-allow-headers") || "").toLowerCase().split(",").map(value => value.trim());
+  for (const header of ["authorization", "content-type", "apikey", "x-client-info", "x-supabase-api-version", "x-supabase-client-platform", "x-supabase-client-platform-version", "x-supabase-client-runtime", "x-supabase-client-runtime-version", "x-supabase-client-env", "accept-profile", "content-profile", "prefer", "range"]) {
+    assert.ok(allowed.includes(header), "CORS must allow " + header);
+  }
 });
 
 test("interim bridge rejects unapproved browser origins", async () => {
