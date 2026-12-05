@@ -600,7 +600,7 @@
 @media(max-width:760px){.ops-user-detail-overlay{padding:0}.ops-user-detail-panel{width:100%;height:100%;max-height:100vh;border-radius:0;padding:16px}.ops-user-detail-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.ops-user-detail-columns,.ops-user-detail-adjust-grid{grid-template-columns:1fr}.ops-user-management-callout{align-items:stretch;flex-direction:column}.ops-user-management-callout .btn{width:100%}.ops-user-detail-head h2{font-size:21px}}
 @media(max-width:430px){.ops-user-detail-info{grid-template-columns:1fr}.ops-user-detail-footer{align-items:flex-start;flex-direction:column}.ops-user-detail-footer .btn{width:100%}}
 </style>
-<link rel="stylesheet" href="/admin/admin-modern.css?v=20261205-admin-icons-2">
+<link rel="stylesheet" href="/admin/admin-modern.css?v=20261205-admin-icons-3">
 </head>
 <body>
 <section id="loginView" class="login">
@@ -4466,7 +4466,9 @@ function opsRenderFavorites(){
   heading.append(label,chevron);const list=document.createElement("div");list.className="ops-favorites-list";list.id="opsFavoriteItems";
   group.append(heading,list);$("#opsTabs").insertBefore(group,$("#opsTabs").firstChild);
  }
- const list=$("#opsFavoriteItems");list.textContent="";
+ const favoriteLabel=group.querySelector(":scope > [data-nav-toggle] > span");
+  if(favoriteLabel&&!favoriteLabel.querySelector("svg"))favoriteLabel.prepend(opsCreateIcon("favorites","ops-nav-group-icon"));
+  const list=$("#opsFavoriteItems");list.textContent="";
  const ordered=OPS_TAB_INFO.filter(item=>opsFavorites.has(item.id));
  if(!ordered.length){const empty=document.createElement("div");empty.className="ops-favorites-empty";empty.textContent="各画面の☆から追加できます";list.appendChild(empty);}
  ordered.forEach(item=>{
@@ -4478,6 +4480,7 @@ function opsRenderFavorites(){
 }
 const OPS_ICON_PATHS={
  overview:'<rect x="3" y="3" width="8" height="8" rx="1.6"/><rect x="13" y="3" width="8" height="5" rx="1.4"/><rect x="13" y="10" width="8" height="11" rx="1.6"/><rect x="3" y="13" width="8" height="8" rx="1.6"/>',
+ favorites:'<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
  realtime:'<path d="M3 12h4l3-7 4 14 3-7h4"/>',
  logs:'<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>',
  analytics:'<path d="M4 19V5M4 19h17"/><path d="m7 15 4-4 3 2 6-7"/><path d="M17 6h3v3"/>',
@@ -4535,7 +4538,7 @@ function opsEnhanceNavigation(){
   if(toggle){
    const key=group.dataset.navGroup||"group",collapsed=opsCollapsedGroups.has(key);
    const first=toggle.querySelector("span");
-   if(first&&!first.querySelector("svg")){const iconName=key==="favorites"?"overview":key;first.prepend(opsCreateIcon(iconName,"ops-nav-group-icon"));}
+   if(first&&!first.querySelector("svg")){const iconName=key;first.prepend(opsCreateIcon(iconName,"ops-nav-group-icon"));}
    group.classList.toggle("is-collapsed",collapsed);toggle.setAttribute("aria-expanded",String(!collapsed));
   }
  });
