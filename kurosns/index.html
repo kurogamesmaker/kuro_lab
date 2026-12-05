@@ -4511,17 +4511,15 @@ $('#chatgroupinfo').onclick=async()=>{
         console.warn('グループのメンバー情報APIはまだ利用できません:',error);
       }
     }
-    const isOwner=!infoUnavailable&&(info.role==='owner'||(!REMOTE&&String(current.createdBy)===String(ME&&ME.id)));
-    const canAttemptRename=isOwner||infoUnavailable;
+    const canAttemptRename=true; // Every active group member can change the group name.
     dlg('グループチャット設定',(box,close)=>{
       const intro=h('p','hint','グループ名、参加メンバー、通知、退出をここから管理できます。');
       const name=inp(info.name||current.name,40,'グループ名');
       name.disabled=!canAttemptRename;
       const nameSection=h('section','group-settings-section');
       nameSection.append(sec('グループ名'),fld('グループ名',name));
-      if(infoUnavailable)nameSection.appendChild(h('div','hint','メンバー情報APIの更新前のため、編集権限は保存時にサーバーで確認されます。'));
-      else if(!isOwner)nameSection.appendChild(h('div','hint','グループ名を変更できるのはオーナーです。'));
-      else nameSection.appendChild(h('div','hint','グループ名は40文字以内で設定できます。'));
+      if(infoUnavailable)nameSection.appendChild(h('div','hint','参加メンバーなら誰でもグループ名を変更できます。保存時にサーバーが参加状況を確認します。'));
+      else nameSection.appendChild(h('div','hint','参加メンバーは誰でも変更できます。40文字以内で設定してください。'));
 
       const membersSection=h('section','group-settings-section');
       const members=Array.isArray(info.members)?info.members:[];
