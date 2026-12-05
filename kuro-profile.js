@@ -401,9 +401,13 @@
   async function loadD1PublicProfile(userId, viewerId) {
     var params = new URLSearchParams({ id: String(userId || "") });
     if (viewerId) params.set("viewerId", String(viewerId));
-    var payload = await kuroSnsPublicApi("/profiles?" + params.toString());
-    if (!payload || !payload.profile) {
-      throw new Error(payload && payload.error || "KURO SNS D1 profile read failed");
+    var response = await fetch("/api/kuro-d1/public-profiles?" + params.toString(), {
+      method: "GET", credentials: "same-origin", cache: "no-store",
+      headers: { accept: "application/json" }
+    });
+    var payload = await response.json().catch(function () { return null; });
+    if (!response.ok || !payload || !payload.profile) {
+      throw new Error(payload && payload.error || "Cloudflare D1 profile read failed");
     }
     return payload;
   }
