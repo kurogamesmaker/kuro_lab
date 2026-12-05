@@ -73,8 +73,19 @@ function jsonError(status, code, message, origin) {
   return new Response(JSON.stringify({ error: message, code }), { status, headers });
 }
 
+function toHex(bytes) {
+  return Array.from(new Uint8Array(bytes), value => value.toString(16).padStart(2, "0")).join("");
+}
+
+async function signClientIp(secret, ip, timestamp, method, pathname) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const payload = [timestamp, ip, method, pathname].join("|");
+  return toHex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload)));
+}
+
 export default {
-  async fetch(request) {
+  async fetch(request, env = {}) {
     const origin = readOrigin(request);
     const hasOriginHeader = Boolean(request.headers.get("Origin"));
     const allowed = !hasOriginHeader || (origin && ALLOWED_ORIGINS.has(origin));
@@ -102,7 +113,28 @@ export default {
       const upstreamUrl = new URL(UPSTREAM_ORIGIN);
       upstreamUrl.pathname = incoming.pathname;
       upstreamUrl.search = incoming.search;
-      const upstreamRequest = new Request(upstreamUrl.toString(), request);
+      const initialUpstreamRequest = new Request(upstreamUrl.toString(), request);
+      const forwardedHeaders = new Headers(initialUpstreamRequest.headers);
+      // These headers are reserved for the signed gateway-to-origin IP attestation.
+      // Never allow a browser-supplied value to cross the trust boundary.
+      forwardedHeaders.delete("x-kuro-client-ip");
+      forwardedHeaders.delete("x-kuro-client-ip-timestamp");
+      forwardedHeaders.delete("x-kuro-client-ip-signature");
+
+      if (incoming.pathname === "/api/auth-gate") {
+        const secret = String(env.KURO_GATEWAY_IP_HMAC_SECRET || "");
+        const clientIp = String(request.headers.get("CF-Connecting-IP") || "").trim();
+        if (!secret || !clientIp || clientIp.length > 64 || /[\\s,]/.test(clientIp)) {
+          return jsonError(503, "IP_ATTESTATION_UNAVAILABLE", "ログイン保護用の接続情報を確認できません。", origin);
+        }
+        const timestamp = String(Date.now());
+        const signature = await signClientIp(secret, clientIp, timestamp, request.method, incoming.pathname);
+        forwardedHeaders.set("x-kuro-client-ip", clientIp);
+        forwardedHeaders.set("x-kuro-client-ip-timestamp", timestamp);
+        forwardedHeaders.set("x-kuro-client-ip-signature", signature);
+      }
+
+      const upstreamRequest = new Request(initialUpstreamRequest, { headers: forwardedHeaders });
       const upstreamResponse = await fetch(upstreamRequest);
       return addCors(upstreamResponse, origin);
     } catch (error) {
