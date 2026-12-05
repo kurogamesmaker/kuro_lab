@@ -464,9 +464,44 @@ async function route(request,env,u){
  if(p==="/notifications"&&m==="GET"){
   const rows=await all(stmt(env.DB_SOCIAL,"SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100",u.id));
   const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.actor_id));
-  return json(rows.map(row=>{const extra=JSON.parse(row.payload||"{}"),profileRow=profiles.get(String(row.actor_id)),actor=profileRow?profileFromRow(profileRow):null;const text=row.kind==="follow"?((actor?.name||"ユーザー")+"さんがあなたをフォローしました"):row.body;return{...extra,id:row.id,text,actorId:row.actor_id,actorName:actor?.name||"",actorHandle:actor?.handle||"",actorAvatar:actor?.avatar||"",actorBio:actor?.bio||"",ts:row.created_at,read:!!row.read_at,kind:row.kind};}));
+  const sns=rows.map(row=>{const extra=JSON.parse(row.payload||"{}"),profileRow=profiles.get(String(row.actor_id)),actor=profileRow?profileFromRow(profileRow):null;const text=row.kind==="follow"?((actor?.name||"ユーザー")+"さんがあなたをフォローしました"):row.body;return{...extra,id:row.id,text,actorId:row.actor_id,actorName:actor?.name||"",actorHandle:actor?.handle||"",actorAvatar:actor?.avatar||"",actorBio:actor?.bio||"",ts:row.created_at,read:!!row.read_at,kind:row.kind,source:"KURO SNS"};});
+  const lab=[];
+  try{
+   const messageQuery=new URLSearchParams({select:"id,title,body,href,audience,recipient_id,created_at,service_scope,portal_announcement_id",published:"eq.true",or:"(audience.eq.all,recipient_id.eq."+u.id+")",order:"created_at.desc",limit:"200"});
+   const messages=await supabaseRest(env,u._accessToken,"admin_messages?"+messageQuery.toString());
+   const messageRows=Array.isArray(messages)?messages:[];
+   const messageIds=messageRows.map(row=>String(row.id||"")).filter(Boolean);
+   let readIds=new Set();
+   if(messageIds.length){
+    const readQuery=new URLSearchParams({select:"message_id",user_id:"eq."+u.id,message_id:"in.("+messageIds.join(",")+")"});
+    const reads=await supabaseRest(env,u._accessToken,"admin_message_reads?"+readQuery.toString());
+    readIds=new Set((Array.isArray(reads)?reads:[]).map(row=>String(row.message_id)));
+   }
+   messageRows.forEach(row=>lab.push({id:"lab-admin:"+row.id,text:String(row.title||"KURO LABからのお知らせ"),body:String(row.body||""),href:row.href||"",ts:row.created_at,read:readIds.has(String(row.id)),kind:"lab_admin",source:"KURO LAB",serviceScope:row.service_scope||"all"}));
+   const mirrored=new Set(messageRows.map(row=>String(row.portal_announcement_id||"")).filter(Boolean));
+   const announcementQuery=new URLSearchParams({select:"id,title,body,href,created_at",published:"eq.true",order:"created_at.desc",limit:"100"});
+   const announcements=await supabaseRest(env,u._accessToken,"portal_announcements?"+announcementQuery.toString());
+   for(const row of Array.isArray(announcements)?announcements:[]){
+    if(!row.id||mirrored.has(String(row.id)))continue;
+    lab.push({id:"lab-announcement:"+row.id,text:String(row.title||"KURO LABのお知らせ"),body:String(row.body||""),href:row.href||"",ts:row.created_at,read:false,kind:"lab_announcement",source:"KURO LAB"});
+   }
+  }catch(error){console.warn("[KURO SNS] KURO LAB notification bridge unavailable:",String(error?.message||error).slice(0,180));}
+  return json([...sns,...lab].sort((a,b)=>new Date(b.ts||0)-new Date(a.ts||0)).slice(0,150));
  }
- if(p==="/notifications/read"&&m==="POST"){await run(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL",now(),u.id));return json({ok:true});}
+ if(p==="/notifications/read"&&m==="POST"){
+  const b=await body(request),ids=Array.isArray(b.ids)?Array.from(new Set(b.ids.map(value=>String(value||"")).filter(Boolean))):[];
+  if(!ids.length){await run(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL",now(),u.id));return json({ok:true});}
+  const snsIds=ids.filter(value=>!value.startsWith("lab-admin:")&&!value.startsWith("lab-announcement:"));
+  if(snsIds.length)await run(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL AND id IN ("+snsIds.map(()=>"?").join(",")+")",now(),u.id,...snsIds));
+  const adminIds=ids.filter(value=>value.startsWith("lab-admin:")).map(value=>value.slice("lab-admin:".length)).filter(value=>/^[0-9a-f-]{36}$/i.test(value));
+  if(adminIds.length){
+   const timestamp=now();
+   for(const messageId of adminIds){
+    await supabaseRest(env,u._accessToken,"admin_message_reads",{method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body:{message_id:messageId,user_id:u.id,read_at:new Date(timestamp).toISOString()}});
+   }
+  }
+  return json({ok:true,updated:snsIds.length+adminIds.length});
+ }
  x=p.match(/^\/users\/([^/]+)$/);
  if(x&&m==="GET"){const target=await resolveUserId(env,x[1],u._accessToken);if(!target)return bad("ユーザーが見つかりません",404);if(await blocked(env,u.id,target))return bad("ブロック中のユーザーです",403);const row=await getSupabaseProfile(env,u._accessToken,target);if(!row)return bad("ユーザーが見つかりません",404);const person=profileFromRow(row);const counts=await first(stmt(env.DB_SOCIAL,"SELECT (SELECT COUNT(*) FROM follows WHERE followed_id=?) AS followers,(SELECT COUNT(*) FROM follows WHERE follower_id=?) AS following,(SELECT COUNT(*) FROM posts WHERE author_id=?) AS posts",target,target,target));const relation=!!await first(stmt(env.DB_SOCIAL,"SELECT 1 FROM follows WHERE follower_id=? AND followed_id=?",u.id,target));return json({...person,followers:counts.followers,following:counts.following,posts:counts.posts,isMe:target===u.id,isFollowing:relation});}
  x=p.match(/^\/users\/([^/]+)\/follow$/);
