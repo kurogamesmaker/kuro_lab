@@ -608,7 +608,7 @@
 @media(max-width:760px){.ops-user-detail-overlay{padding:0}.ops-user-detail-panel{width:100%;height:100%;max-height:100vh;border-radius:0;padding:16px}.ops-user-detail-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.ops-user-detail-columns,.ops-user-detail-adjust-grid{grid-template-columns:1fr}.ops-user-management-callout{align-items:stretch;flex-direction:column}.ops-user-management-callout .btn{width:100%}.ops-user-detail-head h2{font-size:21px}}
 @media(max-width:430px){.ops-user-detail-info{grid-template-columns:1fr}.ops-user-detail-footer{align-items:flex-start;flex-direction:column}.ops-user-detail-footer .btn{width:100%}}
 </style>
-<link rel="stylesheet" href="/admin/admin-modern.css?v=20261205-admin-user-avatar-1">
+<link rel="stylesheet" href="/admin/admin-modern.css?v=20261205-admin-expanded-nav-1>
 </head>
 <body>
 <section id="loginView" class="login">
@@ -649,38 +649,38 @@
   <div class="statusline" id="opsConnection">準備中…</div>
  </div>
  <div class="ops-shell-nav" id="opsTabs">
-  <div class="ops-nav-group" data-nav-group="dashboard"><button class="ops-nav-group-toggle" type="button" data-nav-toggle aria-expanded="true"><span>01 / ダッシュボード</span><b>⌄</b></button>
+  <div class="ops-nav-group" data-nav-group="dashboard"><div class="ops-nav-group-toggle"><span>01 / ダッシュボード</span></div>
    <button class="active" data-ops-tab="overview"><b>01</b><span>全体ダッシュボード</span></button>
   </div>
-  <div class="ops-nav-group" data-nav-group="monitoring"><button class="ops-nav-group-toggle" type="button" data-nav-toggle aria-expanded="true"><span>02 / 監視・分析</span><b>⌄</b></button>
+  <div class="ops-nav-group" data-nav-group="monitoring"><div class="ops-nav-group-toggle"><span>02 / 監視・分析</span></div>
    <button data-ops-tab="realtime"><b>02</b><span>リアルタイム監視</span></button>
    <button data-ops-tab="logs"><b>03</b><span>ログセンター</span></button>
    <button data-ops-tab="analytics"><b>04</b><span>利用・アクセス分析</span></button>
   </div>
-  <div class="ops-nav-group" data-nav-group="accounts"><button class="ops-nav-group-toggle" type="button" data-nav-toggle aria-expanded="true"><span>03 / ユーザー・アカウント</span><b>⌄</b></button>
+  <div class="ops-nav-group" data-nav-group="accounts"><div class="ops-nav-group-toggle"><span>03 / ユーザー・アカウント</span></div>
    <button data-ops-tab="users"><b>05</b><span>ユーザー管理</span></button>
    <button data-ops-tab="suspension-appeals"><b>06</b><span>一時停止の問い合わせ</span></button>
   </div>
-  <div class="ops-nav-group" data-nav-group="community"><button class="ops-nav-group-toggle" type="button" data-nav-toggle aria-expanded="true"><span>04 / SNS・モデレーション</span><b>⌄</b></button>
+  <div class="ops-nav-group" data-nav-group="community"><div class="ops-nav-group-toggle"><span>04 / SNS・モデレーション</span></div>
    <button data-ops-tab="reports"><b>07</b><span>通報・審査</span></button>
    <button data-ops-tab="ip-bans"><b>08</b><span>IP BAN管理</span></button>
    <button data-ops-tab="audit"><b>09</b><span>監査ログ</span></button>
   </div>
-  <div class="ops-nav-group" data-nav-group="content"><button class="ops-nav-group-toggle" type="button" data-nav-toggle aria-expanded="true"><span>05 / 配信・コンテンツ</span><b>⌄</b></button>
+  <div class="ops-nav-group" data-nav-group="content"><div class="ops-nav-group-toggle"><span>05 / 配信・コンテンツ</span></div>
    <button data-ops-tab="messages"><b>10</b><span>共通通知センター</span></button>
   </div>
-  <div class="ops-nav-group" data-nav-group="games"><button class="ops-nav-group-toggle" type="button" data-nav-toggle aria-expanded="true"><span>06 / ゲーム・AI</span><b>⌄</b></button>
+  <div class="ops-nav-group" data-nav-group="games"><div class="ops-nav-group-toggle"><span>06 / ゲーム・AI</span></div>
    <button data-ops-tab="game-banners"><b>11</b><span>KURO GAMES文字バナー</span></button>
    <button data-ops-tab="ai"><b>12</b><span>KURO AI Brain管理</span></button>
   </div>
-  <div class="ops-nav-group" data-nav-group="economy"><button class="ops-nav-group-toggle" type="button" data-nav-toggle aria-expanded="true"><span>07 / 経済・成長</span><b>⌄</b></button>
+  <div class="ops-nav-group" data-nav-group="economy"><div class="ops-nav-group-toggle"><span>07 / 経済・成長</span></div>
    <button data-ops-tab="coins"><b>13</b><span>報酬・経済設定</span></button>
    <button data-ops-tab="levels"><b>14</b><span>レベル制度設定</span></button>
   </div>
-  <div class="ops-nav-group" data-nav-group="store"><button class="ops-nav-group-toggle" type="button" data-nav-toggle aria-expanded="true"><span>08 / ストア</span><b>⌄</b></button>
+  <div class="ops-nav-group" data-nav-group="store"><div class="ops-nav-group-toggle"><span>08 / ストア</span></div>
    <button data-ops-tab="store"><b>15</b><span>KURO GAMES ストア管理</span></button>
   </div>
-  <div class="ops-nav-group" data-nav-group="system"><button class="ops-nav-group-toggle" type="button" data-nav-toggle aria-expanded="true"><span>09 / システム設定</span><b>⌄</b></button>
+  <div class="ops-nav-group" data-nav-group="system"><div class="ops-nav-group-toggle"><span>09 / システム設定</span></div>
    <button data-ops-tab="flags"><b>16</b><span>機能フラグ・設定</span></button>
   </div>
  </div> <div class="ops-shell-bar" id="opsShellBar">
@@ -4491,11 +4491,10 @@ const OPS_TAB_INFO=[
  {id:"store",label:"KURO GAMES ストア管理",group:"ストア",keywords:"ストア ショップ 商品 アイテム"},
  {id:"flags",label:"機能フラグ・設定",group:"システム設定",keywords:"設定 機能 フラグ システム"}
 ];
-const OPS_STORAGE={favorites:"kuro-admin-favorites-v1",collapsed:"kuro-admin-nav-collapsed-v1"};
+const OPS_STORAGE={favorites:"kuro-admin-favorites-v1"};
 function opsReadPreference(key,fallback){try{const value=JSON.parse(localStorage.getItem(key)||"null");return value===null?fallback:value;}catch(_){return fallback;}}
 function opsWritePreference(key,value){try{localStorage.setItem(key,JSON.stringify(value));}catch(_){}}
 let opsFavorites=new Set((Array.isArray(opsReadPreference(OPS_STORAGE.favorites,[]))?opsReadPreference(OPS_STORAGE.favorites,[]):[]).filter(id=>OPS_TAB_INFO.some(item=>item.id===id)));
-let opsCollapsedGroups=new Set(Array.isArray(opsReadPreference(OPS_STORAGE.collapsed,[]))?opsReadPreference(OPS_STORAGE.collapsed,[]):[]);
 let opsSearchActiveIndex=0,opsSearchItems=[],opsSearchPreviousFocus=null,opsSearchPreviousOverflow="",opsToastTimer=null;
 let opsSearchUsersRequested=false,opsSearchUsersLoading=false;
 function opsShowToast(message){
@@ -4513,12 +4512,12 @@ function opsRenderFavorites(){
  let group=$("#opsFavoriteGroup");
  if(!group){
   group=document.createElement("div");group.className="ops-nav-group ops-favorites-group";group.id="opsFavoriteGroup";group.dataset.navGroup="favorites";
-  const heading=document.createElement("button");heading.type="button";heading.className="ops-nav-group-toggle";heading.dataset.navToggle="";heading.setAttribute("aria-expanded","true");
-  const label=document.createElement("span");label.textContent="お気に入り";const chevron=document.createElement("b");chevron.textContent="⌄";
-  heading.append(label,chevron);const list=document.createElement("div");list.className="ops-favorites-list";list.id="opsFavoriteItems";
+  const heading=document.createElement("div");heading.className="ops-nav-group-toggle";
+  const label=document.createElement("span");label.textContent="お気に入り";
+  heading.append(label);const list=document.createElement("div");list.className="ops-favorites-list";list.id="opsFavoriteItems";
   group.append(heading,list);$("#opsTabs").insertBefore(group,$("#opsTabs").firstChild);
  }
- const favoriteLabel=group.querySelector(":scope > [data-nav-toggle] > span");
+ const favoriteLabel=group.querySelector(":scope > .ops-nav-group-toggle > span");
   if(favoriteLabel&&!favoriteLabel.querySelector("svg"))favoriteLabel.prepend(opsCreateIcon("favorites","ops-nav-group-icon"));
   const list=$("#opsFavoriteItems");list.textContent="";
  const ordered=OPS_TAB_INFO.filter(item=>opsFavorites.has(item.id));
@@ -4527,8 +4526,7 @@ function opsRenderFavorites(){
   const button=document.createElement("button");button.type="button";button.className="ops-favorite-link";button.dataset.favoriteGo=item.id;
   const icon=opsCreateIcon(item.id,"ops-favorite-icon");const label=document.createElement("span");label.textContent=item.label;const arrow=document.createElement("b");arrow.textContent="›";button.append(icon,label,arrow);list.appendChild(button);
  });
- const collapsed=opsCollapsedGroups.has("favorites");group.classList.toggle("is-collapsed",collapsed);
- group.querySelector("[data-nav-toggle]").setAttribute("aria-expanded",String(!collapsed));opsUpdateFavoriteStars();
+ opsUpdateFavoriteStars();
 }
 const OPS_ICON_PATHS={
  overview:'<rect x="3" y="3" width="8" height="8" rx="1.6"/><rect x="13" y="3" width="8" height="5" rx="1.4"/><rect x="13" y="10" width="8" height="11" rx="1.6"/><rect x="3" y="13" width="8" height="8" rx="1.6"/>',
@@ -4586,13 +4584,10 @@ function opsEnhanceNavigation(){
   }
  });
  nav.querySelectorAll(".ops-nav-group").forEach(group=>{
-  const toggle=group.querySelector(":scope > [data-nav-toggle]");
-  if(toggle){
-   const key=group.dataset.navGroup||"group",collapsed=opsCollapsedGroups.has(key);
-   const first=toggle.querySelector("span");
-   if(first&&!first.querySelector("svg")){const iconName=key;first.prepend(opsCreateIcon(iconName,"ops-nav-group-icon"));}
-   group.classList.toggle("is-collapsed",collapsed);toggle.setAttribute("aria-expanded",String(!collapsed));
-  }
+  const heading=group.querySelector(":scope > .ops-nav-group-toggle");
+  const first=heading&&heading.querySelector("span");
+  if(first&&!first.querySelector("svg")){const iconName=group.dataset.navGroup||"group";first.prepend(opsCreateIcon(iconName,"ops-nav-group-icon"));}
+  group.classList.remove("is-collapsed");
  });
  const search=$("#opsGlobalSearchOpen .ops-search-glass");
  if(search&&!search.querySelector("svg")){search.textContent="";search.appendChild(opsCreateIcon("search","ops-search-trigger-icon"));}
@@ -4662,12 +4657,6 @@ function opsSyncQuickUserFilters(){
 $("#opsTabs").addEventListener("click",e=>{
  const star=e.target.closest("[data-favorite-toggle]");
  if(star){e.preventDefault();e.stopPropagation();opsToggleFavorite(star.dataset.favoriteToggle);return;}
- const groupToggle=e.target.closest("[data-nav-toggle]");
- if(groupToggle){const group=groupToggle.closest(".ops-nav-group");if(!group)return;
-  const key=group.dataset.navGroup||"group",collapsed=group.classList.toggle("is-collapsed");
-  groupToggle.setAttribute("aria-expanded",String(!collapsed));if(collapsed)opsCollapsedGroups.add(key);else opsCollapsedGroups.delete(key);
-  opsWritePreference(OPS_STORAGE.collapsed,[...opsCollapsedGroups]);return;
- }
  const favorite=e.target.closest("[data-favorite-go]");if(favorite){setOpsView(favorite.dataset.favoriteGo);return;}
  const tab=e.target.closest("button[data-ops-tab]");if(tab)setOpsView(tab.dataset.opsTab);
 });
