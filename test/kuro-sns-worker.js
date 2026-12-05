@@ -160,7 +160,24 @@ async function handleSupabaseProxy(request,env){
  }
  return new Response(upstream.body,{status:upstream.status,statusText:upstream.statusText,headers:responseHeaders});
 }
-async function handleAuthGate(request,env){
+async function verifyGatewayClientIpAttestation(request,env){
+ const names=["x-kuro-client-ip","x-kuro-client-ip-timestamp","x-kuro-client-ip-signature"];
+ const values=names.map(name=>request.headers.get(name));
+ if(values.every(value=>!value))return null; // Direct requests use Cloudflare's own CF-Connecting-IP.
+ const [ip,timestampText,signature]=values;
+ const secret=String(env.KURO_GATEWAY_IP_HMAC_SECRET||"");
+ const timestamp=Number(timestampText);
+ const reject=()=>{throw Object.assign(new Error("Gateway IP attestation is invalid"),{status:403});};
+ if(!secret||!ip||ip.length>64||/[\\s,]/.test(ip)||!/^[0-9]{13}$/.test(timestampText||"")||
+    !Number.isFinite(timestamp)||Math.abs(Date.now()-timestamp)>120000||!/^[a-f0-9]{64}$/i.test(signature||""))reject();
+ const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+ const payload=[timestampText,ip,request.method,new URL(request.url).pathname].join("|");
+ const signatureBytes=Uint8Array.from(signature.match(/../g),value=>parseInt(value,16));
+ const valid=await crypto.subtle.verify("HMAC",key,signatureBytes,new TextEncoder().encode(payload));
+ if(!valid)reject();
+ return ip;
+}
+async function handleAuthGate(request,env,trustedClientIp=null){
  if(request.method!=="POST")return bad("Method not allowed",405);
  const b=await body(request),operation=String(b.operation||""),authAction=String(b.authAction||"");
  const identity=String(b.identity||b.username||"").trim();
@@ -174,7 +191,7 @@ async function handleAuthGate(request,env){
   const validUsername=/^[A-Za-z0-9_]{3,24}$/.test(identity);
   const validEmail=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(identity)&&identity.length<=254;
   if(!(validUsername||validEmail||KURO_ID_PATTERN.test(identity)))return bad("ログインIDを確認してください",400);
-  const ip=String(request.headers.get("CF-Connecting-IP")||"").trim();
+  const ip=String(trustedClientIp||request.headers.get("CF-Connecting-IP")||"").trim();
   if(!ip||ip.length>64)return bad("認証保護サービスを利用できません",503);
   const ipHash=await sha256Hex("kuro-auth-ip:"+ip),shard=ipHash.slice(0,16);
   const token=shard+randomHex(24);
@@ -453,7 +470,10 @@ export default {async fetch(request,env){
  try{
   if(request.method==="OPTIONS")return corsPreflight(request,env);
   if(url.pathname==="/api/supabase-proxy"||url.pathname.startsWith("/api/supabase-proxy/"))return cors(await handleSupabaseProxy(request,env),request,env);
-  if(url.pathname==="/api/auth-gate")return cors(await handleAuthGate(request,env),request,env);
+  if(url.pathname==="/api/auth-gate"){
+   const trustedClientIp=await verifyGatewayClientIpAttestation(request,env);
+   return cors(await handleAuthGate(request,env,trustedClientIp),request,env);
+  }
   if(url.pathname==="/api/health")return cors(json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"}),request,env);
   const user=await auth(request,env);
   const realtime=url.pathname.match(/^\/api\/realtime\/(user|dm|group|channel):([A-Za-z0-9_-]+)$/);
