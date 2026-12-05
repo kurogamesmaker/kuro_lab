@@ -4197,7 +4197,7 @@ function syncChatHeader(){
   const muted=!!conv.muted;
   $('#chatmutebtn').textContent=muted?'ミュート中':'ミュート';
   $('#chatmutebtn').setAttribute('aria-pressed',String(muted));
-  $('#chstatus').textContent=muted?'このトークの通知表示をミュートしています':(conv&&conv.group?'グループチャット · '+(conv.participants||[]).length+'人':'');
+  $('#chstatus').textContent=muted?'このトークの通知表示をミュートしています':(conv&&conv.group?'グループチャット'+(Array.isArray(conv.participants)&&conv.participants.length?' · '+conv.participants.length+'人':''):'');
 }
 async function selectConv(c){
   conv=c;
@@ -4207,7 +4207,7 @@ async function selectConv(c){
   $('#chatsearchtoggle').setAttribute('aria-expanded','false');
   $('#chname').textContent=c.name;
   $('#chav').replaceChildren(av(c.name,44,c.avatar));
-  $('#chatgroupinfo').hidden=!c.group||REMOTE;
+  $('#chatgroupinfo').hidden=!c.group;
   setChatSelectionControls(true);
   $('#view-chat').classList.add('convopen');
   syncChatHeader();
@@ -4461,40 +4461,51 @@ async function sendChat(payload){
   await badges();
 }
 $('#newgroup').onclick=async()=>{
-  if(REMOTE){toast('グループDMはローカル版で先行対応しています。API対応は後で追加します');return}
   try{
     const users=await API.users('');
     dlg('グループチャットを作成',(box,close)=>{
       const name=inp('',40,'グループ名（任意）'),picker=buildGroupMemberPicker(users);
       const create=bx('作成','',async()=>{
         const handles=picker.getHandles();if(!handles.length)return toast('参加メンバーを1人以上選んでください');
-        await runDialogAction(create,'作成中…',async()=>{const group=await API.createGroupConv(name.value.trim(),handles);close();await loadConvs();await selectConv(group);toast('グループチャットを作成しました（この端末内のローカル保存です）')});
+        await runDialogAction(create,'作成中…',async()=>{
+          const group=await API.createGroupConv(name.value.trim(),handles);
+          close();await loadConvs();await selectConv(group);
+          toast(REMOTE?'グループチャットを作成しました':'グループチャットを作成しました（この端末内のローカル保存です）');
+        });
       });
       box.append(fld('グループ名',name),fld('メンバー検索',picker.search),picker.count,sec('参加メンバー'),picker.container,row(bx('キャンセル','ghost',close),create));
     },true);
-  }catch(error){toast(error.message||'メンバー一覧を読み込めませんでした')}
+  }catch(error){toast(error.message||'グループチャットを作成できませんでした')}
 };
 $('#chatgroupinfo').onclick=async()=>{
   if(!conv||!conv.group)return;
   const current=conv;
   try{
-    const users=await API.users(''),participants=new Set((current.participants||[]).map(String));
+    const users=REMOTE?[]:await API.users(''),participants=new Set((current.participants||[]).map(String));
     dlg('グループ情報',(box,close)=>{
-      const name=inp(current.name,40),picker=buildGroupMemberPicker(users,participants);
+      const name=inp(current.name,40),picker=REMOTE?null:buildGroupMemberPicker(users,participants);
       const leave=bx('退出','danger',async()=>runDialogAction(leave,'退出中…',async()=>{
-        if(!await ask('このグループから退出しますか？この端末のグループ履歴も削除されます。',false))return;
+        const prompt=REMOTE?'このグループから退出しますか？退出すると、このグループのメッセージを閲覧できなくなります。':'このグループから退出しますか？この端末のグループ履歴も削除されます。';
+        if(!await ask(prompt,false))return;
         await API.leaveGroupConv(current.id);close();clearSelectedConversation();$('#view-chat').classList.remove('convopen');await loadConvs();toast('グループから退出しました');
       }));
       const save=bx('保存','',async()=>{
-        const handles=picker.getHandles();if(!handles.length)return toast('メンバーを1人以上選んでください');
+        const handles=picker?picker.getHandles():[];
         if(!name.value.trim())return toast('グループ名を入力してください');
+        if(!REMOTE&&!handles.length)return toast('メンバーを1人以上選んでください');
         await runDialogAction(save,'保存中…',async()=>{
-          const updated=await API.updateGroupConv(current.id,{name:name.value.trim(),handles});conv=updated;close();
+          const payload=REMOTE?{name:name.value.trim()}:{name:name.value.trim(),handles};
+          const result=await API.updateGroupConv(current.id,payload);
+          const updated=result&&result.name?result:{...current,name:name.value.trim()};
+          conv=updated;close();
           $('#chname').textContent=updated.name;$('#chav').replaceChildren(av(updated.name,44,updated.avatar));
           await loadConvs();syncChatHeader();toast('グループ情報を更新しました');
         });
       });
-      box.append(fld('グループ名',name),fld('メンバー検索',picker.search),picker.count,sec('参加メンバー'),picker.container,row(leave,save));
+      box.append(fld('グループ名',name));
+      if(REMOTE)box.append(h('div','hint','メンバーは作成時に選択します。現在のAPIでは、作成後のメンバー追加・削除には対応していません。'));
+      else box.append(fld('メンバー検索',picker.search),picker.count,sec('参加メンバー'),picker.container);
+      box.append(row(leave,save));
     },true);
   }catch(error){toast(error.message||'グループ情報を読み込めませんでした')}
 };
