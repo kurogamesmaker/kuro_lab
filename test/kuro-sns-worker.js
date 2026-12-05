@@ -485,20 +485,44 @@ async function route(request,env,u){
     if(!row.id||mirrored.has(String(row.id)))continue;
     lab.push({id:"lab-announcement:"+row.id,text:String(row.title||"KURO LABのお知らせ"),body:String(row.body||""),href:row.href||"",ts:row.created_at,read:false,kind:"lab_announcement",source:"KURO LAB"});
    }
+   try{
+    const economyResponse=await fetch("https://kurolab.cc.cd/api/kuro-economy/notifications?limit=100",{headers:{authorization:"Bearer "+u._accessToken}});
+    if(!economyResponse.ok)throw new Error("KURO LAB economy notifications returned "+economyResponse.status);
+    const economyPayload=await parse(economyResponse);
+    for(const row of Array.isArray(economyPayload.notifications)?economyPayload.notifications:[]){
+     const details=row.notification_details&&typeof row.notification_details==="object"?row.notification_details:{};
+     if(row.type==="coin_reward"){
+      const amount=Number(details.amount||0);
+      const title=details.adminAdjustment?"管理者によるポイント補正 "+(amount>0?"+":"")+amount+" P":"ポイントを獲得しました！ +"+amount+" P";
+      const bodyText=(details.description||"報酬を獲得しました。")+(details.balanceAfter!=null?"\n補正後の残高: "+details.balanceAfter+" P":"");
+      lab.push({id:"lab-economy:"+row.id,text:title,body:bodyText,href:"https://kurolab.cc.cd/games/store/",ts:row.created_at,read:!!row.read_at,kind:"lab_economy",source:"KURO LAB"});
+     }else if(row.type==="level_up"){
+      const fromLevel=Math.max(1,Math.floor(Number(details.fromLevel)||1));
+      const toLevel=Math.max(fromLevel+1,Math.floor(Number(details.toLevel)||(fromLevel+1)));
+      lab.push({id:"lab-economy:"+row.id,text:"🎉 レベルアップ！",body:"おめでとうございます！レベルが Lv."+fromLevel.toLocaleString("ja-JP")+" から Lv."+toLevel.toLocaleString("ja-JP")+" に上がりました。",href:"https://kurolab.cc.cd/games/",ts:row.created_at,read:!!row.read_at,kind:"lab_economy",source:"KURO LAB"});
+     }
+    }
+   }catch(error){console.warn("[KURO SNS] KURO LAB economy notifications unavailable:",String(error?.message||error).slice(0,180));}
   }catch(error){console.warn("[KURO SNS] KURO LAB notification bridge unavailable:",String(error?.message||error).slice(0,180));}
   return json([...sns,...lab].sort((a,b)=>new Date(b.ts||0)-new Date(a.ts||0)).slice(0,150));
  }
  if(p==="/notifications/read"&&m==="POST"){
   const b=await body(request),ids=Array.isArray(b.ids)?Array.from(new Set(b.ids.map(value=>String(value||"")).filter(Boolean))):[];
   if(!ids.length){await run(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL",now(),u.id));return json({ok:true});}
-  const snsIds=ids.filter(value=>!value.startsWith("lab-admin:")&&!value.startsWith("lab-announcement:"));
+  const isUuid=value=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+  const snsIds=ids.filter(value=>!value.startsWith("lab-admin:")&&!value.startsWith("lab-announcement:")&&!value.startsWith("lab-economy:"));
   if(snsIds.length)await run(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL AND id IN ("+snsIds.map(()=>"?").join(",")+")",now(),u.id,...snsIds));
-  const adminIds=ids.filter(value=>value.startsWith("lab-admin:")).map(value=>value.slice("lab-admin:".length)).filter(value=>/^[0-9a-f-]{36}$/i.test(value));
+  const adminIds=ids.filter(value=>value.startsWith("lab-admin:")).map(value=>value.slice("lab-admin:".length)).filter(isUuid);
   if(adminIds.length){
    const timestamp=new Date(now()).toISOString();
    await supabaseRest(env,u._accessToken,"admin_message_reads",{method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body:adminIds.map(messageId=>({message_id:messageId,user_id:u.id,read_at:timestamp}))});
   }
-  return json({ok:true,updated:snsIds.length+adminIds.length});
+  const economyIds=ids.filter(value=>value.startsWith("lab-economy:")).map(value=>value.slice("lab-economy:".length)).filter(isUuid);
+  if(economyIds.length){
+   const economyResponse=await fetch("https://kurolab.cc.cd/api/kuro-economy/notifications",{method:"POST",headers:{authorization:"Bearer "+u._accessToken,"content-type":"application/json"},body:JSON.stringify({action:"mark_read_many",ids:economyIds})});
+   if(!economyResponse.ok)throw new Error("KURO LAB economy notification read failed: "+economyResponse.status);
+  }
+  return json({ok:true,updated:snsIds.length+adminIds.length+economyIds.length});
  }
  x=p.match(/^\/users\/([^/]+)$/);
  if(x&&m==="GET"){const target=await resolveUserId(env,x[1],u._accessToken);if(!target)return bad("ユーザーが見つかりません",404);if(await blocked(env,u.id,target))return bad("ブロック中のユーザーです",403);const row=await getSupabaseProfile(env,u._accessToken,target);if(!row)return bad("ユーザーが見つかりません",404);const person=profileFromRow(row);const counts=await first(stmt(env.DB_SOCIAL,"SELECT (SELECT COUNT(*) FROM follows WHERE followed_id=?) AS followers,(SELECT COUNT(*) FROM follows WHERE follower_id=?) AS following,(SELECT COUNT(*) FROM posts WHERE author_id=?) AS posts",target,target,target));const relation=!!await first(stmt(env.DB_SOCIAL,"SELECT 1 FROM follows WHERE follower_id=? AND followed_id=?",u.id,target));return json({...person,followers:counts.followers,following:counts.following,posts:counts.posts,isMe:target===u.id,isFollowing:relation});}
