@@ -507,7 +507,7 @@ test("Kurogamesmaker SNS gateway forwards API paths and authorization to product
  assert.deepEqual(await response.json(),{app:"kuro-sns"});
 });
 
-test("Kurogamesmaker SNS gateway also forwards Supabase Auth routes to the same production API host",async t=>{
+test("Kurogamesmaker SNS gateway forwards the app Supabase proxy path to the production API Worker",async t=>{
  const originalFetch=globalThis.fetch;
  let captured=null;
  globalThis.fetch=async request=>{
@@ -518,12 +518,12 @@ test("Kurogamesmaker SNS gateway also forwards Supabase Auth routes to the same 
   });
  };
  t.after(()=>{globalThis.fetch=originalFetch});
- const response=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd/auth/v1/token?grant_type=password",{
+ const response=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd/api/supabase-proxy/auth/v1/token?grant_type=password",{
   method:"POST",
   headers:{origin:"https://kurolab.cc.cd",apikey:"browser-proxy-key","content-type":"application/json"},
   body:JSON.stringify({email:"test@example.invalid",password:"test-password"})
  }));
- assert.equal(captured.url,"https://api.kurosns.cc.cd/auth/v1/token?grant_type=password");
+ assert.equal(captured.url,"https://api.kurosns.cc.cd/api/supabase-proxy/auth/v1/token?grant_type=password");
  assert.equal(captured.method,"POST");
  assert.equal(captured.headers.get("apikey"),"browser-proxy-key");
  assert.equal(response.status,200);
