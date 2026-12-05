@@ -356,7 +356,7 @@
 
 
   async function kuroSnsPublicApi(path) {
-    var response = await fetch("/kurosns-api/api/public" + path, {
+    var response = await fetch("/api/kuro-d1/public-profiles" + path, {
       method: "GET",
       credentials: "same-origin",
       cache: "no-store",
