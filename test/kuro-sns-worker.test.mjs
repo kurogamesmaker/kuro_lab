@@ -652,6 +652,21 @@ test("POST /auth-gate trusts a valid gateway IP attestation instead of the share
  assert.equal(token.slice(0,16),expectedShard);
 });
 
+test("POST /auth-gate rejects unsigned requests coming from another Cloudflare Worker",async()=>{
+ const env=makeAuthGateEnv();
+ const response=await worker.fetch(new Request("https://example.test/api/auth-gate",{
+  method:"POST",
+  headers:{
+   origin:env.ALLOWED_ORIGIN,
+   "content-type":"application/json",
+   "CF-Connecting-IP":"2a06:98c0:3600::103",
+   "CF-Worker":"old-interim-proxy"
+  },
+  body:JSON.stringify({operation:"issue",authAction:"login",identity:"test_user"})
+ }),env);
+ assert.equal(response.status,403);
+});
+
 test("POST /auth-gate rejects forged or stale gateway IP attestations",async()=>{
  const env=makeAuthGateEnv();
  const valid=await makeGatewayIpAttestation("203.0.113.78");
