@@ -25,6 +25,7 @@ on:
       - shop-studio/index.html
       - tests/kuro-store-studio-d1.test.mjs
       - tests/kuro-admin-content-d1.test.mjs
+      - tests/kuro-profile-follow-integration.test.mjs
       - kuro-profile.js
       - service-notification-box.js
       - games/notifications/index.html
@@ -91,6 +92,7 @@ jobs:
       - run: node --check kuro-profile.js
       - run: node --check service-notification-box.js
       - run: node --test tests/kuro-edge-function-routing.test.mjs tests/kuro-admin-security-d1.test.mjs tests/kuro-store-studio-d1.test.mjs tests/kuro-admin-content-d1.test.mjs
+      - run: node --test tests/kuro-profile-follow-integration.test.mjs
       - run: node --test tests/online-room-worker.test.mjs
       - run: node --test tests/sevens-result-sink.test.mjs
       - run: node --test tests/pc-game-runtime.test.mjs
