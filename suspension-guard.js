@@ -8,10 +8,10 @@
   // The SNS same-origin Supabase proxy derives its default storage key from
   // the proxy hostname ("kurolab"), while legacy pages use the project ref.
   // Both keys belong to the same Supabase project and may hold the active session.
-  const STORAGE_KEYS = [
-    "sb-cprvpphlfpmiegjiutjn-auth-token",
-    "sb-kurolab-auth-token"
-  ];
+  const IS_SNS_PATH = /^\/(?:kurosns|test\/kuro-sns)(?:\/|$)/i.test(location.pathname);
+  const STORAGE_KEYS = IS_SNS_PATH
+    ? ["sb-kurolab-auth-token", "sb-cprvpphlfpmiegjiutjn-auth-token"]
+    : ["sb-cprvpphlfpmiegjiutjn-auth-token", "sb-kurolab-auth-token"];
   const EXPECTED_ISSUER = "https://cprvpphlfpmiegjiutjn.supabase.co/auth/v1";
   const TOKEN_EXPIRY_SKEW_SECONDS = 45;
   const D1_URL = "/api/kuro-d1/admin-activity";
@@ -58,7 +58,8 @@
         // Ignore malformed or inaccessible storage entries and try the next key.
       }
     }
-    candidates.sort((a, b) => b.expiresAt - a.expiresAt);
+    // Prefer the session key used by the current app; never let an unrelated
+    // app's newer session silently replace the active page's identity.
     return candidates[0] || null;
   }
 
