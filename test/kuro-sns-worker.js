@@ -163,7 +163,12 @@ async function handleSupabaseProxy(request,env){
 async function verifyGatewayClientIpAttestation(request,env){
  const names=["x-kuro-client-ip","x-kuro-client-ip-timestamp","x-kuro-client-ip-signature"];
  const values=names.map(name=>request.headers.get(name));
- if(values.every(value=>!value))return null; // Direct requests use Cloudflare's own CF-Connecting-IP.
+ if(values.every(value=>!value)){
+  // A direct browser request has no CF-Worker header. Never fall back to the
+  // shared cross-zone Worker IP for an unsigned Worker-to-Worker request.
+  if(request.headers.get("cf-worker"))throw Object.assign(new Error("Signed gateway IP attestation is required"),{status:403});
+  return null;
+ }
  const [ip,timestampText,signature]=values;
  const secret=String(env.KURO_GATEWAY_IP_HMAC_SECRET||"");
  const timestamp=Number(timestampText);
