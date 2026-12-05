@@ -53,11 +53,12 @@ test("Supabase cleanup keeps sync allowlist aligned with retained table routes",
   }
 });
 
-test("Admin overview reads chat totals from Cloudflare D1, not dropped public-lobby tables", () => {
+test("Admin overview stays available without retired SNS or chat D1 services", () => {
   const admin = read("supabase/functions/admin-console/index.ts");
-  assert.match(admin, /\/api\/kuro-d1\/chat-admin-stats/);
-  assert.match(admin, /d1ChatStats\.dm_daily/);
-  assert.match(admin, /d1ChatStats\.group_daily/);
+  assert.doesNotMatch(admin, /\/api\/kuro-d1\/sns-posts/);
+  assert.doesNotMatch(admin, /\/api\/kuro-d1\/chat-admin-stats/);
+  assert.match(admin, /sns_metrics_available:\s*false/);
+  assert.match(admin, /chat_metrics_available:\s*false/);
   assert.doesNotMatch(admin, /admin\.from\(["']public_chat_messages["']/);
   assert.doesNotMatch(admin, /admin\.from\(["']public_chat_daily_stats["']/);
 });
