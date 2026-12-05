@@ -737,6 +737,7 @@ export async function handleKuroSnsNotificationBridge(request, env = {}) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return response({ error: "Invalid JSON body" }, 400);
   const db = env?.KURO_BACKEND_DB;
   if (!db || typeof db.prepare !== "function") return response({ error: "Notification database unavailable" }, 503);
+  const notificationDbs = Array.from(new Set([env?.KURO_BACKEND_DB, env?.KURO_ADMIN_DB, env?.KURO_STORE_DB].filter(source => source && typeof source.prepare === "function")));
   const isUuid = value => typeof value === "string" && new RegExp("^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", "i").test(value);
   const action = String(body.action || "");
   if (action === "notification") {
@@ -758,9 +759,13 @@ export async function handleKuroSnsNotificationBridge(request, env = {}) {
     const userId = String(body.user_id || ""), ids = Array.isArray(body.ids) ? Array.from(new Set(body.ids.filter(isUuid))) : [];
     if (!isUuid(userId) || !ids.length || ids.length > 200) return response({ error: "Invalid read sync request" }, 400);
     const placeholders = ids.map(() => "?").join(",");
-    const result = await db.prepare("UPDATE notifications SET read_at=? WHERE recipient_id=? AND id IN (" + placeholders + ") AND read_at IS NULL")
-      .bind(isoNow(), userId, ...ids).run();
-    return response({ ok: true, updated: Number(result?.meta?.changes || 0) });
+    const readAt = isoNow();
+    const results = await Promise.all(notificationDbs.map(source => source.prepare(
+      "UPDATE notifications SET read_at=? WHERE recipient_id=? AND id IN (" + placeholders + ") AND read_at IS NULL"
+    ).bind(readAt, userId, ...ids).run()));
+    // The same notification can be mirrored into multiple D1 databases; report distinct IDs, not copy count.
+    const updated = Math.max(0, ...results.map(result => Number(result?.meta?.changes || 0)));
+    return response({ ok: true, updated });
   }
   if (action === "read_all") {
     const userId = String(body.user_id || "");
