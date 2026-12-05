@@ -532,23 +532,24 @@ test("Supabase proxy rejects unapproved paths",async()=>{
  assert.equal(response.status,404);
 });
 
-test("KURO SNS browser config connects directly to the primary API Worker",()=>{
+test("KURO SNS browser config uses the same-zone interim API bridge",()=>{
  const config=fs.readFileSync(new URL("./kuro-sns-config.js",import.meta.url),"utf8");
  const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
  const apiWorker=fs.readFileSync(new URL("./kuro-sns-worker.js",import.meta.url),"utf8");
- assert.ok(config.includes("https://api.kurosns.cc.cd"));
+ assert.ok(config.includes("https://interim-api.kurosns.cc.cd"));
  const apiBase = config.split('apiBase: "')[1]?.split('"')[0];
  const supabaseUrl = config.split('supabaseUrl: "')[1]?.split('"')[0];
- assert.equal(apiBase, "https://api.kurosns.cc.cd/api");
- assert.equal(supabaseUrl, "https://api.kurosns.cc.cd");
+ assert.equal(apiBase, "https://interim-api.kurosns.cc.cd/api");
+ assert.equal(supabaseUrl, "https://interim-api.kurosns.cc.cd");
  assert.equal(config.includes("workers.dev"),false);
- assert.equal(config.includes("interim-api.kurosns.cc.cd"),false);
+ assert.equal(config.includes("https://api.kurosns.cc.cd"),false);
  assert.equal(config.includes(".supabase.co"),false);
  assert.equal(config.includes("sb_publishable_"),false);
  assert.ok(html.includes("global:{fetch:supabaseProxyFetch}"));
  assert.ok(html.includes("API_BASE+'/supabase-proxy/functions/v1/username-auth'"));
  assert.ok(apiWorker.includes("https://kurolab.cc.cd"));
- assert.ok(apiWorker.includes('if(request.headers.get("cf-worker"))'));
+ assert.ok(apiWorker.includes('request.headers.get("cf-worker")'));
+ assert.ok(apiWorker.includes('workerZone==="kurosns.cc.cd"'));
  assert.ok(apiWorker.includes("x-supabase-client-platform-version"));
 });
 
@@ -778,6 +779,26 @@ test("POST /auth-gate trusts a valid gateway IP attestation instead of the share
  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("kuro-auth-ip:"+trustedIp));
  const expectedShard=Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,"0")).join("").slice(0,16);
  assert.equal(token.slice(0,16),expectedShard);
+});
+
+test("POST /auth-gate trusts the same-zone KURO SNS bridge and uses the visitor IP",async()=>{
+ const env=makeAuthGateEnv();
+ const visitorIp="203.0.113.90";
+ const response=await worker.fetch(new Request("https://example.test/api/auth-gate",{
+  method:"POST",
+  headers:{
+   origin:"https://kurolab.cc.cd",
+   "content-type":"application/json",
+   "CF-Connecting-IP":visitorIp,
+   "CF-Worker":"kurosns.cc.cd"
+  },
+  body:JSON.stringify({operation:"issue",authAction:"login",identity:"test_user"})
+ }),env);
+ assert.equal(response.status,200);
+ const {token}=await response.json();
+ const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("kuro-auth-ip:"+visitorIp));
+ const hash=Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,"0")).join("");
+ assert.equal(token.slice(0,16),hash.slice(0,16));
 });
 
 test("POST /auth-gate rejects unsigned requests coming from another Cloudflare Worker",async()=>{
