@@ -711,7 +711,7 @@ test("Kurogamesmaker SNS gateway rejects non-API paths and unsupported methods",
 });
 
 test("LIVE: existing KURO Lab relay reaches production health and Supabase username-auth proxy",{
- skip: process.env.GITHUB_ACTIONS !== "true"
+ skip: process.env.KURO_SNS_LIVE_CHECK !== "true"
 },async()=>{
  const base="https://kurolab.cc.cd/kurosns-api";
  const origin="https://kurolab.cc.cd";
