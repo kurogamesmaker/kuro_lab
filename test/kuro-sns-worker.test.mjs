@@ -213,11 +213,11 @@ test("PATCH /me writes profile fields into Supabase public.profiles",async t=>{
 
 
 class FakeD1 {
- constructor({allRows,firstValue}={}){this.calls=[];this.allRows=allRows;this.firstValue=firstValue;}
+ constructor({allRows,firstValue,runValue}={}){this.calls=[];this.allRows=allRows;this.firstValue=firstValue;this.runValue=runValue;}
  prepare(sql){
   const owner=this;
   return {bind(...args){return{
-   run:async()=>{owner.calls.push({sql,args});return{success:true};},
+   run:async()=>{owner.calls.push({sql,args});return typeof owner.runValue==="function"?owner.runValue(sql,args):{success:true};},
    all:async()=>({results:typeof owner.allRows==="function"?(owner.allRows(sql,args)||[]):(owner.allRows||[])}),
    first:async()=>typeof owner.firstValue==="function"?owner.firstValue(sql,args):(owner.firstValue??null)
   }}};
@@ -322,6 +322,31 @@ test("GET /users/:handle reads follow counts from DB_SOCIAL and post counts from
  assert.equal(data.posts,7);
  assert.equal(socialDb.calls.some(call=>call.sql.includes("FROM posts")),false);
  assert.ok(postsDb.calls.some(call=>call.sql.includes("COUNT(*) AS posts FROM posts")));
+});
+
+test("PUT /users/:handle/follow notifies only on new relation and labels follow-back",async t=>{
+ mockSupabaseProfiles(t);
+ let followAttempts=0;
+ const db=new FakeD1({
+  firstValue:sql=>{
+   if(sql.includes("FROM blocks"))return null;
+   if(sql.includes("SELECT 1 FROM follows WHERE follower_id=? AND followed_id=? LIMIT 1"))return{exists:1};
+   return null;
+  },
+  runValue:sql=>{
+   if(sql.includes("INSERT OR IGNORE INTO follows"))return{meta:{changes:++followAttempts===1?1:0}};
+   return{meta:{changes:1}};
+  }
+ });
+ for(let index=0;index<2;index++){
+  const response=await worker.fetch(new Request("https://example.test/api/users/peer_user/follow",{
+   method:"PUT",headers:{authorization:"Bearer verified-access-token"}
+  }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_SOCIAL:db});
+  assert.equal(response.status,200);
+ }
+ const notifications=db.calls.filter(call=>call.sql.includes("INSERT INTO notifications("));
+ assert.equal(notifications.length,1);
+ assert.equal(notifications[0].args[3],"follow_back");
 });
 
 test("GET /conversations/:id/messages uses current Supabase profile, not stale message payload",async t=>{
