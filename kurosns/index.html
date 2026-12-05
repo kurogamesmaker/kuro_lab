@@ -1297,7 +1297,7 @@ const REMOTE_API_ENABLED = !!(KURO_CONFIG.apiBase && KURO_SUPABASE_URL && KURO_C
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const ic=n=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('class','i');s.innerHTML='<use href="#'+n+'"/>';return s};
-const av=(name,px,url)=>{const initial=[...String(name||'')][0]||'?';const e=h('div','avatar c'+(([...String(name||'')].reduce((a,c)=>a+c.charCodeAt(0),0)%5)+1),initial);e.style.cssText='width:'+px+'px;height:'+px+'px;font-size:'+px*.38+'px';const u=avatarImageSource(url);if(u){e.textContent='';const i=h('img');i.src=u;i.alt='';i.onerror=()=>{i.remove();e.textContent=initial};e.appendChild(i)}return e};
+const av=(name,px,url)=>{const initial=[...String(name||'')][0]||'?';const e=h('div','avatar c'+(([...String(name||'')].reduce((a,c)=>a+c.charCodeAt(0),0)%5)+1),initial);e.style.cssText='width:'+px+'px;height:'+px+'px;font-size:'+px*.38+'px';const u=avatarImageSource(url);e.dataset.avatarState=u?'loading':'missing';if(u){e.textContent='';const i=h('img');i.src=u;i.alt='';i.decoding='async';i.onload=()=>{e.dataset.avatarState='loaded'};i.onerror=()=>{e.dataset.avatarState='failed';let host='unknown';try{host=new URL(u,window.location.href).host}catch(_){}console.warn('KURO SNS avatar image failed to load',{host});i.remove();e.textContent=initial};e.appendChild(i)}return e};
 const tm=ts=>new Date(ts).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});
 const ago=ts=>{const m=Math.floor((Date.now()-ts)/6e4);return m<1?'たった今':m<60?m+'分':m<1440?Math.floor(m/60)+'時間':new Date(ts).toLocaleDateString('ja-JP',{month:'numeric',day:'numeric'})};
 const safeImg=u=>/^(https?:\/\/|data:image\/|\/)/.test(u||'')?u:'';
@@ -2195,7 +2195,7 @@ function appendRealtimeChatMessage(event){
   if(body.querySelector('[data-message-id="'+CSS.escape(String(message.id))+'"]'))return;
   if(!body.querySelector('[data-message-id]'))body.replaceChildren();
   const oldHeight=body.scrollHeight,oldTop=body.scrollTop,wasAtBottom=oldHeight-oldTop-body.clientHeight<90;
-  const m={...message,uid:message.senderId||message.uid,mine:false};
+  const m={...message,uid:message.senderId||message.uid,avatar:message.avatar||message.avatar_url||'',mine:false};
   const row=h('div','msg');row.dataset.messageId=String(m.id);
   const stamp=h('div','stamp');stamp.appendChild(h('span',null,tm(m.ts)));
   const bubble=h('div','bubble');
@@ -2207,11 +2207,22 @@ function appendRealtimeChatMessage(event){
   bubble.setAttribute('role','button');bubble.tabIndex=0;bubble.setAttribute('aria-label','メッセージメニューを開く');
   bubble.onclick=e=>{e.stopPropagation();openChatMessageMenu(m,e)};bubble.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();openChatMessageMenu(m,e)};
   bubble.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openChatMessageMenu(m,e)}};
-  row.append(av(m.name||conv.name,36,m.avatar),bubble,stamp);body.appendChild(row);
+  row.append(av(m.name||conv.name,36,m.avatar||m.avatar_url||(!conv.group?conv.avatar:'')),bubble,stamp);body.appendChild(row);
   if(lastChatMessageKey===conversationId&&!chatMessagesCache.some(item=>String(item.id)===String(m.id))){chatMessagesCache.push(m);chatMessagesCache.sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id).localeCompare(String(b.id)))}
   if(wasAtBottom)bottom(body);else body.scrollTop=oldTop+(body.scrollHeight-oldHeight);
   lastChatMessageKey=conversationId;lastChatMessageSignature='';
   if(typeof API.markRead==='function')API.markRead(conversationId).catch(error=>console.warn('受信メッセージの既読更新に失敗しました',error));
+}
+function normalizeCommunityMessage(message){
+  const senderId=String(message&& (message.senderId||message.sender_id||message.uid||message.authorId)||'');
+  const sender=C.mem.find(member=>String(member.id)===senderId);
+  return {
+    ...message,
+    uid:message.uid||senderId,
+    name:message.name||(sender&&sender.name)||'ユーザー',
+    handle:message.handle||(sender&&sender.handle)||'',
+    avatar:message.avatar||message.avatar_url||(sender&&(sender.avatar||sender.avatar_url))||''
+  };
 }
 function appendRealtimeCommunityMessage(event){
   const message=event.message,channelId=String(event.channelId||'');
@@ -2221,16 +2232,9 @@ function appendRealtimeCommunityMessage(event){
   if(box.querySelector('[data-community-message-id="'+CSS.escape(String(message.id))+'"]'))return;
   if(!box.querySelector('[data-community-message-id]'))box.replaceChildren();
   const wasAtBottom=box.scrollHeight-box.scrollTop-box.clientHeight<90,oldHeight=box.scrollHeight,oldTop=box.scrollTop;
-  const senderId=String(message.senderId||message.uid||message.authorId||'');
-  const sender=C.mem.find(member=>String(member.id)===senderId);
-  const incoming={
-    ...message,
-    uid:message.uid||senderId,
-    name:message.name||(sender&&sender.name)||'ユーザー',
-    handle:message.handle||(sender&&sender.handle)||'',
-    avatar:message.avatar||(sender&&sender.avatar)||'',
-    mine:String(ME&&ME.id||'')===senderId
-  };
+  const senderId=String(message.senderId||message.sender_id||message.uid||message.authorId||'');
+  const incoming=normalizeCommunityMessage(message);
+  incoming.mine=String(ME&&ME.id||'')===senderId;
   box.appendChild(msgEl(incoming,ch));communityMessagesCache.push(incoming);communityLastMessageSignature='';
   if(wasAtBottom)bottom(box);else box.scrollTop=oldTop+(box.scrollHeight-oldHeight);
 }
@@ -3092,12 +3096,13 @@ async function loadChs(){
     add.onclick=async()=>{const name=await ask('チャンネル名',true,'',30);if(!name)return;try{await API.createChannel(communityId,name);recordCommunityAudit(community,'チャンネルを作成','#'+name,'channels');await loadChs();toast('チャンネルを追加しました')}catch(error){toast(error.message||'チャンネルを追加できませんでした')}};list.appendChild(add);
   }
   updateCommunityComposer(C.chs.find(x=>String(x.id)===String(C.chid))||null);
-  await Promise.all([loadMembers(),loadChMsgs()]);
+  await loadMembers();
+  await loadChMsgs();
 }
 async function loadMembers(){
   const community=cur(),communityId=community&&community.id,requestId=++memberListRequestId;
   if(!community){C.mem=[];renderMembers();return}
-  try{const members=await API.members(communityId);if(requestId!==memberListRequestId||String(C.cid)!==String(communityId))return;C.mem=Array.isArray(members)?members:[];renderMembers()}
+  try{const members=await API.members(communityId);if(requestId!==memberListRequestId||String(C.cid)!==String(communityId))return;C.mem=Array.isArray(members)?members.map(member=>({...member,avatar:member.avatar||member.avatar_url||''})):[];renderMembers()}
   catch(error){if(requestId===memberListRequestId&&String(C.cid)===String(communityId)){C.mem=[];renderMembers();$('#mlist').appendChild(h('div','hint','メンバーを読み込めませんでした'));console.warn('コミュニティメンバーの取得に失敗しました',error)}}
 }
 function renderMembers(){
@@ -3186,7 +3191,7 @@ function msgEl(m,ch){
   d.onclick=event=>{if(event.target.closest('button')||event.target.closest('a'))return;event.stopPropagation();openCommunityMessageMenu(m,event,ch)};
   d.oncontextmenu=event=>{event.preventDefault();event.stopPropagation();openCommunityMessageMenu(m,event,ch)};
   d.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openCommunityMessageMenu(m,event,ch)}};
-  d.append(av(m.name,40,m.avatar),w);return d;
+  d.append(av(m.name,40,m.avatar||m.avatar_url),w);return d;
 }
 const communityMessageSeenIds=new Map();
 let communityMessageDisplayCount=100,communityMessageDisplayKey='',communityLastMessageKey='',communityLastMessageSignature='',communityMessagesCache=[],communityMessageNext=null,communityOlderBusy=false;
@@ -3231,7 +3236,7 @@ async function loadChMsgs(options={}){
   if(!silent&&!olderPage)box.replaceChildren(h('div','hint','メッセージを読み込み中…'));
   try{
     const response=await API.chMessages(channelId,olderPage?communityMessageNext:null);
-    const pageItems=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
+    const pageItems=(Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[])).map(normalizeCommunityMessage);
     if(requestId!==communityMessageRequestId||String(C.cid)!==String(communityId)||String(C.chid)!==String(channelId)||$('#cq').value.trim()!==searchQuery)return;
     const messageKey=String(communityId)+':'+String(channelId);
     const newChannel=communityMessageDisplayKey!==messageKey;
@@ -3242,7 +3247,7 @@ async function loadChMsgs(options={}){
     if(olderPage||newChannel||!communityMessageNext)communityMessageNext=response&&response.next||null;
     const messages=communityMessagesCache;
     if(!olderPage)notifyCommunityMessageUpdates(pageItems,cur(),ch);
-    const signature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo]));
+    const signature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.avatar||message.avatar_url||'']));
     if(silent&&!olderPage&&messageKey===communityLastMessageKey&&signature===communityLastMessageSignature)return;
     communityLastMessageKey=messageKey;communityLastMessageSignature=signature;
     box.replaceChildren();
@@ -3267,7 +3272,7 @@ async function runSearch(){
   const requestId=++communitySearchRequestId,q=$('#cq').value.trim(),community=cur(),box=$('#cmsgs');if(!community)return;if(!q)return loadChMsgs();
   const communityId=community.id;box.innerHTML='';box.appendChild(h('div','hint','検索中…'));
   try{const list=await API.searchComm(communityId,q);if(requestId!==communitySearchRequestId||String(C.cid)!==String(communityId)||$('#cq').value.trim()!==q)return;box.innerHTML='';box.appendChild(h('div','sect','「'+q+'」の検索結果 — '+list.length+'件'));
-    list.forEach(message=>{const b=h('button','cm sres'),w=h('div'),name=h('div','nm');b.type='button';w.style.cssText='flex:1;min-width:0';name.append(h('b',null,message.name),h('span',null,'#'+message.channel+' ・ '+ago(message.ts)));w.append(name,h('div','tx',message.text||'[画像]'));b.append(av(message.name,40,message.avatar),w);b.onclick=()=>{$('#cq').value='';C.chid=message.chid;loadChs().catch(error=>toast(error.message||'チャンネルを開けませんでした'))};box.appendChild(b)});
+    list.map(normalizeCommunityMessage).forEach(message=>{const b=h('button','cm sres'),w=h('div'),name=h('div','nm');b.type='button';w.style.cssText='flex:1;min-width:0';name.append(h('b',null,message.name),h('span',null,'#'+message.channel+' ・ '+ago(message.ts)));w.append(name,h('div','tx',message.text||'[画像]'));b.append(av(message.name,40,message.avatar),w);b.onclick=()=>{$('#cq').value='';C.chid=message.chid;loadChs().catch(error=>toast(error.message||'チャンネルを開けませんでした'))};box.appendChild(b)});
     if(!list.length)box.appendChild(h('div','hint','見つかりませんでした'));
   }catch(error){if(requestId===communitySearchRequestId&&String(C.cid)===String(communityId)){box.innerHTML='';box.appendChild(h('div','community-empty','検索できませんでした。'));toast(error.message||'検索に失敗しました')}}
 }
@@ -4219,7 +4224,7 @@ async function loadMsgs(options={}){
   chatMessagesCache=[...mergedMessages.values()].sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id).localeCompare(String(b.id)));
   if(olderPage||newConversation||!chatMessageNext)chatMessageNext=response&&response.next||null;
   const messages=chatMessagesCache;
-  const chatSignature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.read]));
+  const chatSignature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.read,message.avatar||message.avatar_url||'']));
   if(silent&&chatMessageKey===lastChatMessageKey&&chatSignature===lastChatMessageSignature)return;
   if(silent&&typeof API.markRead==='function'){
     try{await API.markRead(selectedConversationId)}catch(error){console.warn('受信メッセージの既読更新に失敗しました',error)}
@@ -4270,7 +4275,7 @@ async function loadMsgs(options={}){
     bubble.oncontextmenu=event=>{event.preventDefault();event.stopPropagation();openChatMessageMenu(m,event)};
     bubble.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openChatMessageMenu(m,event)}};
     if(m.mine)row.append(stamp,bubble);
-    else row.append(av(m.name||conv.name,36),bubble,stamp);
+    else row.append(av(m.name||conv.name,36,m.avatar||m.avatar_url||(!conv.group?conv.avatar:'')),bubble,stamp);
     body.appendChild(row);
   });
   if(preserveScroll)body.scrollTop=Math.max(0,oldTop+(body.scrollHeight-oldHeight));
