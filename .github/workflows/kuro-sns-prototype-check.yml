@@ -60,8 +60,8 @@ jobs:
             if (!html.includes(marker)) throw new Error("Missing SNS prototype marker: " + marker);
           }
           const gatewayOrigin = "https://kuro-sns-gateway.kurogamesmaker.workers.dev";
-          const apiBase = config.match(/apiBase:\\s*["']([^"']+)["']/)?.[1];
-          const supabaseUrl = config.match(/supabaseUrl:\\s*["']([^"']+)["']/)?.[1];
+          const apiBase = config.match(/apiBase:\s*["']([^"']+)["']/)?.[1];
+          const supabaseUrl = config.match(/supabaseUrl:\s*["']([^"']+)["']/)?.[1];
           if (apiBase !== gatewayOrigin + "/api") throw new Error("SNS API base must point to the Kurogamesmaker workers.dev gateway");
           if (supabaseUrl !== gatewayOrigin) throw new Error("Supabase client must use the Kurogamesmaker workers.dev gateway");
           if (config.includes(".supabase.co") || config.includes("sb_publishable_")) throw new Error("Browser config must not expose a Supabase endpoint or key");
