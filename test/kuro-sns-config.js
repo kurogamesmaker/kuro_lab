@@ -1,7 +1,7 @@
-// KURO SNS uses the primary API Worker custom domain directly.
-// The API Worker serves the app API and proxies Supabase with CORS for kurolab.cc.cd.
+// KURO SNS uses the existing same-zone interim API bridge.
+// It applies the host-specific challenge exception and forwards to the production API Worker.
 window.KURO_SNS_CONFIG = Object.freeze({
-  apiBase: "https://api.kurosns.cc.cd/api",
-  supabaseUrl: "https://api.kurosns.cc.cd",
+  apiBase: "https://interim-api.kurosns.cc.cd/api",
+  supabaseUrl: "https://interim-api.kurosns.cc.cd",
   supabaseAnonKey: "kuro-sns-cloudflare-proxy"
 });
