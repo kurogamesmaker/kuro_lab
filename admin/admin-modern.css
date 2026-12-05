@@ -1,0 +1,390 @@
+/* KUROADMIN 2.0 — presentation-only layout layer
+   Existing markup, auth, APIs, data bindings and action handlers remain unchanged. */
+:root{
+  color-scheme:dark;
+  --bg:#080f1b;
+  --panel:#111d2d;
+  --panel2:#16263a;
+  --line:#2a3d55;
+  --text:#f1f6fc;
+  --muted:#9aacc3;
+  --blue:#67b6ff;
+  --green:#55d3a4;
+  --amber:#f0c16b;
+  --red:#ff858d;
+}
+html{scroll-behavior:smooth}
+body{
+  background:
+    radial-gradient(ellipse at 10% -12%,rgba(41,102,158,.22),transparent 38%),
+    radial-gradient(ellipse at 100% 12%,rgba(68,71,137,.12),transparent 34%),
+    var(--bg);
+  color:var(--text);
+  font-family:Inter,"Noto Sans JP",system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  letter-spacing:.005em;
+}
+button,input,select,textarea{font:inherit}
+button,a{-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:2px solid #83c4ff!important;outline-offset:2px}
+
+/* Global header */
+.top{
+  position:sticky;top:0;z-index:70;
+  height:72px;
+  background:rgba(8,15,27,.88);
+  border-bottom:1px solid rgba(130,160,195,.16);
+  backdrop-filter:blur(18px);
+  -webkit-backdrop-filter:blur(18px);
+  box-shadow:0 8px 24px rgba(0,0,0,.16);
+}
+.top>.wrap{width:100%;max-width:none;padding-inline:clamp(14px,2.2vw,34px)}
+.top .brand{gap:10px;color:#f4f8ff;font-size:14px}
+.top .brand small{color:#8ea4bf;font-size:9px;letter-spacing:.16em}
+.top .mark{width:34px;height:34px;flex-basis:34px}
+.top-right{gap:8px;flex-wrap:wrap}
+.top-right .btn{
+  min-height:36px;padding:7px 11px;
+  border-radius:10px;border:1px solid #31465f;
+  background:rgba(22,38,58,.88);color:#d8e6f7;
+  font-size:11px;font-weight:650;transition:background .16s,border-color .16s,transform .16s;
+}
+.top-right .btn:hover{background:#203650;border-color:#52769c;transform:translateY(-1px)}
+.top-right select{border-radius:10px!important;min-height:36px}
+#notifyButton{border-color:#335e70;background:#123344;color:#aee6f1}
+
+/* Full-width operations workspace */
+#opsAdminSection.wrap{
+  width:100%;max-width:none;margin:0;
+  padding:22px clamp(12px,2.2vw,34px) 48px;
+  display:grid;
+  grid-template-columns:minmax(226px,258px) minmax(0,1fr);
+  grid-template-rows:auto minmax(0,1fr);
+  column-gap:20px;row-gap:14px;
+  align-items:start;
+  min-height:calc(100dvh - 72px);
+  height:auto!important;overflow:visible!important;
+  background:transparent;
+}
+#opsAdminSection>.eyebrow,#opsAdminSection>.heading{display:none!important}
+#opsAdminSection>.ops-shell-nav{
+  grid-column:1;grid-row:1 / span 2;
+  position:sticky;top:88px;align-self:start;
+  width:100%;max-height:calc(100dvh - 108px)!important;
+  overflow-y:auto!important;overflow-x:hidden!important;
+  display:flex;flex-direction:column;gap:16px;
+  margin:0;padding:13px;
+  border:1px solid rgba(119,151,188,.2);
+  border-radius:17px;
+  background:linear-gradient(165deg,rgba(18,31,49,.98),rgba(12,23,38,.98));
+  box-shadow:0 18px 48px rgba(0,0,0,.22);
+  scrollbar-width:thin;scrollbar-color:#405a78 transparent;
+}
+#opsAdminSection .ops-nav-group{
+  display:grid;gap:4px;align-content:start;
+  padding-bottom:12px;border-bottom:1px solid rgba(130,160,195,.12);
+}
+#opsAdminSection .ops-nav-group:last-child{padding-bottom:0;border-bottom:0}
+#opsAdminSection .ops-nav-group>small{
+  display:block;padding:3px 9px 6px;
+  color:#8298b4;font-size:9px;font-weight:850;letter-spacing:.13em;
+}
+#opsAdminSection .ops-nav-group button{
+  width:100%;min-width:0;min-height:39px;
+  display:flex;align-items:center;gap:10px;
+  padding:8px 10px;border:1px solid transparent;border-radius:10px;
+  background:transparent;color:#b7c6d9;
+  text-align:left;font-size:11px;font-weight:650;line-height:1.45;
+  transition:background .15s,border-color .15s,color .15s,transform .15s;
+}
+#opsAdminSection .ops-nav-group button b{
+  display:grid;place-items:center;flex:0 0 23px;width:23px;height:23px;
+  border:1px solid #354c66;border-radius:7px;
+  background:#14263b;color:#91a9c6;font-size:9px;font-weight:800;
+  font-variant-numeric:tabular-nums;
+}
+#opsAdminSection .ops-nav-group button span{min-width:0;white-space:normal}
+#opsAdminSection .ops-nav-group button:hover{
+  background:#1a2d45;border-color:#344e6b;color:#f0f6ff;transform:translateX(1px)
+}
+#opsAdminSection .ops-nav-group button.active{
+  background:linear-gradient(100deg,rgba(48,111,174,.32),rgba(35,64,98,.55));
+  border-color:#4778a9;color:#fff;
+  box-shadow:inset 3px 0 #79bfff,0 5px 14px rgba(0,0,0,.12);
+}
+#opsAdminSection .ops-nav-group button.active b{
+  background:#2d6399;border-color:#5b9bd0;color:#fff;
+}
+#opsAdminSection>.ops-shell-bar{
+  grid-column:2;grid-row:1;align-self:start;
+  width:100%;min-height:44px;margin:0;padding:10px 14px;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  border:1px solid rgba(119,151,188,.2);border-radius:12px;
+  background:rgba(17,29,45,.88);color:#9eb1c9;
+  font:10px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;
+  box-shadow:0 8px 22px rgba(0,0,0,.12);
+}
+#opsAdminSection .ops-shell-prompt{color:#81c1ff;font-weight:800}
+#opsAdminSection #opsShellName{color:#e5f1ff;font-weight:700}
+#opsAdminSection #opsShellState{color:#77d9ad}
+#opsAdminSection>[id$="View"]{
+  grid-column:2;grid-row:2;
+  width:100%;min-width:0;min-height:calc(100dvh - 160px);
+  height:auto!important;max-height:none!important;overflow:visible!important;
+  margin:0!important;padding:0!important;align-self:start;
+  color:var(--text);background:transparent;border:0;border-radius:0;
+}
+#opsAdminSection>[id$="View"][hidden]{display:none!important}
+
+/* Page headings and dashboard metrics */
+#opsAdminSection .ops-overview-head{
+  display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;
+  margin:0 0 15px;padding:2px 0 14px;
+  border-bottom:1px solid rgba(130,160,195,.16);
+}
+#opsAdminSection .ops-overview-head>div:first-child>strong{
+  display:block;color:#f4f8ff;font-size:19px;font-weight:800;letter-spacing:-.025em;
+}
+#opsAdminSection .ops-overview-head .sns-muted{margin-top:4px;color:#9aacc3;font-size:11px;line-height:1.65}
+#opsAdminSection .ops-overview-tools{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+#opsAdminSection .ops-overview-kpis,
+#opsAdminSection .ops-analytics-grid{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(156px,1fr));
+  gap:11px;margin:0 0 16px;
+}
+#opsAdminSection .ops-overview-kpi,
+#opsAdminSection .ops-metric{
+  position:relative;min-width:0;min-height:104px;
+  padding:15px 16px;border:1px solid rgba(126,157,192,.2);
+  border-radius:14px;background:linear-gradient(150deg,#14243a,#101c2d);
+  box-shadow:0 7px 20px rgba(0,0,0,.13);
+  transition:border-color .16s,transform .16s,box-shadow .16s;
+}
+#opsAdminSection .ops-overview-kpi:hover,
+#opsAdminSection .ops-metric:hover{
+  border-color:#426b91;transform:translateY(-1px);box-shadow:0 12px 25px rgba(0,0,0,.2)
+}
+#opsAdminSection .ops-overview-kpi small,
+#opsAdminSection .ops-metric small{
+  display:block;color:#9eb1c9;font-size:10px;font-weight:700;line-height:1.5;
+}
+#opsAdminSection .ops-overview-kpi strong,
+#opsAdminSection .ops-metric strong{
+  display:block;margin-top:9px;color:#f5f8ff;
+  font-size:clamp(23px,2vw,30px);font-weight:800;line-height:1.15;
+  letter-spacing:-.04em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+}
+#opsAdminSection .ops-overview-kpi span{display:block;margin-top:6px;color:#8298b4;font-size:9px;line-height:1.5}
+#opsAdminSection .ops-overview-grid{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:13px;align-items:stretch;margin-bottom:14px;
+}
+#opsAdminSection .ops-overview-wide{grid-column:1/-1}
+#opsAdminSection .ops-overview-panel,
+#opsAdminSection .panel,
+#opsAdminSection .ops-analytics-panel{
+  min-width:0;background:linear-gradient(155deg,rgba(18,31,49,.98),rgba(14,25,41,.98));
+  border:1px solid rgba(126,157,192,.19);border-radius:15px;
+  box-shadow:0 9px 26px rgba(0,0,0,.14);overflow:hidden;
+}
+#opsAdminSection .toolbar{
+  min-height:52px;padding:13px 16px;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  border-bottom:1px solid rgba(130,160,195,.14);background:rgba(21,37,57,.52);
+}
+#opsAdminSection .toolbar strong{color:#e9f2fd;font-size:13px;font-weight:750}
+#opsAdminSection .toolbar .sns-muted{margin-top:3px;color:#8fa4bf;font-size:10px;line-height:1.55}
+#opsAdminSection .ops-overview-chart{display:block;width:100%;height:auto;max-height:330px;padding:9px 12px}
+#opsAdminSection .ops-overview-legend{display:flex;gap:10px 15px;flex-wrap:wrap;padding:13px 16px 0;color:#a6b7cd;font-size:10px}
+#opsAdminSection .ops-overview-foot{padding:0 16px 13px;color:#879bb5;font-size:10px}
+#opsAdminSection .ops-overview-shortcuts{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0 4px;
+}
+#opsAdminSection .ops-overview-shortcuts .ops-shortcut{
+  min-width:0;min-height:83px;padding:13px;
+  display:grid;grid-template-columns:1fr auto;align-content:center;gap:5px 10px;
+  border:1px solid rgba(126,157,192,.2);border-radius:13px;
+  background:linear-gradient(145deg,#14243a,#101c2d);color:#e7f1ff;text-align:left;
+  transition:transform .15s,border-color .15s,background .15s;
+}
+#opsAdminSection .ops-overview-shortcuts .ops-shortcut:hover{transform:translateY(-2px);border-color:#4a78a3;background:#192e47}
+#opsAdminSection .ops-overview-shortcuts .ops-shortcut b{font-size:12px}
+#opsAdminSection .ops-overview-shortcuts .ops-shortcut span{grid-column:1;color:#8fa4be;font-size:9px;line-height:1.5}
+#opsAdminSection .ops-overview-shortcuts .ops-shortcut i{grid-column:2;grid-row:1/3;align-self:center;color:#8ec5ff;font-style:normal;font-size:18px}
+
+/* Consistent controls */
+#opsAdminSection .btn{
+  min-height:34px;padding:7px 11px;border:1px solid #39516d;border-radius:9px;
+  background:#1a2b42;color:#dce9f8;font-size:11px;font-weight:700;
+  transition:background .15s,border-color .15s,transform .15s;
+}
+#opsAdminSection .btn:hover{background:#233c59;border-color:#5a7fa4;transform:translateY(-1px)}
+#opsAdminSection .btn.primary{
+  background:linear-gradient(110deg,#2876ba,#3267a8);
+  border-color:#4a90ce;color:#fff;
+  box-shadow:0 5px 14px rgba(24,94,157,.2);
+}
+#opsAdminSection .btn.primary:hover{filter:brightness(1.1)}
+#opsAdminSection input:not([type="checkbox"]):not([type="radio"]),
+#opsAdminSection select,#opsAdminSection textarea{
+  min-height:38px;padding:9px 11px;
+  border:1px solid #344a65;border-radius:9px;
+  background:#0b1727;color:#edf4ff;
+  font-size:12px;line-height:1.5;
+  transition:border-color .15s,box-shadow .15s;
+}
+#opsAdminSection input:focus,#opsAdminSection select:focus,#opsAdminSection textarea:focus{
+  border-color:#6bb5f2;box-shadow:0 0 0 3px rgba(79,164,231,.13);outline:none;
+}
+#opsAdminSection input::placeholder,#opsAdminSection textarea::placeholder{color:#71859f}
+#opsAdminSection .ops-form{gap:13px;padding:16px}
+#opsAdminSection .ops-form label,
+#opsAdminSection .ops-form-grid label{color:#a9bad0;font-size:11px;font-weight:650;line-height:1.5}
+#opsAdminSection .ops-form-grid{gap:13px}
+#opsAdminSection .ops-form-actions{align-items:center;gap:9px}
+#opsAdminSection .ops-filters{gap:9px;padding:13px 15px}
+#opsAdminSection .ops-meta{padding:7px 15px 12px;color:#859bb6;font-size:10px}
+#opsAdminSection .list{gap:9px;padding:14px}
+#opsAdminSection .item,
+#opsAdminSection .ops-ann-item,
+#opsAdminSection .ops-flag-item{
+  padding:14px 15px;border:1px solid rgba(126,157,192,.19);
+  border-radius:12px;background:rgba(10,21,36,.72);
+}
+#opsAdminSection .item:hover,
+#opsAdminSection .ops-ann-item:hover,
+#opsAdminSection .ops-flag-item:hover{border-color:#3e6081}
+#opsAdminSection .empty{padding:28px 16px;color:#91a5bf;font-size:12px}
+#opsAdminSection .error{padding:20px;color:#ff9da3}
+#opsAdminSection .ops-tablewrap{padding:0 14px 14px;overflow:auto}
+#opsAdminSection .ops-table{width:100%;border-collapse:separate;border-spacing:0;font-size:11px}
+#opsAdminSection .ops-table th,
+#opsAdminSection .ops-analytics-table th{
+  position:sticky;top:0;z-index:1;padding:11px 10px;
+  background:#172840;color:#a9c8e8;font-size:10px;font-weight:800;
+  border-bottom:1px solid #38516d;white-space:nowrap;
+}
+#opsAdminSection .ops-table td,
+#opsAdminSection .ops-analytics-table td{
+  padding:11px 10px;border-bottom:1px solid rgba(126,157,192,.15);
+  color:#d8e3f2;vertical-align:middle;
+}
+#opsAdminSection .ops-table tbody tr:hover td{background:rgba(73,119,164,.08)}
+#opsAdminSection .ops-table td small{color:#8fa4be}
+#opsAdminSection .ops-status{padding:4px 9px;border-radius:99px;font-size:10px}
+#opsAdminSection .ops-user-management-callout{
+  border-color:#365a7b;border-radius:14px;
+  background:linear-gradient(110deg,#142c43,#17243a);
+}
+
+/* User detail is readable and spacious without changing any data behavior */
+#opsAdminSection .ops-user-detail-panel{
+  background:linear-gradient(155deg,#162840,#0d1929);
+  border:1px solid #3a536f;border-radius:18px;
+}
+#opsAdminSection .ops-user-detail-card,
+#opsAdminSection .ops-user-adjust-form{
+  background:rgba(9,20,34,.7);border-color:rgba(126,157,192,.2);border-radius:13px;
+}
+#opsAdminSection .ops-user-detail-metric,
+#opsAdminSection .ops-user-game-summary-item,
+#opsAdminSection .ops-user-social-stat,
+#opsAdminSection .ops-user-detail-info>div{
+  background:#101f32;border-color:#2b415a;border-radius:10px;
+}
+#opsAdminSection .ops-user-detail-metric strong{font-size:clamp(22px,2vw,28px)}
+#opsAdminSection .ops-user-detail-section-head strong{color:#eaf3ff}
+#opsAdminSection .ops-user-detail-footer{gap:12px;flex-wrap:wrap}
+
+/* Charts and status areas */
+#opsAdminSection .ops-active-chart,
+#opsAdminSection .ops-live-bars,
+#opsAdminSection .ops-overview-donut-wrap{
+  background:rgba(7,17,30,.52);border-radius:12px;
+}
+#opsAdminSection .ops-chart-bar,
+#opsAdminSection .ops-live-bar{border-radius:5px 5px 2px 2px}
+#opsAdminSection .ops-service-grid{gap:10px}
+#opsAdminSection .ops-service-grid .ops-terminal-line{
+  padding:13px;border:1px solid #2a435e;border-radius:11px;background:#0d1b2c;
+}
+#opsAdminSection .ops-log-terminal{border-radius:13px}
+#opsAdminSection .ops-log-toolbar{border-radius:12px;background:#111f32;border-color:#2b415a}
+#opsAdminSection .ops-log-output{border-top:1px solid #1d3a2c}
+
+/* Request box and non-operations panels */
+#labAdminSection.wrap{width:min(1320px,calc(100% - 40px));max-width:1320px;padding-bottom:52px}
+#labAdminSection .heading{align-items:center}
+#labAdminSection .panel{overflow:hidden;border-radius:16px;background:linear-gradient(155deg,#14243a,#101c2d);border-color:#2a3e57;box-shadow:0 10px 28px rgba(0,0,0,.15)}
+#labAdminSection .stat{border-radius:14px;background:linear-gradient(145deg,#14243a,#101c2d);border-color:#2a3e57}
+#labAdminSection .toolbar{background:rgba(21,37,57,.52)}
+#labAdminSection .search{background:#0b1727;border-color:#344a65}
+#labAdminSection .item{border-radius:12px;background:rgba(10,21,36,.72)}
+
+/* Responsive navigation */
+@media(max-width:980px){
+  #opsAdminSection.wrap{
+    display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);
+    padding:14px 12px 38px;row-gap:10px;min-height:calc(100dvh - 72px);
+  }
+  #opsAdminSection>.ops-shell-nav{
+    grid-column:1;grid-row:1;position:static;top:auto;
+    width:100%;max-height:none!important;overflow-x:auto!important;overflow-y:hidden!important;
+    flex-direction:row;align-items:stretch;gap:9px;padding:8px;
+    scrollbar-width:thin;
+  }
+  #opsAdminSection .ops-nav-group{
+    display:flex;flex:0 0 auto;align-items:center;gap:5px;
+    padding:0 8px 0 0;border:0;border-right:1px solid rgba(130,160,195,.16);
+  }
+  #opsAdminSection .ops-nav-group>small{display:none}
+  #opsAdminSection .ops-nav-group button{
+    width:auto;min-width:max-content;min-height:36px;
+    flex:none;white-space:nowrap;padding:7px 10px;font-size:10px;
+  }
+  #opsAdminSection .ops-nav-group button span{white-space:nowrap}
+  #opsAdminSection .ops-nav-group button b{width:20px;height:20px;flex-basis:20px}
+  #opsAdminSection>.ops-shell-bar{grid-column:1;grid-row:2}
+  #opsAdminSection>[id$="View"]{grid-column:1;grid-row:3;min-height:calc(100dvh - 230px)}
+  #opsAdminSection .ops-overview-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:680px){
+  .top{height:auto;min-height:62px}
+  .top>.wrap{padding-block:8px}
+  .top-right{justify-content:flex-end;gap:5px}
+  .top-right .btn{min-height:32px;padding:6px 8px;font-size:10px}
+  .top-right #notifyButton{display:none}
+  #opsAdminSection.wrap{padding:10px 8px 30px;row-gap:8px}
+  #opsAdminSection>.ops-shell-nav{gap:5px;padding:6px;border-radius:12px}
+  #opsAdminSection .ops-nav-group{gap:4px;padding-right:5px}
+  #opsAdminSection .ops-nav-group button{min-height:34px;padding:6px 8px;font-size:9px;gap:5px}
+  #opsAdminSection .ops-nav-group button b{width:18px;height:18px;flex-basis:18px;font-size:8px}
+  #opsAdminSection>.ops-shell-bar{min-height:38px;padding:8px 10px;font-size:9px}
+  #opsAdminSection .ops-overview-head{align-items:flex-start;flex-direction:column;margin-bottom:11px;padding-bottom:10px}
+  #opsAdminSection .ops-overview-head>div:first-child>strong{font-size:17px}
+  #opsAdminSection .ops-overview-tools{width:100%;justify-content:space-between}
+  #opsAdminSection .ops-overview-kpis,
+  #opsAdminSection .ops-analytics-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #opsAdminSection .ops-overview-kpi,
+  #opsAdminSection .ops-metric{min-height:88px;padding:11px}
+  #opsAdminSection .ops-overview-kpi strong,
+  #opsAdminSection .ops-metric strong{font-size:22px;margin-top:6px}
+  #opsAdminSection .ops-overview-grid{grid-template-columns:minmax(0,1fr);gap:9px}
+  #opsAdminSection .ops-overview-wide{grid-column:1}
+  #opsAdminSection .ops-overview-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  #opsAdminSection .ops-overview-shortcuts .ops-shortcut{min-height:75px;padding:10px}
+  #opsAdminSection .toolbar{padding:10px 12px}
+  #opsAdminSection .ops-form{padding:12px}
+  #opsAdminSection .ops-filters{padding:10px;gap:7px}
+  #opsAdminSection .ops-tablewrap{padding:0 8px 10px}
+  #labAdminSection.wrap{width:calc(100% - 22px)}
+  #labAdminSection .stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:420px){
+  #opsAdminSection .ops-overview-shortcuts{grid-template-columns:1fr}
+  #opsAdminSection .ops-shell-bar>div:last-child{display:flex;gap:6px;flex-wrap:wrap}
+  #labAdminSection .stats{grid-template-columns:1fr}
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{transition:none!important;animation:none!important}
+}
