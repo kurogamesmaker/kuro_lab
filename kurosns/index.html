@@ -1876,7 +1876,7 @@ const RemoteAPI={
   uploadVideo:async file=>{
     const mime=String(file&&file.type||'').toLowerCase();
     if(!['video/mp4','video/webm','video/quicktime'].includes(mime))throw new Error('動画はMP4・WebM・MOVに対応しています');
-    if(!file.size||file.size>100*1024*1024)throw new Error('動画は100MB以下にしてください');
+    if(!file.size||file.size>50*1024*1024)throw new Error('動画は50MB以下にしてください');
     const response=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':mime,...(token?{Authorization:'Bearer '+token}:{})},body:file});
     const data=await response.json().catch(()=>({}));
     if(!response.ok)throw new Error(data.error||data.message||('動画のアップロードに失敗しました (HTTP '+response.status+')'));
@@ -2259,7 +2259,7 @@ function setVideoFile(file){pimg='';clearVideoAttachment(false);pvideoFile=file|
 ta.addEventListener('input',upd);
 ta.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();pb.click()}});
 $('#imgbtn').onclick=async()=>{try{const file=await pick();if(!file)return;if(!file.type.startsWith('image/'))throw new Error('画像ファイルを選択してください');setImg(await API.upload(file))}catch(error){toast(error.message||'画像を添付できませんでした')}};
-$('#videobtn').onclick=()=>{const input=$('#video-file');input.value='';input.onchange=()=>{const file=input.files&&input.files[0];if(!file)return;const mime=String(file.type||'').toLowerCase();if(!['video/mp4','video/webm','video/quicktime'].includes(mime)){toast('動画はMP4・WebM・MOVに対応しています');return}if(file.size>100*1024*1024){toast('動画は100MB以下にしてください');return}setVideoFile(file)};input.click()};
+$('#videobtn').onclick=()=>{const input=$('#video-file');input.value='';input.onchange=()=>{const file=input.files&&input.files[0];if(!file)return;const mime=String(file.type||'').toLowerCase();if(!['video/mp4','video/webm','video/quicktime'].includes(mime)){toast('動画はMP4・WebM・MOVに対応しています');return}if(file.size>50*1024*1024){toast('動画は50MB以下にしてください');return}setVideoFile(file)};input.click()};
 pb.onclick=async()=>{
   const text=ta.value.trim(),image=pimg,videoFile=pvideoFile;if(!text&&!image&&!videoFile)return;
   pb.disabled=true;pb.textContent=videoFile?'動画をアップロード中…':'投稿中…';pb.setAttribute('aria-busy','true');
