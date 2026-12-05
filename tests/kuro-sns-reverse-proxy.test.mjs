@@ -49,7 +49,8 @@ test("direct Supabase Auth navigation is relayed to Supabase from the KUROLAB Wo
   t.after(() => { globalThis.fetch = originalFetch; });
 
   const response = await handleKuroSnsApiProxy(new Request(
-    "https://kurolab.cc.cd/kurosns-api/auth/v1/authorize?provider=google"
+    "https://kurolab.cc.cd/kurosns-api/auth/v1/authorize?provider=google",
+    { headers: { referer: "https://kurolab.cc.cd/kurosns/" } }
   ));
 
   assert.equal(
@@ -210,7 +211,8 @@ test("external OAuth provider redirects are left unchanged", async t => {
   t.after(() => { globalThis.fetch = originalFetch; });
 
   const response = await handleKuroSnsApiProxy(new Request(
-    "https://kurolab.cc.cd/kurosns-api/auth/v1/authorize?provider=google"
+    "https://kurolab.cc.cd/kurosns-api/auth/v1/authorize?provider=google",
+    { headers: { referer: "https://kurolab.cc.cd/kurosns/" } }
   ));
   assert.equal(
     response.headers.get("location"),
