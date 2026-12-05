@@ -19,7 +19,7 @@ function storedSession(accessToken) {
   });
 }
 
-async function runGuard(storageEntries) {
+async function runGuard(storageEntries, pathname = "/kurosns/") {
   const requests = [];
   const storageEvents = [];
   const windowEvents = {};
@@ -30,7 +30,7 @@ async function runGuard(storageEntries) {
     }
   };
   const context = {
-    location: { pathname: "/kurosns/", replace() {} },
+    location: { pathname, replace() {} },
     localStorage,
     document: {
       documentElement: { style: {} },
@@ -86,13 +86,24 @@ test("suspension guard uses the valid session stored by the same-origin SNS prox
   assert.equal(requests[0].options.headers.Authorization, "Bearer " + token);
 });
 
-test("suspension guard prefers a fresh session over an expired legacy session", async () => {
-  const expired = jwt({ exp: Math.floor(Date.now() / 1000) - 30 });
-  const fresh = jwt({ exp: Math.floor(Date.now() / 1000) + 3600 });
+test("SNS pages prefer the session key used by the SNS proxy", async () => {
+  const snsToken = jwt({ exp: Math.floor(Date.now() / 1000) + 1800 });
+  const legacyToken = jwt({ exp: Math.floor(Date.now() / 1000) + 7200 });
   const { requests } = await runGuard({
-    "sb-cprvpphlfpmiegjiutjn-auth-token": storedSession(expired),
-    "sb-kurolab-auth-token": storedSession(fresh)
+    "sb-cprvpphlfpmiegjiutjn-auth-token": storedSession(legacyToken),
+    "sb-kurolab-auth-token": storedSession(snsToken)
   });
   assert.equal(requests.length, 1);
-  assert.equal(requests[0].options.headers.Authorization, "Bearer " + fresh);
+  assert.equal(requests[0].options.headers.Authorization, "Bearer " + snsToken);
+});
+
+test("non-SNS pages prefer the canonical project session key", async () => {
+  const legacyToken = jwt({ exp: Math.floor(Date.now() / 1000) + 1800 });
+  const snsToken = jwt({ exp: Math.floor(Date.now() / 1000) + 7200 });
+  const { requests } = await runGuard({
+    "sb-cprvpphlfpmiegjiutjn-auth-token": storedSession(legacyToken),
+    "sb-kurolab-auth-token": storedSession(snsToken)
+  }, "/games/");
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].options.headers.Authorization, "Bearer " + legacyToken);
 });
