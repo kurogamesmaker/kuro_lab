@@ -102,7 +102,7 @@ test("KURO LAB accepts community notifications and preserves safe community refe
   const response = await handleKuroSnsNotificationBridge(request, { KURO_SNS_NOTIFICATION_SECRET: SECRET, KURO_BACKEND_DB: db });
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { ok: true, duplicate: false });
-  assert.deepEqual(JSON.parse(db.calls[0].args[8]), {
+  assert.deepEqual(JSON.parse(db.calls[0].args[7]), {
     source: "kurosns", channel_id: CHANNEL, community_id: COMMUNITY
   });
 });
