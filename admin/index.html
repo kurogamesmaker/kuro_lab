@@ -4442,9 +4442,9 @@ const OPS_TAB_INFO=[
 const OPS_STORAGE={favorites:"kuro-admin-favorites-v1",collapsed:"kuro-admin-nav-collapsed-v1"};
 function opsReadPreference(key,fallback){try{const value=JSON.parse(localStorage.getItem(key)||"null");return value===null?fallback:value;}catch(_){return fallback;}}
 function opsWritePreference(key,value){try{localStorage.setItem(key,JSON.stringify(value));}catch(_){}}
-let opsFavorites=new Set(opsReadPreference(OPS_STORAGE.favorites,[]).filter(id=>OPS_TAB_INFO.some(item=>item.id===id)));
-let opsCollapsedGroups=new Set(opsReadPreference(OPS_STORAGE.collapsed,[]));
-let opsSearchActiveIndex=0,opsSearchItems=[],opsSearchPreviousFocus=null,opsToastTimer=null;
+let opsFavorites=new Set((Array.isArray(opsReadPreference(OPS_STORAGE.favorites,[]))?opsReadPreference(OPS_STORAGE.favorites,[]):[]).filter(id=>OPS_TAB_INFO.some(item=>item.id===id)));
+let opsCollapsedGroups=new Set(Array.isArray(opsReadPreference(OPS_STORAGE.collapsed,[]))?opsReadPreference(OPS_STORAGE.collapsed,[]):[]);
+let opsSearchActiveIndex=0,opsSearchItems=[],opsSearchPreviousFocus=null,opsSearchPreviousOverflow="",opsToastTimer=null;
 let opsSearchUsersRequested=false,opsSearchUsersLoading=false;
 function opsShowToast(message){
  const region=$("#opsToastRegion");if(!region)return;region.textContent="";
@@ -4479,10 +4479,16 @@ function opsRenderFavorites(){
 function opsEnhanceNavigation(){
  const nav=$("#opsTabs");
  nav.querySelectorAll("button[data-ops-tab]").forEach(button=>{
-  button.classList.add("ops-nav-tab");const id=button.dataset.opsTab;
-  if(!button.querySelector("[data-favorite-toggle]")){
-   const star=document.createElement("span");star.className="ops-nav-star";star.dataset.favoriteToggle=id;
-   star.setAttribute("role","button");star.setAttribute("tabindex","0");star.setAttribute("aria-pressed","false");button.appendChild(star);
+  button.classList.add("ops-nav-tab");
+  let wrapper=button.parentElement;
+  if(!wrapper.classList.contains("ops-nav-item-wrap")){
+   wrapper=document.createElement("div");wrapper.className="ops-nav-item-wrap";
+   button.parentNode.insertBefore(wrapper,button);wrapper.appendChild(button);
+  }
+  const id=button.dataset.opsTab;
+  if(!wrapper.querySelector("[data-favorite-toggle]")){
+   const star=document.createElement("button");star.type="button";star.className="ops-nav-star";star.dataset.favoriteToggle=id;
+   star.setAttribute("aria-pressed","false");star.setAttribute("aria-label","お気に入りに追加");star.textContent="☆";wrapper.appendChild(star);
   }
  });
  nav.querySelectorAll(".ops-nav-group").forEach(group=>{
@@ -4499,7 +4505,7 @@ function opsToggleFavorite(id){
  opsShowToast(opsFavorites.has(id)?"お気に入りに追加しました":"お気に入りから削除しました");
 }
 function opsCloseGlobalSearch(){
- const modal=$("#opsGlobalSearch");if(!modal||modal.hidden)return;modal.hidden=true;document.body.style.overflow="";
+ const modal=$("#opsGlobalSearch");if(!modal||modal.hidden)return;modal.hidden=true;document.body.style.overflow=opsSearchPreviousOverflow;
  if(opsSearchPreviousFocus?.isConnected)opsSearchPreviousFocus.focus();
 }
 function opsSearchResultButton(label,subtitle,actionData,iconText){
@@ -4535,7 +4541,7 @@ function opsUpdateSearchSelection(){
 }
 function opsOpenGlobalSearch(){
  const modal=$("#opsGlobalSearch");if(!modal||$("#opsAdminSection").hidden)return;
- opsSearchPreviousFocus=document.activeElement;modal.hidden=false;document.body.style.overflow="hidden";
+ opsSearchPreviousFocus=document.activeElement;opsSearchPreviousOverflow=document.body.style.overflow;modal.hidden=false;document.body.style.overflow="hidden";
  $("#opsGlobalSearchInput").value="";opsRenderGlobalSearch("");$("#opsGlobalSearchInput").focus();
 }
 function opsChooseSearchResult(entry){
