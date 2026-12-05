@@ -152,7 +152,7 @@ export async function handleKuroSnsApiProxy(request, env = {}) {
       supabaseUrl.search = pageUrl.search;
       const supabaseHeaders = new Headers();
       const allowedHeaders = [
-        "authorization", "content-type", "accept", "prefer", "range",
+        "authorization", "origin", "content-type", "accept", "prefer", "range",
         "if-match", "if-none-match", "cache-control", "accept-profile",
         "content-profile", "x-client-info", "x-client-version", "x-upsert",
         "x-storage-api-version"
