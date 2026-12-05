@@ -4091,6 +4091,7 @@ async function handleKuroD1Leaderboard(request, env) {
         WHERE s.game_id = ?
           AND s.mode = ?
           AND json_extract(s.metadata, '$.verifiedRanking') = 'number-guess-v1'
+          AND COALESCE(json_extract(s.metadata, '$.rankingEligible'), 1) <> 0
           AND s.best_time_us >= 400000
           AND s.best_time_us <= 3600000000
         ORDER BY s.best_time_us ASC
