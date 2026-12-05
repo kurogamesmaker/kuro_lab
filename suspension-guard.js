@@ -5,23 +5,61 @@
   const SUPPORT_PATH = location.pathname === "/account/suspension" || location.pathname.indexOf("/account/suspension/") === 0;
   if (SUPPORT_PATH) return;
 
-  const PROJECT_REF = "cprvpphlfpmiegjiutjn";
-  const STORAGE_KEY = "sb-" + PROJECT_REF + "-auth-token";
+  // The SNS same-origin Supabase proxy derives its default storage key from
+  // the proxy hostname ("kurolab"), while legacy pages use the project ref.
+  // Both keys belong to the same Supabase project and may hold the active session.
+  const STORAGE_KEYS = [
+    "sb-cprvpphlfpmiegjiutjn-auth-token",
+    "sb-kurolab-auth-token"
+  ];
+  const EXPECTED_ISSUER = "https://cprvpphlfpmiegjiutjn.supabase.co/auth/v1";
+  const TOKEN_EXPIRY_SKEW_SECONDS = 45;
   const D1_URL = "/api/kuro-d1/admin-activity";
   let checking = false;
   let initialCheckPending = true;
   let redirected = false;
   let lastCheckAt = 0;
 
-  function getSession() {
+  function decodeAccessToken(token) {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return null;
-      const stored = JSON.parse(raw);
-      return stored && (stored.currentSession || stored);
+      const part = String(token || "").split(".")[1];
+      if (!part) return null;
+      const base64 = part.replace(/-/g, "+").replace(/_/g, "/");
+      return JSON.parse(atob(base64 + "=".repeat((4 - base64.length % 4) % 4)));
     } catch (_) {
       return null;
     }
+  }
+
+  function getSession() {
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const candidates = [];
+    for (const storageKey of STORAGE_KEYS) {
+      try {
+        const raw = localStorage.getItem(storageKey);
+        if (!raw) continue;
+        const stored = JSON.parse(raw);
+        const session = stored && (stored.currentSession || stored);
+        const user = session && session.user;
+        const accessToken = session && session.access_token;
+        if (!user || !user.id || user.is_anonymous || !accessToken) continue;
+
+        const claims = decodeAccessToken(accessToken);
+        const expiresAt = Number(claims && claims.exp);
+        if (!claims ||
+            claims.sub !== user.id ||
+            claims.iss !== EXPECTED_ISSUER ||
+            !Number.isFinite(expiresAt) ||
+            expiresAt <= nowSeconds + TOKEN_EXPIRY_SKEW_SECONDS) {
+          continue;
+        }
+        candidates.push({ user, accessToken, expiresAt, storageKey });
+      } catch (_) {
+        // Ignore malformed or inaccessible storage entries and try the next key.
+      }
+    }
+    candidates.sort((a, b) => b.expiresAt - a.expiresAt);
+    return candidates[0] || null;
   }
 
   function hideInitialPage() {
@@ -39,8 +77,8 @@
     if (checking || redirected || SUPPORT_PATH) return;
     const session = getSession();
     const userId = session && session.user && session.user.id;
-    const accessToken = session && session.access_token;
-    if (!userId || !accessToken || session.user.is_anonymous) {
+    const accessToken = session && session.accessToken;
+    if (!userId || !accessToken) {
       showPage();
       return;
     }
@@ -97,6 +135,6 @@
   window.addEventListener("focus", check);
   window.addEventListener("pageshow", check);
   window.addEventListener("storage", event => {
-    if (!event.key || event.key === STORAGE_KEY) check();
+    if (!event.key || STORAGE_KEYS.includes(event.key)) check();
   });
 })();
