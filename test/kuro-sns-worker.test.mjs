@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import worker, {RealtimeHub} from "./kuro-sns-worker.js";
+import {default as gatewayWorker} from "./kuro-sns-gateway-worker.js";
 
 const env={};
 const SUPABASE_URL="https://example.supabase.co";
@@ -457,4 +458,86 @@ test("KURO SNS browser config routes API and Supabase through the Kurogamesmaker
  assert.ok(gateway.includes('https://api.kurosns.cc.cd'));
  assert.ok(gateway.includes("Access-Control-Allow-Origin"));
  assert.ok(gateway.includes("https://kurolab.cc.cd"));
+});
+
+
+test("Kurogamesmaker SNS gateway answers allowed CORS preflight locally",async()=>{
+ const response=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd/api/health",{
+  method:"OPTIONS",
+  headers:{
+   origin:"https://kurolab.cc.cd",
+   "access-control-request-method":"GET",
+   "access-control-request-headers":"authorization,apikey,content-type"
+  }
+ }));
+ assert.equal(response.status,204);
+ assert.equal(response.headers.get("access-control-allow-origin"),"https://kurolab.cc.cd");
+ assert.match(response.headers.get("access-control-allow-methods"),/GET/);
+ assert.match(response.headers.get("access-control-allow-headers"),/authorization/i);
+ assert.match(response.headers.get("access-control-allow-headers"),/apikey/i);
+});
+
+test("Kurogamesmaker SNS gateway blocks unapproved browser origins",async()=>{
+ const response=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd/api/health",{
+  headers:{origin:"https://attacker.example"}
+ }));
+ assert.equal(response.status,403);
+ assert.equal(response.headers.get("access-control-allow-origin"),null);
+ assert.equal((await response.json()).code,"ORIGIN_NOT_ALLOWED");
+});
+
+test("Kurogamesmaker SNS gateway forwards API paths and authorization to production KURO SNS",async t=>{
+ const originalFetch=globalThis.fetch;
+ let captured=null;
+ globalThis.fetch=async request=>{
+  captured=request;
+  return new Response(JSON.stringify({app:"kuro-sns"}),{
+   status:200,
+   headers:{"content-type":"application/json"}
+  });
+ };
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const response=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd/api/posts?limit=10",{
+  headers:{origin:"https://kurolab.cc.cd",authorization:"Bearer test-access-token",accept:"application/json"}
+ }));
+ assert.equal(captured.url,"https://api.kurosns.cc.cd/api/posts?limit=10");
+ assert.equal(captured.headers.get("authorization"),"Bearer test-access-token");
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get("access-control-allow-origin"),"https://kurolab.cc.cd");
+ assert.deepEqual(await response.json(),{app:"kuro-sns"});
+});
+
+test("Kurogamesmaker SNS gateway also forwards Supabase Auth routes to the same production API host",async t=>{
+ const originalFetch=globalThis.fetch;
+ let captured=null;
+ globalThis.fetch=async request=>{
+  captured=request;
+  return new Response(JSON.stringify({access_token:"test-token"}),{
+   status:200,
+   headers:{"content-type":"application/json"}
+  });
+ };
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const response=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd/auth/v1/token?grant_type=password",{
+  method:"POST",
+  headers:{origin:"https://kurolab.cc.cd",apikey:"browser-proxy-key","content-type":"application/json"},
+  body:JSON.stringify({email:"test@example.invalid",password:"test-password"})
+ }));
+ assert.equal(captured.url,"https://api.kurosns.cc.cd/auth/v1/token?grant_type=password");
+ assert.equal(captured.method,"POST");
+ assert.equal(captured.headers.get("apikey"),"browser-proxy-key");
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get("access-control-allow-origin"),"https://kurolab.cc.cd");
+});
+
+test("Kurogamesmaker SNS gateway returns a CORS-enabled 502 when production is unreachable",async t=>{
+ const originalFetch=globalThis.fetch;
+ globalThis.fetch=async()=>{throw new Error("mock upstream failure")};
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const response=await gatewayWorker.fetch(new Request("https://sns-api.kurolab.cc.cd/api/health",{
+  headers:{origin:"https://kurolab.cc.cd"}
+ }));
+ assert.equal(response.status,502);
+ assert.equal(response.headers.get("access-control-allow-origin"),"https://kurolab.cc.cd");
+ assert.equal((await response.json()).code,"UPSTREAM_UNAVAILABLE");
 });
