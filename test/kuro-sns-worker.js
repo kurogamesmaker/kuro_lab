@@ -131,7 +131,7 @@ async function handleSupabaseProxy(request,env){
  const avatarUuid="[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
  const avatarFilename="avatar-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.(?:jpg|jpeg|png|webp)";
  const storageAvatarUploadRoute=new RegExp("^/storage/v1/object/avatars/"+avatarUuid+"/"+avatarFilename+"$","i").test(path)&&method==="POST";
- const storageAvatarPublicReadRoute=new RegExp("^/storage/v1/object/public/avatars/"+avatarUuid+"/[A-Za-z0-9._-]+\\.(?:jpg|jpeg|png|webp)$","i").test(path)&&method==="GET";
+ const storageAvatarPublicReadRoute=new RegExp("^/storage/v1/object/public/avatars/"+avatarUuid+"/[A-Za-z0-9_-]{1,120}\\.(?:jpg|jpeg|png|webp)$","i").test(path)&&method==="GET";
  const origin=normalizeOrigin(request.headers.get("origin"));
  const hasOriginHeader=Boolean(request.headers.get("origin"));
  if((!origin||!allowedOrigins(env).has(origin))&&!(storageAvatarPublicReadRoute&&!hasOriginHeader))return bad("Origin not allowed",403);
