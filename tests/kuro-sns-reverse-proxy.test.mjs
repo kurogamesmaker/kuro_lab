@@ -106,6 +106,56 @@ test("same-origin Supabase GET user requests synthesize Origin from the KURO SNS
   assert.equal(forwarded.headers.get("origin"), "https://kurolab.cc.cd");
 });
 
+test("same-origin Supabase fetch synthesizes Origin from Fetch Metadata when Referer is absent", async t => {
+  const originalFetch = globalThis.fetch;
+  let forwarded;
+  globalThis.fetch = async request => {
+    forwarded = request;
+    return new Response(JSON.stringify({ id: "user-123" }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const response = await handleKuroSnsApiProxy(new Request(
+    "https://kurolab.cc.cd/kurosns-api/api/supabase-proxy/auth/v1/user",
+    {
+      headers: {
+        "sec-fetch-site": "same-origin",
+        "sec-fetch-mode": "cors",
+        "sec-fetch-dest": "empty"
+      }
+    }
+  ));
+
+  assert.equal(response.status, 200);
+  assert.equal(forwarded.headers.get("origin"), "https://kurolab.cc.cd");
+});
+
+test("cross-site Fetch Metadata does not synthesize an allowed Origin", async t => {
+  const originalFetch = globalThis.fetch;
+  let forwarded;
+  globalThis.fetch = async request => {
+    forwarded = request;
+    return new Response("ok", { status: 200 });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await handleKuroSnsApiProxy(new Request(
+    "https://kurolab.cc.cd/kurosns-api/api/supabase-proxy/auth/v1/user",
+    {
+      headers: {
+        "sec-fetch-site": "cross-site",
+        "sec-fetch-mode": "cors",
+        "sec-fetch-dest": "empty"
+      }
+    }
+  ));
+
+  assert.equal(forwarded.headers.get("origin"), null);
+});
+
 test("same-origin KURO SNS requests synthesize Origin for both /kurosns/ and /kuro-sns/ pages", async t => {
   const originalFetch = globalThis.fetch;
   const origins = [];
