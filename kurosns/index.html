@@ -374,11 +374,12 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .trend b{font-weight:700}
 .del{font-size:12px;color:var(--muted);margin-left:8px}.del:hover{color:var(--danger)}
 .pimg{display:block;max-width:100%;max-height:480px;border-radius:14px;margin-top:8px;border:1px solid var(--line)}
+.post-video{display:block;width:auto;max-width:100%;max-height:480px;margin-top:8px;border:1px solid var(--line);border-radius:14px;background:#111}
 .bubble .pimg{margin:0;max-width:300px}
-.prev{display:flex;align-items:center;gap:10px}.prev img{height:72px;border-radius:10px}
+.prev{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.prev img,.prev video{height:72px;max-width:124px;border-radius:10px;background:#111}
 .notif{width:100%;display:flex;gap:14px;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line);font-size:14px;line-height:1.5}
 .notif.unread{background:var(--accent-soft)}.notif small{color:var(--muted);font-size:12px;display:block}
-.tile img{width:100%;height:100%;object-fit:cover;display:block}
+.tile img,.tile video{width:100%;height:100%;object-fit:cover;display:block}
 .hint{white-space:pre-line;padding:40px 20px;text-align:center;color:var(--muted);font-size:14px;line-height:1.8}
 .modal{position:fixed;inset:0;background:rgba(20,20,43,.55);display:flex;align-items:center;justify-content:center;z-index:60}
 .modal[hidden]{display:none}
@@ -1025,6 +1026,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 <div class="modal" id="dlg" hidden><div id="dbox"></div></div>
 <div class="modal" id="ask" hidden><div><h2 id="atitle"></h2><input id="ainput" maxlength="40"><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn ghost" id="acancel">キャンセル</button><button type="button" class="btn" id="aok">OK</button></div></div></div>
 <input type="file" id="file" accept="image/*" hidden>
+<input type="file" id="video-file" accept="video/mp4,video/webm,video/quicktime" hidden>
 <div class="modal" id="lb" hidden style="cursor:zoom-out"><img id="lbi" alt="" style="max-width:92vw;max-height:92vh;border-radius:12px"></div>
 <div class="modal story-modal" id="storyviewer" hidden>
   <div class="story-stage">
@@ -1061,7 +1063,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
         <label class="sr" for="composer">投稿内容</label>
         <textarea id="composer" maxlength="200" placeholder="いまどうしてる?(Ctrl+Enterで投稿)"></textarea>
         <div class="prev" id="prev"></div>
-        <div class="bar"><div class="tools"><button type="button" class="iconbtn" id="imgbtn" aria-label="写真を添付"><svg class="i"><use href="#image"/></svg></button><button type="button" class="post-tool" id="draft-shortcut">下書き</button><button type="button" class="post-tool" id="schedule-shortcut">予約投稿</button><button type="button" class="post-tool" id="poll-shortcut">投票を作成</button></div>
+        <div class="bar"><div class="tools"><button type="button" class="iconbtn" id="imgbtn" aria-label="写真を添付"><svg class="i"><use href="#image"/></svg></button><button type="button" class="post-tool" id="videobtn" aria-label="動画を添付">動画</button><button type="button" class="post-tool" id="draft-shortcut">下書き</button><button type="button" class="post-tool" id="schedule-shortcut">予約投稿</button><button type="button" class="post-tool" id="poll-shortcut">投票を作成</button></div>
         <div style="display:flex;align-items:center;gap:12px"><span id="cnt2" role="status" aria-live="polite" aria-label="投稿文字数" style="font-size:12px;color:var(--muted)">0/200</span><button class="btn" id="postbtn" disabled>投稿</button></div></div>
       </div></div>
       <div id="posts"></div>
@@ -1870,7 +1872,17 @@ const RemoteAPI={
      try{base=await R('GET','/users/'+encodeURIComponent(h))}catch(error){if(!profile)throw error}
      return profile?mapSupabaseProfile(profile,base||{id:profile.id,handle:profile.username}):base;
    },follow:(h,on)=>R(on?'PUT':'DELETE','/users/'+encodeURIComponent(h)+'/follow'),users:q=>R('GET','/users?q='+encodeURIComponent(q||'')),
-  upload:async f=>{const r=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});if(!r.ok)throw new Error(r.status);return (await r.json()).url},
+  upload:async f=>{const r=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||data.message||('アップロードに失敗しました (HTTP '+r.status+')'));if(!data.url)throw new Error('アップロード先からURLが返されませんでした');return data.url},
+  uploadVideo:async file=>{
+    const mime=String(file&&file.type||'').toLowerCase();
+    if(!['video/mp4','video/webm','video/quicktime'].includes(mime))throw new Error('動画はMP4・WebM・MOVに対応しています');
+    if(!file.size||file.size>100*1024*1024)throw new Error('動画は100MB以下にしてください');
+    const response=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':mime,...(token?{Authorization:'Bearer '+token}:{})},body:file});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.error||data.message||('動画のアップロードに失敗しました (HTTP '+response.status+')'));
+    if(!data.url)throw new Error('アップロード先から動画URLが返されませんでした');
+    return {...data,type:'video',resourceType:data.resourceType||'video'};
+  },
   uploadAvatar:async file=>{
     if(!supabaseAuth)throw new Error('Supabaseに接続できません');
     const mime=String(file&&file.type||'').toLowerCase();
@@ -2145,24 +2157,29 @@ window.Kuro={refresh:refreshAll,get api(){return API},get me(){return ME},get re
 addEventListener('storage',e=>{if(e.key===KEY){invalidateDBCache();refreshAll()}});
 
 /* ---------- ホーム ---------- */
-const ta=$('#composer'),pb=$('#postbtn');let pimg='',feed={q:'',cursor:null,tab:''};
-function upd(){const n=ta.value.length;$('#cnt2').textContent=n+'/200';$('#cnt2').style.color=n>180?'var(--danger)':'';pb.disabled=!(ta.value.trim()||pimg)||ta.disabled;ta.style.height='56px';ta.style.height=Math.min(ta.scrollHeight,200)+'px'}
-function setImg(u){pimg=u;const p=$('#prev');p.innerHTML='';if(u){const i=h('img');i.src=u;const x=h('button','del','画像を外す');x.type='button';x.onclick=()=>setImg('');p.append(i,x)}upd()}
+const ta=$('#composer'),pb=$('#postbtn');let pimg='',pvideoFile=null,pvideoPreviewUrl='',feed={q:'',cursor:null,tab:''};
+function upd(){const n=ta.value.length;$('#cnt2').textContent=n+'/200';$('#cnt2').style.color=n>180?'var(--danger)':'';pb.disabled=!(ta.value.trim()||pimg||pvideoFile)||ta.disabled;ta.style.height='56px';ta.style.height=Math.min(ta.scrollHeight,200)+'px'}
+function clearVideoAttachment(update=true){if(pvideoPreviewUrl){try{URL.revokeObjectURL(pvideoPreviewUrl)}catch(_){}}pvideoPreviewUrl='';pvideoFile=null;if(update)renderComposerVideoPreview()}
+function renderComposerVideoPreview(){const p=$('#prev');p.replaceChildren();if(pimg){const i=h('img');i.src=pimg;i.alt='添付画像のプレビュー';const x=h('button','del','画像を外す');x.type='button';x.onclick=()=>setImg('');p.append(i,x)}else if(pvideoFile){if(!pvideoPreviewUrl)pvideoPreviewUrl=URL.createObjectURL(pvideoFile);const v=h('video');v.src=pvideoPreviewUrl;v.muted=true;v.playsInline=true;v.preload='metadata';v.setAttribute('aria-label','動画のプレビュー');const x=h('button','del','動画を外す');x.type='button';x.onclick=()=>{clearVideoAttachment();upd()};p.append(v,x)}upd()}
+function setImg(u){pimg=u;if(u)clearVideoAttachment(false);renderComposerVideoPreview()}
+function setVideoFile(file){pimg='';clearVideoAttachment(false);pvideoFile=file||null;renderComposerVideoPreview()}
 ta.addEventListener('input',upd);
 ta.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();pb.click()}});
-$('#imgbtn').onclick=async()=>setImg(await pickUpload());
+$('#imgbtn').onclick=async()=>{try{const file=await pick();if(!file)return;if(!file.type.startsWith('image/'))throw new Error('画像ファイルを選択してください');setImg(await API.upload(file))}catch(error){toast(error.message||'画像を添付できませんでした')}};
+$('#videobtn').onclick=()=>{const input=$('#video-file');input.value='';input.onchange=()=>{const file=input.files&&input.files[0];if(!file)return;const mime=String(file.type||'').toLowerCase();if(!['video/mp4','video/webm','video/quicktime'].includes(mime)){toast('動画はMP4・WebM・MOVに対応しています');return}if(file.size>100*1024*1024){toast('動画は100MB以下にしてください');return}setVideoFile(file)};input.click()};
 pb.onclick=async()=>{
-  const text=ta.value.trim(),image=pimg;if(!text&&!image)return;
-  pb.disabled=true;pb.textContent='投稿中…';pb.setAttribute('aria-busy','true');
-  ta.disabled=true;$('#imgbtn').disabled=true;
+  const text=ta.value.trim(),image=pimg,videoFile=pvideoFile;if(!text&&!image&&!videoFile)return;
+  pb.disabled=true;pb.textContent=videoFile?'動画をアップロード中…':'投稿中…';pb.setAttribute('aria-busy','true');
+  ta.disabled=true;$('#imgbtn').disabled=true;$('#videobtn').disabled=true;
   try{
-    const created=await API.createPost({text,img:image});
-    ta.value='';setImg('');toast('投稿しました');
+    let media=[];if(videoFile){const uploaded=await API.uploadVideo(videoFile);media=[uploaded];pb.textContent='投稿を保存中…'}
+    const created=await API.createPost({text,img:image,media});
+    ta.value='';setImg('');clearVideoAttachment(false);renderComposerVideoPreview();toast('投稿しました');
     if(created&&created.id)insertRealtimePost(created);else await loadFeed();
     $('#feed').scrollTop=0;
     loadTrends().catch(error=>console.warn('トレンド更新に失敗しました',error));
   }catch(error){toast(error.message||'投稿できませんでした。入力内容は保持されています')}
-  finally{ta.disabled=false;$('#imgbtn').disabled=false;pb.removeAttribute('aria-busy');pb.textContent='投稿';upd()}
+  finally{ta.disabled=false;$('#imgbtn').disabled=false;$('#videobtn').disabled=false;pb.removeAttribute('aria-busy');pb.textContent='投稿';upd()}
 };
 let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{feed.q=e.target.value.trim();loadFeed();loadUsers()},250)});
 $('#advanced-search').onclick=()=>openFeatureModal('search');
@@ -2508,6 +2525,16 @@ function openPostSafetyMenu(post){
     })));
   });
 }
+function postMediaList(post){
+  let media=Array.isArray(post&&post.media)?post.media:[];
+  if(!media.length&&post&&post.video)media=[post.video];
+  if(!media.length&&post&&post.img)media=[{url:post.img,type:'image'}];
+  return media.map(item=>{
+    const url=typeof item==='string'?item:String(item&&item.url||'');
+    const type=item&&typeof item==='object'&&(item.type==='video'||item.resourceType==='video'||item.resource_type==='video')?'video':'image';
+    return {url,type};
+  }).filter(item=>/^https:\/\//i.test(item.url));
+}
 function postEl(p,full){
   cachePost(p);
   const a=h('article','post text'),b=h('div');a.dataset.postId=p.id||'';a.dataset.postUid=p.uid||'';b.style.cssText='flex:1;min-width:0';
@@ -2533,7 +2560,7 @@ function postEl(p,full){
   const body=h('div','body');rich(body,p.text||'');
   if(!full)body.onclick=e=>{if(!e.target.closest('.lnk,a'))openThread(p.id)};
   b.append(top,body);
-  const u=safeImg(p.img);if(u){const i=h('img','pimg');i.src=u;i.loading='lazy';i.alt='添付画像';b.appendChild(i)}
+  postMediaList(p).forEach(media=>{const url=safeImg(media.url);if(!url)return;if(media.type==='video'){const video=h('video','post-video');video.src=url;video.controls=true;video.playsInline=true;video.preload='metadata';video.setAttribute('aria-label','投稿動画');b.appendChild(video)}else{const image=h('img','pimg');image.src=url;image.loading='lazy';image.alt='添付画像';b.appendChild(image)}});
   const ac=h('div','actions');
   const btn=(icon,label,n,cls,fn)=>{const x=h('button','act'+(cls?' '+cls:''));x.setAttribute('aria-label',label);x.append(ic(icon));if(n!=null)x.appendChild(h('span','cnt',n));x.onclick=fn;return x};
   ac.appendChild(btn('reply','返信',p.replies||0,'',()=>{if(full){window.Kuro.setReplyParent(p.id);$('#rtext').focus()}else openThread(p.id)}));
@@ -4420,7 +4447,7 @@ async function loadProfile(){
   [['投稿',u.posts,'posts'],['フォロワー',u.followers,'followers'],['フォロー中',u.following,'following']].forEach(([l,n,key])=>{if(n==null)return;const clickable=key!=='posts'&&typeof API.relationships==='function',s=h(clickable?'button':'span',clickable?'pstat-action':'');if(clickable){s.type='button';s.onclick=()=>showRelationships(u.handle,key)}s.append(h('b',null,n),document.createTextNode(' '+l));st.appendChild(s)});
   const pb2=$('#pbody'),g=$('#grid'),listsBox=$('#profile-lists');pb2.innerHTML='';g.innerHTML='';listsBox.innerHTML='';
   r.items.sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||(b.ts||0)-(a.ts||0));
-  r.items.forEach(p=>{pb2.appendChild(postEl(p));const x=safeImg(p.img);if(x){const t=h('div','tile'),i=h('img');i.src=x;t.appendChild(i);g.appendChild(t)}});
+  r.items.forEach(p=>{pb2.appendChild(postEl(p));const media=postMediaList(p)[0];if(media){const url=safeImg(media.url);if(url){const tile=h('div','tile');if(media.type==='video'){const video=h('video');video.src=url;video.controls=true;video.playsInline=true;video.preload='metadata';tile.appendChild(video)}else{const image=h('img');image.src=url;tile.appendChild(image)}g.appendChild(tile)}}});
   if(!r.items.length)pb2.appendChild(h('div','hint','まだ投稿がありません'));
   if(u.isMe&&!REMOTE){
     const localData=await API.prototypeData(),head=h('div','profile-list-head'),manage=bx('リストを管理','ghost',()=>openFeatureModal('lists'));
