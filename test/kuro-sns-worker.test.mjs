@@ -532,25 +532,41 @@ test("Supabase proxy rejects unapproved paths",async()=>{
  assert.equal(response.status,404);
 });
 
-test("KURO SNS browser config routes API and Supabase through the Kurogamesmaker Cloudflare gateway",()=>{
+test("KURO SNS browser config connects directly to the primary API Worker",()=>{
  const config=fs.readFileSync(new URL("./kuro-sns-config.js",import.meta.url),"utf8");
  const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
- const gateway=fs.readFileSync(new URL("./kuro-sns-gateway-worker.js",import.meta.url),"utf8");
- assert.ok(config.includes("https://kuro-sns-gateway.kurogamesmaker.workers.dev"));
- assert.ok(config.includes('apiBase: "https://kuro-sns-gateway.kurogamesmaker.workers.dev/api"'));
- assert.ok(config.includes('supabaseUrl: "https://kuro-sns-gateway.kurogamesmaker.workers.dev"'));
+ const apiWorker=fs.readFileSync(new URL("./kuro-sns-worker.js",import.meta.url),"utf8");
+ assert.ok(config.includes("https://api.kurosns.cc.cd"));
  const apiBase = config.split('apiBase: "')[1]?.split('"')[0];
  const supabaseUrl = config.split('supabaseUrl: "')[1]?.split('"')[0];
- assert.equal(apiBase, "https://kuro-sns-gateway.kurogamesmaker.workers.dev/api");
- assert.equal(supabaseUrl, "https://kuro-sns-gateway.kurogamesmaker.workers.dev");
+ assert.equal(apiBase, "https://api.kurosns.cc.cd/api");
+ assert.equal(supabaseUrl, "https://api.kurosns.cc.cd");
+ assert.equal(config.includes("workers.dev"),false);
  assert.equal(config.includes("interim-api.kurosns.cc.cd"),false);
  assert.equal(config.includes(".supabase.co"),false);
  assert.equal(config.includes("sb_publishable_"),false);
  assert.ok(html.includes("global:{fetch:supabaseProxyFetch}"));
  assert.ok(html.includes("API_BASE+'/supabase-proxy/functions/v1/username-auth'"));
- assert.ok(gateway.includes('https://api.kurosns.cc.cd'));
- assert.ok(gateway.includes("Access-Control-Allow-Origin"));
- assert.ok(gateway.includes("https://kurolab.cc.cd"));
+ assert.ok(apiWorker.includes("https://kurolab.cc.cd"));
+ assert.ok(apiWorker.includes('if(request.headers.get("cf-worker"))'));
+ assert.ok(apiWorker.includes("x-supabase-client-platform-version"));
+});
+
+test("primary API Worker CORS supports direct KURO Lab and Supabase SDK preflights",async()=>{
+ const response=await worker.fetch(new Request("https://api.kurosns.cc.cd/api/supabase-proxy/rest/v1/profiles",{
+  method:"OPTIONS",
+  headers:{
+   origin:"https://kurolab.cc.cd",
+   "access-control-request-method":"GET",
+   "access-control-request-headers":"authorization,apikey,content-type,x-client-info,x-supabase-api-version,x-supabase-client-platform,x-supabase-client-platform-version,x-supabase-client-runtime,x-supabase-client-runtime-version"
+  }
+ }),{ALLOWED_ORIGIN:"https://kurosns.cc.cd"});
+ assert.equal(response.status,204);
+ assert.equal(response.headers.get("access-control-allow-origin"),"https://kurolab.cc.cd");
+ const allowed=(response.headers.get("access-control-allow-headers")||"").toLowerCase().split(",").map(value=>value.trim());
+ for(const header of ["authorization","apikey","content-type","x-client-info","x-supabase-api-version","x-supabase-client-platform","x-supabase-client-platform-version","x-supabase-client-runtime","x-supabase-client-runtime-version"])assert.ok(allowed.includes(header),"CORS must allow "+header);
+ assert.match(response.headers.get("access-control-allow-methods"),/GET/);
+ assert.equal(response.headers.get("access-control-allow-credentials"),"true");
 });
 
 
