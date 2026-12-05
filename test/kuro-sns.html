@@ -1294,10 +1294,22 @@ const REMOTE_API_ENABLED = !!(KURO_CONFIG.apiBase && KURO_SUPABASE_URL && KURO_C
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const ic=n=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('class','i');s.innerHTML='<use href="#'+n+'"/>';return s};
-const av=(name,px,url)=>{const e=h('div','avatar c'+(([...name].reduce((a,c)=>a+c.charCodeAt(0),0)%5)+1),[...name][0]||'?');e.style.cssText='width:'+px+'px;height:'+px+'px;font-size:'+px*.38+'px';const u=safeImg(url);if(u){e.textContent='';const i=h('img');i.src=u;i.alt='';e.appendChild(i)}return e};
+const av=(name,px,url)=>{const initial=[...String(name||'')][0]||'?';const e=h('div','avatar c'+(([...String(name||'')].reduce((a,c)=>a+c.charCodeAt(0),0)%5)+1),initial);e.style.cssText='width:'+px+'px;height:'+px+'px;font-size:'+px*.38+'px';const u=avatarImageSource(url);if(u){e.textContent='';const i=h('img');i.src=u;i.alt='';i.onerror=()=>{i.remove();e.textContent=initial};e.appendChild(i)}return e};
 const tm=ts=>new Date(ts).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});
 const ago=ts=>{const m=Math.floor((Date.now()-ts)/6e4);return m<1?'たった今':m<60?m+'分':m<1440?Math.floor(m/60)+'時間':new Date(ts).toLocaleDateString('ja-JP',{month:'numeric',day:'numeric'})};
 const safeImg=u=>/^(https?:\/\/|data:image\/|\/)/.test(u||'')?u:'';
+function avatarImageSource(value){
+  const safe=safeImg(value);
+  if(!safe||!KURO_SUPABASE_URL||!API_BASE)return safe;
+  try{
+    const imageUrl=new URL(safe,window.location.href);
+    const supabaseOrigin=new URL(KURO_SUPABASE_URL).origin;
+    if(imageUrl.origin===supabaseOrigin&&/^\/storage\/v1\/object\/public\/avatars\//i.test(imageUrl.pathname)){
+      return API_BASE+'/supabase-proxy'+imageUrl.pathname+imageUrl.search;
+    }
+  }catch(_){}
+  return safe;
+}
 const bottom=e=>{e.scrollTop=e.scrollHeight};
 function rich(el,t){
   const re=/(https?:\/\/[^\s<]+)|(#[^\s#@]+)|(@[A-Za-z0-9_.\u3040-\u30ff\u4e00-\u9fff]+)/g;let i=0,m;
@@ -1836,7 +1848,27 @@ const RemoteAPI={
      try{base=await R('GET','/users/'+encodeURIComponent(h))}catch(error){if(!profile)throw error}
      return profile?mapSupabaseProfile(profile,base||{id:profile.id,handle:profile.username}):base;
    },follow:(h,on)=>R(on?'PUT':'DELETE','/users/'+encodeURIComponent(h)+'/follow'),users:q=>R('GET','/users?q='+encodeURIComponent(q||'')),
-  upload:async f=>{const r=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});if(!r.ok)throw new Error(r.status);return (await r.json()).url}
+  upload:async f=>{const r=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});if(!r.ok)throw new Error(r.status);return (await r.json()).url},
+  uploadAvatar:async file=>{
+    if(!supabaseAuth)throw new Error('Supabaseに接続できません');
+    const mime=String(file&&file.type||'').toLowerCase();
+    const extensions={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'};
+    const extension=extensions[mime];
+    if(!extension)throw new Error('アイコン画像はJPEG・PNG・WebPに対応しています');
+    if(!file.size||file.size>5*1024*1024)throw new Error('アイコン画像は5MB以下にしてください');
+    const {data:authData,error:authError}=await supabaseAuth.auth.getUser();
+    if(authError)throw authError;
+    const user=authData&&authData.user;
+    if(!user||!user.id)throw new Error('ログインセッションを確認できません');
+    const path=String(user.id)+'/avatar-'+crypto.randomUUID()+'.'+extension;
+    const {data:uploaded,error}=await supabaseAuth.storage.from('avatars').upload(path,file,{
+      cacheControl:'3600',contentType:mime,upsert:false
+    });
+    if(error)throw error;
+    const {data:publicAsset}=supabaseAuth.storage.from('avatars').getPublicUrl(uploaded.path);
+    if(!publicAsset||!publicAsset.publicUrl)throw new Error('SupabaseのアイコンURLを取得できません');
+    return publicAsset.publicUrl;
+  }
 };
 const CHAT_PREFS_KEY='kuro-sns-chat-prefs-v1';
 function chatPrefsStorageKey(){return CHAT_PREFS_KEY+':'+(ME&&ME.id?String(ME.id):'guest')}
@@ -1848,6 +1880,7 @@ let API=LocalAPI,REMOTE=false;
 let ME=null;
 const pick=()=>new Promise(res=>{const f=$('#file');f.value='';f.onchange=()=>res(f.files[0]||null);f.click()});
 const pickUpload=async()=>{const f=await pick();return f?API.upload(f):''};
+const pickAvatarUpload=async()=>{const f=await pick();return f?(typeof API.uploadAvatar==='function'?API.uploadAvatar(f):API.upload(f)):''};
 const NAVIGATION_CACHE_MS=1800;
 const navigationLoads=new Map();
 let activeNavigationKey='';
@@ -4295,7 +4328,7 @@ async function saveProfileEdit(){
   }
 }
 ['#ename','#ebio','#elink','#esx','#esinstagram','#esdiscord','#esline'].forEach(selector=>$(selector).addEventListener('input',paintProfileEditor));
-$('#eavatar').onclick=async()=>{try{const url=await pickUpload();if(url){eav=url;paintProfileEditor();toast('写真を更新しました。保存すると反映されます')}}catch(error){toast(error.message||'写真を変更できませんでした')}};
+$('#eavatar').onclick=async()=>{try{const url=await pickAvatarUpload();if(url){eav=url;paintProfileEditor();toast('Supabaseに写真をアップロードしました。保存すると反映されます')}}catch(error){toast(error.message||'写真を変更できませんでした')}};
 $('#eavatar-clear').onclick=()=>{eav='';paintProfileEditor()};
 $('#editbtn').onclick=()=>{
   const links=ME.socials||{};eav=ME.avatar||'';
