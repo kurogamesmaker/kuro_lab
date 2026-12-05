@@ -161,6 +161,83 @@ async function deleteBanner(body, db, env, actorId) {
   return { ok: true, source: "cloudflare-d1", auditLogged: audited };
 }
 
+async function listAnnouncements(db) {
+  const result = await db.prepare(
+    "SELECT id,title,body,href,published,created_at,starts_at,ends_at FROM portal_announcements ORDER BY created_at DESC LIMIT 300"
+  ).all();
+  return {
+    announcements: (result?.results || []).map(row => ({ ...row, published: Number(row.published) === 1 })),
+    source: "cloudflare-d1"
+  };
+}
+
+async function saveAnnouncement(body, db, env, actorId) {
+  const id = typeof body.id === "string" ? body.id.trim() : "";
+  if (id && !UUID_RE.test(id)) fail(400, "お知らせIDが正しくありません。");
+
+  const title = typeof body.title === "string" ? body.title.trim() : "";
+  const content = typeof body.content === "string" ? body.content.trim() : "";
+  const href = validateHref(body.href);
+  const published = body.published === true ? 1 : 0;
+  const startsAt = body.starts_at ? parseDate(body.starts_at) : new Date().toISOString();
+  const endsAt = body.ends_at ? parseDate(body.ends_at) : null;
+
+  if (!title || title.length > 120) fail(400, "タイトルは1〜120文字で入力してください。");
+  if (!content || content.length > 8000) fail(400, "本文は1〜8000文字で入力してください。");
+  if (startsAt === undefined || endsAt === undefined) fail(400, "表示期間の日付を確認してください。");
+  if (endsAt && Date.parse(endsAt) <= Date.parse(startsAt)) {
+    fail(400, "終了日時は開始日時より後にしてください。");
+  }
+
+  const now = new Date().toISOString();
+  let savedId = id;
+  if (id) {
+    const existing = await db.prepare(
+      "SELECT id FROM portal_announcements WHERE id=? LIMIT 1"
+    ).bind(id).first();
+    if (!existing) fail(404, "お知らせが見つかりません。");
+    const result = await db.prepare(
+      "UPDATE portal_announcements SET title=?,body=?,href=?,published=?,starts_at=?,ends_at=? WHERE id=?"
+    ).bind(title, content, href, published, startsAt, endsAt, id).run();
+    if (Number(result?.meta?.changes || 0) < 1) fail(404, "お知らせが見つかりません。");
+  } else {
+    savedId = crypto.randomUUID();
+    await db.prepare(
+      "INSERT INTO portal_announcements (id,title,body,href,published,created_at,starts_at,ends_at) VALUES (?,?,?,?,?,?,?,?)"
+    ).bind(savedId, title, content, href, published, now, startsAt, endsAt).run();
+  }
+
+  const saved = await db.prepare(
+    "SELECT id,title,body,href,published,created_at,starts_at,ends_at FROM portal_announcements WHERE id=? LIMIT 1"
+  ).bind(savedId).first();
+  if (!saved) fail(503, "お知らせの保存結果を確認できませんでした。");
+  const announcement = { ...saved, published: Number(saved.published) === 1 };
+  const auditLogged = await writeAudit(
+    env, actorId, id ? "portal.announcement.update" : "portal.announcement.create",
+    { announcement_id: savedId, title, published: !!published }
+  );
+  return { announcement, source: "cloudflare-d1", auditLogged };
+}
+
+async function unpublishAnnouncement(body, db, env, actorId) {
+  const id = typeof body.id === "string" ? body.id.trim() : "";
+  if (!UUID_RE.test(id)) fail(400, "お知らせIDが正しくありません。");
+  const existing = await db.prepare(
+    "SELECT id,title FROM portal_announcements WHERE id=? LIMIT 1"
+  ).bind(id).first();
+  if (!existing) fail(404, "お知らせが見つかりません。");
+  const endedAt = new Date().toISOString();
+  const result = await db.prepare(
+    "UPDATE portal_announcements SET published=0,ends_at=? WHERE id=?"
+  ).bind(endedAt, id).run();
+  if (Number(result?.meta?.changes || 0) < 1) fail(404, "お知らせが見つかりません。");
+  const auditLogged = await writeAudit(
+    env, actorId, "portal.announcement.unpublish",
+    { announcement_id: id, title: existing.title }
+  );
+  return { ok: true, source: "cloudflare-d1", auditLogged };
+}
+
 export async function handleKuroD1AdminContent(request, env) {
   const origin = request.headers.get("Origin");
   if (request.method === "OPTIONS") {
@@ -210,6 +287,9 @@ export async function handleKuroD1AdminContent(request, env) {
     if (action === "list_game_banners") return json(await listBanners(db), 200, origin);
     if (action === "save_game_banner") return json(await saveBanner(body, db, env, actor.id), 200, origin);
     if (action === "delete_game_banner") return json(await deleteBanner(body, db, env, actor.id), 200, origin);
+    if (action === "list_announcements") return json(await listAnnouncements(db), 200, origin);
+    if (action === "save_announcement") return json(await saveAnnouncement(body, db, env, actor.id), 200, origin);
+    if (action === "unpublish_announcement") return json(await unpublishAnnouncement(body, db, env, actor.id), 200, origin);
     return json({ error: "未対応の管理コンテンツ操作です。" }, 400, origin);
   } catch (error) {
     const status = Number(error?.status) || 500;
