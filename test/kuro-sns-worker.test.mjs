@@ -136,6 +136,23 @@ test("public Supabase avatar images can be fetched through the Cloudflare proxy 
  assert.deepEqual([...new Uint8Array(await response.arrayBuffer())],[...bytes]);
 });
 
+test("public Supabase avatar proxy accepts existing timestamp-named files in the user's own folder",async t=>{
+ const originalFetch=globalThis.fetch;
+ let target="";
+ globalThis.fetch=async input=>{target=String(input);return new Response(new Uint8Array([1,2,3]),{status:200,headers:{"content-type":"image/jpeg"}})};
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const path="/api/supabase-proxy/storage/v1/object/public/avatars/"+USER_ID+"/avatar-1795672702850.jpg";
+ const response=await worker.fetch(new Request("https://example.test"+path),{SUPABASE_URL,SUPABASE_ANON_KEY});
+ assert.equal(response.status,200);
+ assert.equal(target,SUPABASE_URL+path.replace("/api/supabase-proxy",""));
+});
+
+test("frontend avatar proxy rewrites both Supabase SDK URLs and the existing project hostname",()=>{
+ const source=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
+ assert.match(source,/isProjectStorage=imageUrl\.hostname==='cprvpphlfpmiegjiutjn\.supabase\.co'/);
+ assert.match(source,/imageUrl\.origin===supabaseOrigin\|\|isProjectStorage/);
+});
+
 test("Supabase Storage proxy rejects non-avatar objects and unsafe avatar paths",async()=>{
  const badBucket=await worker.fetch(new Request("https://example.test/api/supabase-proxy/storage/v1/object/avatars-other/"+USER_ID+"/avatar-11111111-1111-4111-8111-111111111112.png",{
   method:"POST",headers:{origin:"https://kurolab.cc.cd","content-type":"image/png"},body:new Uint8Array([1])
