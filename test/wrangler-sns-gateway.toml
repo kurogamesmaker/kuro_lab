@@ -1,0 +1,6 @@
+name = "kuro-sns-gateway"
+main = "kuro-sns-gateway-worker.js"
+compatibility_date = "2026-12-05"
+workers_dev = false
+
+# Custom Worker Domain is attached separately in the Kurogamesmaker Cloudflare account.
