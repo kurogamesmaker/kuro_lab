@@ -438,18 +438,23 @@ test("Supabase proxy rejects unapproved paths",async()=>{
  assert.equal(response.status,404);
 });
 
-test("KURO SNS browser config contains only the Cloudflare proxy endpoint",()=>{
+test("KURO SNS browser config routes API and Supabase through the Kurogamesmaker Cloudflare gateway",()=>{
  const config=fs.readFileSync(new URL("./kuro-sns-config.js",import.meta.url),"utf8");
  const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
- assert.ok(config.includes("https://interim-api.kurosns.cc.cd"));
- assert.ok(config.includes('apiBase: "https://interim-api.kurosns.cc.cd/api"'));
- assert.ok(config.includes('supabaseUrl: "https://interim-api.kurosns.cc.cd"'));
- const apiBase = config.match(/apiBase:\s*"([^"]+)"/)?.[1];
- const supabaseUrl = config.match(/supabaseUrl:\s*"([^"]+)"/)?.[1];
- assert.equal(apiBase, "https://interim-api.kurosns.cc.cd/api");
- assert.equal(supabaseUrl, "https://interim-api.kurosns.cc.cd");
+ const gateway=fs.readFileSync(new URL("./kuro-sns-gateway-worker.js",import.meta.url),"utf8");
+ assert.ok(config.includes("https://sns-api.kurolab.cc.cd"));
+ assert.ok(config.includes('apiBase: "https://sns-api.kurolab.cc.cd/api"'));
+ assert.ok(config.includes('supabaseUrl: "https://sns-api.kurolab.cc.cd"'));
+ const apiBase = config.match(/apiBase:\\s*"([^"]+)"/)?.[1];
+ const supabaseUrl = config.match(/supabaseUrl:\\s*"([^"]+)"/)?.[1];
+ assert.equal(apiBase, "https://sns-api.kurolab.cc.cd/api");
+ assert.equal(supabaseUrl, "https://sns-api.kurolab.cc.cd");
+ assert.equal(config.includes("interim-api.kurosns.cc.cd"),false);
  assert.equal(config.includes(".supabase.co"),false);
  assert.equal(config.includes("sb_publishable_"),false);
  assert.ok(html.includes("global:{fetch:supabaseProxyFetch}"));
  assert.ok(html.includes("API_BASE+'/supabase-proxy/functions/v1/username-auth'"));
+ assert.ok(gateway.includes('https://api.kurosns.cc.cd'));
+ assert.ok(gateway.includes("Access-Control-Allow-Origin"));
+ assert.ok(gateway.includes("https://kurolab.cc.cd"));
 });
