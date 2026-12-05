@@ -1763,17 +1763,21 @@ const R=async(m,p,b)=>{
 };
 async function readSupabaseFollowStats(targetId,viewerId){
   if(!supabaseAuth)throw new Error('Supabaseに接続できません');
-  const [followersResult,followingResult,viewerResult]=await Promise.all([
+  const [followersResult,followingResult,viewerResult,reverseResult]=await Promise.all([
     supabaseAuth.from('follows').select('follower_id',{count:'exact',head:true}).eq('following_id',targetId),
     supabaseAuth.from('follows').select('following_id',{count:'exact',head:true}).eq('follower_id',targetId),
     viewerId&&String(viewerId)!==String(targetId)
       ?supabaseAuth.from('follows').select('follower_id').eq('follower_id',viewerId).eq('following_id',targetId).maybeSingle()
+      :Promise.resolve({data:null,error:null}),
+    viewerId&&String(viewerId)!==String(targetId)
+      ?supabaseAuth.from('follows').select('follower_id').eq('follower_id',targetId).eq('following_id',viewerId).maybeSingle()
       :Promise.resolve({data:null,error:null})
   ]);
   if(followersResult.error)throw followersResult.error;
   if(followingResult.error)throw followingResult.error;
   if(viewerResult.error)throw viewerResult.error;
-  return {followers:Number(followersResult.count)||0,following:Number(followingResult.count)||0,isFollowing:!!viewerResult.data};
+  if(reverseResult.error)throw reverseResult.error;
+  return {followers:Number(followersResult.count)||0,following:Number(followingResult.count)||0,isFollowing:!!viewerResult.data,isMutual:!!reverseResult.data};
 }
 async function readSupabaseRelationshipUsers(ownerId,kind){
   const followers=kind==='followers';
@@ -1902,7 +1906,7 @@ const RemoteAPI={
      if(auth.error)throw auth.error;
      const viewer=auth.data&&auth.data.user;
      const follows=await readSupabaseFollowStats(profile.id,viewer&&viewer.id);
-     return {...(base||{}),...mapSupabaseProfile(profile,base||{}),followers:follows.followers,following:follows.following,isFollowing:follows.isFollowing};
+     return {...(base||{}),...mapSupabaseProfile(profile,base||{}),followers:follows.followers,following:follows.following,isFollowing:follows.isFollowing,isMutual:follows.isMutual};
    },
   relationships:async h=>{
     if(!supabaseAuth)throw new Error('Supabaseに接続できません');
@@ -1937,6 +1941,14 @@ const RemoteAPI={
     if(on){
       const result=await supabaseAuth.from('follows').insert({follower_id:viewer.id,following_id:target.id});
       if(result.error&&result.error.code!=='23505')throw result.error;
+      if(!result.error){
+        const back=await supabaseAuth.from('follows').select('follower_id').eq('follower_id',target.id).eq('following_id',viewer.id).maybeSingle();
+        if(back.error)console.warn('KURO SNS reciprocal follow lookup failed:',back.error);
+        const notification=await supabaseAuth.from('notifications').insert({
+          recipient_id:target.id,actor_id:viewer.id,type:back&&back.data?'follow_back':'follow'
+        });
+        if(notification.error)console.warn('KURO SNS follow notification was not created:',notification.error);
+      }
     }else{
       const result=await supabaseAuth.from('follows').delete().eq('follower_id',viewer.id).eq('following_id',target.id);
       if(result.error)throw result.error;
