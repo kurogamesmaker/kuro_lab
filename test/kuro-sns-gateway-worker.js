@@ -63,7 +63,10 @@ function addCors(response, origin) {
   // WebSocket upgrade responses (101) cannot be reconstructed as ordinary Responses.
   if (response.status === 101) return response;
   const headers = new Headers(response.headers);
-  for (const [name, value] of corsHeaders(origin)) headers.set(name, value);
+  for (const [name, value] of corsHeaders(origin)) {
+    if (name.toLowerCase() === "cache-control" && headers.has("cache-control")) continue;
+    headers.set(name, value);
+  }
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
