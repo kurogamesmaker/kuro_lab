@@ -390,6 +390,8 @@ test("production KURO SNS story tray stays visible and accepts the API items env
   assert.ok(feedHead >= 0 && storyTray > feedHead && feedScroll > storyTray,
     "story tray must sit between the home header and the independently scrolling feed");
   assert.ok(composer > feedScroll, "composer must remain inside the scrolling feed");
+  assert.match(html, /\.stories\{display:flex;flex:none;/,
+    "story tray must not shrink out of the persistent home header area");
   assert.match(html, /Array\.isArray\(result\?\.items\)\s*\?\s*result\.items/,
     "story loader must accept the API's { items: [...] } response");
   assert.match(html, /catch\(error\)\{[\s\S]*?renderStories\(\);/,
