@@ -568,6 +568,18 @@ test("Kurogamesmaker SNS gateway CORS permits Supabase Storage avatar upload hea
  for(const header of ["authorization","apikey","content-type","cache-control","x-upsert"])assert.ok(allowed.includes(header),"CORS must allow "+header);
 });
 
+test("Kurogamesmaker SNS gateway preserves Supabase public avatar cache headers",async t=>{
+ const originalFetch=globalThis.fetch;
+ const bytes=new Uint8Array([0x89,0x50,0x4e,0x47]);
+ globalThis.fetch=async()=>new Response(bytes,{status:200,headers:{"content-type":"image/png","cache-control":"public, max-age=3600"}});
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const url="https://kuro-sns-gateway.kurogamesmaker.workers.dev/api/supabase-proxy/storage/v1/object/public/avatars/"+USER_ID+"/avatar-11111111-1111-4111-8111-111111111112.png";
+ const response=await gatewayWorker.fetch(new Request(url));
+ assert.equal(response.status,200);
+ assert.match(response.headers.get("cache-control"),/max-age=3600/);
+ assert.equal(response.headers.get("content-type"),"image/png");
+});
+
 test("Kurogamesmaker SNS gateway blocks unapproved browser origins",async()=>{
  const response=await gatewayWorker.fetch(new Request("https://kuro-sns-gateway.kurogamesmaker.workers.dev/api/health",{
   headers:{origin:"https://attacker.example"}
