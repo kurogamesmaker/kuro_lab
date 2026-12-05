@@ -4887,6 +4887,73 @@ async function handleKuroD1PlayerGameStats(request, env) {
   }
 }
 
+async function handleKuroD1PublicProfileGameStats(request, env) {
+  if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+  const userId = new URL(request.url).searchParams.get("userId") || "";
+  if (!validKuroPublicUserId(userId)) return json({ error: "invalid_user_id" }, 400);
+
+  const database = env?.KURO_GAME_DATA_DB;
+  if (!database) return json({ error: "Cloudflare D1 is unavailable." }, 503);
+
+  try {
+    const profile = await database.prepare(
+      "SELECT id FROM profiles WHERE id = ? LIMIT 1"
+    ).bind(userId).first();
+    if (!profile) return json({ error: "profile_not_found" }, 404);
+
+    const result = await database.prepare(`
+      SELECT
+        s.game_id, s.mode, s.plays, s.wins, s.losses, s.draws,
+        s.best_score, s.best_time_ms, s.best_time_us, s.total_time_ms,
+        s.last_played_at, s.updated_at, s.metadata,
+        g.title AS game_title,
+        CASE
+          WHEN lower(g.icon) LIKE 'data:image/%;base64,%' THEN NULL
+          ELSE g.icon
+        END AS game_icon
+      FROM kuro_game_user_stats s
+      INNER JOIN game_studio_games g
+        ON g.id = s.game_id AND g.status = 'published'
+      WHERE s.user_id = ?
+      ORDER BY COALESCE(NULLIF(s.last_played_at, ''), NULLIF(s.updated_at, '')) DESC
+      LIMIT 250
+    `).bind(userId).all();
+
+    const stats = (Array.isArray(result?.results) ? result.results : [])
+      .filter(row => {
+        let metadata = row?.metadata;
+        if (typeof metadata === "string") {
+          try { metadata = JSON.parse(metadata); } catch (_) { metadata = {}; }
+        }
+        if (metadata?.internalRankingMode === true) return false;
+        return Number(row.plays || 0) > 0 || Number(row.wins || 0) > 0 ||
+          Number(row.losses || 0) > 0 || Number(row.draws || 0) > 0 ||
+          row.best_score != null || row.best_time_ms != null || row.best_time_us != null;
+      })
+      .map(row => ({
+        game_id: String(row.game_id || ""),
+        game_title: row.game_title == null ? null : String(row.game_title),
+        game_icon: row.game_icon == null ? null : String(row.game_icon),
+        mode: String(row.mode || "default"),
+        plays: row.plays ?? 0,
+        wins: row.wins ?? 0,
+        losses: row.losses ?? 0,
+        draws: row.draws ?? 0,
+        best_score: row.best_score ?? null,
+        best_time_ms: row.best_time_ms ?? null,
+        best_time_us: row.best_time_us ?? null,
+        total_time_ms: row.total_time_ms ?? null,
+        last_played_at: row.last_played_at ?? null
+      }))
+      .filter(row => row.game_id);
+
+    return json({ stats, source: "cloudflare-d1" });
+  } catch (error) {
+    console.error("KURO D1 public profile game stats read failed", error?.message || error);
+    return json({ error: "public_profile_game_stats_unavailable" }, 503);
+  }
+}
+
 async function handleKuroD1PublicProfile(request, env) {
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
   const userId = new URL(request.url).searchParams.get("id") || "";
@@ -5592,6 +5659,15 @@ export default {
       } catch (error) {
         console.error("KURO D1 player game stats endpoint failed", error?.message || error);
         return json({ error: "player_game_stats_unavailable" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-d1/public-profile-game-stats") {
+      try {
+        return await handleKuroD1PublicProfileGameStats(request, env);
+      } catch (error) {
+        console.error("KURO D1 public profile game stats endpoint failed", error?.message || error);
+        return json({ error: "public_profile_game_stats_unavailable" }, 503);
       }
     }
 
