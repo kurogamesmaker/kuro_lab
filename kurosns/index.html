@@ -1939,6 +1939,8 @@ function getKuroDiagnostics(){
     memory,
     navigationCacheEntries:navigationLoads.size,
     activeNavigationKey,
+    realtime:{connected:!!(es&&es.readyState===WebSocket.OPEN),state:es?es.readyState:'closed',lastPongAt:eventsLastPongAt||0},
+    liveSync:{lastAt:liveSyncLastAt||0,busy:!!liveSyncBusy,intervalMs:currentLiveSyncInterval(activeSyncView())},
     timestamp:new Date().toISOString()
   };
 }
@@ -2044,7 +2046,71 @@ function refreshAll(){
   badges(true);
 }
 
-// WebSocketイベントは対象データだけを画面へ追加する。定期ポーリングは行わない。
+const LIVE_SYNC_BASE_INTERVALS=Object.freeze({
+  home:15000,profile:20000,thread:18000,notif:20000,discover:45000
+});
+let liveSyncTimer=null,liveSyncBusy=false,liveSyncLastAt=0,liveBadgeSyncAt=0;
+function activeSyncView(){
+  const active=$('.view.active');
+  return active?String(active.id||'').replace(/^view-/,''):'';
+}
+function realtimeConnected(){
+  return !!(es&&typeof WebSocket!=='undefined'&&es.readyState===WebSocket.OPEN);
+}
+function currentLiveSyncInterval(view){
+  const connected=realtimeConnected();
+  if(view==='chat'||view==='community')return connected?30000:8000;
+  return LIVE_SYNC_BASE_INTERVALS[view]||30000;
+}
+async function syncActiveData(options={}){
+  const force=options.force===true,reason=options.reason||'interval';
+  if(!REMOTE||!ME||document.visibilityState==='hidden'||navigator.onLine===false)return false;
+  const view=activeSyncView(),now=Date.now(),interval=currentLiveSyncInterval(view);
+  const syncable=['home','profile','thread','notif','discover','chat','community'];
+  if(!syncable.includes(view)&&now-liveBadgeSyncAt<30000)return false;
+  if(!force&&now-liveSyncLastAt<interval)return false;
+  if(liveSyncBusy)return false;
+  liveSyncBusy=true;liveSyncLastAt=now;
+  const startedAt=performance.now(),jobs=[];
+  try{
+    if(view==='home'){
+      jobs.push(loadFeed(true,{silent:true,preserveScroll:true}),loadStories());
+    }else if(view==='profile'){
+      jobs.push(loadProfile({silent:true,preserveScroll:true}));
+    }else if(view==='thread'){
+      jobs.push(loadThread({silent:true,preserveScroll:true}));
+    }else if(view==='notif'){
+      jobs.push(loadNotifs({silent:true,preserveScroll:true}));
+    }else if(view==='discover'){
+      jobs.push(loadDiscover({silent:true,preserveScroll:true}));
+    }else if(view==='chat'){
+      jobs.push(loadConvs({silent:true,preserveScroll:true}));
+      if(conv&&$('#view-chat').classList.contains('convopen'))jobs.push(loadMsgs({silent:true}));
+    }else if(view==='community'){
+      if(C.cid&&C.chid)jobs.push(loadChMsgs({silent:true,preserveScroll:true}));
+      else jobs.push(loadComms());
+    }
+    if(force||now-liveBadgeSyncAt>=30000){
+      liveBadgeSyncAt=now;
+      jobs.push(badges(true));
+    }
+    await Promise.allSettled(jobs);
+    recordKuroPerf('live-sync:'+view,startedAt,{success:true,reason,websocket:realtimeConnected()});
+    return true;
+  }catch(error){
+    recordKuroPerf('live-sync:'+view,startedAt,{success:false,reason,error:String(error&&error.message||error)});
+    console.warn('KURO SNS live sync failed:',error);
+    return false;
+  }finally{
+    liveSyncBusy=false;
+  }
+}
+function startLiveSync(){
+  if(liveSyncTimer)clearInterval(liveSyncTimer);
+  liveSyncTimer=window.setInterval(()=>{syncActiveData().catch(error=>console.warn('KURO SNS live sync tick failed:',error))},2500);
+}
+
+// WebSocketを主経路にしつつ、画面表示中は対象画面を定期同期して取りこぼしを回復する。
 function insertRealtimePost(post){
   if(!post||!post.id||!$('#view-home').classList.contains('active')||feed.tab==='saved')return;
   if(feed.q&&!(post.text||'').toLocaleLowerCase().includes(feed.q.toLocaleLowerCase()))return;
@@ -2124,12 +2190,15 @@ function appendRealtimeCommunityMessage(event){
 function handleRealtimeEvent(raw){
   let event;try{event=JSON.parse(raw.data)}catch(error){console.warn('Realtime event parse failed',error);return}
   if(!event||typeof event!=='object')return;
+  if(event.type==='pong'){eventsLastPongAt=Date.now();return}
   if(event.type==='post')insertRealtimePost(event.post);
-  else if(event.type==='notification')appendRealtimeNotification(event.notification);
-  else if(event.type==='message')appendRealtimeChatMessage(event);
+  else if(event.type==='notification'){
+    appendRealtimeNotification(event.notification);
+    syncActiveData({force:true,reason:'realtime-notification'}).catch(error=>console.warn('Notification-triggered refresh failed:',error));
+  }else if(event.type==='message')appendRealtimeChatMessage(event);
   else if(event.type==='community_message')appendRealtimeCommunityMessage(event);
 }
-let es=null,eventsRetryTimer=null,eventsRetryDelay=1000,eventsManuallyStopped=false;
+let es=null,eventsRetryTimer=null,eventsHeartbeatTimer=null,eventsLastPongAt=0,eventsRetryDelay=1000,eventsManuallyStopped=false;
 function scheduleEventsReconnect(){
   if(eventsManuallyStopped||!REMOTE||!token||!ME||eventsRetryTimer)return;
   eventsRetryTimer=setTimeout(()=>{eventsRetryTimer=null;startEvents()},eventsRetryDelay);
@@ -2137,6 +2206,7 @@ function scheduleEventsReconnect(){
 }
 function stopEvents(){
   eventsManuallyStopped=true;clearTimeout(eventsRetryTimer);eventsRetryTimer=null;
+  if(eventsHeartbeatTimer){clearInterval(eventsHeartbeatTimer);eventsHeartbeatTimer=null}
   const socket=es;es=null;if(socket){socket.onclose=null;try{socket.close()}catch(_){}}
 }
 function startEvents(){
@@ -2144,13 +2214,36 @@ function startEvents(){
   try{
     const socketBase=API_BASE.startsWith('https://')?'wss://'+API_BASE.slice(8):API_BASE.startsWith('http://')?'ws://'+API_BASE.slice(7):API_BASE;
     const socket=new WebSocket(socketBase+'/realtime/user:'+encodeURIComponent(ME.id),['kuro-sns','bearer.'+token]);es=socket;
-    socket.onopen=()=>{eventsRetryDelay=1000};
+    socket.onopen=()=>{
+      eventsRetryDelay=1000;eventsLastPongAt=Date.now();
+      if(eventsHeartbeatTimer)clearInterval(eventsHeartbeatTimer);
+      eventsHeartbeatTimer=window.setInterval(()=>{
+        if(es!==socket||socket.readyState!==WebSocket.OPEN)return;
+        if(Date.now()-eventsLastPongAt>60000){try{socket.close()}catch(_){};return}
+        try{socket.send(JSON.stringify({type:'ping'}))}catch(_){try{socket.close()}catch(__){}}
+      },25000);
+      syncActiveData({force:true,reason:'realtime-connected'}).catch(error=>console.warn('Realtime reconnect sync failed:',error));
+    };
     socket.onmessage=handleRealtimeEvent;
-    socket.onclose=()=>{if(es===socket)es=null;scheduleEventsReconnect()};
+    socket.onclose=()=>{
+      if(es===socket)es=null;
+      if(eventsHeartbeatTimer){clearInterval(eventsHeartbeatTimer);eventsHeartbeatTimer=null}
+      syncActiveData({force:true,reason:'realtime-disconnected'}).catch(()=>{});
+      scheduleEventsReconnect();
+    };
     socket.onerror=()=>{try{socket.close()}catch(_){}};
   }catch(error){console.warn('Realtime connection failed',error);es=null;scheduleEventsReconnect()}
 }
-addEventListener('online',()=>{if(!es){eventsRetryDelay=1000;startEvents()}});
+addEventListener('online',()=>{
+  if(!es){eventsRetryDelay=1000;startEvents()}
+  syncActiveData({force:true,reason:'online'}).catch(()=>{});
+});
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState!=='visible')return;
+  if(!es)startEvents();
+  syncActiveData({force:true,reason:'visible'}).catch(()=>{});
+});
+window.addEventListener('focus',()=>syncActiveData({force:true,reason:'focus'}).catch(()=>{}));
 
 
 window.Kuro={refresh:refreshAll,get api(){return API},get me(){return ME},get remote(){return REMOTE},getDiagnostics:getKuroDiagnostics,openProfile:handle=>{viewHandle=handle===ME?.handle?null:handle;go('profile')},setReplyParent:id=>{replyParentId=id?String(id):null;const input=$('#rtext');if(input)input.placeholder=replyParentId?'この返信に返信しています':'返信を投稿'}};
@@ -2185,9 +2278,14 @@ let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{
 $('#advanced-search').onclick=()=>openFeatureModal('search');
 $('#more').onclick=()=>loadFeed(false);
 let feedRequestId=0,feedMoreBusy=false;
-async function loadFeed(reset=true){
+async function loadFeed(reset=true,options={}){
   if(!reset&&feedMoreBusy)return;
   if(reset)feed.cursor=null;else feedMoreBusy=true;
+  const silent=options.silent===true,preserveScroll=options.preserveScroll===true;
+  const scrollRoot=$('#feed'),oldScrollTop=scrollRoot.scrollTop,scrollRect=scrollRoot.getBoundingClientRect();
+  const anchorNode=preserveScroll&&oldScrollTop>=80?Array.from($('#posts').querySelectorAll('[data-post-id]')).find(node=>node.getBoundingClientRect().bottom>scrollRect.top):null;
+  const anchorId=anchorNode?String(anchorNode.dataset.postId||''):'';
+  const anchorTop=anchorNode?anchorNode.getBoundingClientRect().top-scrollRect.top:0;
   const requestId=++feedRequestId,query=feed.q,tab=feed.tab,collectionId=tab==='saved'?savedCollectionFilter:'',cursor=feed.cursor,box=$('#posts'),more=$('#more');
   if(!reset)more.disabled=true;
   try{
@@ -2199,8 +2297,16 @@ async function loadFeed(reset=true){
     items.forEach(p=>box.appendChild(postEl(p)));
     feed.cursor=r.next;
     more.style.display=r.next?'':'none';$('#empty').style.display=box.children.length?'none':'block';
+    if(preserveScroll){
+      if(oldScrollTop<80)scrollRoot.scrollTop=0;
+      else{
+        const anchor=anchorId?box.querySelector('[data-post-id="'+CSS.escape(anchorId)+'"]'):null;
+        if(anchor)scrollRoot.scrollTop=Math.max(0,scrollRoot.scrollTop+anchor.getBoundingClientRect().top-scrollRect.top-anchorTop);
+        else scrollRoot.scrollTop=oldScrollTop;
+      }
+    }
   }catch(error){
-    if(requestId===feedRequestId){console.error('タイムラインの読み込みに失敗しました',error);toast(error.message||'投稿を読み込めませんでした')}
+    if(requestId===feedRequestId){console.error('タイムラインの読み込みに失敗しました',error);if(!silent)toast(error.message||'投稿を読み込めませんでした')}
   }finally{
     if(!reset){feedMoreBusy=false;more.disabled=false}
   }
@@ -2596,7 +2702,8 @@ async function renderReplyBranches(replies,container,depth,ancestors,budget){
   }
 }
 let threadLoadRequestId=0;
-async function loadThread(){
+async function loadThread(options={}){
+  const preserveScroll=options.preserveScroll===true,scrollRoot=$('#view-thread .feedscroll'),oldScrollTop=scrollRoot?scrollRoot.scrollTop:0;
   const requestId=++threadLoadRequestId,postId=String(tid||'');
   try{
     const r=await API.post(postId);
@@ -2604,7 +2711,8 @@ async function loadThread(){
     $('#troot').replaceChildren(postEl(r.post,true));$('#tav').replaceChildren(av(ME.name,48,ME.avatar));
     const l=$('#rlist');l.innerHTML='';
     await renderReplyBranches(r.replies||[],l,0,new Set([postId]),{count:0});
-  }catch(error){if(requestId===threadLoadRequestId){console.warn('スレッドの読み込みに失敗しました',error);$('#rlist').replaceChildren(h('div','hint','返信を読み込めませんでした。再度お試しください'))}}
+    if(preserveScroll&&scrollRoot)scrollRoot.scrollTop=oldScrollTop;
+  }catch(error){if(requestId===threadLoadRequestId){console.warn('スレッドの読み込みに失敗しました',error);if(!options.silent)$('#rlist').replaceChildren(h('div','hint','返信を読み込めませんでした。再度お試しください'))}}
 }
 $('#tback').onclick=()=>go(lastView);
 $('#rtext').addEventListener('input',e=>{$('#rbtn').disabled=!e.target.value.trim()});
@@ -2771,14 +2879,16 @@ function renderDiscover(data){
   users.forEach(user=>box.appendChild(discoverCard(user)));
 }
 let discoverRenderRequestId=0;
-async function loadDiscover(){
+async function loadDiscover(options={}){
   if(!ME)return;
+  const preserveScroll=options.preserveScroll===true,scrollRoot=$('#view-discover .feedscroll'),oldScrollTop=scrollRoot?scrollRoot.scrollTop:0;
   const requestId=++discoverRenderRequestId,userId=String(ME.id),box=$('#discover-users');
   if(box&&!box.children.length)box.appendChild(h('div','discover-no-results','ユーザーを分析しています…'));
   try{
     const data=await getDiscoverDataShared();
     if(requestId!==discoverRenderRequestId||!ME||String(ME.id)!==userId)return;
     discoverSnapshot=data;renderDiscover(data);
+    if(preserveScroll&&scrollRoot)scrollRoot.scrollTop=oldScrollTop;
   }catch(error){
     if(requestId!==discoverRenderRequestId)return;
     console.error('ユーザーのおすすめ取得に失敗しました',error);
@@ -3909,12 +4019,13 @@ async function selectConv(c){
 }
 $('#chback').onclick=()=>$('#view-chat').classList.remove('convopen');
 let conversationListRequestId=0;
-async function loadConvs(){
+async function loadConvs(options={}){
+  const preserveScroll=options.preserveScroll===true,box=$('#convs'),oldScrollTop=box.scrollTop;
   const requestId=++conversationListRequestId,query=$('#convq').value.trim().toLowerCase();
   try{
     const list=await API.convs();
     if(requestId!==conversationListRequestId||query!==$('#convq').value.trim().toLowerCase())return;
-    const box=$('#convs');box.innerHTML='';
+    box.innerHTML='';
     list.filter(c=>!query||c.name.toLowerCase().includes(query)||(c.handle||'').toLowerCase().includes(query)||(c.last||'').toLowerCase().includes(query)).forEach(c=>{
     const b=h('button','conv'+(conv&&conv.id===c.id?' sel':''));b.dataset.conversationId=String(c.id);
     const t=h('div','t'),r=h('div','r',c.ts?tm(c.ts):'');
@@ -3929,6 +4040,7 @@ async function loadConvs(){
     box.appendChild(b);
   });
     if(!box.children.length)box.appendChild(h('div','hint',list.length?'検索結果がありません':'トークはまだありません。右上の＋から始めましょう'));
+    if(preserveScroll)box.scrollTop=oldScrollTop;
   }catch(error){if(requestId===conversationListRequestId){console.warn('会話一覧の読み込みに失敗しました',error);$('#convs').replaceChildren(h('div','hint','会話一覧を読み込めませんでした。再度お試しください'))}}
 }
 function appendChatText(target,text,query){
@@ -4233,8 +4345,9 @@ async function markNotificationRead(notification){
   }catch(error){toast(error.message||'通知を既読にできませんでした')}
 }
 let notificationLoadRequestId=0;
-async function loadNotifs(){
-  const requestId=++notificationLoadRequestId,box=$('#nlist');
+async function loadNotifs(options={}){
+  const preserveScroll=options.preserveScroll===true,box=$('#nlist'),oldScrollTop=box.scrollTop;
+  const requestId=++notificationLoadRequestId;
   try{
     const [list,preferences]=await Promise.all([API.notifs(),REMOTE?Promise.resolve({}):API.prototypeData()]);
     if(requestId!==notificationLoadRequestId||!$('#view-notif').classList.contains('active'))return;
@@ -4255,6 +4368,7 @@ async function loadNotifs(){
   $('#readall').disabled=!allowed.some(n=>!n.read);
   visible.forEach(notification=>{
     const kind=getNotificationKind(notification),entry=h('div','notif'+(notification.read?'':' unread')+(kind==='follow'?' notif-follow':''));
+    entry.dataset.notificationId=String(notification.id||'');
     const avatar=h('div','avatar c5');avatar.style.cssText='width:44px;height:44px;flex:none';avatar.appendChild(ic(kind==='follow'?'user':kind==='dm'?'message':kind==='community'?'users':'bell'));
     const main=h('div','notif-main');main.append(h('span',null,notification.text||'通知'),h('small',null,ago(notification.ts)));
     const label=NOTIFICATION_FILTERS.find(item=>item[0]===kind)?.[1]||'その他';main.appendChild(h('small','notif-kind-label',label+'通知'));
@@ -4269,7 +4383,8 @@ async function loadNotifs(){
       const message=notificationFilter==='unread'?'未読の通知はありません':allowed.length?'この分類の通知はありません':'通知はありません。通知設定やミュートワードを確認できます。';
       box.appendChild(h('div','hint',message));
     }
-  }catch(error){if(requestId===notificationLoadRequestId){console.warn('通知の読み込みに失敗しました',error);box.replaceChildren(h('div','hint','通知を読み込めませんでした。再度お試しください'))}}
+    if(preserveScroll)box.scrollTop=oldScrollTop;
+  }catch(error){if(requestId===notificationLoadRequestId){console.warn('通知の読み込みに失敗しました',error);if(!options.silent)box.replaceChildren(h('div','hint','通知を読み込めませんでした。再度お試しください'))}}
 }
 $('#readall').onclick=async()=>{
   try{await API.readNotifs();await Promise.all([loadNotifs(),badges(true)]);toast('すべての通知を既読にしました')}
@@ -4413,7 +4528,8 @@ function paintMe(){
   $('#navname').textContent=ME.name;$('#navid').textContent='@'+ME.handle;
 }
 let profileLoadId=0;
-async function loadProfile(){
+async function loadProfile(options={}){
+  const preserveScroll=options.preserveScroll===true,scrollRoot=$('#view-profile .profwrap'),oldScrollTop=scrollRoot?scrollRoot.scrollTop:0;
   const requestId=++profileLoadId,requestedHandle=viewHandle;
   const currentUser=await API.me();
   if(requestId!==profileLoadId||!$('#view-profile').classList.contains('active'))return;
@@ -4460,6 +4576,7 @@ async function loadProfile(){
     if(!localData.lists.length)listsBox.appendChild(h('div','hint','カスタムリストはまだありません。「リストを管理」から作成できます。'));
   }else listsBox.appendChild(h('div','hint','他のユーザーのリスト表示は、今後の公開範囲設定とAPI対応後に利用できます。'));
   pb2.style.display=ptab===0?'':'none';g.style.display=ptab===1?'':'none';listsBox.style.display=ptab===2?'':'none';
+  if(preserveScroll&&scrollRoot)scrollRoot.scrollTop=oldScrollTop;
 }
 $$('#ptabs button').forEach((b,i)=>b.addEventListener('click',()=>{$$('#ptabs button').forEach(x=>{const active=x===b;x.classList.toggle('on',active);x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});ptab=i;$('#pbody').style.display=i===0?'':'none';$('#grid').style.display=i===1?'':'none';$('#profile-lists').style.display=i===2?'':'none'}));
 let eav='',profileEditSnapshot=null,profileEditLeavePending=false;
@@ -4607,7 +4724,7 @@ if(oauthLoginRoot){
   }
 }
 
-function enter(){$('#login').hidden=true;paintMe();upd();startEvents();window.dispatchEvent(new Event('kuro-sns-ready'));go('home')}
+function enter(){$('#login').hidden=true;paintMe();upd();startEvents();startLiveSync();window.dispatchEvent(new Event('kuro-sns-ready'));go('home')}
 let themeMode='s';
 try{const savedTheme=localStorage.getItem('kuro-theme');if(['l','d','s'].includes(savedTheme))themeMode=savedTheme}catch(e){}
 const applyTheme=()=>{const dark=themeMode==='d'||(themeMode==='s'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.classList.toggle('dark',dark)};
