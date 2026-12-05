@@ -532,17 +532,15 @@ test("Supabase proxy rejects unapproved paths",async()=>{
  assert.equal(response.status,404);
 });
 
-test("KURO SNS browser config uses the existing Kurogamesmaker workers.dev gateway",()=>{
+test("KURO SNS browser config uses the long-running KURO Lab reverse proxy",()=>{
  const config=fs.readFileSync(new URL("./kuro-sns-config.js",import.meta.url),"utf8");
  const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
  const apiWorker=fs.readFileSync(new URL("./kuro-sns-worker.js",import.meta.url),"utf8");
- assert.ok(config.includes("https://kuro-sns-gateway.kurogamesmaker.workers.dev"));
- const apiBase = config.split('apiBase: "')[1]?.split('"')[0];
- const supabaseUrl = config.split('supabaseUrl: "')[1]?.split('"')[0];
- assert.equal(apiBase, "https://kuro-sns-gateway.kurogamesmaker.workers.dev/api");
- assert.equal(supabaseUrl, "https://kuro-sns-gateway.kurogamesmaker.workers.dev");
- assert.equal(config.includes("https://interim-api.kurosns.cc.cd"),false);
- assert.equal(config.includes("https://kuro-sns-test-api.kuro-sns-test.workers.dev"),false);
+ assert.match(config,/apiBase:\s*window\.location\.origin\s*\+\s*["']\/kurosns-api\/api["']/);
+ assert.match(config,/supabaseUrl:\s*window\.location\.origin\s*\+\s*["']\/kurosns-api["']/);
+ assert.equal(config.includes("kuro-sns-gateway.kurogamesmaker.workers.dev"),false);
+ assert.equal(config.includes("interim-api.kurosns.cc.cd"),false);
+ assert.equal(config.includes("kuro-sns-test-api.kuro-sns-test.workers.dev"),false);
  assert.equal(config.includes("https://api.kurosns.cc.cd"),false);
  assert.equal(config.includes(".supabase.co"),false);
  assert.equal(config.includes("sb_publishable_"),false);
