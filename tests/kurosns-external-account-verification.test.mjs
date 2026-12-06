@@ -26,6 +26,10 @@ test("only server-verified OAuth identities create verification records", () => 
   assert.match(edge, /admin\.auth\.admin\.getUserById\(authUser\.id\)/);
   assert.match(edge, /matchingIdentity\(identities, provider\)/);
   assert.match(edge, /providerMatchesService\(provider, account\.service_name\)/);
+  assert.match(edge, /canonicalProviderIdentity\(identity, provider\)/);
+  assert.match(edge, /provider_account_id: verifiedIdentity\.providerId/);
+  assert.match(edge, /account_name: verifiedIdentity\.accountName/);
+  assert.match(edge, /profile_url: verifiedIdentity\.profileUrl/);
   assert.match(edge, /upsert\(/);
 });
 
@@ -34,6 +38,9 @@ test("clients can read visible verification marks but cannot insert or update th
   assert.match(migration, /REVOKE ALL ON TABLE public\.account_external_account_verifications FROM PUBLIC, anon, authenticated/);
   assert.match(migration, /GRANT SELECT \(account_id, provider, provider_username, verified_at\)/);
   assert.doesNotMatch(migration, /GRANT (?:INSERT|UPDATE|DELETE|ALL).*TO authenticated/i);
+  assert.match(migration, /kuro_invalidate_external_account_verification_on_edit/);
+  assert.match(migration, /provider_account_id/);
+  assert.match(migration, /provider_profile_url/);
 });
 
 test("KURO SNS and shared KURO profiles show verified marks only from verification records", () => {
