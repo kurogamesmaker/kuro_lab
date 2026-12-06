@@ -1427,7 +1427,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
  *   GET|POST /communities    GET|POST /communities/:id/channels
  *   GET|POST /channels/:id/messages
  *   GET|POST /conversations ({handle})   GET|POST /conversations/:id/messages   POST /conversations/:id/read
- *   GET /notifications   POST /notifications/read   POST /uploads (画像の生バイト, Content-Type=image/*) -> {url}
+ *   GET /notifications   POST /notifications/:id/read   POST /notifications/read   POST /uploads (画像の生バイト, Content-Type=image/*) -> {url}
  *   GET /users?q=   GET /users/:handle   PUT|DELETE /users/:handle/follow   GET /posts/:id -> {post,replies}   GET /events (SSE)
  *   コミュニティ: GET|POST /communities  POST /communities/join {code}  PATCH|DELETE /communities/:id  POST .../leave|invite
  *     GET .../members  PUT|DELETE .../members/:uid(?ban=1)  GET .../bans  DELETE .../bans/:uid  GET .../search?q=
@@ -2149,7 +2149,7 @@ const RemoteAPI={
   leaveGroupConv:id=>R('DELETE','/groups/'+id),
   messages:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:40,...(cursor||{})}).toString()),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
   setConvMuted:(id,muted,isGroup=false)=>isGroup?R('PATCH','/groups/'+id+'/settings',{muted:!!muted}):Promise.resolve((()=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return true})()),
-  notifs:()=>R('GET','/notifications'),readNotifs:()=>R('POST','/notifications/read'),
+  notifs:()=>R('GET','/notifications'),readNotif:id=>R('POST','/notifications/'+encodeURIComponent(String(id))+'/read'),readNotifs:()=>R('POST','/notifications/read'),
   trends:()=>R('GET','/trends'),post:id=>R('GET','/posts/'+id),user:async h=>{
      if(!supabaseAuth)return R('GET','/users/'+encodeURIComponent(h));
      const handle=String(h||'').replace(/^@/,'').trim();
@@ -5634,14 +5634,18 @@ function getNotificationKind(notification){
   return 'other';
 }
 async function markNotificationRead(notification){
-  if(!notification||notification.read)return;
-  if(REMOTE){toast('個別の既読操作はサーバーAPI対応後に利用できます');return}
+  if(!notification||notification.read||notification.readPending)return;
+  notification.readPending=true;
   try{
-    if(typeof API.readNotif==='function')await API.readNotif(notification.id);
-    else await API.readNotifs();
+    if(typeof API.readNotif!=='function')throw new Error('個別の既読APIが利用できません。ページを再読み込みしてください。');
+    await API.readNotif(notification.id);
     notification.read=true;
     await Promise.all([loadNotifs(),badges(true)]);
-  }catch(error){toast(error.message||'通知を既読にできませんでした')}
+  }catch(error){
+    toast(error.message||'通知を既読にできませんでした');
+  }finally{
+    notification.readPending=false;
+  }
 }
 let notificationLoadRequestId=0;
 async function loadNotifs(options={}){
