@@ -36,3 +36,17 @@ test("role colors are validated before being applied to badges", () => {
   assert.match(html, /\^#\[0-9a-f\]\{6\}\$/i);
   assert.match(html, /badge\.style\.setProperty\('--community-role-color',data\.color\)/);
 });
+
+test("community admins can assign ordinary and custom roles but do not see forbidden admin assignments", () => {
+  const settingsStart = html.indexOf("const isOwner=c.role==='owner',canManageRoles");
+  const memberEditorStart = html.indexOf("async function renderMembers()", settingsStart);
+  const memberEditorEnd = html.indexOf("function renderInvites()", memberEditorStart);
+  const editor = html.slice(memberEditorStart, memberEditorEnd);
+  assert.ok(settingsStart >= 0 && memberEditorStart > settingsStart && memberEditorEnd > memberEditorStart);
+  assert.match(html, /canManageRoles=isOwner\|\|c\.role==='admin'/);
+  assert.match(editor, /const actorIsAdmin=c\.role==='admin'/);
+  assert.match(editor, /role\.name!=='owner'&&\(!actorIsAdmin\|\|role\.name!=='admin'\)/);
+  assert.match(editor, /const targetIsAdmin=member\.role==='admin'\|\|!!\(currentRole&&currentRole\.name==='admin'\)/);
+  assert.match(editor, /const canAssignRole=canManageRoles&&String\(member\.id\)!==String\(ME\.id\)&&member\.role!=='owner'&&!\(actorIsAdmin&&targetIsAdmin\)/);
+  assert.match(editor, /await API\.setRole\(c\.id,member\.id,select\.value\)/);
+});
