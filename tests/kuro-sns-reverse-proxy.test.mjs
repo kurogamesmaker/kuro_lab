@@ -333,6 +333,14 @@ test("KUROSNS avatar renderer retries transient image failures before falling ba
   assert.match(html, /avatar image failed after retries/);
 });
 
+test("realtime message rendering accepts sender profile metadata from the API", () => {
+  const html = fs.readFileSync(new URL("../kurosns/index.html", import.meta.url), "utf8");
+  assert.match(html, /message\.senderName/);
+  assert.match(html, /message\.senderHandle/);
+  assert.match(html, /message\.senderAvatar/);
+  assert.match(html, /message\.sender_avatar/);
+});
+
 test("unsupported paths are not exposed as an open proxy", async t => {
   const originalFetch = globalThis.fetch;
   let called = false;
