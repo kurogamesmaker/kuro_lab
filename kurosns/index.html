@@ -1212,11 +1212,11 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 </section>
 <section class="view" id="view-community">
   <aside class="rail" id="rail" aria-label="コミュニティ一覧"></aside>
-  <div class="chpanel"><div class="chhead"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><button class="row" id="cheadbtn" aria-label="コミュニティの設定" style="min-width:0"><span id="cname"></span><svg class="i" style="width:18px;height:18px;color:var(--muted)"><use href="#settings"/></svg></button><button type="button" class="post-tool" id="comm-events-shortcut">イベント</button></div></div><div class="chlist" id="chlist"></div></div>
+  <div class="chpanel"><div class="chhead"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><button class="row" id="cheadbtn" aria-label="コミュニティの設定" style="min-width:0"><span id="cname"></span><svg class="i" style="width:18px;height:18px;color:var(--muted)"><use href="#settings"/></svg></button><div style="display:flex;gap:4px"><button type="button" class="post-tool" id="comm-admin-features" hidden>管理</button><button type="button" class="post-tool" id="comm-events-shortcut">作成</button></div></div></div><div class="chlist" id="chlist"></div></div>
   <div class="msgpane">
     <div class="msghead"><span style="color:var(--muted);font-size:22px;font-weight:500">#</span><span id="chtitle"></span><small id="chtopic" style="display:none"></small><span style="flex:1"></span>
       <label class="search sm"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">このコミュニティ内を検索</span><input type="text" id="cq" placeholder="メッセージを検索"></label>
-      <button class="iconbtn" id="mtoggle" aria-label="メンバー一覧"><svg class="i"><use href="#users"/></svg></button></div>
+      <button type="button" class="post-tool" id="comm-notif-mute" aria-pressed="false" disabled>通知ON</button><button class="iconbtn" id="mtoggle" aria-label="メンバー一覧"><svg class="i"><use href="#users"/></svg></button></div>
     <div class="msgs" id="cmsgs"></div><div class="chat-message-menu" id="communitymessagemenu" role="menu" hidden></div>
     <div class="community-reply-preview" id="communityreplypreview" hidden><div style="min-width:0"><b>返信先</b><span id="communityreplytext"></span></div><button type="button" id="communityreplycancel" aria-label="返信を解除">×</button></div><div class="composer2" id="cform" aria-label="コミュニティのメッセージ入力"><div class="field"><label class="sr" for="cinput">メッセージ</label><input id="cinput" type="text" autocomplete="off" maxlength="1000" placeholder="チャンネルを選択してください" disabled><button type="button" class="iconbtn" id="cimg" aria-label="写真を送る" disabled><svg class="i"><use href="#image"/></svg></button><button type="button" class="send" id="csend" data-submit aria-label="メッセージを送信" disabled><svg class="i" style="width:18px;height:18px"><use href="#send"/></svg></button></div></div>
   </div>
@@ -1412,6 +1412,13 @@ const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelecto
 const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const ic=n=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('class','i');s.innerHTML='<use href="#'+n+'"/>';return s};
 const av=(name,px,url)=>{const initial=[...String(name||'')][0]||'?';const e=h('div','avatar c'+(([...String(name||'')].reduce((a,c)=>a+c.charCodeAt(0),0)%5)+1),initial);e.style.cssText='width:'+px+'px;height:'+px+'px;font-size:'+px*.38+'px';const u=avatarImageSource(url);e.dataset.avatarState=u?'loading':'missing';if(u){e.textContent='';const i=h('img');i.src=u;i.alt='';i.decoding='async';i.onload=()=>{e.dataset.avatarState='loaded'};i.onerror=()=>{e.dataset.avatarState='failed';let host='unknown';try{host=new URL(u,window.location.href).host}catch(_){}console.warn('KURO SNS avatar image failed to load',{host});i.remove();e.textContent=initial};e.appendChild(i)}return e};
+const formatMessageDateTime=value=>{
+  const raw=Number(value),date=new Date(raw>0&&raw<1e12?raw*1000:raw);
+  if(Number.isNaN(date.getTime()))return tm(value);
+  const sameDay=date.toDateString()===new Date().toDateString();
+  const time=date.toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});
+  return sameDay?time:date.toLocaleDateString('ja-JP',{month:'numeric',day:'numeric'})+' '+time;
+};
 const tm=ts=>new Date(ts).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});
 const ago=ts=>{const m=Math.floor((Date.now()-ts)/6e4);return m<1?'たった今':m<60?m+'分':m<1440?Math.floor(m/60)+'時間':new Date(ts).toLocaleDateString('ja-JP',{month:'numeric',day:'numeric'})};
 const safeImg=u=>/^(https?:\/\/|data:image\/|\/)/.test(u||'')?u:'';
@@ -2540,7 +2547,7 @@ function appendRealtimeChatMessage(event){
     return;
   }
   const row=h('div','msg');row.dataset.messageId=String(m.id);
-  const stamp=h('div','stamp');stamp.appendChild(h('span',null,tm(m.ts)));
+  const stamp=h('div','stamp');stamp.appendChild(h('span',null,formatMessageDateTime(m.ts)));
   const bubble=h('div','bubble');
   if(m.storyReply){const quote=h('div','msg-story-quote');quote.append(h('b',null,'ストーリーへの返信'),h('span',null,m.storyReply.text||'画像のストーリー'));bubble.appendChild(quote)}
   if(m.replyTo){const quote=h('div','msg-reply-quote');quote.textContent=(m.replyTo.name||'返信先')+'：'+(m.replyTo.text||'メッセージ');bubble.appendChild(quote)}
@@ -3508,7 +3515,10 @@ function renderRail(){
 async function loadChs(){
   const community=cur(),communityId=community&&community.id,requestId=++channelListRequestId,list=$('#chlist');
   $('#cname').textContent=community?community.name:'コミュニティがありません';
-  $('#cheadbtn').hidden=!canManageCommunity(community);$('#cheadbtn').disabled=!canManageCommunity(community);$('#cq').disabled=!community;$('#mtoggle').disabled=!community;list.innerHTML='';
+  $('#cheadbtn').hidden=!canManageCommunity(community);$('#cheadbtn').disabled=!canManageCommunity(community);
+  const adminTools=$('#comm-admin-features');if(adminTools)adminTools.hidden=!canManageCommunity(community);
+  const channelMute=$('#comm-notif-mute');if(channelMute){channelMute.disabled=!community||!C.chid;const selected=C.chs.find(item=>String(item.id)===String(C.chid));channelMute.textContent=selected&&selected.muted?'通知OFF':'通知ON';channelMute.setAttribute('aria-pressed',String(!!(selected&&selected.muted)))}
+  $('#cq').disabled=!community;$('#mtoggle').disabled=!community;list.innerHTML='';
   if(!community){
     C.chs=[];C.chid=null;C.mem=[];renderMembers();
     list.appendChild(h('div','hint','左の＋からコミュニティを作るか、招待コードで参加できます。'));
@@ -3691,7 +3701,7 @@ function msgEl(m,ch){
   }
   const d=h('div','cm'),w=h('div');d.dataset.communityMessageId=String(m.id||'');d.dataset.channelId=String(ch.id||'');w.style.cssText='flex:1;min-width:0';
   const nm=h('div','nm'),n=h('b',null,m.name);n.style.cursor='pointer';n.onclick=()=>{if(m.handle)openUser(m.handle)};
-  nm.append(n,h('span',null,tm(m.ts)+(m.edited?'(編集済み)':'')));
+  nm.append(n,h('span',null,formatMessageDateTime(m.ts)+(m.edited?' (編集済み)':'')));
   if(m.mine&&Number(m.readTotal)>0){
     const readers=Array.isArray(m.readBy)?m.readBy:[];
     const status=h('button','msg-stamp-status','既読 '+Number(m.readCount||0)+'/'+Number(m.readTotal||0));status.type='button';
@@ -3770,6 +3780,21 @@ async function loadChMsgs(options={}){
     if(olderPage||newChannel||!communityMessageNext)communityMessageNext=response&&response.next||null;
     const messages=communityMessagesCache;
     if(!olderPage)notifyCommunityMessageUpdates(pageItems,cur(),ch);
+    if(!olderPage&&typeof API.markChannelRead==='function'){
+      try{
+        await API.markChannelRead(channelId);
+        const meId=String(ME&&ME.id||'');
+        pageItems.forEach(message=>{
+          if(message.mine||!meId)return;
+          message.readBy=Array.isArray(message.readBy)?message.readBy:[];
+          if(!message.readBy.some(person=>String(person.id)===meId)){
+            message.readBy.push({id:meId,name:ME.name||'あなた',handle:ME.handle||'',avatar:ME.avatar||'',readAt:Date.now()});
+            message.readCount=Number(message.readCount||0)+1;
+          }
+        });
+        if(ch)ch.unread=0;
+      }catch(error){console.warn('コミュニティの既読更新に失敗しました',error)}
+    }
     const signature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.avatar||message.avatar_url||'']));
     if(silent&&!olderPage&&messageKey===communityLastMessageKey&&signature===communityLastMessageSignature)return;
     communityLastMessageKey=messageKey;communityLastMessageSignature=signature;
@@ -3822,7 +3847,29 @@ async function cSend(payload){
 }
 $('#cinput').addEventListener('input',()=>updateCommunityComposer());
 sub('#cform',async()=>{const input=$('#cinput'),text=input.value.trim();if(!text||!C.chid||communitySendBusy)return;input.value='';updateCommunityComposer();const sent=await cSend({text});if(!sent){input.value=text;updateCommunityComposer()}});
-$('#cimg').onclick=async()=>{if(!C.chid||communitySendBusy)return;try{const url=await pickUpload();if(url)await cSend({img:url})}catch(error){toast(error.message||'画像を添付できませんでした')}};
+$('#cimg').onclick=()=>{
+  if(!C.chid||communitySendBusy)return;
+  const input=h('input');input.type='file';input.multiple=true;input.accept='image/*,video/mp4,video/webm,video/quicktime';input.style.display='none';document.body.appendChild(input);
+  input.onchange=async()=>{
+    const files=Array.from(input.files||[]).slice(0,6);if(!files.length){input.remove();return}
+    const attachments=[];
+    try{
+      for(const file of files){
+        const mime=String(file.type||'').toLowerCase();
+        if(!file.size||file.size>50*1024*1024)throw new Error('添付ファイルは1件50MB以下にしてください');
+        if(mime.startsWith('video/')){
+          const uploaded=await API.uploadVideo(file);attachments.push({...uploaded,name:file.name,mime});
+        }else if(mime.startsWith('image/')){
+          if(file.size>20*1024*1024)throw new Error('画像は1件20MB以下にしてください');
+          const url=await API.upload(file);attachments.push({url,type:'image',name:file.name,mime});
+        }else throw new Error('画像またはMP4・WebM・MOV動画を選択してください');
+      }
+      await cSend({media:attachments});toast(attachments.length+'件のメディアを送信しました');
+    }catch(error){toast(error.message||'メディアを送信できませんでした')}
+    finally{input.remove()}
+  };
+  input.click();
+};
 
 /* ---------- コミュニティの管理ダイアログ ---------- */
 async function runDialogAction(button,pendingLabel,action){
@@ -4555,7 +4602,14 @@ async function openFeatureModal(kind){
 $('#draft-shortcut').onclick=()=>openFeatureModal('drafts');
 $('#schedule-shortcut').onclick=()=>openFeatureModal('scheduled');
 $('#poll-shortcut').onclick=()=>openFeatureModal('polls');
-$('#comm-events-shortcut').onclick=()=>openFeatureModal('events');
+$('#comm-events-shortcut').onclick=()=>openCommunityCreateTools();
+$('#comm-admin-features').onclick=()=>openCommunityAdminTools();
+$('#comm-notif-mute').onclick=async()=>{
+  const channel=C.chs.find(item=>String(item.id)===String(C.chid));if(!channel)return;
+  const next=!channel.muted;
+  try{await API.setChannelMuted(channel.id,next);channel.muted=next;$('#comm-notif-mute').textContent=next?'通知OFF':'通知ON';$('#comm-notif-mute').setAttribute('aria-pressed',String(next));toast(next?'このチャンネルの通知をOFFにしました':'このチャンネルの通知をONにしました')}
+  catch(error){toast(error.message||'通知設定を変更できませんでした')}
+};
 
 /* ---------- トーク ---------- */
 let conv=null,chatReplyTarget=null;
@@ -4794,6 +4848,7 @@ function openChatMessageMenu(message,event){
   });
   menu.appendChild(picker);
   addAction('返信','↩',()=>setChatReply(message));
+  addAction('転送','➜',()=>openForwardDialog(message,'chat'));
   if(conv.group&&REMOTE){
     menu.appendChild(h('div','menu-divider'));
     addAction(message.pinned?'ピン留めを解除':'ピン留め','📌',async()=>{
