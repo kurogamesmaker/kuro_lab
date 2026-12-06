@@ -2360,6 +2360,22 @@ function handleRealtimeEvent(raw){
     appendRealtimeNotification(event.notification);
     syncActiveData({force:true,reason:'realtime-notification'}).catch(error=>console.warn('Notification-triggered refresh failed:',error));
   }else if(event.type==='message')appendRealtimeChatMessage(event);
+  else if(event.type==='group_membership'){
+    loadConvs().catch(error=>console.warn('グループ一覧の更新に失敗しました',error));
+    const selectedGroupId=conv&&conv.group?String(conv.id):'';
+    if(selectedGroupId&&selectedGroupId===String(event.groupId)){
+      API.groupInfo(selectedGroupId).then(info=>{
+        if(!conv||String(conv.id)!==selectedGroupId)return;
+        conv.participants=info.participants||[];
+        syncChatHeader();
+      }).catch(error=>{
+        if(conv&&String(conv.id)===selectedGroupId){
+          clearSelectedConversation();
+          $('#view-chat').classList.remove('convopen');
+        }
+      });
+    }
+  }
   else if(event.type==='community_message')appendRealtimeCommunityMessage(event);
 }
 let es=null,eventsRetryTimer=null,eventsHeartbeatTimer=null,eventsLastPongAt=0,eventsRetryDelay=1000,eventsManuallyStopped=false;
