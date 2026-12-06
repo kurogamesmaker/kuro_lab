@@ -41,3 +41,8 @@ test("linked-account writes verify the signed-in user and filter writes by owner
   assert.match(html, /\.eq\('id',editingId\)\.eq\('user_id',user\.id\)/);
   assert.match(html, /\.eq\('id',row\.id\)\.eq\('user_id',user\.id\)/);
 });
+
+test("basic profile saves do not overwrite the linked-account legacy field", () => {
+  assert.match(html, /const profile=\{id:authUser\.id,username:[^\n]+website:values\.link\|\|''\}/);
+  assert.doesNotMatch(html, /social_links:values\.socials/);
+});
