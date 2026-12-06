@@ -2442,22 +2442,23 @@ function appendGroupInviteContent(bubble,message,conversationId){
   const refreshAfterResponse=async()=>{
     await Promise.all([loadMsgs(),loadConvs(),badges()]);
   };
-  const openTarget=()=>{
-    const button=bx(isCommunity?'コミュニティを開く':'グループを開く','ghost',()=>{});
+  const openTargetButton=(community,targetId)=>{
+    const button=bx(community?'コミュニティを開く':'グループを開く','ghost',()=>{});
     button.onclick=async event=>{
       event.stopPropagation();
       try{
-        if(isCommunity){
+        if(community){
           C.cid=String(targetId||'');C.chid=null;go('community',true);
           await loadComms();
         }else{
           const conversations=await API.convs(),group=conversations.find(item=>item.group&&String(item.id)===String(targetId));
           if(group)await selectConv(group);else throw new Error('グループを開けませんでした');
         }
-      }catch(error){toast(error.message||(isCommunity?'コミュニティを開けませんでした':'グループを開けませんでした'))}
+      }catch(error){toast(error.message||(community?'コミュニティを開けませんでした':'グループを開けませんでした'))}
     };
     return button;
   };
+  const openTarget=()=>openTargetButton(isCommunity,targetId);
   if(invite){
     const card=h('section','dm-group-invite');
     const head=h('div','dm-group-invite-head'),identity=h('div','dm-group-invite-title');
@@ -2497,16 +2498,7 @@ function appendGroupInviteContent(bubble,message,conversationId){
     const accepted=response.action==='accept'||response.status==='accepted';
     const panel=h('div','dm-group-invite-response',accepted?(responseIsCommunity?'コミュニティ招待を承認しました。':'グループ招待を承認しました。'):(responseIsCommunity?'コミュニティ招待を辞退しました。':'グループ招待を辞退しました。'));
     if(accepted){
-      const originalCommunityInvite=responseIsCommunity?{communityId:response.communityId,communityName:response.communityName}:null;
-      const originalGroupInvite=!responseIsCommunity?{groupId:response.groupId,groupName:response.groupName}:null;
-      const oldCommunity=message.communityInvite;
-      const oldGroup=message.groupInvite;
-      if(responseIsCommunity)message.communityInvite=originalCommunityInvite;
-      else message.groupInvite=originalGroupInvite;
-      const button=openTarget();
-      if(responseIsCommunity)message.communityInvite=oldCommunity;
-      else message.groupInvite=oldGroup;
-      panel.appendChild(button);
+      panel.appendChild(openTargetButton(responseIsCommunity,responseIsCommunity?response.communityId:response.groupId));
     }
     bubble.appendChild(panel);
   }
