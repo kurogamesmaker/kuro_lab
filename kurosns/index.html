@@ -2605,6 +2605,21 @@ function insertRealtimePost(post){
   if(!wasAtTop)feedBox.scrollTop=oldTop+(feedBox.scrollHeight-oldHeight);
   else feedBox.scrollTop=0;
 }
+function notificationActorAvatarUrl(notification){
+  const actor=notification&&notification.actor&&typeof notification.actor==='object'?notification.actor:{};
+  return notification&&(
+    notification.actorAvatar||notification.actor_avatar||notification.actorAvatarUrl||
+    notification.avatar||notification.avatar_url||actor.avatar||actor.avatar_url
+  )||'';
+}
+function createNotificationAvatar(notification,kind){
+  const source=notificationActorAvatarUrl(notification);
+  const name=notification&&(notification.actorName||notification.actor_name||notification.name)||'ユーザー';
+  const avatar=source?av(name,44,source):h('div','avatar c5');
+  avatar.style.cssText='width:44px;height:44px;flex:none';
+  if(!source)avatar.appendChild(ic(kind==='follow'?'user':kind==='dm'?'message':kind==='community'?'users':'bell'));
+  return avatar;
+}
 function appendRealtimeNotification(notification){
   if(!notification||!notification.id)return;
   if(!Array.isArray(badgeNotificationCache))badgeNotificationCache=[];
@@ -2618,9 +2633,7 @@ function appendRealtimeNotification(notification){
   box.querySelectorAll('.hint').forEach(node=>node.remove());
   const entry=h('div','notif unread'+(kind==='follow'?' notif-follow':''));
   entry.dataset.notificationId=String(notification.id);
-  const avatar=h('div','avatar c5');avatar.style.cssText='width:44px;height:44px;flex:none';
-  if(notification.actorAvatar){const img=h('img');img.src=notification.actorAvatar;img.alt='';img.onerror=()=>{img.remove();avatar.appendChild(ic(kind==='follow'?'user':'bell'))};avatar.appendChild(img)}
-  else avatar.appendChild(ic(kind==='follow'?'user':kind==='dm'?'message':kind==='community'?'users':'bell'));
+  const avatar=createNotificationAvatar(notification,kind);
   const main=h('div','notif-main');main.append(h('span',null,notification.text||'通知'),h('small',null,ago(notification.ts)));
   const label=NOTIFICATION_FILTERS.find(item=>item[0]===kind)?.[1]||'その他';main.appendChild(h('small','notif-kind-label',label+'通知'));
   main.dataset.notificationOpen=String(notification.id);
@@ -6072,7 +6085,7 @@ async function loadNotifs(options={}){
   visible.forEach(notification=>{
     const kind=getNotificationKind(notification),entry=h('div','notif'+(notification.read?'':' unread')+(kind==='follow'?' notif-follow':''));
     entry.dataset.notificationId=String(notification.id||'');
-    const avatar=h('div','avatar c5');avatar.style.cssText='width:44px;height:44px;flex:none';avatar.appendChild(ic(kind==='follow'?'user':kind==='dm'?'message':kind==='community'?'users':'bell'));
+    const avatar=createNotificationAvatar(notification,kind);
     const main=h('div','notif-main');main.append(h('span',null,notification.text||'通知'),h('small',null,ago(notification.ts)));
     const label=NOTIFICATION_FILTERS.find(item=>item[0]===kind)?.[1]||'その他';main.appendChild(h('small','notif-kind-label',label+'通知'));
     main.dataset.notificationOpen=String(notification.id||'');
