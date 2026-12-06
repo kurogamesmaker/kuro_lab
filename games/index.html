@@ -1492,6 +1492,7 @@ header .lab{padding-left:10px!important;padding-right:10px!important}
 </style>
 
 <script src="/kuro-store-public.js?v=20261128d1cosmetics"></script>
+<link rel="stylesheet" href="/auth/kuro-auth.css?v=20261207shared">
 </head>
 <body>
 <header><div class="wrap nav">
@@ -1572,21 +1573,26 @@ header .lab{padding-left:10px!important;padding-right:10px!important}
 <div class="more"><div class="more-icon">✦</div><div><h3>新しいゲームを準備中！</h3><p>KURO GAMESでは、これからもオリジナルゲームを追加していきます。次のゲームもお楽しみに。</p></div><small>MORE GAMES COMING SOON</small></div>
 </section>
 </main>
-<div class="kuro-account-modal" id="kuroAccountModal" hidden>
- <section class="kuro-account-dialog" role="dialog" aria-modal="true" aria-labelledby="kuroAccountTitle">
-  <div class="kuro-account-head"><div><div class="kuro-account-eyebrow">KURO LAB × KURO GAMES</div><h2 id="kuroAccountTitle">KURO ACCOUNT</h2></div><button class="kuro-account-close" id="kuroAccountClose" type="button" aria-label="閉じる">×</button></div>
+<div class="kuro-account-modal kuro-auth-screen" id="kuroAccountModal" hidden>
+ <section class="kuro-account-dialog auth-card" role="dialog" aria-modal="true" aria-labelledby="kuroAccountTitle">
+  <div class="auth-brand"><span class="auth-brand-mark">K</span><div><strong>KURO GAMES</strong><small>つながりを、もっと自由に。</small></div></div><div class="kuro-account-head"><div><div class="kuro-account-eyebrow">KURO LAB × KURO GAMES</div><h2 id="kuroAccountTitle">KURO ACCOUNT</h2></div><button class="kuro-account-close" id="kuroAccountClose" type="button" aria-label="閉じる">×</button></div>
   <p class="kuro-account-intro">KURO Lab・KURO SNS・KURO GAMESで共通のアカウントです。ここでログインすると、3サービスを同じアカウントで利用できます。</p>
   <div class="kuro-account-guest" id="kuroAccountGuest"><strong>ゲスト（未ログイン）</strong><br>アカウントを作らなくてもゲームは遊べます。チャットやランキングの利用にはアカウントが必要です。</div>
   <div id="kuroAccountAuthPanel">
-   <div class="kuro-account-tabs" role="tablist" aria-label="認証方法"><button type="button" id="kuroAccountLoginTab" class="active" aria-selected="true">ログイン</button><button type="button" id="kuroAccountSignupTab" aria-selected="false">新規登録</button></div>
-   <form id="kuroAccountForm" novalidate>
-    <label class="kuro-account-field">ユーザーネーム<input id="kuroAccountUsername" name="username" type="text" minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" autocomplete="username" autocapitalize="none" spellcheck="false" required><span class="kuro-account-help">半角英数字と _ のみ、3〜24文字</span></label>
+   <div class="kuro-account-tabs auth-tabs" role="tablist" aria-label="認証方法"><button type="button" id="kuroAccountLoginTab" class="active auth-tab" aria-selected="true">ログイン</button><button type="button" id="kuroAccountSignupTab" class="auth-tab" aria-selected="false">新規登録</button></div>
+   <form id="kuroAccountForm" class="auth-form" novalidate>
+    <label class="kuro-account-field auth-field">ユーザーネーム<input id="kuroAccountUsername" name="username" type="text" minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" autocomplete="username" autocapitalize="none" spellcheck="false" required><span class="kuro-account-help">半角英数字と _ のみ、3〜24文字</span></label>
     <label class="kuro-account-field">パスワード<input id="kuroAccountPassword" name="password" type="password" minlength="8" maxlength="72" autocomplete="current-password" required><span class="kuro-account-help">8〜72文字</span></label>
     <label class="kuro-account-field" id="kuroAccountConfirmRow" hidden>パスワード（確認）<input id="kuroAccountConfirm" name="passwordConfirm" type="password" minlength="8" maxlength="72" autocomplete="new-password"></label>
-    <button class="kuro-account-primary" id="kuroAccountSubmit" type="submit">ログイン</button>
+    <button class="kuro-account-primary auth-primary" id="kuroAccountSubmit" type="submit">ログイン</button>
    </form>
-   <button class="kuro-account-discord-login" id="kuroAccountDiscordLogin" type="button"><span aria-hidden="true">◈</span> Discordで続行</button>
-   <p class="kuro-account-discord-note">初回認証時はDiscordアカウントでKURO共通アカウントを作成します。</p>
+   <div class="auth-divider"><span>または</span></div>
+   <div class="auth-socials">
+    <button class="auth-social-btn" id="kuroAccountGoogleLogin" type="button"><span class="auth-google-mark">G</span>Googleで続行</button>
+    <button class="auth-social-btn" id="kuroAccountAppleLogin" type="button"><span class="auth-apple-mark">●</span>Appleで続行</button>
+    <button class="auth-social-btn auth-discord-btn" id="kuroAccountDiscordLogin" type="button"><span class="auth-discord-mark" aria-hidden="true">◈</span>Discordで続行</button>
+   </div>
+   <p class="auth-note">KURO Lab・KURO SNS・KURO GAMES共通のアカウントです。</p>
   </div>
   <div class="kuro-account-profile" id="kuroAccountProfile" hidden><div class="kuro-account-profile-social" data-kuro-profile-self role="button" tabindex="0" aria-label="自分の共通プロフィールを見る"><span class="kuro-account-profile-avatar" id="kuroAccountProfileAvatar"><svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.2"></circle><path d="M5.2 20c.6-3.2 3-5.2 6.8-5.2s6.2 2 6.8 5.2"></path></svg></span><div><strong id="kuroAccountProfileName"></strong><span id="kuroAccountProfileHandle"></span></div></div><p class="kuro-account-profile-bio" id="kuroAccountProfileBio">自己紹介はまだ設定されていません。</p><a class="kuro-account-logout" href="/games/mypage/" style="display:block;text-align:center;text-decoration:none;margin:0 0 9px">マイページ・ゲーム記録を見る</a><details class="kuro-account-bio-editor" id="kuroAccountBioDetails"><summary>共通プロフィールを編集（アイコン・名前・自己紹介）</summary><div class="kuro-games-profile-edit-avatar"><span id="kuroGamesProfileEditAvatarPreview"><svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.2"></circle><path d="M5.2 20c.6-3.2 3-5.2 6.8-5.2s6.2 2 6.8 5.2"></path></svg></span><label for="kuroGamesProfileEditAvatarFile">プロフィール画像を選択</label><input id="kuroGamesProfileEditAvatarFile" type="file" accept="image/jpeg,image/png,image/webp"><button type="button" id="kuroGamesProfileEditAvatarRemove">画像を削除</button><small>JPEG・PNG・WebP、5MB以下</small></div><label for="kuroGamesProfileEditUsername">ユーザーネーム（3〜24文字、英数字と_）</label><input id="kuroGamesProfileEditUsername" maxlength="24" autocomplete="username" placeholder="kuro_user"><label for="kuroAccountBioInput">共通の自己紹介（160文字まで）</label><textarea id="kuroAccountBioInput" rows="4" maxlength="160" placeholder="好きなことや興味のあることを書こう"></textarea><button class="kuro-account-primary" id="kuroGamesProfileEditSave" type="button">プロフィールを保存</button><button class="kuro-account-primary" id="kuroAccountBioSave" type="button">自己紹介だけ保存</button></details><p class="kuro-account-common">ここで保存した自己紹介はKURO Lab・KURO SNSにも共通で反映されます。</p><a class="kuro-account-logout" href="/account/" style="display:block;text-align:center;text-decoration:none;margin-bottom:9px">アカウント設定・削除</a><button class="kuro-account-logout" id="kuroAccountLogout" type="button">ログアウト</button></div>
   <div class="kuro-account-status" id="kuroAccountStatus" role="status" aria-live="polite"></div>
@@ -1887,19 +1893,21 @@ window.kuroGamesAvatarDisplayUrl=kuroGamesAvatarDisplayUrl;
  modal?.addEventListener("click",event=>{if(event.target===modal)closeModal();});
  document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!modal.hidden)closeModal();});
  loginTab?.addEventListener("click",()=>setMode("login"));signupTab?.addEventListener("click",()=>setMode("signup"));
- const discordLoginButton=document.getElementById("kuroAccountDiscordLogin");
- discordLoginButton?.addEventListener("click",async()=>{
+ async function beginGamesOAuth(provider,button,label){
   if(!window.kuroGamesDB){status.textContent="認証システムを読み込めませんでした。ページを再読み込みしてください。";return;}
-  discordLoginButton.disabled=true;status.textContent="Discord認証ページへ移動しています…";
+  button.disabled=true;status.textContent=label+"認証ページへ移動しています…";
   try{
-   const {error}=await window.kuroGamesDB.auth.signInWithOAuth({provider:"discord",options:{redirectTo:location.origin+"/games/"}});
+   const {error}=await window.kuroGamesDB.auth.signInWithOAuth({provider,options:{redirectTo:location.origin+"/games/"}});
    if(error)throw error;
   }catch(error){
    const message=String(error?.message||"");
-   status.textContent=/provider is not enabled|unsupported provider/i.test(message)?"DiscordログインはSupabase側でまだ有効化されていません。設定後に利用できます。":(message||"Discordログインを開始できませんでした。");
-   discordLoginButton.disabled=false;
+   status.textContent=/provider is not enabled|unsupported provider/i.test(message)?label+"ログインはSupabase側でまだ有効化されていません。設定後に利用できます。":(message||label+"ログインを開始できませんでした。");
+   button.disabled=false;
   }
- });
+ }
+ document.getElementById("kuroAccountGoogleLogin")?.addEventListener("click",event=>beginGamesOAuth("google",event.currentTarget,"Google"));
+ document.getElementById("kuroAccountAppleLogin")?.addEventListener("click",event=>beginGamesOAuth("apple",event.currentTarget,"Apple"));
+ document.getElementById("kuroAccountDiscordLogin")?.addEventListener("click",event=>beginGamesOAuth("discord",event.currentTarget,"Discord"));
  form.addEventListener("submit",async event=>{
   event.preventDefault();
   const username=document.getElementById("kuroAccountUsername").value.trim(),pass=password.value;
