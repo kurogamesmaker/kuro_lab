@@ -72,6 +72,7 @@
     [hidden]{display:none!important}
     @media(max-width:600px){.account-page{padding:18px 12px 42px}.account-hero,.account-card{padding:18px}.account-actions .account-button{width:100%}}
   </style>
+<link rel="stylesheet" href="/auth/kuro-auth.css?v=20261207shared">
 </head>
 <body class="kuro-portal" data-theme="light">
   <header class="portal-header">
@@ -89,25 +90,23 @@
         <div class="account-user-icon" aria-hidden="true">●</div>
         <div><small>ログイン中のアカウント</small><strong id="accountDisplayName">確認中…</strong></div>
       </div>
-      <div id="accountLoggedOut" class="account-loggedout" hidden>
-        <strong>ログインが必要です</strong>
-        <p>この画面から直接ログインできます。ログイン後もアカウント管理画面に留まります。</p>
-        <form id="accountLoginForm">
-          <label class="account-field">ユーザーネーム / メールアドレス
-            <input id="accountLoginIdentity" type="text" autocomplete="username" maxlength="254" required>
-          </label>
-          <label class="account-field">パスワード
-            <input id="accountLoginPassword" type="password" autocomplete="current-password" maxlength="72" required>
-          </label>
-          <div class="account-actions">
-            <button id="accountLoginSubmit" class="account-button" type="submit">ログイン</button>
-            <button id="accountGoogleLogin" class="account-button" type="button" style="background:#fff;color:#31547d;border:1px solid #d8e4f3">Googleでログイン</button>
-            <button id="accountAppleLogin" class="account-button" type="button" style="background:#20242c">Appleでログイン</button>
-            <button id="accountDiscordLogin" class="account-button" type="button" style="background:#5865f2;color:#fff;border:1px solid #5865f2">Discordでログイン</button>
-          </div>
+      <div id="accountLoggedOut" class="account-loggedout kuro-auth-inline-card" hidden>
+        <div class="auth-brand"><span class="auth-brand-mark">K</span><div><strong>KURO Lab</strong><small>つながりを、もっと自由に。</small></div></div>
+        <strong>おかえりなさい</strong>
+        <p class="auth-description">KURO共通アカウントにログインして、アカウント管理を続けましょう。</p>
+        <div class="auth-tabs" role="tablist" aria-label="認証方法"><button class="auth-tab active" type="button" role="tab" aria-selected="true">ログイン</button><button class="auth-tab" type="button" role="tab" aria-selected="false" onclick="location.href='/?auth=1&amp;mode=signup&amp;next=%2Faccount%2F'">新規登録</button></div>
+        <form id="accountLoginForm" class="auth-form">
+          <label class="account-field">ユーザーネーム / メールアドレス<input id="accountLoginIdentity" type="text" autocomplete="username" maxlength="254" required></label>
+          <label class="account-field">パスワード<input id="accountLoginPassword" type="password" autocomplete="current-password" maxlength="72" required></label>
+          <button id="accountLoginSubmit" class="account-button auth-primary" type="submit">ログイン</button>
           <p id="accountLoginStatus" class="account-status" role="status" aria-live="polite"></p>
         </form>
-        <p class="account-hint">新規登録が必要な場合は <a href="/?auth=1&amp;next=%2Faccount%2F">KUROLABトップ（ログイン・新規登録）</a> から登録できます。</p>
+        <div class="auth-divider"><span>または</span></div>
+        <div class="account-actions auth-socials">
+          <button id="accountGoogleLogin" class="account-button auth-social-btn" type="button"><span class="auth-google-mark">G</span>Googleでログイン</button>
+          <button id="accountAppleLogin" class="account-button auth-social-btn" type="button"><span class="auth-apple-mark">●</span>Appleでログイン</button>
+          <button id="accountDiscordLogin" class="account-button auth-social-btn auth-discord-btn" type="button"><span class="auth-discord-mark">◈</span>Discordでログイン</button>
+        </div>
       </div>
       <nav class="account-nav" aria-label="サービスへ移動">
         <a href="/">KUROLABトップ</a><a href="#accountProfileCard">共通プロフィール編集</a><a href="#accountExternalAccountsCard">外部アカウント</a><a href="/account/points/">ポイント履歴</a><a href="https://kurolab.cc.cd/kurosns/">KURO SNS</a><a href="/games/">KURO GAMES</a>
