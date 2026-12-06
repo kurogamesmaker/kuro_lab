@@ -1163,7 +1163,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 </section>
 <section class="view" id="view-chat">
   <div class="convlist">
-    <div style="display:flex;align-items:center;justify-content:space-between;padding-right:12px"><h1>トーク</h1><div style="display:flex;gap:4px"><button class="iconbtn" id="newgroup" aria-label="グループチャットを作成" title="グループチャット"><svg class="i"><use href="#users"/></svg></button><button class="iconbtn" id="newconv" aria-label="新しいトーク" title="新しいトーク"><svg class="i"><use href="#plus"/></svg></button></div></div>
+    <div style="display:flex;align-items:center;justify-content:space-between;padding-right:12px"><h1>トーク</h1><div style="display:flex;gap:4px"><button type="button" class="chat-head-action" id="groupinvites" title="グループへの招待">招待</button><button class="iconbtn" id="newgroup" aria-label="グループチャットを作成" title="グループチャット"><svg class="i"><use href="#users"/></svg></button><button class="iconbtn" id="newconv" aria-label="新しいトーク" title="新しいトーク"><svg class="i"><use href="#plus"/></svg></button></div></div>
     <label class="search"><svg class="i" style="width:20px;height:20px"><use href="#search"/></svg><span class="sr">トークを検索</span><input type="text" id="convq" placeholder="トークを検索"></label>
     <div style="flex:1;min-height:0;overflow-y:auto" id="convs"></div>
   </div>
@@ -1950,9 +1950,16 @@ const RemoteAPI={
   updateGroupConv:(id,patch)=>R('PATCH','/groups/'+id,patch),
   addGroupMembers:(id,handles)=>R('POST','/groups/'+id+'/members',{handles}),
   removeGroupMember:(id,userId)=>R('DELETE','/groups/'+id+'/members/'+encodeURIComponent(userId)),
+  inviteGroupMembers:(id,handles)=>R('POST','/groups/'+id+'/invites',{handles}),
+  groupInvites:()=>R('GET','/group-invites'),
+  respondGroupInvite:(id,action)=>R('POST','/group-invites/'+id,{action}),
+  groupPins:id=>R('GET','/groups/'+id+'/pins'),
+  pinGroupMessage:(id,messageId)=>R('POST','/groups/'+id+'/pins',{messageId}),
+  unpinGroupMessage:(id,messageId)=>R('DELETE','/groups/'+id+'/pins/'+encodeURIComponent(messageId)),
+  searchGroupMessages:(id,q)=>R('GET','/groups/'+id+'/search?q='+encodeURIComponent(q)),
   leaveGroupConv:id=>R('DELETE','/groups/'+id),
   messages:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:40,...(cursor||{})}).toString()),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
-  setConvMuted:(id,muted)=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return Promise.resolve(true)},
+  setConvMuted:(id,muted,isGroup=false)=>isGroup?R('PATCH','/groups/'+id+'/settings',{muted:!!muted}):Promise.resolve((()=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return true})()),
   notifs:()=>R('GET','/notifications'),readNotifs:()=>R('POST','/notifications/read'),
   trends:()=>R('GET','/trends'),post:id=>R('GET','/posts/'+id),user:async h=>{
      if(!supabaseAuth)return R('GET','/users/'+encodeURIComponent(h));
@@ -2360,6 +2367,12 @@ function handleRealtimeEvent(raw){
     appendRealtimeNotification(event.notification);
     syncActiveData({force:true,reason:'realtime-notification'}).catch(error=>console.warn('Notification-triggered refresh failed:',error));
   }else if(event.type==='message')appendRealtimeChatMessage(event);
+  else if(event.type==='group_invite'){
+    const button=$('#groupinvites');if(button)button.textContent='招待 ●';
+  }
+  else if(event.type==='group_pins'){
+    if(conv&&conv.group&&String(conv.id)===String(event.groupId))loadMsgs({silent:true}).catch(error=>console.warn('固定メッセージ更新失敗',error));
+  }
   else if(event.type==='group_membership'){
     loadConvs().catch(error=>console.warn('グループ一覧の更新に失敗しました',error));
     const selectedGroupId=conv&&conv.group?String(conv.id):'';
@@ -4238,7 +4251,8 @@ function syncChatHeader(){
   const muted=!!conv.muted;
   $('#chatmutebtn').textContent=muted?'ミュート中':'ミュート';
   $('#chatmutebtn').setAttribute('aria-pressed',String(muted));
-  $('#chstatus').textContent=muted?'このトークの通知表示をミュートしています':(conv&&conv.group?'グループチャット'+(Array.isArray(conv.participants)&&conv.participants.length?' · '+conv.participants.length+'人':''):'');
+  const groupStatus=conv&&conv.group?'グループチャット'+(Array.isArray(conv.participants)&&conv.participants.length?' · '+conv.participants.length+'人':'')+(conv.description?' · '+conv.description.slice(0,60):''):'';
+  $('#chstatus').textContent=(muted?'このトークの通知表示をミュートしています':groupStatus);
 }
 async function selectConv(c){
   conv=c;
@@ -4252,6 +4266,15 @@ async function selectConv(c){
   setChatSelectionControls(true);
   $('#view-chat').classList.add('convopen');
   syncChatHeader();
+  if(c.group&&REMOTE&&typeof API.groupInfo==='function'){
+    try{
+      const info=await API.groupInfo(c.id);
+      if(conv&&String(conv.id)===String(c.id)){
+        conv={...conv,name:info.name||conv.name,avatar:info.avatar||'',description:info.description||'',muted:!!info.muted,participants:info.participants||conv.participants||[]};
+        c=conv;$('#chname').textContent=c.name;$('#chav').replaceChildren(av(c.name,44,c.avatar));syncChatHeader();
+      }
+    }catch(error){console.warn('グループ情報の読み込みに失敗しました',error)}
+  }
   try{await API.markRead(c.id)}catch(error){console.warn('トークの既読更新に失敗しました',error)}
   await Promise.all([loadMsgs(),loadConvs(),badges()]);
 }
@@ -4344,6 +4367,16 @@ function openChatMessageMenu(message,event){
   });
   menu.appendChild(picker);
   addAction('返信','↩',()=>setChatReply(message));
+  if(conv.group&&REMOTE){
+    menu.appendChild(h('div','menu-divider'));
+    addAction(message.pinned?'ピン留めを解除':'ピン留め','📌',async()=>{
+      try{
+        if(message.pinned)await API.unpinGroupMessage(conv.id,message.id);
+        else await API.pinGroupMessage(conv.id,message.id);
+        await loadMsgs();toast(message.pinned?'ピン留めを解除しました':'メッセージを固定しました');
+      }catch(error){toast(error.message||'ピン留めを変更できませんでした')}
+    });
+  }
   if(message.text){
     addAction('コピー','▢',async()=>{
       try{await navigator.clipboard.writeText(String(message.text));toast('メッセージをコピーしました')}
@@ -4394,7 +4427,8 @@ async function loadMsgs(options={}){
   setChatSelectionControls(true);
   if(!silent)body.appendChild(h('div','hint','メッセージを読み込み中…'));
   let response;
-  try{response=await API.messages(selectedConversationId,olderPage?chatMessageNext:null)}
+  const activeQuery=$('#msgsearch').value.trim();
+  try{response=activeQuery&&REMOTE&&conv&&conv.group&&typeof API.searchGroupMessages==='function'?await API.searchGroupMessages(selectedConversationId,activeQuery):await API.messages(selectedConversationId,olderPage?chatMessageNext:null)}
   catch(error){
     if(requestId===chatMessageLoadId){console.warn('メッセージの読み込みに失敗しました',error);if(!silent&&!olderPage){body.replaceChildren(h('div','hint','メッセージを読み込めませんでした。再度お試しください'));toast(error.message||'メッセージを読み込めませんでした')}}
     if(olderPage)chatOlderBusy=false;
@@ -4434,9 +4468,23 @@ async function loadMsgs(options={}){
     const stamp=h('div','stamp',null);stamp.appendChild(h('span',null,tm(m.ts)));
     if(m.mine){
       const read=m.readAt||m.read_at||m.status==='read';
-      stamp.appendChild(h('small','msg-stamp-status',(m.edited?'編集済み · ':'')+(read?'既読':'送信済み')));
+      if(conv&&conv.group&&Number(m.readTotal)>0){
+        const status=h('button','msg-stamp-status',(m.edited?'編集済み · ':'')+'既読 '+Number(m.readCount||0)+'/'+Number(m.readTotal||0));
+        const readers=Array.isArray(m.readBy)?m.readBy:[];
+        status.title=readers.map(person=>person.name||'ユーザー').join('、')||'まだ既読メンバーはいません';
+        status.type='button';
+        status.onclick=()=>dlg('既読メンバー',(box,close)=>{
+          const count=h('p','hint',readers.length+' / '+Number(m.readTotal||0)+'人が既読');
+          const list=h('div','group-settings-members');
+          readers.forEach(person=>{const item=h('div','group-settings-member'),identity=h('div','group-settings-identity');item.appendChild(av(person.name||'ユーザー',38,person.avatar||''));identity.append(h('b',null,person.name||'ユーザー'));if(person.handle)identity.appendChild(h('small',null,'@'+person.handle));item.appendChild(identity);list.appendChild(item)});
+          if(!readers.length)list.appendChild(h('div','hint','まだ既読メンバーはいません'));
+          box.append(count,list,row(bx('閉じる','ghost',close)));
+        },true);
+        stamp.appendChild(status);
+      }else stamp.appendChild(h('small','msg-stamp-status',(m.edited?'編集済み · ':'')+(read?'既読':'送信済み')));
     }
     const bubble=h('div','bubble');
+    if(m.pinned)bubble.appendChild(h('small','kuro-pinned-label','ピン留め'));
     if(m.storyReply){
       const storyQuote=h('div','msg-story-quote');
       storyQuote.append(h('b',null,'ストーリーへの返信'),h('span',null,m.storyReply.text||'画像のストーリー'));
@@ -4483,7 +4531,7 @@ $('#chatmutebtn').onclick=async()=>{
   const next=!conv.muted;
   try{
     if(typeof API.setConvMuted!=='function')throw new Error('ミュート設定はこの接続では利用できません');
-    await API.setConvMuted(conv.id,next);
+    await API.setConvMuted(conv.id,next,!!conv.group);
     conv.muted=next;syncChatHeader();await loadConvs();await badges();
     toast(next?'このトークをミュートしました':'このトークのミュートを解除しました');
   }catch(error){toast(error.message||'ミュート設定を変更できませんでした')}
@@ -4531,15 +4579,27 @@ $('#chatgroupinfo').onclick=async()=>{
         console.warn('グループのメンバー情報APIはまだ利用できません:',error);
       }
     }
+    let pinnedItems=[];
+    if(!infoUnavailable&&typeof API.groupPins==='function'){
+      try{const pinResponse=await API.groupPins(current.id);pinnedItems=Array.isArray(pinResponse.items)?pinResponse.items:[]}
+      catch(error){console.warn('固定メッセージを取得できませんでした',error)}
+    }
     const canAttemptRename=true; // Every active group member can change the group name.
     dlg('グループチャット設定',(box,close)=>{
       const intro=h('p','hint','グループ名、参加メンバー、通知、退出をここから管理できます。参加メンバーは誰でも他のメンバーを追加・削除できます。');
       const name=inp(info.name||current.name,40,'グループ名');
       name.disabled=!canAttemptRename;
+      const description=h('textarea','tool-field');description.maxLength=160;description.rows=3;description.placeholder='このグループについて';description.value=info.description||'';
       const nameSection=h('section','group-settings-section');
       nameSection.append(sec('グループ名'),fld('グループ名',name));
-      if(infoUnavailable)nameSection.appendChild(h('div','hint','参加メンバーなら誰でもグループ名を変更できます。保存時にサーバーが参加状況を確認します。'));
-      else nameSection.appendChild(h('div','hint','参加メンバーは誰でも変更できます。40文字以内で設定してください。'));
+      let avatarUrl=String(info.avatar||current.avatar||''),avatarPreview=av(info.name||current.name,64,avatarUrl);
+      const avatarAction=bx('グループ画像を変更','ghost',async()=>{
+        try{const uploaded=await pickUpload();if(uploaded){avatarUrl=uploaded;avatarPreview.replaceChildren(av(info.name||current.name,64,avatarUrl));}}
+        catch(error){toast(error.message||'グループ画像を変更できませんでした')}
+      });
+      nameSection.append(sec('グループ画像'),avatarPreview,avatarAction,fld('グループの説明',description));
+      if(infoUnavailable)nameSection.appendChild(h('div','hint','設定APIに接続できません。再読み込みしてからお試しください。'));
+      else nameSection.appendChild(h('div','hint','グループ名は40文字以内、説明は160文字以内です。'));
 
       const membersSection=h('section','group-settings-section');
       const members=Array.isArray(info.members)?info.members:[];
@@ -4602,11 +4662,44 @@ $('#chatgroupinfo').onclick=async()=>{
           finally{add.disabled=false}
         });
         membersSection.appendChild(add);
-        membersSection.appendChild(h('div','hint','追加できるのは、自分がフォローしているユーザーです。自分自身を削除する場合は「グループから退出」を使ってください。'));
+        const invite=bx('招待を送る','ghost',async()=>{
+          invite.disabled=true;
+          try{
+            const users=await API.users('');
+            const existingIds=new Set(members.map(member=>String(member.id)));
+            const picker=buildGroupMemberPicker(users,new Set(),existingIds);
+            const editor=h('div','group-settings-add');
+            const submit=bx('招待を送信','',async()=>{
+              const handles=picker.getHandles();if(!handles.length)return toast('招待するユーザーを選んでください');
+              await runDialogAction(submit,'送信中…',async()=>{
+                const result=await API.inviteGroupMembers(current.id,handles);
+                await refreshGroupSettings((result.invited||[]).length+'人に招待を送りました');
+              });
+            });
+            editor.append(fld('招待するユーザーを検索',picker.search),picker.count,picker.container,row(submit));
+            membersSection.appendChild(editor);invite.hidden=true;
+          }catch(error){toast(error.message||'招待を送信できませんでした')}
+          finally{invite.disabled=false}
+        });
+        membersSection.appendChild(invite);
+        membersSection.appendChild(h('div','hint','追加はすぐに参加、招待は相手が承認してから参加となります。'));
       }else{
         membersSection.appendChild(h('div','hint','メンバー管理APIに接続できないため、追加・削除は現在利用できません。'));
       }
 
+      const pinsSection=h('section','group-settings-section');
+      pinsSection.append(sec('固定メッセージ'));
+      if(pinnedItems.length){
+        pinnedItems.forEach(pin=>{
+          const item=h('div','group-settings-member'),identity=h('div','group-settings-identity'),right=h('div','group-settings-role');
+          identity.append(h('b',null,pin.text||'画像メッセージ'),h('small',null,(pin.name||'ユーザー')+' · '+tm(pin.messageCreatedAt)));
+          const removePin=bx('解除','ghost',async()=>runDialogAction(removePin,'解除中…',async()=>{
+            await API.unpinGroupMessage(current.id,pin.id);
+            await refreshGroupSettings('固定メッセージを解除しました');
+          }));
+          right.appendChild(removePin);item.append(identity,right);pinsSection.appendChild(item);
+        });
+      }else pinsSection.appendChild(h('div','hint','固定されているメッセージはありません。メッセージを選んで「ピン留め」できます。'));
       const notificationSection=h('section','group-settings-section');
       notificationSection.append(sec('通知設定'));
       const notificationRow=h('div','group-settings-notification');
@@ -4616,7 +4709,7 @@ $('#chatgroupinfo').onclick=async()=>{
         const next=!current.muted;
         mute.disabled=true;
         try{
-          await API.setConvMuted(current.id,next);
+          await API.setConvMuted(current.id,next,true);
           current.muted=next;
           if(conv&&String(conv.id)===String(current.id))conv.muted=next;
           mute.textContent=next?'ミュート解除':'ミュート';
@@ -4644,22 +4737,48 @@ $('#chatgroupinfo').onclick=async()=>{
       if(canAttemptRename){
         const save=bx('変更を保存','',async()=>{
           if(!name.value.trim())return toast('グループ名を入力してください');
-          if(name.value.trim()===(info.name||current.name))return toast('変更はありません');
+          if(name.value.trim()===(info.name||current.name)&&description.value.trim()===(info.description||'')&&avatarUrl===(info.avatar||current.avatar||''))return toast('変更はありません');
           await runDialogAction(save,'保存中…',async()=>{
-            await API.updateGroupConv(current.id,{name:name.value.trim()});
-            const updated={...current,name:name.value.trim()};
-            conv=updated;info.name=updated.name;
+            const patch={name:name.value.trim(),description:description.value.trim(),avatarUrl};
+            const result=await API.updateGroupConv(current.id,patch);
+            const updated={...current,name:patch.name,description:patch.description,avatar:result.avatar||avatarUrl};
+            conv=updated;info.name=updated.name;info.description=updated.description;info.avatar=updated.avatar;
             $('#chname').textContent=updated.name;$('#chav').replaceChildren(av(updated.name,44,updated.avatar));
-            await loadConvs();syncChatHeader();toast('グループ名を更新しました');
+            await loadConvs();syncChatHeader();toast('グループ情報を更新しました');
             save.disabled=true;
           });
         });
         actions.push(save);
       }
-      box.append(intro,nameSection,membersSection,notificationSection,dangerSection);
+      box.append(intro,nameSection,membersSection,pinsSection,notificationSection,dangerSection);
       if(actions.length)box.appendChild(row(...actions));
     },true);
   }catch(error){toast(error.message||'グループ設定を読み込めませんでした')}
+};
+$('#groupinvites').onclick=async()=>{
+  const button=$('#groupinvites');button.disabled=true;
+  try{
+    const response=await API.groupInvites(),invites=Array.isArray(response.items)?response.items:[];
+    dlg('グループへの招待',(box,close)=>{
+      if(!invites.length)box.appendChild(h('div','hint','新しいグループ招待はありません。'));
+      invites.forEach(invite=>{
+        const card=h('section','group-settings-section'),identity=h('div','group-settings-member');
+        identity.appendChild(av(invite.groupName||'グループ',44,invite.groupAvatar||''));
+        const details=h('div','group-settings-identity');details.append(h('b',null,invite.groupName||'グループ'),h('small',null,(invite.inviterName||'ユーザー')+' さんからの招待'));
+        identity.appendChild(details);card.appendChild(identity);
+        const accept=bx('参加する','',async()=>runDialogAction(accept,'参加中…',async()=>{
+          await API.respondGroupInvite(invite.id,'accept');close();await loadConvs();toast('グループに参加しました');
+          const conversations=await API.convs(),group=conversations.find(item=>String(item.id)===String(invite.groupId));if(group)await selectConv(group);
+        }));
+        const decline=bx('辞退','ghost',async()=>runDialogAction(decline,'処理中…',async()=>{
+          await API.respondGroupInvite(invite.id,'decline');close();toast('招待を辞退しました');
+        }));
+        card.appendChild(row(accept,decline));box.appendChild(card);
+      });
+    },true);
+    button.textContent='招待'+(invites.length?' ('+invites.length+')':'');
+  }catch(error){toast(error.message||'招待を読み込めませんでした')}
+  finally{button.disabled=false}
 };
 $('#newconv').onclick=async()=>{
   const hd=await ask('相手のID(@は不要)');if(!hd)return;
