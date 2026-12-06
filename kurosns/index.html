@@ -1474,7 +1474,47 @@ const REMOTE_API_ENABLED = !!(KURO_CONFIG.apiBase && KURO_SUPABASE_URL && KURO_C
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const ic=n=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('class','i');s.innerHTML='<use href="#'+n+'"/>';return s};
-const av=(name,px,url)=>{const initial=[...String(name||'')][0]||'?';const e=h('div','avatar c'+(([...String(name||'')].reduce((a,c)=>a+c.charCodeAt(0),0)%5)+1),initial);e.style.cssText='width:'+px+'px;height:'+px+'px;font-size:'+px*.38+'px';const u=avatarImageSource(url);e.dataset.avatarState=u?'loading':'missing';if(u){e.textContent='';const i=h('img');i.src=u;i.alt='';i.decoding='async';i.onload=()=>{e.dataset.avatarState='loaded'};i.onerror=()=>{e.dataset.avatarState='failed';let host='unknown';try{host=new URL(u,window.location.href).host}catch(_){}console.warn('KURO SNS avatar image failed to load',{host});i.remove();e.textContent=initial};e.appendChild(i)}return e};
+function avatarRetrySource(source,attempt){
+  if(!attempt||/^data:|^blob:/i.test(String(source||'')))return source;
+  try{
+    const url=new URL(source,window.location.href);
+    if(/\/storage\/v1\/object\/public\/avatars\//i.test(url.pathname)){
+      url.searchParams.set('_kuro_avatar_retry',String(attempt)+'-'+Date.now());
+      return url.href;
+    }
+  }catch(_){}
+  return source;
+}
+const av=(name,px,url)=>{
+  const initial=[...String(name||'')][0]||'?';
+  const e=h('div','avatar c'+(([...String(name||'')].reduce((a,c)=>a+c.charCodeAt(0),0)%5)+1),initial);
+  e.style.cssText='width:'+px+'px;height:'+px+'px;font-size:'+px*.38+'px';
+  const source=avatarImageSource(url);
+  e.dataset.avatarState=source?'loading':'missing';
+  if(source){
+    const loadAttempt=attempt=>{
+      e.textContent='';
+      const image=h('img');image.alt='';image.decoding='async';image.loading='lazy';
+      image.onload=()=>{e.dataset.avatarState='loaded';e.dataset.avatarRetryCount=String(attempt)};
+      image.onerror=()=>{
+        if(attempt<2){
+          e.dataset.avatarState='retrying';
+          e.dataset.avatarRetryCount=String(attempt+1);
+          window.setTimeout(()=>loadAttempt(attempt+1),attempt===0?350:1200);
+          return;
+        }
+        e.dataset.avatarState='failed';
+        let host='unknown';try{host=new URL(source,window.location.href).host}catch(_){}
+        console.warn('KURO SNS avatar image failed after retries',{host});
+        image.remove();e.textContent=initial;
+      };
+      image.src=avatarRetrySource(source,attempt);
+      e.appendChild(image);
+    };
+    loadAttempt(0);
+  }
+  return e;
+};
 const formatMessageDateTime=value=>{
   const raw=Number(value),date=new Date(raw>0&&raw<1e12?raw*1000:raw);
   if(Number.isNaN(date.getTime()))return tm(value);
