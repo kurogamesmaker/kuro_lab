@@ -4904,9 +4904,7 @@ $('#chatgroupinfo').onclick=async()=>{
       memberSearchLabel.className='group-members-search-label';
       const memberList=h('div','group-settings-members group-members-list');
       const addEditor=h('div','group-members-add-editor');addEditor.hidden=true;
-      if(infoUnavailable){
-        membersSection.appendChild(h('div','hint','参加メンバー情報はAPIの更新後に表示されます。'));
-      }
+      const memberInfoHint=infoUnavailable?h('div','hint','参加メンバー情報はAPIの更新後に表示されます。'):null;
       const refreshGroupSettings=async message=>{
         close();
         await loadConvs();
@@ -4967,9 +4965,10 @@ $('#chatgroupinfo').onclick=async()=>{
             const existingIds=new Set(members.map(member=>String(member.id)));
             const picker=buildGroupMemberPicker(users,new Set(),existingIds);
             addEditor.replaceChildren();
-            const back=bx('戻る','ghost',()=>{
+            const closeAdd=()=>{
               addEditor.hidden=true;memberControls.hidden=false;memberSearchLabel.hidden=false;memberList.hidden=false;
-            });
+            };
+            const back=bx('戻る','ghost',closeAdd);
             const head=h('div','group-members-add-head');
             head.append(h('strong','group-members-add-title','追加するメンバーを選択'),back);
             const help=h('p','group-members-add-help','あなたがフォローしているユーザーだけが表示されます。複数人を選んで一度に追加できます。');
@@ -4988,10 +4987,7 @@ $('#chatgroupinfo').onclick=async()=>{
               submit.textContent='選択した人を追加（'+chosen.length+'人）';
             });
             const actions=h('div','group-members-add-actions');
-            actions.append(back.cloneNode(true),submit);
-            actions.firstChild.addEventListener('click',()=>{
-              addEditor.hidden=true;memberControls.hidden=false;memberSearchLabel.hidden=false;memberList.hidden=false;
-            });
+            actions.append(bx('戻る','ghost',closeAdd),submit);
             addEditor.append(head,help,fld('ユーザーを検索',picker.search),picker.count,picker.container,picker.selectedPreview,actions);
             membersSection.appendChild(addEditor);
             memberControls.hidden=true;memberSearchLabel.hidden=true;memberList.hidden=true;addEditor.hidden=false;
@@ -5024,13 +5020,17 @@ $('#chatgroupinfo').onclick=async()=>{
           finally{invite.disabled=false}
         });
         memberControls.append(add,invite,editMembers);
-        membersSection.appendChild(h('div','hint','追加はすぐに参加、招待は相手が承認してから参加となります。'));
+        // 追加と招待の違いは操作ボタンの下にまとめて表示する。
       }else{
         editMembers.disabled=true;
-        membersSection.appendChild(h('div','hint','メンバー管理APIに接続できないため、追加・削除は現在利用できません。'));
       }
+      const memberActionHint=infoUnavailable
+        ?h('div','hint','メンバー管理APIに接続できないため、追加・削除は現在利用できません。')
+        :h('div','hint','追加はすぐに参加、招待は相手が承認してから参加となります。');
       paintGroupMembers();
-      membersSection.append(memberHeading,memberControls,memberSearchLabel,memberList,addEditor);
+      membersSection.appendChild(memberHeading);
+      if(memberInfoHint)membersSection.appendChild(memberInfoHint);
+      membersSection.append(memberControls,memberSearchLabel,memberList,memberActionHint,addEditor);
       const pinsSection=h('section','group-settings-section');
       pinsSection.append(sec('固定メッセージ'));
       if(pinnedItems.length){
