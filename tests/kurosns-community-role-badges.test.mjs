@@ -21,7 +21,7 @@ test("community messages render the role badge beside the author's name", () => 
 });
 
 test("community member list shows the same custom role badge and configured color", () => {
-  assert.match(html, /appendCommunityRoleBadge\(b,m,'rtag community-role-tag'\)/);
+  assert.match(html, /appendCommunityRoleBadge\(b,roleBadge,'rtag community-role-tag'\)/);
   assert.match(html, /communityRoleCache\.set\(key,roles\)/);
   assert.match(html, /community-role-tag\{background:color-mix/);
 });
