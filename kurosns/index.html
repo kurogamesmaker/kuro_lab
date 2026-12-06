@@ -148,6 +148,17 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .msg{position:relative}
 .msg .bubble{cursor:pointer;transition:box-shadow .12s}
 .msg .bubble:hover{box-shadow:0 2px 10px rgba(20,20,43,.08)}
+.dm-group-invite{margin-top:9px;padding:12px;border:1px solid var(--line);border-radius:13px;background:var(--bg);min-width:min(270px,65vw);max-width:100%;cursor:default}
+.dm-group-invite-head{display:flex;align-items:center;gap:10px;min-width:0}
+.dm-group-invite-head .avatar{flex:none}
+.dm-group-invite-title{display:flex;flex-direction:column;gap:3px;min-width:0}
+.dm-group-invite-title b{font-size:14px;overflow-wrap:anywhere}
+.dm-group-invite-title small,.dm-group-invite-meta{font-size:11px;color:var(--muted);line-height:1.5}
+.dm-group-invite-meta{margin-top:8px}
+.dm-group-invite-status{margin-top:10px;font-size:12px;font-weight:700;color:var(--accent)}
+.dm-group-invite-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+.dm-group-invite-actions button{font-size:12px;padding:8px 12px;border-radius:9px}
+.dm-group-invite-response{margin-top:9px;padding:9px 11px;border-radius:9px;background:var(--bg);font-size:12px;color:var(--muted)}
 .msg-reactions:empty{display:none}
 .msg-reaction{margin-top:7px}
 .chat-message-menu{position:fixed;z-index:120;min-width:210px;max-width:min(280px,calc(100vw - 24px));padding:6px;background:var(--card);border:1px solid var(--line);border-radius:13px;box-shadow:0 14px 36px rgba(20,20,43,.2);color:var(--ink)}
@@ -594,6 +605,15 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .group-picker{display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto;padding:10px;border:1px solid var(--line);border-radius:12px}
 .group-picker label{display:flex;align-items:center;gap:9px;font-size:13px;padding:5px}
 .group-picker input{accent-color:var(--accent)}
+.group-picker label.group-picker-option{display:flex;align-items:center;gap:10px;padding:9px;border-radius:10px;border:1px solid transparent;cursor:pointer}
+.group-picker label.group-picker-option:hover{background:var(--bg);border-color:var(--line)}
+.group-picker-option .avatar{flex:none}
+.group-picker-person{display:flex;flex-direction:column;gap:2px;min-width:0}
+.group-picker-person b{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.group-picker-person small{font-size:11px;color:var(--muted)}
+.group-picker-count{font-size:13px;font-weight:750;color:var(--accent)}
+.group-picker-selected{padding:9px 11px;border-radius:9px;background:var(--bg);color:var(--muted);font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+#groupinvites{display:none!important}
 .safety-list{display:flex;flex-direction:column;gap:8px}
 .safety-user{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .safety-user span{flex:1;min-width:0;font-size:13px}
@@ -1991,7 +2011,7 @@ const RemoteAPI={
   updateGroupConv:(id,patch)=>R('PATCH','/groups/'+id,patch),
   addGroupMembers:(id,handles)=>R('POST','/groups/'+id+'/members',{handles}),
   removeGroupMember:(id,userId)=>R('DELETE','/groups/'+id+'/members/'+encodeURIComponent(userId)),
-  inviteGroupMembers:(id,handles)=>R('POST','/groups/'+id+'/invites',{handles}),
+  inviteGroupMembers:(id,handles,message='')=>R('POST','/groups/'+id+'/invites',{handles,message}),
   groupInvites:()=>R('GET','/group-invites'),
   respondGroupInvite:(id,action)=>R('POST','/group-invites/'+id,{action}),
   groupPins:id=>R('GET','/groups/'+id+'/pins'),
@@ -2345,6 +2365,61 @@ function appendRealtimeNotification(notification){
   const filters=$('#notif-filters');
   NOTIFICATION_FILTERS.forEach(([value,label])=>{const button=Array.from(filters.children).find(item=>item.textContent.startsWith(label+' '));if(!button)return;const match=button.textContent.match(/(\d+)$/);if(match&&(value==='all'||value==='unread'||value===kind))button.textContent=label+' '+(Number(match[1])+1)});
 }
+function appendGroupInviteContent(bubble,message,conversationId){
+  const invite=message&&message.groupInvite;
+  if(invite){
+    const card=h('section','dm-group-invite');
+    const head=h('div','dm-group-invite-head'),identity=h('div','dm-group-invite-title');
+    head.appendChild(av(invite.groupName||'グループ',48,invite.groupAvatar||''));
+    identity.append(h('b',null,invite.groupName||'グループ'),h('small',null,'グループチャットへの招待'));
+    head.appendChild(identity);card.appendChild(head);
+    card.appendChild(h('div','dm-group-invite-meta','招待者：'+(invite.inviterName||message.name||'ユーザー')+' さん'+(Number(invite.memberCount)>0?' ・ 現在 '+Number(invite.memberCount)+'人':'。')));
+    const status=String(invite.status||'pending');
+    const statusText=status==='accepted'?'参加しました':status==='declined'?'辞退しました':message.mine?'招待を送信しました。相手の返事を待っています。':'あなた宛ての招待です。参加するか選んでください。';
+    card.appendChild(h('div','dm-group-invite-status',statusText));
+    const actions=h('div','dm-group-invite-actions');
+    const openGroup=()=>{
+      const button=bx('グループを開く','ghost',()=>{});
+      button.onclick=async event=>{
+        event.stopPropagation();
+        try{const conversations=await API.convs(),group=conversations.find(item=>item.group&&String(item.id)===String(invite.groupId));if(group)await selectConv(group);else toast('グループを開けませんでした')}
+        catch(error){toast(error.message||'グループを開けませんでした')}
+      };
+      actions.appendChild(button);
+    };
+    if(status==='pending'&&!message.mine){
+      const accept=bx('参加する','',()=>{}),decline=bx('辞退する','ghost',()=>{});
+      accept.onclick=async event=>{
+        event.stopPropagation();accept.disabled=true;decline.disabled=true;
+        try{await API.respondGroupInvite(invite.id,'accept');await Promise.all([loadMsgs(),loadConvs(),badges()]);toast('グループに参加しました')}
+        catch(error){accept.disabled=false;decline.disabled=false;toast(error.message||'参加できませんでした')}
+      };
+      decline.onclick=async event=>{
+        event.stopPropagation();accept.disabled=true;decline.disabled=true;
+        try{await API.respondGroupInvite(invite.id,'decline');await Promise.all([loadMsgs(),loadConvs(),badges()]);toast('招待を辞退しました')}
+        catch(error){accept.disabled=false;decline.disabled=false;toast(error.message||'辞退できませんでした')}
+      };
+      actions.append(accept,decline);
+    }else if(status==='accepted')openGroup();
+    if(actions.children.length)card.appendChild(actions);
+    bubble.appendChild(card);
+  }
+  const response=message&&message.groupInviteResponse;
+  if(response){
+    const accepted=response.action==='accept'||response.status==='accepted';
+    const panel=h('div','dm-group-invite-response',accepted?'グループ招待を承認しました。':'グループ招待を辞退しました。');
+    if(accepted){
+      const button=bx('グループを開く','ghost',()=>{});
+      button.onclick=async event=>{
+        event.stopPropagation();
+        try{const conversations=await API.convs(),group=conversations.find(item=>item.group&&String(item.id)===String(response.groupId));if(group)await selectConv(group);else toast('グループを開けませんでした')}
+        catch(error){toast(error.message||'グループを開けませんでした')}
+      };
+      panel.appendChild(button);
+    }
+    bubble.appendChild(panel);
+  }
+}
 function appendRealtimeChatMessage(event){
   const message=event.message,conversationId=String(event.conversationId||'');
   if(!message||!message.id||!conversationId)return;
@@ -2371,6 +2446,7 @@ function appendRealtimeChatMessage(event){
   if(m.storyReply){const quote=h('div','msg-story-quote');quote.append(h('b',null,'ストーリーへの返信'),h('span',null,m.storyReply.text||'画像のストーリー'));bubble.appendChild(quote)}
   if(m.replyTo){const quote=h('div','msg-reply-quote');quote.textContent=(m.replyTo.name||'返信先')+'：'+(m.replyTo.text||'メッセージ');bubble.appendChild(quote)}
   if(m.text){const text=h('div');appendChatText(text,m.text,$('#msgsearch').value.trim());bubble.appendChild(text)}
+  appendGroupInviteContent(bubble,m,conversationId);
   appendChatMedia(bubble,m)
   appendChatReactions(m,bubble,conversationId);
   bubble.setAttribute('role','button');bubble.tabIndex=0;bubble.setAttribute('aria-label','メッセージメニューを開く');
@@ -4292,18 +4368,37 @@ function clearSelectedConversation(){
   $('#chatbody').replaceChildren(chatEmptyState('トークを選んでください','左側の一覧から会話を選ぶと、ここにメッセージが表示されます。'));
 }
 function buildGroupMemberPicker(users,selectedIds=new Set(),excludedIds=new Set()){
-  const search=h('input','tool-field');search.type='search';search.placeholder='名前・IDで検索';search.setAttribute('aria-label','フォロー中のユーザーを検索');
-  const count=h('div','hint','0人選択中'),container=h('div','group-picker'),items=[];
-  // Only people the current user follows may be invited to or selected in a group.
+  const search=h('input','tool-field');search.type='search';search.placeholder='名前・ユーザーIDで検索';search.setAttribute('aria-label','フォロー中のユーザーを検索');
+  const count=h('div','group-picker-count','0人選択中'),selectedPreview=h('div','group-picker-selected'),container=h('div','group-picker'),items=[];
+  // グループに追加・招待できる候補は、自分がフォローしているユーザーだけに限定する。
   (users||[]).filter(user=>user&&user.isFollowing===true&&!excludedIds.has(String(user.id))).forEach(user=>{
-    const label=h('label'),check=h('input');check.type='checkbox';check.value=user.handle||'';check.checked=selectedIds.has(String(user.id));
+    const label=h('label','group-picker-option'),check=h('input');check.type='checkbox';check.value=user.handle||'';check.checked=selectedIds.has(String(user.id));
+    const identity=h('span','group-picker-person');
+    identity.append(h('b',null,user.name||'ユーザー'),h('small',null,'@'+(user.handle||'')));
     label.dataset.search=((user.name||'')+' '+(user.handle||'')).toLocaleLowerCase();
-    label.append(check,document.createTextNode((user.name||'ユーザー')+'  @'+(user.handle||'')));container.appendChild(label);items.push({label,check});
+    label.append(check,av(user.name||'ユーザー',38,user.avatar||''),identity);
+    container.appendChild(label);items.push({label,check,user});
   });
-  if(!items.length)container.appendChild(h('div','hint','フォロー中のユーザーがいません'));
-  const refresh=()=>{const query=search.value.trim().toLocaleLowerCase();let selected=0;items.forEach(({label,check})=>{label.hidden=!!query&&!label.dataset.search.includes(query);if(check.checked)selected++});count.textContent=selected+'人選択中'};
+  if(!items.length)container.appendChild(h('div','hint','選択できるフォロー中のユーザーがいません'));
+  let selectionChanged=()=>{};
+  const refresh=()=>{
+    const query=search.value.trim().toLocaleLowerCase(),chosen=items.filter(item=>item.check.checked);
+    items.forEach(({label})=>{label.hidden=!!query&&!label.dataset.search.includes(query)});
+    count.textContent=chosen.length+'人選択中 / '+items.length+'人';
+    selectedPreview.replaceChildren();
+    if(chosen.length){
+      const names=chosen.slice(0,6).map(item=>item.user.name||'ユーザー');
+      selectedPreview.textContent='選択中：'+names.join('、')+(chosen.length>6?' ほか'+(chosen.length-6)+'人':'');
+    }else selectedPreview.textContent='ユーザーを選択すると、ここに選択内容が表示されます。';
+    selectionChanged(chosen);
+  };
   search.addEventListener('input',refresh);container.addEventListener('change',refresh);refresh();
-  return {search,count,container,getHandles:()=>items.filter(item=>item.check.checked).map(item=>item.check.value).filter(Boolean)};
+  return {
+    search,count,selectedPreview,container,
+    getHandles:()=>items.filter(item=>item.check.checked).map(item=>item.check.value).filter(Boolean),
+    getSelected:()=>items.filter(item=>item.check.checked).map(item=>item.user),
+    onChange:callback=>{selectionChanged=typeof callback==='function'?callback:()=>{};refresh()}
+  };
 }
 $('#chatreplycancel').onclick=clearChatReply;
 function syncChatHeader(){
@@ -4524,7 +4619,7 @@ async function loadMsgs(options={}){
   if(activeQuery)chatMessageNext=null;
   else if(olderPage||newConversation||!chatMessageNext)chatMessageNext=response&&response.next||null;
   const messages=chatMessagesCache;
-  const chatSignature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.read,message.readAt||message.read_at||null,Number(message.readCount)||0,Number(message.readTotal)||0,(Array.isArray(message.readBy)?message.readBy:[]).map(person=>[person.id,person.readAt,person.name,person.handle,person.avatar]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))),message.avatar||message.avatar_url||'']));
+  const chatSignature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.groupInvite&&[message.groupInvite.id,message.groupInvite.status,message.groupInvite.groupId],message.groupInviteResponse&&[message.groupInviteResponse.id,message.groupInviteResponse.status,message.groupInviteResponse.action],message.read,message.readAt||message.read_at||null,Number(message.readCount)||0,Number(message.readTotal)||0,(Array.isArray(message.readBy)?message.readBy:[]).map(person=>[person.id,person.readAt,person.name,person.handle,person.avatar]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))),message.avatar||message.avatar_url||'']));
   if(silent&&chatMessageKey===lastChatMessageKey&&chatSignature===lastChatMessageSignature)return;
   if(silent&&typeof API.markRead==='function'){
     try{await API.markRead(selectedConversationId)}catch(error){console.warn('受信メッセージの既読更新に失敗しました',error)}
@@ -4581,6 +4676,7 @@ async function loadMsgs(options={}){
       appendChatText(text,m.text,query);
       bubble.appendChild(text);
     }
+    appendGroupInviteContent(bubble,m,selectedConversationId);
     appendChatMedia(bubble,m);
     appendChatReactions(m,bubble,selectedConversationId);
     bubble.setAttribute('role','button');bubble.tabIndex=0;
@@ -4739,15 +4835,17 @@ $('#chatgroupinfo').onclick=async()=>{
             const existingIds=new Set(members.map(member=>String(member.id)));
             const picker=buildGroupMemberPicker(users,new Set(),existingIds);
             const editor=h('div','group-settings-add');
-            const submit=bx('選択したメンバーを追加','',async()=>{
+            const submit=bx('選択した人をメンバーに追加','',async()=>{
               const handles=picker.getHandles();
               if(!handles.length)return toast('追加するメンバーを選んでください');
+              if(!await ask('選択した'+handles.length+'人を、このグループにすぐ追加しますか？',false))return;
               await runDialogAction(submit,'追加中…',async()=>{
                 const result=await API.addGroupMembers(current.id,handles);
                 await refreshGroupSettings((result.added||[]).length+'人のメンバーを追加しました');
               });
             });
-            editor.append(fld('追加するメンバーを検索',picker.search),picker.count,picker.container,row(submit));
+            submit.disabled=true;picker.onChange(chosen=>{submit.disabled=!chosen.length});
+            editor.append(h('p','hint','あなたがフォローしているユーザーだけが候補に表示されます。選択した人は承認なしですぐ参加します。'),fld('メンバーを検索',picker.search),picker.count,picker.selectedPreview,picker.container,row(submit));
             membersSection.appendChild(editor);
             add.hidden=true;
           }catch(error){toast(error.message||'追加できるメンバーを読み込めませんでした')}
@@ -4760,15 +4858,20 @@ $('#chatgroupinfo').onclick=async()=>{
             const users=await API.users('');
             const existingIds=new Set(members.map(member=>String(member.id)));
             const picker=buildGroupMemberPicker(users,new Set(),existingIds);
-            const editor=h('div','group-settings-add');
-            const submit=bx('招待を送信','',async()=>{
+            const editor=h('div','group-settings-add'),note=h('textarea','tool-field');
+            note.maxLength=300;note.rows=3;note.placeholder='例：このグループで一緒に話しませんか？';
+            const submit=bx('選択した人に招待をDMで送る','',async()=>{
               const handles=picker.getHandles();if(!handles.length)return toast('招待するユーザーを選んでください');
-              await runDialogAction(submit,'送信中…',async()=>{
-                const result=await API.inviteGroupMembers(current.id,handles);
-                await refreshGroupSettings((result.invited||[]).length+'人に招待を送りました');
+              if(!await ask('選択した'+handles.length+'人に、グループ招待をDMで送信しますか？',false))return;
+              await runDialogAction(submit,'DMを送信中…',async()=>{
+                const result=await API.inviteGroupMembers(current.id,handles,note.value.trim());
+                const count=(result.invited||[]).length;
+                const skipped=(result.alreadyMember||[]).length+(result.alreadyInvited||[]).length+(result.notFollowing||[]).length;
+                await refreshGroupSettings(count+'人にDMで招待を送りました'+(skipped?'（'+skipped+'人は対象外または招待済み）':''));
               });
             });
-            editor.append(fld('招待するユーザーを検索',picker.search),picker.count,picker.container,row(submit));
+            submit.disabled=true;picker.onChange(chosen=>{submit.disabled=!chosen.length});
+            editor.append(h('p','hint','招待は相手とのDMに届きます。相手が「参加する」を選ぶまで、グループには追加されません。候補はあなたがフォロー中の人だけです。'),fld('招待する人を検索',picker.search),picker.count,picker.selectedPreview,picker.container,fld('招待メッセージ（任意）',note),row(submit));
             membersSection.appendChild(editor);invite.hidden=true;
           }catch(error){toast(error.message||'招待を送信できませんでした')}
           finally{invite.disabled=false}
