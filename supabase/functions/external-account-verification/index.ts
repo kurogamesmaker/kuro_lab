@@ -47,26 +47,57 @@ function providerMatchesService(provider: string, serviceName: unknown) {
 }
 
 function identityId(identity: Record<string, unknown>) {
-  return String(identity.identity_id || identity.id || "").trim();
+  return String(identity.identity_id || "").trim();
 }
 
-function identityUsername(identity: Record<string, unknown>, provider: string) {
+function providerAccountId(identity: Record<string, unknown>) {
   const data = identity.identity_data && typeof identity.identity_data === "object"
     ? identity.identity_data as Record<string, unknown>
     : {};
-  const candidates = [
-    data.user_name,
-    data.username,
-    data.preferred_username,
-    data.global_name,
-    data.full_name,
-    data.name
-  ];
-  for (const candidate of candidates) {
-    const value = String(candidate || "").trim().replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 80);
-    if (value) return value;
+  return String(identity.id || data.sub || "").trim();
+}
+
+function cleanIdentityText(value: unknown) {
+  return String(value || "").trim().replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 80);
+}
+
+function canonicalProviderIdentity(identity: Record<string, unknown>, provider: string) {
+  const data = identity.identity_data && typeof identity.identity_data === "object"
+    ? identity.identity_data as Record<string, unknown>
+    : {};
+  const providerId = providerAccountId(identity);
+  if (!providerId || providerId.length > 255) {
+    throw new Error("OAuthサービスからアカウントIDを取得できませんでした。");
   }
-  return providerLabels[provider] + "アカウント";
+
+  if (provider === "discord") {
+    const username = cleanIdentityText(
+      data.username || data.user_name || data.preferred_username || data.global_name || data.name
+    );
+    const accountName = username || ("Discord ID: " + providerId).slice(0, 80);
+    const profileUrl = /^\d{5,25}$/.test(providerId)
+      ? "https://discord.com/users/" + providerId
+      : "";
+    return { providerId, accountName, profileUrl };
+  }
+
+  if (provider === "github") {
+    const candidate = cleanIdentityText(
+      data.user_name || data.username || data.login || data.preferred_username
+    );
+    const validLogin = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(candidate) &&
+      !candidate.includes("--");
+    const accountName = validLogin ? candidate : ("GitHub ID: " + providerId).slice(0, 80);
+    const profileUrl = validLogin ? "https://github.com/" + candidate : "";
+    return { providerId, accountName, profileUrl };
+  }
+
+  // Google/Apple do not provide a stable public profile URL for this OAuth flow.
+  return {
+    providerId,
+    accountName: providerLabels[provider] + "アカウント",
+    profileUrl: ""
+  };
 }
 
 function matchingIdentity(identities: unknown[], provider: string) {
@@ -130,7 +161,7 @@ Deno.serve(async (req: Request) => {
         return reply({ error: "対応していないOAuthサービスです。" }, 400, origin);
       }
       const { data: account, error: accountError } = await admin.from(externalAccountTable)
-        .select("id,user_id,service_name")
+        .select("id,user_id,service_name,account_name,profile_url")
         .eq("id", accountId)
         .eq("user_id", authUser.id)
         .maybeSingle();
@@ -144,12 +175,23 @@ Deno.serve(async (req: Request) => {
       if (!identity) {
         return reply({ error: providerLabels[provider] + "のOAuth認証が完了していません。先にOAuth連携を行ってください。" }, 409, origin);
       }
+      const verifiedIdentity = canonicalProviderIdentity(identity, provider);
+      const { error: accountUpdateError } = await admin.from(externalAccountTable).update({
+        account_name: verifiedIdentity.accountName,
+        profile_url: verifiedIdentity.profileUrl,
+        updated_at: new Date().toISOString()
+      }).eq("id", account.id).eq("user_id", authUser.id);
+      if (accountUpdateError) {
+        return reply({ error: "OAuth認証したアカウント情報を保存できませんでした。" }, 500, origin);
+      }
       const { error: saveError } = await admin.from(verificationTable).upsert({
         account_id: account.id,
         user_id: authUser.id,
         provider,
         identity_id: identityId(identity),
-        provider_username: identityUsername(identity, provider),
+        provider_account_id: verifiedIdentity.providerId,
+        provider_username: verifiedIdentity.accountName,
+        provider_profile_url: verifiedIdentity.profileUrl,
         verified_at: new Date().toISOString()
       }, { onConflict: "account_id" });
       if (saveError) {
@@ -161,22 +203,35 @@ Deno.serve(async (req: Request) => {
 
     // Remove marks for identities that were unlinked or whose service row was edited.
     const { data: currentRecords, error: recordsError } = await admin.from(verificationTable)
-      .select("account_id,provider,identity_id")
+      .select("account_id,provider,identity_id,provider_account_id,provider_username,provider_profile_url")
       .eq("user_id", authUser.id);
     if (recordsError) return reply({ error: "本人確認状態を読み込めませんでした。" }, 500, origin);
 
     const { data: accounts, error: accountsError } = await admin.from(externalAccountTable)
-      .select("id,service_name")
+      .select("id,service_name,account_name,profile_url")
       .eq("user_id", authUser.id);
     if (accountsError) return reply({ error: "外部アカウントを読み込めませんでした。" }, 500, origin);
 
     const accountById = new Map((accounts || []).map((item: Record<string, unknown>) => [String(item.id), item]));
     const staleIds: string[] = [];
     for (const record of currentRecords || []) {
-      const linked = matchingIdentity(identities, String(record.provider || ""));
+      const provider = String(record.provider || "");
+      const linked = matchingIdentity(identities, provider);
       const account = accountById.get(String(record.account_id)) as Record<string, unknown> | undefined;
-      if (!linked || identityId(linked) !== String(record.identity_id) ||
-          !account || !providerMatchesService(String(record.provider || ""), account.service_name)) {
+      let canonical: ReturnType<typeof canonicalProviderIdentity> | null = null;
+      try {
+        if (linked) canonical = canonicalProviderIdentity(linked, provider);
+      } catch (_) {}
+      if (!linked ||
+          identityId(linked) !== String(record.identity_id) ||
+          !canonical ||
+          canonical.providerId !== String(record.provider_account_id || "") ||
+          canonical.accountName !== String(record.provider_username || "") ||
+          canonical.profileUrl !== String(record.provider_profile_url || "") ||
+          !account ||
+          !providerMatchesService(provider, account.service_name) ||
+          String(account.account_name || "") !== canonical.accountName ||
+          String(account.profile_url || "") !== canonical.profileUrl) {
         staleIds.push(String(record.account_id));
       }
     }
