@@ -200,6 +200,11 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .social-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .social-chip{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:16px;padding:5px 11px;color:var(--accent);font-weight:700;background:var(--card)}
 .social-chip:hover{background:var(--accent-soft)}
+.profile-external-accounts{margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:13px;background:var(--card)}
+.profile-external-title{margin:0 0 9px;color:var(--ink);font-size:12px;font-weight:900}
+.profile-external-links{display:flex;flex-wrap:wrap;gap:8px}
+.profile-external-chip{display:inline-flex;align-items:center;max-width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--accent);font-size:12px;font-weight:750;text-decoration:none;overflow-wrap:anywhere;word-break:break-word}
+a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--accent)}
 .post{margin-top:10px;background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 .post.text{display:flex;gap:14px;padding:16px 20px}
 .quoted-post{margin:10px 0 2px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);min-width:0}
@@ -5830,6 +5835,49 @@ function paintMe(){
   $('#navav').replaceChildren(av(ME.name,44,ME.avatar));$('#myav').replaceChildren(av(ME.name,48,ME.avatar));
   $('#navname').textContent=ME.name;$('#navid').textContent='@'+ME.handle;
 }
+
+const PROFILE_EXTERNAL_ACCOUNT_TABLE='account_external_accounts';
+const PROFILE_EXTERNAL_CATEGORY_ICONS={game:'🎮',social:'💬',streaming:'📺',other:'🔗'};
+async function loadPublicExternalAccounts(userId,requestId,container){
+  if(!supabaseAuth||!userId||!container)return;
+  try{
+    const {data,error}=await supabaseAuth.from(PROFILE_EXTERNAL_ACCOUNT_TABLE)
+      .select('id,category,service_name,account_name,profile_url')
+      .eq('user_id',String(userId))
+      .eq('is_public',true)
+      .order('updated_at',{ascending:false})
+      .limit(30);
+    if(error)throw error;
+    if(requestId!==profileLoadId||!$('#view-profile').classList.contains('active'))return;
+    const rows=Array.isArray(data)?data:[];
+    if(!rows.length)return;
+
+    const section=h('section','profile-external-accounts');
+    section.setAttribute('aria-label','公開外部アカウント');
+    section.appendChild(h('h3','profile-external-title','外部アカウント'));
+    const list=h('div','profile-external-links');
+    rows.forEach(row=>{
+      if(!row||typeof row!=='object')return;
+      const service=String(row.service_name||'外部サービス').trim().slice(0,40);
+      const accountName=String(row.account_name||'').trim().slice(0,80);
+      if(!service||!accountName)return;
+      const label=(PROFILE_EXTERNAL_CATEGORY_ICONS[row.category]||PROFILE_EXTERNAL_CATEGORY_ICONS.other)+' '+service+' · '+accountName;
+      let href='';
+      try{
+        const url=new URL(String(row.profile_url||''));
+        if(url.protocol==='https:'&&!url.username&&!url.password&&url.href.length<=500)href=url.href;
+      }catch(_){}
+      const chip=href?h('a','profile-external-chip'):h('span','profile-external-chip');
+      chip.textContent=label;
+      if(href){chip.href=href;chip.target='_blank';chip.rel='noopener noreferrer'}
+      list.appendChild(chip);
+    });
+    if(list.children.length){section.appendChild(list);container.appendChild(section)}
+  }catch(error){
+    console.warn('KURO SNS public external accounts could not be loaded:',error);
+  }
+}
+
 let profileLoadId=0;
 async function loadProfile(options={}){
   const preserveScroll=options.preserveScroll===true,scrollRoot=$('#view-profile .profwrap'),oldScrollTop=scrollRoot?scrollRoot.scrollTop:0;
@@ -5855,6 +5903,8 @@ async function loadProfile(options={}){
   const socials=u.socials||{}, socialNames=[['x','X'],['instagram','Instagram'],['discord','Discord'],['line','LINE']],chips=h('div','social-links');
   socialNames.forEach(([key,label])=>{const url=socials[key];if(!url)return;const a=h('a','social-chip',label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';chips.appendChild(a)});
   if(chips.children.length)pl.appendChild(chips);
+  // Fetch only rows explicitly marked public. RLS also enforces this at the database layer.
+  loadPublicExternalAccounts(u.id,requestId,pl);
   $('#editbtn').style.display=$('#logoutbtn').style.display=u.isMe?'':'none';
   const fb=$('#followbtn');fb.style.display=$('#dmbtn').style.display=u.isMe?'none':'';fb.textContent=u.isFollowing?'フォロー中':'フォローする';fb.className='btn'+(u.isFollowing?' ghost':'');
   fb.setAttribute('aria-pressed',String(!!u.isFollowing));
