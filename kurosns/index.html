@@ -1604,7 +1604,9 @@ const LocalAPI={
   convs:async()=>{const d=db();return d.convs.map(c=>{const messages=d.msgs[c.id]||[],m=messages[messages.length-1],unread=messages.filter(x=>!x.mine&&!x.read).length;return{...c,last:m?(m.text||'[画像]'):'',ts:m&&m.ts,unread,muted:!!d.mutedConversations[c.id]}}).sort((a,b)=>(b.ts||0)-(a.ts||0))},
   createConv:async hd=>mut(d=>{hd=hd.replace(/^@/,'');let c=d.convs.find(x=>x.handle===hd&&!x.group);if(!c){const u=(d.users||[]).find(x=>x.handle===hd)||{};c={id:uid(),name:u.name||hd,handle:hd,avatar:u.avatar||'',group:false,participants:[d.user.id,...(u.id?[u.id]:[])]};d.convs.push(c);d.msgs[c.id]=d.msgs[c.id]||[]}return c}),
   createGroupConv:async(name,handles)=>mut(d=>{const selected=[...new Set((handles||[]).map(h=>String(h).replace(/^@/,'')).filter(Boolean))].map(handle=>(d.users||[]).find(u=>u.handle===handle)).filter(Boolean);if(!selected.length)throw friendly('グループに追加するメンバーを選んでください');const c={id:uid(),name:String(name||'').trim()||selected.map(u=>u.name).slice(0,2).join('・')+' グループ',handle:'',avatar:'',group:true,createdBy:d.user.id,participants:[d.user.id,...selected.map(u=>u.id)]};d.convs.push(c);d.msgs[c.id]=[];return c}),
-  updateGroupConv:async(id,patch)=>mut(d=>{const c=d.convs.find(x=>String(x.id)===String(id)&&x.group);if(!c||String(c.createdBy)!==String(d.user.id))throw friendly('このグループを編集する権限がありません');if(patch.name)c.name=String(patch.name).trim().slice(0,40);if(Array.isArray(patch.handles)){const users=patch.handles.map(handle=>(d.users||[]).find(u=>u.handle===String(handle).replace(/^@/,''))).filter(Boolean);if(!users.length)throw friendly('メンバーを1人以上選んでください');c.participants=[...new Set([d.user.id,...users.map(u=>u.id)])]};return c}),
+  updateGroupConv:async(id,patch)=>mut(d=>{const c=d.convs.find(x=>String(x.id)===String(id)&&x.group);if(!c||!(c.participants||[]).map(String).includes(String(d.user.id)))throw friendly('このグループに参加していません');if(patch.name)c.name=String(patch.name).trim().slice(0,40);return c}),
+  addGroupMembers:async(id,handles)=>mut(d=>{const c=d.convs.find(x=>String(x.id)===String(id)&&x.group);if(!c||!(c.participants||[]).map(String).includes(String(d.user.id)))throw friendly('このグループに参加していません');const known=new Set((c.participants||[]).map(String)),added=[];(handles||[]).forEach(handle=>{const user=(d.users||[]).find(item=>item.handle===String(handle).replace(/^@/,''));if(user&&(d.following||[]).map(String).includes(String(user.id))&&!known.has(String(user.id))){known.add(String(user.id));added.push(user.id)}});if(!added.length)throw friendly('追加できるユーザーがいません');c.participants=[...known];return{ok:true,added}}),
+  removeGroupMember:async(id,userId)=>mut(d=>{const c=d.convs.find(x=>String(x.id)===String(id)&&x.group);if(!c||!(c.participants||[]).map(String).includes(String(d.user.id)))throw friendly('このグループに参加していません');if(String(userId)===String(d.user.id))throw friendly('自分が退出する場合はグループから退出を選んでください');if(!(c.participants||[]).map(String).includes(String(userId)))throw friendly('このユーザーはグループに参加していません');c.participants=(c.participants||[]).filter(memberId=>String(memberId)!==String(userId));if(String(c.createdBy)===String(userId))c.createdBy=c.participants[0]||null;return{ok:true}}),
   groupInfo:async id=>{const d=db(),c=d.convs.find(x=>String(x.id)===String(id)&&x.group);if(!c)throw friendly('グループが見つかりません');const people=[...(d.users||[]),d.user].filter(Boolean),lookup=new Map(people.map(user=>[String(user.id),user]));const members=(c.participants||[]).map(userId=>{const person=lookup.get(String(userId));return person?{id:person.id,name:person.name||'ユーザー',handle:person.handle||'',avatar:person.avatar||'',role:String(c.createdBy)===String(userId)?'owner':'member'}:{id:userId,name:'ユーザー',handle:'',avatar:'',role:String(c.createdBy)===String(userId)?'owner':'member'}});return{...c,role:String(c.createdBy)===String(d.user.id)?'owner':'member',members,participants:members.map(member=>member.id)}},
   leaveGroupConv:async id=>mut(d=>{const index=d.convs.findIndex(x=>String(x.id)===String(id)&&x.group);if(index<0)throw friendly('グループが見つかりません');d.convs.splice(index,1);delete d.msgs[id]}),
   messages:async i=>(db().msgs[i]||[]).map(m=>({...m})),
@@ -1946,6 +1948,8 @@ const RemoteAPI={
   reports:()=>R('GET','/reports'),
   groupInfo:id=>R('GET','/groups/'+id),
   updateGroupConv:(id,patch)=>R('PATCH','/groups/'+id,patch),
+  addGroupMembers:(id,handles)=>R('POST','/groups/'+id+'/members',{handles}),
+  removeGroupMember:(id,userId)=>R('DELETE','/groups/'+id+'/members/'+encodeURIComponent(userId)),
   leaveGroupConv:id=>R('DELETE','/groups/'+id),
   messages:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:40,...(cursor||{})}).toString()),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
   setConvMuted:(id,muted)=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return Promise.resolve(true)},
@@ -4198,11 +4202,11 @@ function clearSelectedConversation(){
   $('#chname').textContent='トークを選んでください';$('#chav').replaceChildren();$('#chstatus').textContent='';
   $('#chatbody').replaceChildren(chatEmptyState('トークを選んでください','左側の一覧から会話を選ぶと、ここにメッセージが表示されます。'));
 }
-function buildGroupMemberPicker(users,selectedIds=new Set()){
+function buildGroupMemberPicker(users,selectedIds=new Set(),excludedIds=new Set()){
   const search=h('input','tool-field');search.type='search';search.placeholder='名前・IDで検索';search.setAttribute('aria-label','フォロー中のユーザーを検索');
   const count=h('div','hint','0人選択中'),container=h('div','group-picker'),items=[];
   // Only people the current user follows may be invited to or selected in a group.
-  (users||[]).filter(user=>user&&user.isFollowing===true).forEach(user=>{
+  (users||[]).filter(user=>user&&user.isFollowing===true&&!excludedIds.has(String(user.id))).forEach(user=>{
     const label=h('label'),check=h('input');check.type='checkbox';check.value=user.handle||'';check.checked=selectedIds.has(String(user.id));
     label.dataset.search=((user.name||'')+' '+(user.handle||'')).toLocaleLowerCase();
     label.append(check,document.createTextNode((user.name||'ユーザー')+'  @'+(user.handle||'')));container.appendChild(label);items.push({label,check});
@@ -4513,7 +4517,7 @@ $('#chatgroupinfo').onclick=async()=>{
     }
     const canAttemptRename=true; // Every active group member can change the group name.
     dlg('グループチャット設定',(box,close)=>{
-      const intro=h('p','hint','グループ名、参加メンバー、通知、退出をここから管理できます。');
+      const intro=h('p','hint','グループ名、参加メンバー、通知、退出をここから管理できます。参加メンバーは誰でも他のメンバーを追加・削除できます。');
       const name=inp(info.name||current.name,40,'グループ名');
       name.disabled=!canAttemptRename;
       const nameSection=h('section','group-settings-section');
@@ -4526,19 +4530,66 @@ $('#chatgroupinfo').onclick=async()=>{
       membersSection.append(sec('参加メンバー ('+(members.length||((info.participants||current.participants||[]).length))+'人)'));
       const memberList=h('div','group-settings-members');
       if(infoUnavailable)membersSection.appendChild(h('div','hint','参加メンバー情報はAPIの更新後に表示されます。'));
+      const refreshGroupSettings=async message=>{
+        close();
+        await loadConvs();
+        if(conv&&String(conv.id)===String(current.id)){
+          try{
+            const latest=await API.groupInfo(current.id);
+            conv={...conv,name:latest.name||conv.name,participants:latest.participants||[]};
+            $('#chatgroupinfo').click();
+          }catch(error){console.warn('グループメンバー情報の再取得に失敗しました',error)}
+        }
+        if(message)toast(message);
+      };
       members.forEach(member=>{
         const item=h('div','group-settings-member'),identity=h('div','group-settings-identity'),right=h('div','group-settings-role');
         item.appendChild(av(member.name||'ユーザー',42,member.avatar||''));
         identity.append(h('b',null,member.name||'ユーザー'));
         if(member.handle)identity.appendChild(h('small',null,'@'+member.handle));
         right.appendChild(h('span',member.role==='owner'?'owner':'',member.role==='owner'?'オーナー':'メンバー'));
-        if(String(member.id)===String(ME&&ME.id))right.appendChild(h('small','group-settings-you','あなた'));
+        const isMe=String(member.id)===String(ME&&ME.id);
+        if(isMe)right.appendChild(h('small','group-settings-you','あなた'));
+        else if(!infoUnavailable){
+          const remove=bx('削除','danger',async()=>runDialogAction(remove,'削除中…',async()=>{
+            if(!await ask((member.name||'このユーザー')+'をグループから削除しますか？',false))return;
+            await API.removeGroupMember(current.id,member.id);
+            await refreshGroupSettings((member.name||'メンバー')+'をグループから削除しました');
+          }));
+          right.appendChild(remove);
+        }
         item.append(identity,right);
         memberList.appendChild(item);
       });
       if(!members.length)memberList.appendChild(h('div','hint','参加メンバー情報を取得できませんでした。'));
       membersSection.appendChild(memberList);
-      membersSection.appendChild(h('div','hint','メンバーの追加・削除は、現在のグループAPIではまだ利用できません。'));
+      if(!infoUnavailable){
+        const add=bx('メンバーを追加','ghost',async()=>{
+          add.disabled=true;
+          try{
+            const users=await API.users('');
+            const existingIds=new Set(members.map(member=>String(member.id)));
+            const picker=buildGroupMemberPicker(users,new Set(),existingIds);
+            const editor=h('div','group-settings-add');
+            const submit=bx('選択したメンバーを追加','',async()=>{
+              const handles=picker.getHandles();
+              if(!handles.length)return toast('追加するメンバーを選んでください');
+              await runDialogAction(submit,'追加中…',async()=>{
+                const result=await API.addGroupMembers(current.id,handles);
+                await refreshGroupSettings((result.added||[]).length+'人のメンバーを追加しました');
+              });
+            });
+            editor.append(fld('追加するメンバーを検索',picker.search),picker.count,picker.container,row(submit));
+            membersSection.appendChild(editor);
+            add.hidden=true;
+          }catch(error){toast(error.message||'追加できるメンバーを読み込めませんでした')}
+          finally{add.disabled=false}
+        });
+        membersSection.appendChild(add);
+        membersSection.appendChild(h('div','hint','追加できるのは、自分がフォローしているユーザーです。自分自身を削除する場合は「グループから退出」を使ってください。'));
+      }else{
+        membersSection.appendChild(h('div','hint','メンバー管理APIに接続できないため、追加・削除は現在利用できません。'));
+      }
 
       const notificationSection=h('section','group-settings-section');
       notificationSection.append(sec('通知設定'));
