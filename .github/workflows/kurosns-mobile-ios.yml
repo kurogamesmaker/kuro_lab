@@ -1,0 +1,58 @@
+name: KURO SNS iOS simulator test build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/kurosns-mobile-app
+    paths:
+      - 'mobile/kurosns-app/**'
+      - '.github/workflows/kurosns-mobile-ios.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  ios-simulator:
+    name: Build iOS simulator app
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        working-directory: mobile/kurosns-app
+        run: npm install
+
+      - name: Generate iOS project
+        working-directory: mobile/kurosns-app
+        run: npx cap add ios
+
+      - name: Sync Capacitor
+        working-directory: mobile/kurosns-app
+        run: npx cap sync ios
+
+      - name: Build simulator app
+        working-directory: mobile/kurosns-app
+        run: |
+          xcodebuild \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Upload simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: kurosns-ios-simulator-app
+          path: mobile/kurosns-app/build/Build/Products/Debug-iphonesimulator/App.app
+          if-no-files-found: error
+          retention-days: 14
