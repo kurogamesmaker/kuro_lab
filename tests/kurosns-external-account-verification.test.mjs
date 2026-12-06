@@ -8,7 +8,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const html = fs.readFileSync(path.join(root, "kurosns", "index.html"), "utf8");
 const profile = fs.readFileSync(path.join(root, "kuro-profile.js"), "utf8");
 const edge = fs.readFileSync(path.join(root, "supabase", "functions", "external-account-verification", "index.ts"), "utf8");
-const migration = fs.readFileSync(path.join(root, "supabase", "migrations", "20261206112000_external_account_oauth_verification.sql"), "utf8");
+const migration = fs.readFileSync(path.join(root, "supabase", "migrations", "20261206103422_external_account_oauth_verification.sql"), "utf8");
 
 test("external-account verification uses real Supabase OAuth identity linking", () => {
   assert.match(html, /auth\.linkIdentity\(\{provider,options:\{redirectTo:/);
