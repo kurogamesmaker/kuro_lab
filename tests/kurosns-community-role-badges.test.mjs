@@ -9,7 +9,7 @@ const html = fs.readFileSync(path.join(root, "kurosns", "index.html"), "utf8");
 
 
 test("community role API preserves the camelCase displayName field", () => {
-  assert.match(html, /displayName:role\\.displayName\\?\\?role\\.display_name\\?\\?null/);
+  assert.ok(html.includes("displayName:role.displayName??role.display_name??null"));
 });
 
 test("community member role IDs resolve to the server role definition", () => {
