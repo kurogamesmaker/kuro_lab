@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 import snsWorker from "../test/kuro-sns-worker.js";
-import { handleKuroSnsNotificationBridge } from "../kuro-economy-d1.js";
+import { handleKuroSnsNotificationBridge, handleNotifications } from "../kuro-economy-d1.js";
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
@@ -127,4 +127,67 @@ test("KURO LAB accepts community notifications and preserves safe community refe
   assert.deepEqual(JSON.parse(db.calls[0].args[7]), {
     source: "kurosns", channel_id: CHANNEL, community_id: COMMUNITY
   });
+});
+
+
+function notificationReadRequest(action) {
+  const body = action === "mark_read"
+    ? { action, id: NOTICE }
+    : action === "mark_read_many"
+      ? { action, ids: [NOTICE] }
+      : { action };
+  return new Request("https://kurolab.cc.cd/api/kuro-economy/notifications", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
+  });
+}
+function notificationReadDb(name, events) {
+  const calls = [];
+  return {
+    name, calls,
+    prepare(sql) {
+      return { bind(...args) {
+        return { run: async () => {
+          calls.push({ sql, args });
+          events.push("d1:" + name);
+          return { meta: { changes: 1 } };
+        } };
+      } };
+    }
+  };
+}
+test("KURO LAB does not commit notification read state when KURO SNS sync fails", async t => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("bridge unavailable", { status: 503 });
+  t.after(() => { globalThis.fetch = originalFetch; });
+  for (const action of ["mark_read", "mark_read_many", "mark_all_read"]) {
+    const events = [];
+    const backend = notificationReadDb("backend", events);
+    const mirrors = [notificationReadDb("sns", events), notificationReadDb("store", events), notificationReadDb("admin", events)];
+    await assert.rejects(
+      handleNotifications(notificationReadRequest(action), backend, { id: USER }, mirrors, { KURO_SNS_NOTIFICATION_SECRET: SECRET }),
+      error => error && error.status === 503
+    );
+    assert.deepEqual([backend, ...mirrors].map(db => db.calls.length), [0, 0, 0, 0], action + " must not write before sync");
+  }
+});
+test("KURO LAB synchronizes notification read state before updating local D1 copies", async t => {
+  const originalFetch = globalThis.fetch;
+  const events = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.hostname, "api.kurosns.cc.cd");
+    const payload = JSON.parse(init.body || "{}");
+    events.push("sns:" + payload.action);
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+  for (const action of ["mark_read", "mark_read_many", "mark_all_read"]) {
+    events.length = 0;
+    const backend = notificationReadDb("backend", events);
+    const mirrors = [notificationReadDb("sns", events), notificationReadDb("store", events), notificationReadDb("admin", events)];
+    const result = await handleNotifications(notificationReadRequest(action), backend, { id: USER }, mirrors, { KURO_SNS_NOTIFICATION_SECRET: SECRET });
+    assert.equal(result.ok, true);
+    assert.equal(events[0], "sns:" + (action === "mark_all_read" ? "read_all" : "read"));
+    assert.equal(events.filter(event => event.startsWith("d1:")).length, 4);
+  }
 });
