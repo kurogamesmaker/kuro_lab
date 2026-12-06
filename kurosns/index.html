@@ -2142,7 +2142,7 @@ const RemoteAPI={
   rsvpCommunityEvent:(id,status)=>R('POST','/community-events/'+id+'/rsvp',{status}),
   editChMessage:(c,m,t)=>R('PATCH','/channels/'+c+'/messages/'+m,{text:t}),deleteChMessage:(c,m)=>R('DELETE','/channels/'+c+'/messages/'+m),
   changePassword:(o,n)=>R('POST','/me/password',{old:o,new:n}),deleteAccount:pw=>R('DELETE','/me',{password:pw}),
-  chMessages:(i,cursor)=>R('GET','/channels/'+i+'/messages?'+new URLSearchParams({limit:40,...(cursor||{})}).toString()),sendChMessage:(i,b)=>R('POST','/channels/'+i+'/messages',b),
+  chMessages:(i,cursor)=>R('GET','/channels/'+i+'/messages?'+new URLSearchParams({limit:40,...(cursor||{})}).toString()),chMessagesAfter:(i,cursor)=>R('GET','/channels/'+i+'/messages?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),sendChMessage:(i,b)=>R('POST','/channels/'+i+'/messages',b),
   reactChMessage:(ch,id,emoji)=>R('PUT','/channels/'+ch+'/messages/'+id+'/reactions',{emoji}),
   convs:()=>R('GET','/conversations').then(list=>list.map(c=>({...c,muted:c.group?!!c.muted:readChatPrefs()[c.id]?.muted===true}))),createConv:hd=>R('POST','/conversations',{handle:hd.replace(/^@/,'')}),
   createGroupConv:(name,handles,avatarUrl)=>R('POST','/conversations/group',{name,handles,avatarUrl}),
@@ -2169,9 +2169,9 @@ const RemoteAPI={
   unpinGroupMessage:(id,messageId)=>R('DELETE','/groups/'+id+'/pins/'+encodeURIComponent(messageId)),
   searchGroupMessages:(id,q)=>R('GET','/groups/'+id+'/search?q='+encodeURIComponent(q)),
   leaveGroupConv:id=>R('DELETE','/groups/'+id),
-  messages:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:40,...(cursor||{})}).toString()),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
+  messages:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:40,...(cursor||{})}).toString()),messagesAfter:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
   setConvMuted:(id,muted,isGroup=false)=>isGroup?R('PATCH','/groups/'+id+'/settings',{muted:!!muted}):Promise.resolve((()=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return true})()),
-  notifs:()=>R('GET','/notifications'),readNotif:id=>R('POST','/notifications/'+encodeURIComponent(String(id))+'/read'),readNotifs:()=>R('POST','/notifications/read'),
+  notifs:()=>R('GET','/notifications'),notifsAfter:cursor=>R('GET','/notifications?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),readNotif:id=>R('POST','/notifications/'+encodeURIComponent(String(id))+'/read'),readNotifs:()=>R('POST','/notifications/read'),
   trends:()=>R('GET','/trends'),post:id=>R('GET','/posts/'+id),user:async h=>{
      if(!supabaseAuth)return R('GET','/users/'+encodeURIComponent(h));
      const handle=String(h||'').replace(/^@/,'').trim();
@@ -2392,15 +2392,20 @@ function go(n,force=false){
   return true;
 }
 document.addEventListener('click',e=>{const t=e.target.closest('[data-go]');if(!t)return;if(t.dataset.go==='profile')viewHandle=null;go(t.dataset.go);if(t.dataset.focus)setTimeout(()=>$('#composer').focus(),0)});
-let badgePromise=null,badgeUpdatedAt=0,badgeNotificationCache=[];
+let badgePromise=null,badgeUpdatedAt=0,badgeNotificationCache=[],badgeConversationCache=[],badgeDataReady=false;
+function updateLocalBadges(){
+  if(!badgeDataReady)return;
+  setBadge('#navchat',badgeConversationCache.reduce((total,item)=>total+(!item.muted?(Number(item.unread)||0):0),0));
+  setBadge('#navnotif',badgeNotificationCache.filter(item=>!item.read).length);
+}
 async function badges(force=false){
   if(badgePromise)return badgePromise;
-  if(!force&&Date.now()-badgeUpdatedAt<1200)return badgeNotificationCache;
+  if(badgeDataReady&&!force){updateLocalBadges();return badgeNotificationCache;}
   const task=(async()=>{
     const [cv,nt]=await Promise.all([API.convs(),API.notifs()]);
-    setBadge('#navchat',cv.reduce((a,c)=>a+(!c.muted?(c.unread||0):0),0));
-    setBadge('#navnotif',nt.filter(n=>!n.read).length);
-    badgeNotificationCache=nt;badgeUpdatedAt=Date.now();return nt;
+    badgeConversationCache=Array.isArray(cv)?cv.map(item=>({...item})):[];
+    badgeNotificationCache=Array.isArray(nt)?nt:[];
+    badgeDataReady=true;badgeUpdatedAt=Date.now();updateLocalBadges();return badgeNotificationCache;
   })();
   badgePromise=task.finally(()=>{badgePromise=null;});
   return badgePromise;
@@ -2426,9 +2431,71 @@ function realtimeConnected(){
   return !!(es&&typeof WebSocket!=='undefined'&&es.readyState===WebSocket.OPEN);
 }
 function currentLiveSyncInterval(view){
-  const connected=realtimeConnected();
-  if(view==='chat'||view==='community')return connected?30000:8000;
+  if(view==='chat'||view==='community'||view==='notif')return realtimeConnected()?30000:8000;
   return LIVE_SYNC_BASE_INTERVALS[view]||30000;
+}
+function cursorTime(value){
+  const numeric=Number(value);
+  if(Number.isFinite(numeric))return numeric;
+  const parsed=Date.parse(value);
+  return Number.isFinite(parsed)?parsed:0;
+}
+function latestEventCursor(items){
+  let latest=null;
+  (Array.isArray(items)?items:[]).forEach(item=>{
+    if(!item||!item.id)return;
+    const ts=cursorTime(item.ts||item.created_at);
+    if(!latest||ts>latest._time||(ts===latest._time&&String(item.id)>String(latest.afterId)))latest={after:String(item.ts||item.created_at),afterId:String(item.id),_time:ts};
+  });
+  return latest?{after:latest.after,afterId:latest.afterId}:null;
+}
+async function syncNewChatMessages(){
+  const selected=conv,conversationId=selected&&String(selected.id);
+  if(!REMOTE||!conversationId||!$('#view-chat').classList.contains('active')||!$('#view-chat').classList.contains('convopen')||$('#msgsearch').value.trim())return false;
+  let cursor=String(lastChatMessageKey)===conversationId?latestEventCursor(chatMessagesCache):null;
+  if(!cursor){await loadMsgs({silent:true});return true}
+  for(let page=0;page<5;page++){
+    const response=await API.messagesAfter(conversationId,cursor);
+    if(!conv||String(conv.id)!==conversationId)return false;
+    const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
+    items.forEach(message=>appendRealtimeChatMessage({type:'message',conversationId,message}));
+    const next=response&&response.next;
+    if(!items.length||!next)break;
+    cursor=next;
+  }
+  return true;
+}
+async function syncNewCommunityMessages(){
+  const communityId=String(C.cid||''),channelId=String(C.chid||'');
+  if(!REMOTE||!communityId||!channelId||!$('#view-community').classList.contains('active')||$('#cq').value.trim())return false;
+  const key=communityId+':'+channelId;
+  let cursor=communityMessageDisplayKey===key?latestEventCursor(communityMessagesCache):null;
+  if(!cursor){await loadChMsgs({silent:true});return true}
+  for(let page=0;page<5;page++){
+    const response=await API.chMessagesAfter(channelId,cursor);
+    if(String(C.cid)!==communityId||String(C.chid)!==channelId)return false;
+    const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
+    items.forEach(message=>appendRealtimeCommunityMessage({type:'community_message',channelId,message}));
+    const next=response&&response.next;
+    if(!items.length||!next)break;
+    cursor=next;
+  }
+  return true;
+}
+async function syncNewNotifications(){
+  if(!REMOTE)return false;
+  const cursor=latestEventCursor(badgeNotificationCache);
+  if(!cursor)return false;
+  let nextCursor=cursor;
+  for(let page=0;page<5;page++){
+    const response=await API.notifsAfter(nextCursor);
+    const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
+    items.forEach(appendRealtimeNotification);
+    const next=response&&response.next;
+    if(!items.length||!next)break;
+    nextCursor=next;
+  }
+  return true;
 }
 async function syncActiveData(options={}){
   const force=options.force===true,reason=options.reason||'interval';
@@ -2441,32 +2508,25 @@ async function syncActiveData(options={}){
   liveSyncBusy=true;liveSyncLastAt=now;
   const startedAt=performance.now(),jobs=[];
   try{
-    if(view==='home'){
-      jobs.push(loadFeed(true,{silent:true,preserveScroll:true}),loadStories());
-    }else if(view==='profile'){
-      jobs.push(loadProfile({silent:true,preserveScroll:true}));
-    }else if(view==='thread'){
-      jobs.push(loadThread({silent:true,preserveScroll:true}));
-    }else if(view==='notif'){
-      jobs.push(loadNotifs({silent:true,preserveScroll:true}));
-    }else if(view==='discover'){
-      jobs.push(loadDiscover({silent:true,preserveScroll:true}));
-    }else if(view==='chat'){
-      jobs.push(loadConvs({silent:true,preserveScroll:true}));
-      if(conv&&$('#view-chat').classList.contains('convopen'))jobs.push(loadMsgs({silent:true}));
-    }else if(view==='community'){
+    if(view==='home')jobs.push(loadFeed(true,{silent:true,preserveScroll:true}),loadStories());
+    else if(view==='profile')jobs.push(loadProfile({silent:true,preserveScroll:true}));
+    else if(view==='thread')jobs.push(loadThread({silent:true,preserveScroll:true}));
+    else if(view==='notif')jobs.push(syncNewNotifications());
+    else if(view==='discover')jobs.push(loadDiscover({silent:true,preserveScroll:true}));
+    else if(view==='chat')jobs.push(syncNewChatMessages());
+    else if(view==='community'){
       if(C.cid&&C.chid){
-        const roleKey=String(C.cid),refreshRoles=force||now-(communityRoleSyncAt.get(roleKey)||0)>=30000;
-        if(refreshRoles)jobs.push(loadMembers({silent:true}).then(()=>loadChMsgs({silent:true,preserveScroll:true})));
-        else jobs.push(loadChMsgs({silent:true,preserveScroll:true}));
-      }else jobs.push(loadComms());
+        const roleKey=String(C.cid),refreshRoles=force&&reason==='realtime-connected'&&now-(communityRoleSyncAt.get(roleKey)||0)>=30000;
+        if(refreshRoles)jobs.push(loadMembers({silent:true}));
+        jobs.push(syncNewCommunityMessages());
+      }
     }
-    if(force||now-liveBadgeSyncAt>=30000){
+    if(force&&reason==='realtime-connected'){
       liveBadgeSyncAt=now;
       jobs.push(badges(true));
     }
     await Promise.allSettled(jobs);
-    recordKuroPerf('live-sync:'+view,startedAt,{success:true,reason,websocket:realtimeConnected()});
+    recordKuroPerf('live-sync:'+view,startedAt,{success:true,reason,websocket:realtimeConnected(),incremental:true});
     return true;
   }catch(error){
     recordKuroPerf('live-sync:'+view,startedAt,{success:false,reason,error:String(error&&error.message||error)});
@@ -2663,7 +2723,7 @@ function handleRealtimeEvent(raw){
   if(event.type==='post')insertRealtimePost(event.post);
   else if(event.type==='notification'){
     appendRealtimeNotification(event.notification);
-    syncActiveData({force:true,reason:'realtime-notification'}).catch(error=>console.warn('Notification-triggered refresh failed:',error));
+    
   }else if(event.type==='message')appendRealtimeChatMessage(event);
   else if(event.type==='group_invite'){
     const button=$('#groupinvites');if(button)button.textContent='招待 ●';
@@ -5002,6 +5062,7 @@ async function loadConvs(options={}){
   try{
     const list=await API.convs();
     if(requestId!==conversationListRequestId||query!==$('#convq').value.trim().toLowerCase())return;
+    if(!query){badgeConversationCache=list.map(item=>({...item}));badgeDataReady=true;updateLocalBadges()}
     box.innerHTML='';
     list.filter(c=>!query||c.name.toLowerCase().includes(query)||(c.handle||'').toLowerCase().includes(query)||(c.last||'').toLowerCase().includes(query)).forEach(c=>{
     const b=h('button','conv'+(conv&&conv.id===c.id?' sel':''));b.dataset.conversationId=String(c.id);
