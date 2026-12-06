@@ -2050,7 +2050,12 @@ const RemoteAPI={
   communities:()=>R('GET','/communities'),createCommunity:(n,desc)=>R('POST','/communities',{name:n,desc}),
   joinCommunity:code=>R('POST','/communities/join',{code}),joinOfficialCommunity:()=>R('POST','/communities/official/join'),updateCommunity:(id,b)=>R('PATCH','/communities/'+id,b),deleteCommunity:id=>R('DELETE','/communities/'+id),
   leaveCommunity:id=>R('POST','/communities/'+id+'/leave'),resetInvite:id=>R('POST','/communities/'+id+'/invite'),
-  members:id=>R('GET','/communities/'+id+'/members'),setRole:(c,u,role)=>R('PUT','/communities/'+c+'/members/'+u,{role}),
+  members:id=>R('GET','/communities/'+id+'/members'),
+  communityRoles:id=>R('GET','/communities/'+id+'/roles'),
+  createCommunityRole:(id,role)=>R('POST','/communities/'+id+'/roles',role),
+  updateCommunityRole:(id,roleId,patch)=>R('PATCH','/communities/'+id+'/roles/'+encodeURIComponent(roleId),patch),
+  deleteCommunityRole:(id,roleId)=>R('DELETE','/communities/'+id+'/roles/'+encodeURIComponent(roleId)),
+  setRole:(c,u,role)=>R('PUT','/communities/'+c+'/members/'+u,{role,roleId:role}),
   kick:(c,u,ban)=>R('DELETE','/communities/'+c+'/members/'+u+(ban?'?ban=1':'')),
   bans:c=>R('GET','/communities/'+c+'/bans'),unban:(c,u)=>R('DELETE','/communities/'+c+'/bans/'+u),
   searchComm:(c,q)=>R('GET','/communities/'+c+'/search?q='+encodeURIComponent(q)),
@@ -3896,6 +3901,9 @@ function getCommunityCustomRoles(community,memberId){
 function hasCommunityPermission(community,permission){
   if(!community)return false;
   if(community.role==='owner')return true;
+  const serverPermissions=community.permissions&&typeof community.permissions==='object'?community.permissions:{};
+  if(serverPermissions.all===true)return true;
+  if(Object.prototype.hasOwnProperty.call(serverPermissions,permission))return serverPermissions[permission]===true;
   const settings=readCommunitySettings(community),base=community.role||'member';
   const defaults=COMMUNITY_ROLE_DEFAULTS[base]||COMMUNITY_ROLE_DEFAULTS.member,roleSettings=settings.rolePermissions[base]||{};
   if(Object.prototype.hasOwnProperty.call(roleSettings,permission)?roleSettings[permission]===true:defaults[permission]===true)return true;
@@ -3905,7 +3913,7 @@ function hasCommunityPermission(community,permission){
 function canManageChannels(community){return isAdmin(community)&&hasCommunityPermission(community,'manageChannels')}
 function openCommSettings(){
   const c=cur();if(!c||!canManageCommunity(c))return toast('コミュニティ設定は管理者のみ利用できます。');
-  const isOwner=c.role==='owner',adm=canManageCommunity(c),moderate=isAdmin(c);
+  const isOwner=c.role==='owner',canManageRoles=isOwner||c.role==='admin',adm=canManageCommunity(c),moderate=isAdmin(c);
   openWorkspacePage(c.name+' のコミュニティ設定',(page,close)=>{
     const layout=h('div','community-settings'),nav=h('nav','community-settings-nav'),main=h('div','community-settings-main');
     page.appendChild(layout);layout.append(nav,main);
@@ -3937,17 +3945,43 @@ function openCommSettings(){
     function settingButton(label,cls,action){return bx(label,cls||'ghost',action)}
     function renderOverview(){
       const settings=readCommunitySettings(c);
-      const box=card('基本情報','コミュニティの名前と説明を管理します。変更はこのブラウザ内のローカルデータに保存されます。');
-      const name=inp(c.name,30,'コミュニティ名');const description=h('textarea');description.maxLength=200;description.value=c.desc||'';
+      const box=card('基本情報','コミュニティ名・説明・アイコン画像を管理します。アイコンと基本情報は参加者全員に共有されます。');
+      const name=inp(c.name,30,'コミュニティ名'),description=h('textarea');description.maxLength=200;description.value=c.desc||'';
       box.append(field('コミュニティ名',name),field('説明（200文字以内）',description));
-      const save=settingButton('変更を保存','',async()=>runDialogAction(save,'保存中…',async()=>{
+
+      const iconArea=h('div','community-settings-icon-editor'),preview=h('img'),previewFallback=h('div','community-settings-icon-fallback',String(c.name||'C').slice(0,1).toUpperCase());
+      iconArea.style.cssText='display:flex;align-items:center;gap:14px;flex-wrap:wrap';
+      const previewFrame=h('div','community-settings-icon-frame');previewFrame.style.cssText='width:76px;height:76px;border-radius:18px;overflow:hidden;display:grid;place-items:center;background:var(--bg);border:1px solid var(--line);flex:none';
+      preview.style.cssText='width:100%;height:100%;object-fit:cover';preview.alt='コミュニティアイコンのプレビュー';
+      previewFallback.style.cssText='font-size:28px;font-weight:800;color:var(--muted)';
+      const showIcon=url=>{previewFrame.replaceChildren();if(url){preview.src=url;previewFrame.appendChild(preview)}else previewFrame.appendChild(previewFallback)};
+      showIcon(c.iconImage||'');
+      const iconActions=h('div','community-settings-rowmain');
+      const chooseIcon=settingButton('アイコン画像を変更','ghost',async()=>{
+        const file=await pick();if(!file)return;
+        const mime=String(file.type||'').toLowerCase();
+        if(!['image/jpeg','image/png','image/webp'].includes(mime))return toast('アイコン画像はJPEG・PNG・WebPに対応しています');
+        if(!file.size||file.size>5*1024*1024)return toast('アイコン画像は5MB以下にしてください');
+        await runDialogAction(chooseIcon,'画像をアップロード中…',async()=>{
+          const url=await API.upload(file);
+          await API.updateCommunity(c.id,{iconImage:url});
+          c.iconImage=url;showIcon(url);await loadComms();toast('コミュニティアイコンを更新しました');
+        });
+      });
+      const clearIcon=settingButton('画像を削除','ghost',async()=>runDialogAction(clearIcon,'削除中…',async()=>{
+        await API.updateCommunity(c.id,{iconImage:''});c.iconImage='';showIcon('');await loadComms();toast('コミュニティアイコンを削除しました');
+      }));
+      clearIcon.disabled=!c.iconImage;
+      iconActions.append(h('strong',null,'コミュニティアイコン'),h('small',null,'JPEG・PNG・WebP / 5MB以下。変更はすべてのメンバーに反映されます。'),row(chooseIcon,clearIcon));
+      iconArea.append(previewFrame,iconActions);box.append(field('アイコン画像',iconArea));
+      const save=settingButton('基本情報を保存','',async()=>runDialogAction(save,'保存中…',async()=>{
         if(!name.value.trim())throw new Error('コミュニティ名を入力してください');
         await API.updateCommunity(c.id,{name:name.value.trim(),desc:description.value.trim()});
         c.name=name.value.trim();c.desc=description.value.trim();recordCommunityAudit(c,'基本情報を更新','コミュニティ名・説明');
         $('#workspace-title').textContent=c.name+' のコミュニティ設定';await loadComms();toast('基本情報を保存しました');
       }));
       box.appendChild(row(save));main.appendChild(box);
-      const onboarding=card('参加案内・ルール','参加者向けの案内文とルールを保存します。現在は設定内容の保存まで対応しており、参加時の同意画面はサーバー連携後に実装します。');
+      const onboarding=card('参加案内・ルール','参加者向けの案内文とルールを保存します。');
       const welcome=h('textarea');welcome.maxLength=1000;welcome.value=settings.welcome||'';welcome.placeholder='例：初めて参加した方は、まず自己紹介をお願いします。';
       const rules=h('textarea');rules.maxLength=2000;rules.value=settings.rules||'';rules.placeholder='コミュニティで守ってほしいルールを入力';
       const saveGuide=settingButton('案内とルールを保存','',()=>{
@@ -3955,11 +3989,11 @@ function openCommSettings(){
         recordCommunityAudit(c,'参加案内・ルールを更新','案内文とルール');toast('参加案内とルールを保存しました');
       });
       onboarding.append(field('ウェルカムメッセージ',welcome),field('コミュニティルール',rules),row(saveGuide));main.appendChild(onboarding);
-      const about=card('現在の状態','現在のブラウザ内プロトタイプで利用できる機能です。');
-      about.append(h('div','community-settings-note',(Number(c.members||0))+'人が参加中 ・ あなたの役職：'+(RL[c.role]||RL.member)+'。設定データはコミュニティごとにこのブラウザへ保存されます。'));
+      const about=card('現在の状態','変更内容はサーバーに保存され、ほかのメンバーや端末にも反映されます。');
+      about.append(h('div','community-settings-note',(Number(c.members||0))+'人が参加中 ・ あなたの役職：'+(RL[c.role]||c.role||RL.member)+'。'));
       main.appendChild(about);
     }
-    async function renderChannels(){
+        async function renderChannels(){
       const settings=readCommunitySettings(c),categories=settings.categories.slice();
       const box=card('チャンネルとカテゴリ','カテゴリ分けとチャンネル情報を管理します。カテゴリは各チャンネルのローカルデータにも保存されます。');
       if(!canManageChannels(c)){
@@ -4013,128 +4047,98 @@ function openCommSettings(){
       const categoryInfo=card('カテゴリ一覧','カテゴリの名称はチャンネル編集欄から選択できます。');
       categoryInfo.append(h('div','community-settings-note',categories.join(' ・ ')));main.appendChild(categoryInfo);
     }
-    function renderRoles(){
-      const settings=readCommunitySettings(c),box=card('ロール管理','ロールは一覧で表示されます。編集からカラーと権限を変更できます。');
-      if(!isOwner){box.append(h('div','community-settings-note','ロールの作成・編集・削除はオーナーのみ可能です。'));main.appendChild(box);return}
+    async function renderRoles(){
+      const box=card('ロール管理','ロールを作成し、色と権限を設定できます。保存した設定はコミュニティ全体で共有されます。');
+      if(!canManageRoles){box.append(h('div','community-settings-note','ロールの作成・編集・削除はオーナーまたは管理者のみ可能です。'));main.appendChild(box);return}
       const palette=['#64748b','#ef4444','#f97316','#eab308','#22c55e','#14b8a6','#3b82f6','#8b5cf6','#ec4899','#a855f7'];
-      settings.roleColors=settings.roleColors&&typeof settings.roleColors==='object'?settings.roleColors:{};
-      const list=h('div','community-settings-list'),editor=h('section','community-settings-role-editor'),createPanel=h('section','community-settings-role-editor');
+      const roles=await API.communityRoles(c.id),list=h('div','community-settings-list'),editor=h('section','community-settings-role-editor'),createPanel=h('section','community-settings-role-editor');
       editor.hidden=true;createPanel.hidden=true;
-      const roleTitle=h('h3',null,'ロールを編集'),createTitle=h('h3',null,'ロールを作成');
-      editor.appendChild(roleTitle);createPanel.appendChild(createTitle);
-      const getColor=(role)=>role.color||settings.roleColors[role.id]||settings.roleColors[role.key]||'#64748b';
-      const addRoleRow=(name,color,edit)=>{
+      const roleTitle=h('h3',null,'ロールを編集');editor.appendChild(roleTitle);
+      const getColor=role=>role.color||palette[0];
+      const roleLabel=role=>role.name==='owner'?'オーナー':role.name==='admin'?'管理者':role.name==='moderator'?'モデレーター':role.name==='member'?'メンバー':role.name;
+      const addRoleRow=role=>{
         const item=h('div','community-settings-listrow'),swatch=h('span','community-settings-role-swatch'),identity=h('div','community-settings-rowmain');
-        swatch.style.background=color;identity.append(h('strong',null,name),h('small',null,'ロール'));
-        item.append(swatch,identity,settingButton('編集','ghost',edit));list.appendChild(item);
+        swatch.style.background=getColor(role);identity.append(h('strong',null,roleLabel(role)),h('small',null,(role.isBuiltIn?'標準ロール':'カスタムロール')+' ・ '+(role.permissions?Object.values(role.permissions).filter(Boolean).length:0)+'個の権限'));
+        item.append(swatch,identity);if(role.name!=='owner')item.appendChild(settingButton('編集','ghost',()=>openEditor(role)));list.appendChild(item);
       };
       const closeEditor=()=>{editor.hidden=true;editor.replaceChildren(roleTitle)};
       const makePalette=(initial,onSelect)=>{
         const wrap=h('div','community-settings-palette'),selected=initial||palette[0];
         palette.forEach(color=>{
           const swatch=h('button','community-settings-palette-color');swatch.type='button';swatch.style.background=color;swatch.title=color;swatch.setAttribute('aria-label','カラー '+color);swatch.setAttribute('aria-pressed',String(color===selected));
-          swatch.onclick=()=>{wrap.querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed','false'));swatch.setAttribute('aria-pressed','true');onSelect(color)};
-          wrap.appendChild(swatch);
-        });
-        return wrap;
+          swatch.onclick=()=>{wrap.querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed','false'));swatch.setAttribute('aria-pressed','true');onSelect(color)};wrap.appendChild(swatch);
+        });return wrap;
       };
-      const permissionEditor=(values)=>{
+      const permissionEditor=values=>{
         const grid=h('div','community-settings-role-permissions'),inputs={};
         COMMUNITY_PERMISSION_ITEMS.forEach(permission=>{
-          const label=h('label','community-settings-permission'),checkbox=h('input');checkbox.type='checkbox';checkbox.checked=values[permission.id]===true;
+          const label=h('label','community-settings-permission'),checkbox=h('input');checkbox.type='checkbox';checkbox.checked=values&&values[permission.id]===true;
           inputs[permission.id]=checkbox;label.append(checkbox,h('span',null,permission.label));grid.appendChild(label);
-        });
-        return {grid,inputs};
+        });return{grid,inputs};
       };
-      const openStandard=(role)=>{
+      const openEditor=role=>{
         closeEditor();createPanel.hidden=true;editor.hidden=false;
-        const values={...COMMUNITY_ROLE_DEFAULTS[role],...(settings.rolePermissions[role]||{})},permissions=permissionEditor(values);
-        let color=settings.roleColors[role]||palette[0];roleTitle.textContent=RL[role]+' を編集';
-        const paletteField=field('ロールカラー',makePalette(color,next=>{color=next}));
-        const save=settingButton('変更を保存','',()=>{
-          settings.rolePermissions[role]=Object.fromEntries(COMMUNITY_PERMISSION_ITEMS.map(permission=>[permission.id,permissions.inputs[permission.id].checked]));
-          settings.roleColors[role]=color;writeCommunitySettings(c,settings);toast('標準ロールを更新しました');renderSection('roles');
-        });
-        editor.append(paletteField,h('div','community-settings-note','標準ロールの権限を設定します。'),permissions.grid,row(save,settingButton('閉じる','ghost',closeEditor)));
-        editor.scrollIntoView({behavior:'smooth',block:'nearest'});
-      };
-      const openCustom=(role)=>{
-        closeEditor();createPanel.hidden=true;editor.hidden=false;roleTitle.textContent='ロールを編集';
-        const name=inp(role.name,24,'ロール名');let color=getColor(role);
-        const paletteField=field('ロールカラー',makePalette(color,next=>{color=next}));
+        const name=inp(role.name,24,'ロール名');name.disabled=role.isBuiltIn===true;let color=getColor(role);
         const permissions=permissionEditor(role.permissions||{});
-        const save=settingButton('変更を保存','',()=>{
-          const nextName=name.value.trim();
-          if(!nextName)return toast('ロール名を入力してください');
-          if(settings.customRoles.some(other=>other.id!==role.id&&other.name.toLowerCase()===nextName.toLowerCase()))return toast('同じ名前のロールがあります');
-          role.name=nextName;role.color=color;role.permissions=Object.fromEntries(COMMUNITY_PERMISSION_ITEMS.map(permission=>[permission.id,permissions.inputs[permission.id].checked]));
-          writeCommunitySettings(c,settings);toast('ロールを更新しました');renderSection('roles');
-        });
-        const remove=settingButton('削除','danger',async()=>{
-          if(!await ask('「'+role.name+'」を削除しますか？付与されているメンバーからも外れます。',false))return;
-          settings.customRoles=settings.customRoles.filter(other=>other.id!==role.id);
-          Object.keys(settings.memberCustomRoles).forEach(memberId=>{settings.memberCustomRoles[memberId]=(settings.memberCustomRoles[memberId]||[]).filter(id=>id!==role.id)});
-          writeCommunitySettings(c,settings);toast('ロールを削除しました');renderSection('roles');
-        });
-        editor.append(field('ロール名',name),paletteField,permissions.grid,row(save,remove,settingButton('閉じる','ghost',closeEditor)));
+        const save=settingButton('変更を保存','',async()=>runDialogAction(save,'保存中…',async()=>{
+          const patch={color,permissions:Object.fromEntries(COMMUNITY_PERMISSION_ITEMS.map(permission=>[permission.id,permissions.inputs[permission.id].checked]))};
+          if(!role.isBuiltIn)patch.name=name.value.trim();
+          if(!role.isBuiltIn&&!patch.name)throw new Error('ロール名を入力してください');
+          await API.updateCommunityRole(c.id,role.id,patch);toast('ロールを更新しました');renderSection('roles');
+        }));
+        const actions=[save];
+        if(!role.isBuiltIn){
+          const remove=settingButton('削除','danger',async()=>runDialogAction(remove,'削除中…',async()=>{
+            if(!await ask('「'+role.name+'」を削除しますか？付与中のメンバーは標準ロールへ戻ります。',false))return;
+            await API.deleteCommunityRole(c.id,role.id);toast('ロールを削除しました');renderSection('roles');
+          }));actions.push(remove);
+        }
+        actions.push(settingButton('閉じる','ghost',closeEditor));roleTitle.textContent=roleLabel(role)+' を編集';
+        editor.append(field('ロール名',name),field('ロールカラー',makePalette(color,next=>{color=next})),permissions.grid,row(...actions));
         editor.scrollIntoView({behavior:'smooth',block:'nearest'});
       };
-      [['admin','管理者'],['moderator','モデレーター'],['member','メンバー']].forEach(([role])=>addRoleRow(RL[role],settings.roleColors[role]||palette[0],()=>openStandard(role)));
-      settings.customRoles.forEach(role=>addRoleRow(role.name,getColor(role),()=>openCustom(role)));
-      if(!settings.customRoles.length)list.appendChild(h('div','community-settings-empty','オリジナルロールはまだありません。'));
+      const customRoles=roles.filter(role=>!role.isBuiltIn);roles.forEach(addRoleRow);
+      if(!customRoles.length)list.appendChild(h('div','community-settings-empty','カスタムロールはまだありません。'));
       const createName=inp('',24,'例：イベント担当');let createColor=palette[0];
-      const create=settingButton('ロールを作成','',()=>{
-        const name=createName.value.trim();
-        if(!name)return toast('ロール名を入力してください');
-        if(settings.customRoles.length>=50)return toast('作成できるロールは50個までです');
-        if(settings.customRoles.some(role=>role.name.toLowerCase()===name.toLowerCase()))return toast('同じ名前のロールがあります');
-        settings.customRoles.push({id:uid(),name:name.slice(0,24),color:createColor,permissions:Object.fromEntries(COMMUNITY_PERMISSION_ITEMS.map(permission=>[permission.id,false]))});
-        writeCommunitySettings(c,settings);toast('ロールを作成しました');renderSection('roles');
-      });
-      createPanel.append(field('ロール名',createName),field('ロールカラー',makePalette(createColor,next=>{createColor=next})),row(create,settingButton('キャンセル','ghost',()=>{createPanel.hidden=true})));
+      const create=settingButton('ロールを作成','',async()=>runDialogAction(create,'作成中…',async()=>{
+        const name=createName.value.trim();if(!name)throw new Error('ロール名を入力してください');
+        if(customRoles.length>=50)throw new Error('作成できるカスタムロールは50個までです');
+        const permissions=Object.fromEntries(COMMUNITY_PERMISSION_ITEMS.map(permission=>[permission.id,false]));
+        await API.createCommunityRole(c.id,{name,color:createColor,permissions});toast('ロールを作成しました');renderSection('roles');
+      }));
+      createPanel.append(h('h3',null,'ロールを作成'),field('ロール名',createName),field('ロールカラー',makePalette(createColor,next=>{createColor=next})),row(create,settingButton('キャンセル','ghost',()=>{createPanel.hidden=true})));
       const add=settingButton('＋ ロールを作成','',()=>{closeEditor();createPanel.hidden=!createPanel.hidden});
       box.append(list,row(add),editor,createPanel);
-      box.append(h('div','community-settings-note','カスタムロールとメンバーへの複数付与は、このテストページのブラウザ内に保存されます。複数ユーザーで共有するには、Supabase/TiDB側にロール・割当データとAPI権限検証を追加する必要があります。'));
+      box.append(h('div','community-settings-note','標準ロールの権限とカスタムロールはサーバーへ保存されます。メンバーには1つのロールを割り当てられます。'));
       main.appendChild(box);
     }
-    async function renderMembers(){
-      const box=card('メンバー管理','参加中のメンバーを検索し、役職を確認・変更できます。メンバーを選ぶと既存の詳細操作を開きます。');
+        async function renderMembers(){
+      const box=card('メンバー管理','参加中のメンバーを検索し、ロールを割り当てられます。');
       let members=C.mem.slice();
       if(!members.length){try{members=await API.members(c.id);C.mem=Array.isArray(members)?members:[]}catch(error){box.append(h('div','community-settings-note','メンバー一覧を読み込めませんでした。'));main.appendChild(box);return}}
+      const roles=await API.communityRoles(c.id),assignableRoles=roles.filter(role=>role.name!=='owner');
       const search=inp('',60,'名前またはユーザーIDで検索'),list=h('div','community-settings-list');
+      const roleLabel=role=>role.name==='admin'?'管理者':role.name==='moderator'?'モデレーター':role.name==='member'?'メンバー':role.name;
       function paint(query){
         list.replaceChildren();const q=query.toLowerCase();
         const rows=members.filter(member=>!q||String(member.name||'').toLowerCase().includes(q)||String(member.handle||'').toLowerCase().includes(q));
         rows.forEach(member=>{
           const item=h('div','community-settings-listrow'),identity=h('div','community-settings-member'),info=h('div','community-settings-rowmain');
           identity.append(av(member.name||'ユーザー',36,member.avatar));
-          info.append(h('strong',null,member.name||'ユーザー'),h('small',null,'@'+(member.handle||'')+' ・ '+(RL[member.role]||RL.member)));
+          const currentRole=roles.find(role=>String(role.id)===String(member.roleId))||roles.find(role=>role.name===member.role);
+          info.append(h('strong',null,member.name||'ユーザー'),h('small',null,'@'+(member.handle||'')+' ・ '+(currentRole?roleLabel(currentRole):member.role||'メンバー')));
           identity.appendChild(info);item.appendChild(identity);
-          const assigned=(readCommunitySettings(c).memberCustomRoles[String(member.id)]||[]);
-          if(isOwner&&settingsHasCustomRoles(c)){
-            const rolePicker=h('div','community-settings-roleassign');
-            rolePicker.appendChild(h('small',null,'追加ロール'));
-            const roleSettings=readCommunitySettings(c);
-            roleSettings.customRoles.forEach(role=>{
-              const label=h('label','community-settings-permission'),checkbox=h('input');checkbox.type='checkbox';checkbox.checked=assigned.includes(String(role.id));
-              label.append(checkbox,h('span',null,role.name));rolePicker.appendChild(label);
-              checkbox.onchange=()=>{
-                const latest=readCommunitySettings(c),current=new Set(latest.memberCustomRoles[String(member.id)]||[]);
-                if(checkbox.checked)current.add(String(role.id));else current.delete(String(role.id));
-                latest.memberCustomRoles[String(member.id)]=Array.from(current);writeCommunitySettings(c,latest);
-                toast((member.name||'メンバー')+' のロールを更新しました');
-              };
-            });
-            item.appendChild(rolePicker);
-          }
-          if(isOwner&&String(member.id)!==String(ME.id)&&member.role!=='owner'){
+          if(canManageRoles&&String(member.id)!==String(ME.id)&&member.role!=='owner'){
             const select=h('select','community-settings-select');
-            [['member','メンバー'],['moderator','モデレーター'],['admin','管理者']].forEach(([value,label])=>{const option=h('option',null,label);option.value=value;select.appendChild(option)});
-            select.value=member.role||'member';
+            assignableRoles.forEach(role=>{const option=h('option',null,roleLabel(role));option.value=role.id;select.appendChild(option)});
+            select.value=currentRole?currentRole.id:'';
             select.onchange=async()=>{
-              const previous=member.role;select.disabled=true;
-              try{await API.setRole(c.id,member.id,select.value);recordCommunityAudit(c,'メンバーの役職を変更',(member.name||member.handle)+'：'+RL[previous]+' → '+RL[select.value]);await loadMembers();toast('役職を変更しました');renderSection('members')}
-              catch(error){select.value=previous;toast(error.message||'役職を変更できませんでした')}
+              const previous=currentRole&&currentRole.id;select.disabled=true;
+              try{
+                await API.setRole(c.id,member.id,select.value);
+                recordCommunityAudit(c,'メンバーのロールを変更',(member.name||member.handle)+'：'+(currentRole?roleLabel(currentRole):'未設定')+' → '+(assignableRoles.find(role=>String(role.id)===String(select.value))?.name||'ロール'));
+                const next=await API.members(c.id);C.mem=Array.isArray(next)?next:[];toast('メンバーのロールを変更しました');renderSection('members');
+              }catch(error){select.value=previous||'';toast(error.message||'ロールを変更できませんでした')}
               finally{select.disabled=false}
             };
             item.appendChild(select);
@@ -4143,12 +4147,12 @@ function openCommSettings(){
         });
         if(!rows.length)list.appendChild(h('div','community-settings-empty','該当するメンバーがいません。'));
       }
-      search.addEventListener('input',()=>paint(search.value));
-      paint('');box.append(field('メンバー検索',search),list);
+      search.addEventListener('input',()=>paint(search.value));paint('');
+      box.append(field('メンバー検索',search),list);
       const refresh=settingButton('メンバーを再読み込み','ghost',async()=>{await loadMembers();renderSection('members')});
       box.appendChild(row(refresh));main.appendChild(box);
     }
-    function renderInvites(){
+        function renderInvites(){
       const box=card('招待コード','招待コードを共有すると、このコミュニティに参加できます。');
       if(c.invite){
         const code=inp(c.invite,60,'招待コード');code.readOnly=true;code.classList.add('community-settings-code');
