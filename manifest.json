@@ -1,11 +1,11 @@
 {
   "id": "/",
-  "name": "KURO",
-  "short_name": "KURO",
+  "name": "KURO SNS",
+  "short_name": "KURO SNS",
   "description": "KUROは、投稿・いいね・フォロー・プロフィール・チャットを通じて人とつながるソーシャルネットワークです。",
   "lang": "ja",
   "dir": "ltr",
-  "start_url": "/sns/",
+  "start_url": "/kurosns/",
   "scope": "/",
   "display": "standalone",
   "display_override": [

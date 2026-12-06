@@ -573,7 +573,7 @@ export async function handleKuroD1Push(request, env) {
       const payload = JSON.stringify({
         title,
         body: message,
-        url: "/sns/mobile/",
+        url: "/kurosns/",
         tag
       });
       const results = await mapWithConcurrency(subscriptions, 20, async (row) => {

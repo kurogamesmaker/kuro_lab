@@ -117,7 +117,7 @@ Deno.serve(async (req: Request) => {
       try {
         await webpush.sendNotification(
           row.subscription as webpush.PushSubscription,
-          JSON.stringify({ title, body: message, url: "/sns/v2/mobile/", tag })
+          JSON.stringify({ title, body: message, url: "/kurosns/", tag })
         );
         return { id: String(row.id), ok: true, statusCode: undefined, message: undefined, stale: false };
       } catch (error) {

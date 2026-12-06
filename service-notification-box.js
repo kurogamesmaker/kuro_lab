@@ -36,7 +36,7 @@
   function currentService() {
     const path = location.pathname || "/";
     if (path.startsWith("/games")) return "games";
-    if (path.startsWith("/sns")) return "sns";
+    if (path.startsWith("/kurosns")) return "sns";
     return "lab";
   }
 
@@ -386,30 +386,30 @@
     if (item.kind === "social") {
       const actorId = isUuid(item.actor_id) ? item.actor_id : "";
       if (item.type === "follow" || item.type === "follow_back") {
-        return actorId ? "/sns/?profile=" + encodeURIComponent(actorId) : "";
+        return actorId ? "/kurosns/?profile=" + encodeURIComponent(actorId) : "";
       }
-      if (item.type === "community") return "/sns/";
+      if (item.type === "community") return "/kurosns/";
       if (item.type === "message") {
         if (isUuid(item.group_id)) {
           const params = new URLSearchParams({ group: item.group_id });
           if (isUuid(item.message_id)) params.set("message", item.message_id);
-          return "/sns/?" + params.toString();
+          return "/kurosns/?" + params.toString();
         }
-        return actorId ? "/sns/?chat=" + encodeURIComponent(actorId) : "";
+        return actorId ? "/kurosns/?chat=" + encodeURIComponent(actorId) : "";
       }
       if (item.type === "mention") {
-        if (!isUuid(item.group_id)) return actorId ? "/sns/?profile=" + encodeURIComponent(actorId) : "";
+        if (!isUuid(item.group_id)) return actorId ? "/kurosns/?profile=" + encodeURIComponent(actorId) : "";
         const params = new URLSearchParams({ group: item.group_id });
         if (isUuid(item.message_id)) params.set("message", item.message_id);
         if (isUuid(item.id)) params.set("notification", item.id);
-        return "/sns/?" + params.toString();
+        return "/kurosns/?" + params.toString();
       }
       if (item.type === "like" || item.type === "reply") {
         // Resolve through the notification row so older posts outside the latest feed
         // can still be fetched and a reply can be highlighted precisely.
-        return isUuid(item.id) ? "/sns/?notice=" + encodeURIComponent(item.id) : "";
+        return isUuid(item.id) ? "/kurosns/?notice=" + encodeURIComponent(item.id) : "";
       }
-      return actorId ? "/sns/?profile=" + encodeURIComponent(actorId) : "";
+      return actorId ? "/kurosns/?profile=" + encodeURIComponent(actorId) : "";
     }
     if (!item.href) return "";
     try {
