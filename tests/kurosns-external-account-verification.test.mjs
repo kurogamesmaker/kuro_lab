@@ -9,6 +9,7 @@ const html = fs.readFileSync(path.join(root, "kurosns", "index.html"), "utf8");
 const profile = fs.readFileSync(path.join(root, "kuro-profile.js"), "utf8");
 const edge = fs.readFileSync(path.join(root, "supabase", "functions", "external-account-verification", "index.ts"), "utf8");
 const migration = fs.readFileSync(path.join(root, "supabase", "migrations", "20261206103422_external_account_oauth_verification.sql"), "utf8");
+const hardeningMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20261206105706_harden_external_account_verification_identity.sql"), "utf8");
 
 test("external-account verification uses real Supabase OAuth identity linking", () => {
   assert.match(html, /auth\.linkIdentity\(\{provider,options:\{redirectTo:/);
@@ -38,9 +39,9 @@ test("clients can read visible verification marks but cannot insert or update th
   assert.match(migration, /REVOKE ALL ON TABLE public\.account_external_account_verifications FROM PUBLIC, anon, authenticated/);
   assert.match(migration, /GRANT SELECT \(account_id, provider, provider_username, verified_at\)/);
   assert.doesNotMatch(migration, /GRANT (?:INSERT|UPDATE|DELETE|ALL).*TO authenticated/i);
-  assert.match(migration, /kuro_invalidate_external_account_verification_on_edit/);
-  assert.match(migration, /provider_account_id/);
-  assert.match(migration, /provider_profile_url/);
+  assert.match(hardeningMigration, /kuro_invalidate_external_account_verification_on_edit/);
+  assert.match(hardeningMigration, /provider_account_id/);
+  assert.match(hardeningMigration, /provider_profile_url/);
 });
 
 test("KURO SNS and shared KURO profiles show verified marks only from verification records", () => {
@@ -51,7 +52,7 @@ test("KURO SNS and shared KURO profiles show verified marks only from verificati
 });
 
 test("supported OAuth services are limited to providers with Auth identities", () => {
-  for (const provider of ["discord", "github", "google", "apple"]) {
+  for (const provider of ["x", "discord", "github", "google", "apple"]) {
     assert.ok(edge.includes(provider), "missing provider " + provider);
   }
 });
