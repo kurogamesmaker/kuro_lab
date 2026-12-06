@@ -2491,6 +2491,7 @@ function appendRealtimeChatMessage(event){
   if(lastChatMessageKey===conversationId&&!chatMessagesCache.some(item=>String(item.id)===String(m.id))){chatMessagesCache.push(m);chatMessagesCache.sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id).localeCompare(String(b.id)))}
   if(wasAtBottom)bottom(body);else body.scrollTop=oldTop+(body.scrollHeight-oldHeight);
   lastChatMessageKey=conversationId;lastChatMessageSignature='';
+  if(m.groupInviteResponse)loadMsgs({silent:true}).catch(error=>console.warn('招待状態の同期に失敗しました',error));
   if(typeof API.markRead==='function')API.markRead(conversationId).catch(error=>console.warn('受信メッセージの既読更新に失敗しました',error));
 }
 function normalizeCommunityMessage(message){
