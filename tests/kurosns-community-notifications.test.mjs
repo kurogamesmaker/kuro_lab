@@ -33,7 +33,7 @@ test("realtime community messages are checked for notifications immediately", ()
   const end = html.indexOf("function handleRealtimeEvent", start);
   const fn = html.slice(start, end);
   assert.ok(start >= 0 && end > start);
-  assert.match(fn, /notifyCommunityMessageUpdates\(\[incoming\],cur\(\),ch\)/);
+  assert.match(fn, /notifyCommunityMessageUpdates\(\[incoming\],cur\(\),ch,true\)/);
 });
 
 test("community mention matching uses the current account handle", () => {
