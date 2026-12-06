@@ -5132,6 +5132,21 @@ function syncChatHeader(){
   const groupStatus=conv&&conv.group?'グループチャット'+(Array.isArray(conv.participants)&&conv.participants.length?' · '+conv.participants.length+'人':'')+(conv.description?' · '+conv.description.slice(0,60):''):'';
   $('#chstatus').textContent=(muted?'このトークの通知表示をミュートしています':groupStatus);
 }
+function updateConversationUnreadState(conversationId,unread=0){
+  const key=String(conversationId),count=Math.max(0,Number(unread)||0);
+  const cached=badgeConversationCache.find(item=>String(item.id)===key);
+  if(cached)cached.unread=count;
+  const node=Array.from($('#convs').querySelectorAll('[data-conversation-id]')).find(item=>item.dataset.conversationId===key);
+  if(node){
+    const preview=node.querySelector('.t span');
+    if(preview)preview.textContent=(count?'● ':'')+String(preview.textContent||'').replace(/^●\\s*/,'');
+    const stamp=node.querySelector('.r'),badge=stamp&&stamp.querySelector('.badge');
+    if(badge)badge.remove();
+    if(count&&stamp)stamp.appendChild(h('span','badge',count>99?'99+':count));
+  }
+  if(conv&&String(conv.id)===key)conv.unread=count;
+  if(badgeDataReady)updateLocalBadges();
+}
 async function selectConv(c){
   conv=c;
   clearChatReply();
@@ -5153,8 +5168,8 @@ async function selectConv(c){
       }
     }catch(error){console.warn('グループ情報の読み込みに失敗しました',error)}
   }
-  try{await API.markRead(c.id)}catch(error){console.warn('トークの既読更新に失敗しました',error)}
-  await Promise.all([loadMsgs(),loadConvs(),badges()]);
+  try{await API.markRead(c.id);updateConversationUnreadState(c.id,0)}catch(error){console.warn('トークの既読更新に失敗しました',error)}
+  await loadMsgs();
 }
 $('#chback').onclick=()=>$('#view-chat').classList.remove('convopen');
 let conversationListRequestId=0;
@@ -5372,7 +5387,7 @@ async function loadMsgs(options={}){
   const chatSignature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.groupInvite&&[message.groupInvite.id,message.groupInvite.status,message.groupInvite.groupId],message.groupInviteResponse&&[message.groupInviteResponse.id,message.groupInviteResponse.status,message.groupInviteResponse.action],message.read,message.readAt||message.read_at||null,Number(message.readCount)||0,Number(message.readTotal)||0,(Array.isArray(message.readBy)?message.readBy:[]).map(person=>[person.id,person.readAt,person.name,person.handle,person.avatar]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))),message.avatar||message.avatar_url||'']));
   if(silent&&chatMessageKey===lastChatMessageKey&&chatSignature===lastChatMessageSignature)return;
   if(typeof API.markRead==='function'){
-    try{await API.markRead(selectedConversationId);if(conv&&String(conv.id)===String(selectedConversationId)){conv.lastReadAt=Date.now();conv.unread=0}}catch(error){console.warn('受信メッセージの既読更新に失敗しました',error)}
+    try{await API.markRead(selectedConversationId);if(conv&&String(conv.id)===String(selectedConversationId)){conv.lastReadAt=Date.now();updateConversationUnreadState(selectedConversationId,0)}}catch(error){console.warn('受信メッセージの既読更新に失敗しました',error)}
   }
   if(chatMessageKey!==lastChatMessageKey)chatMessageDisplayCount=100;
   body.innerHTML='';
