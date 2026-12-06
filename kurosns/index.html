@@ -2078,6 +2078,8 @@ const RemoteAPI={
   inviteGroupMembers:(id,handles,message='')=>R('POST','/groups/'+id+'/invites',{handles,message}),
   groupInvites:()=>R('GET','/group-invites'),
   respondGroupInvite:(id,action)=>R('POST','/group-invites/'+id,{action}),
+  inviteCommunityMembers:(id,handles,message='')=>R('POST','/communities/'+id+'/member-invites',{handles,message}),
+  respondCommunityInvite:(id,action)=>R('POST','/community-invites/'+id,{action}),
   groupPins:id=>R('GET','/groups/'+id+'/pins'),
   pinGroupMessage:(id,messageId)=>R('POST','/groups/'+id+'/pins',{messageId}),
   unpinGroupMessage:(id,messageId)=>R('DELETE','/groups/'+id+'/pins/'+encodeURIComponent(messageId)),
@@ -2431,55 +2433,79 @@ function appendRealtimeNotification(notification){
   NOTIFICATION_FILTERS.forEach(([value,label])=>{const button=Array.from(filters.children).find(item=>item.textContent.startsWith(label+' '));if(!button)return;const match=button.textContent.match(/(\d+)$/);if(match&&(value==='all'||value==='unread'||value===kind))button.textContent=label+' '+(Number(match[1])+1)});
 }
 function appendGroupInviteContent(bubble,message,conversationId){
-  const invite=message&&message.groupInvite;
+  const communityInvite=message&&message.communityInvite;
+  const invite=communityInvite||(message&&message.groupInvite);
+  const isCommunity=!!communityInvite;
+  const targetName=isCommunity?(invite&&invite.communityName||'コミュニティ'):(invite&&invite.groupName||'グループ');
+  const targetId=isCommunity?invite&&invite.communityId:invite&&invite.groupId;
+  const respond=isCommunity?API.respondCommunityInvite:API.respondGroupInvite;
+  const refreshAfterResponse=async()=>{
+    await Promise.all([loadMsgs(),loadConvs(),badges()]);
+  };
+  const openTarget=()=>{
+    const button=bx(isCommunity?'コミュニティを開く':'グループを開く','ghost',()=>{});
+    button.onclick=async event=>{
+      event.stopPropagation();
+      try{
+        if(isCommunity){
+          C.cid=String(targetId||'');C.chid=null;go('community',true);
+          await loadComms();
+        }else{
+          const conversations=await API.convs(),group=conversations.find(item=>item.group&&String(item.id)===String(targetId));
+          if(group)await selectConv(group);else throw new Error('グループを開けませんでした');
+        }
+      }catch(error){toast(error.message||(isCommunity?'コミュニティを開けませんでした':'グループを開けませんでした'))}
+    };
+    return button;
+  };
   if(invite){
     const card=h('section','dm-group-invite');
     const head=h('div','dm-group-invite-head'),identity=h('div','dm-group-invite-title');
-    head.appendChild(av(invite.groupName||'グループ',48,invite.groupAvatar||''));
-    identity.append(h('b',null,invite.groupName||'グループ'),h('small',null,'グループチャットへの招待'));
+    head.appendChild(av(targetName,48,invite.communityAvatar||invite.groupAvatar||''));
+    identity.append(h('b',null,targetName),h('small',null,isCommunity?'コミュニティへの招待':'グループチャットへの招待'));
     head.appendChild(identity);card.appendChild(head);
-    card.appendChild(h('div','dm-group-invite-meta','招待者：'+(invite.inviterName||message.name||'ユーザー')+' さん'+(Number(invite.memberCount)>0?' ・ 現在 '+Number(invite.memberCount)+'人':'。')));
+    card.appendChild(h('div','dm-group-invite-meta','招待者：'+(invite.inviterName||message.name||'ユーザー')+' さん'+(!isCommunity&&Number(invite.memberCount)>0?' ・ 現在 '+Number(invite.memberCount)+'人':'。')));
     const status=String(invite.status||'pending');
     const statusText=status==='accepted'?'参加しました':status==='declined'?'辞退しました':message.mine?'招待を送信しました。相手の返事を待っています。':'あなた宛ての招待です。参加するか選んでください。';
     card.appendChild(h('div','dm-group-invite-status',statusText));
     const actions=h('div','dm-group-invite-actions');
-    const openGroup=()=>{
-      const button=bx('グループを開く','ghost',()=>{});
-      button.onclick=async event=>{
-        event.stopPropagation();
-        try{const conversations=await API.convs(),group=conversations.find(item=>item.group&&String(item.id)===String(invite.groupId));if(group)await selectConv(group);else toast('グループを開けませんでした')}
-        catch(error){toast(error.message||'グループを開けませんでした')}
-      };
-      actions.appendChild(button);
-    };
     if(status==='pending'&&!message.mine){
       const accept=bx('参加する','',()=>{}),decline=bx('辞退する','ghost',()=>{});
       accept.onclick=async event=>{
         event.stopPropagation();accept.disabled=true;decline.disabled=true;
-        try{await API.respondGroupInvite(invite.id,'accept');await Promise.all([loadMsgs(),loadConvs(),badges()]);toast('グループに参加しました')}
-        catch(error){accept.disabled=false;decline.disabled=false;toast(error.message||'参加できませんでした')}
+        try{
+          await respond(invite.id,'accept');await refreshAfterResponse();
+          if(isCommunity)await loadComms();
+          toast(isCommunity?'コミュニティに参加しました':'グループに参加しました');
+        }catch(error){accept.disabled=false;decline.disabled=false;toast(error.message||'参加できませんでした')}
       };
       decline.onclick=async event=>{
         event.stopPropagation();accept.disabled=true;decline.disabled=true;
-        try{await API.respondGroupInvite(invite.id,'decline');await Promise.all([loadMsgs(),loadConvs(),badges()]);toast('招待を辞退しました')}
-        catch(error){accept.disabled=false;decline.disabled=false;toast(error.message||'辞退できませんでした')}
+        try{
+          await respond(invite.id,'decline');await refreshAfterResponse();
+          toast(isCommunity?'コミュニティ招待を辞退しました':'招待を辞退しました');
+        }catch(error){accept.disabled=false;decline.disabled=false;toast(error.message||'辞退できませんでした')}
       };
       actions.append(accept,decline);
-    }else if(status==='accepted')openGroup();
+    }else if(status==='accepted')actions.appendChild(openTarget());
     if(actions.children.length)card.appendChild(actions);
     bubble.appendChild(card);
   }
-  const response=message&&message.groupInviteResponse;
+  const response=(message&&message.communityInviteResponse)||(message&&message.groupInviteResponse);
   if(response){
+    const responseIsCommunity=!!message.communityInviteResponse;
     const accepted=response.action==='accept'||response.status==='accepted';
-    const panel=h('div','dm-group-invite-response',accepted?'グループ招待を承認しました。':'グループ招待を辞退しました。');
+    const panel=h('div','dm-group-invite-response',accepted?(responseIsCommunity?'コミュニティ招待を承認しました。':'グループ招待を承認しました。'):(responseIsCommunity?'コミュニティ招待を辞退しました。':'グループ招待を辞退しました。'));
     if(accepted){
-      const button=bx('グループを開く','ghost',()=>{});
-      button.onclick=async event=>{
-        event.stopPropagation();
-        try{const conversations=await API.convs(),group=conversations.find(item=>item.group&&String(item.id)===String(response.groupId));if(group)await selectConv(group);else toast('グループを開けませんでした')}
-        catch(error){toast(error.message||'グループを開けませんでした')}
-      };
+      const originalCommunityInvite=responseIsCommunity?{communityId:response.communityId,communityName:response.communityName}:null;
+      const originalGroupInvite=!responseIsCommunity?{groupId:response.groupId,groupName:response.groupName}:null;
+      const oldCommunity=message.communityInvite;
+      const oldGroup=message.groupInvite;
+      if(responseIsCommunity)message.communityInvite=originalCommunityInvite;
+      else message.groupInvite=originalGroupInvite;
+      const button=openTarget();
+      if(responseIsCommunity)message.communityInvite=oldCommunity;
+      else message.groupInvite=oldGroup;
       panel.appendChild(button);
     }
     bubble.appendChild(panel);
@@ -3604,6 +3630,13 @@ function appendCommunityReactions(message,target,ch){
   if(bar.children.length)target.appendChild(bar);
 }
 function msgEl(m,ch){
+  if(m&&m.systemEvent){
+    const row=h('div','msg-system');row.dataset.communityMessageId=String(m.id||'');row.dataset.channelId=String(ch&&ch.id||'');
+    row.style.cssText='display:flex;justify-content:center;align-items:center;width:100%;padding:7px 12px;box-sizing:border-box;';
+    const label=h('span','',m.text||'コミュニティ情報が更新されました');
+    label.style.cssText='display:block;max-width:92%;padding:7px 13px;border-radius:16px;background:#f0f1f5;color:#697080;font-size:12px;line-height:1.5;text-align:center;overflow-wrap:anywhere;';
+    row.appendChild(label);return row;
+  }
   const d=h('div','cm'),w=h('div');d.dataset.communityMessageId=String(m.id||'');d.dataset.channelId=String(ch.id||'');w.style.cssText='flex:1;min-width:0';
   const nm=h('div','nm'),n=h('b',null,m.name);n.style.cursor='pointer';n.onclick=()=>{if(m.handle)openUser(m.handle)};
   nm.append(n,h('span',null,tm(m.ts)+(m.edited?'(編集済み)':'')));
@@ -3641,7 +3674,7 @@ function notifyCommunityMessageUpdates(messages,community,channel){
   const settings=readCommunitySettings(community),mode=settings.channelNotifications[String(channel.id)]||settings.notificationMode||'all';
   if(settings.desktopNotifications&&mode!=='none'&&typeof window.Notification==='function'&&window.Notification.permission==='granted'&&document.visibilityState==='hidden'){
     messages.forEach(message=>{
-      const id=String(message.id);if(seen.has(id)||message.mine===true)return;
+      const id=String(message.id);if(seen.has(id)||message.mine===true||message.systemEvent)return;
       const mentionsMe=communityMessageMentionsMe(message.text);
       if(mode==='mentions'&&!mentionsMe)return;
       const notification=new window.Notification('#'+channel.name+' · '+(message.name||'新しいメッセージ'),{body:String(message.text||'[画像]').slice(0,160),tag:'kuro-community-'+community.id+'-'+channel.id});
@@ -4060,24 +4093,56 @@ function openCommSettings(){
     }
     function renderInvites(){
       const box=card('招待コード','招待コードを共有すると、このコミュニティに参加できます。');
-      if(!c.invite){box.append(h('div','community-settings-note','現在、招待コードはありません。'));main.appendChild(box);return}
-      const code=inp(c.invite,60,'招待コード');code.readOnly=true;code.classList.add('community-settings-code');
-      box.append(field('現在の招待コード',code));
-      const copy=settingButton('コードをコピー','ghost',async()=>{
-        try{await navigator.clipboard.writeText(c.invite);toast('招待コードをコピーしました')}
-        catch(_){code.select();toast('コードを選択しました。コピーしてください')}
-      });
-      const actions=[copy];
-      if(adm&&hasCommunityPermission(c,'manageInvites')){
-        actions.push(settingButton('コードを再発行','danger',async()=>runDialogAction(actions[1],'再発行中…',async()=>{
-          if(!await ask('招待コードを再発行しますか？古いコードは使えなくなります。',false))return;
-          const result=await API.resetInvite(c.id);c.invite=result.invite;code.value=result.invite;
-          recordCommunityAudit(c,'招待コードを再発行','古いコードを無効化');await loadComms();toast('招待コードを再発行しました');
-        })));
-      }
-      box.appendChild(row(...actions));
-      box.append(h('div','community-settings-note','現在のローカル版では、招待コードの期限・使用回数制限・招待リンクは未対応です。コードの再発行で古いコードを無効化できます。'));
+      if(c.invite){
+        const code=inp(c.invite,60,'招待コード');code.readOnly=true;code.classList.add('community-settings-code');
+        box.append(field('現在の招待コード',code));
+        const copy=settingButton('コードをコピー','ghost',async()=>{
+          try{await navigator.clipboard.writeText(c.invite);toast('招待コードをコピーしました')}
+          catch(_){code.select();toast('コードを選択しました。コピーしてください')}
+        });
+        const actions=[copy];
+        if(adm&&hasCommunityPermission(c,'manageInvites')){
+          actions.push(settingButton('コードを再発行','danger',async()=>runDialogAction(actions[1],'再発行中…',async()=>{
+            if(!await ask('招待コードを再発行しますか？古いコードは使えなくなります。',false))return;
+            const result=await API.resetInvite(c.id);c.invite=result.invite;code.value=result.invite;
+            recordCommunityAudit(c,'招待コードを再発行','古いコードを無効化');await loadComms();toast('招待コードを再発行しました');
+          })));
+        }
+        box.appendChild(row(...actions));
+        box.append(h('div','community-settings-note','招待コードによる参加方法はそのまま利用できます。'));
+      }else box.append(h('div','community-settings-note','現在、招待コードはありません。'));
       main.appendChild(box);
+      if(!(adm&&hasCommunityPermission(c,'manageInvites')))return;
+      const dmBox=card('メンバーをDMで招待','グループチャットと同じ招待カードをDMで送信します。相手が承認するまではメンバーに追加されません。');
+      const editor=h('div','community-settings-list');
+      const invite=settingButton('メンバーを招待','',async()=>{
+        invite.disabled=true;
+        try{
+          const [users,members]=await Promise.all([API.users(''),API.members(c.id)]);
+          const existingIds=new Set((members||[]).map(member=>String(member.id)));
+          const picker=buildGroupMemberPicker(users,new Set(),existingIds);
+          const note=h('textarea','tool-field');note.maxLength=300;note.rows=3;note.placeholder='招待メッセージ（任意）';
+          const form=h('div','group-settings-add');
+          const submit=bx('選択した人に招待をDMで送る','',async()=>{
+            const handles=picker.getHandles();if(!handles.length)return toast('招待するユーザーを選んでください');
+            if(!await ask('選択した'+handles.length+'人に、コミュニティ招待をDMで送信しますか？',false))return;
+            await runDialogAction(submit,'DMを送信中…',async()=>{
+              const result=await API.inviteCommunityMembers(c.id,handles,note.value.trim());
+              const sent=(result.invited||[]).length;
+              const skipped=(result.alreadyMember||[]).length+(result.alreadyInvited||[]).length+(result.notFollowing||[]).length;
+              recordCommunityAudit(c,'メンバーをDMで招待',sent+'人に送信');
+              form.remove();invite.hidden=false;
+              toast(sent+'人にDMで招待を送りました'+(skipped?'（'+skipped+'人は対象外または招待済み）':''));
+            });
+          });
+          submit.disabled=true;picker.onChange(chosen=>{submit.disabled=!chosen.length});
+          const cancel=bx('キャンセル','ghost',()=>{form.remove();invite.hidden=false});
+          form.append(h('p','hint','招待先はあなたがフォロー中のユーザーから選びます。招待カードのデザイン・承認処理はグループチャットと共通です。'),fld('招待する人を検索',picker.search),picker.count,picker.selectedPreview,picker.container,fld('招待メッセージ（任意）',note),row(submit,cancel));
+          editor.replaceChildren(form);invite.hidden=true;
+        }catch(error){toast(error.message||'招待するユーザーを読み込めませんでした')}
+        finally{invite.disabled=false}
+      });
+      editor.appendChild(invite);dmBox.appendChild(editor);main.appendChild(dmBox);
     }
     async function renderModeration(){
       const settings=readCommunitySettings(c),box=card('投稿の安全設定','この端末で送信前にチェックする設定です。サーバー全体での強制適用はAPI側の対応後に行います。');
