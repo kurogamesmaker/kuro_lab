@@ -1105,6 +1105,9 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .community-pinned-label{display:block;color:var(--accent);font-size:11px;font-weight:700;margin:4px 0}
 .message-forwarded{display:block;margin-bottom:5px;color:var(--muted);font-size:10px}
 .unread-divider{align-self:center;margin:12px 0;padding:5px 13px;border-radius:14px;background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:700;text-align:center}
+
+.profile-external-verified{display:inline-flex;align-items:center;gap:4px;width:max-content;max-width:100%;color:#15803d;font-size:12px;font-weight:800;line-height:1.35}
+.profile-external-chip .profile-external-verified{margin-left:6px}
 </style>
 </head>
 <body>
@@ -5940,6 +5943,7 @@ function renderPublicProfileExternalAccounts(container,rows){
     const chip=href?h('a','profile-external-chip'):h('span','profile-external-chip');
     chip.textContent=label;
     if(href){chip.href=href;chip.target='_blank';chip.rel='noopener noreferrer'}
+    if(row.verified===true)chip.appendChild(h('small','profile-external-verified','✓ 本人確認済み'));
     list.appendChild(chip);
   });
   if(list.children.length){
@@ -5953,7 +5957,7 @@ function mountProfileExternalAccountManager(container,userId,requestId){
   container.replaceChildren();
   const panel=h('section','profile-external-manager');
   panel.appendChild(h('h3','profile-external-manager-heading','連携アカウント'));
-  panel.appendChild(h('p','profile-external-manager-note','公開をONにしたアカウントだけがプロフィールに表示されます。非公開の項目は自分だけが確認・編集できます。外部サービスのパスワードや認証コードは入力しないでください。'));
+  panel.appendChild(h('p','profile-external-manager-note','公開をONにしたアカウントだけがプロフィールに表示されます。OAuth本人確認はDiscord・GitHub・Google・Appleに対応しています。名前やURLを入力しただけでは本人確認済みになりません。外部サービスのパスワードや認証コードは入力しないでください。'));
   const form=h('form','profile-external-manager-form');
   const grid=h('div','profile-external-form-grid');
   const makeField=(label,type,placeholder,maxLength)=>{
@@ -5987,6 +5991,7 @@ function mountProfileExternalAccountManager(container,userId,requestId){
   panel.append(form,rowList);container.appendChild(panel);
 
   let rows=[];
+  let verifiedByAccountId=new Map();
   let busy=false;
   let editingId=null;
   const setStatus=(message,type='')=>{
@@ -5997,6 +6002,17 @@ function mountProfileExternalAccountManager(container,userId,requestId){
     editingId=null;form.reset();publicInput.checked=false;
     submit.textContent='アカウントを追加';cancel.hidden=true;
   };
+  const oauthProviderForRow=row=>{
+    const service=String(row&&row.service_name||'').trim().toLowerCase().replace(/[\\s._-]+/g,'');
+    const aliases={discord:'discord',github:'github',githubcom:'github',google:'google',apple:'apple',appleid:'apple'};
+    return aliases[service]||'';
+  };
+  const refreshVerificationStatus=async()=>{
+    const {data,error}=await supabaseAuth.functions.invoke('external-account-verification',{body:{action:'status'}});
+    if(error)throw error;
+    const verified=Array.isArray(data&&data.verifiedAccounts)?data.verifiedAccounts:[];
+    verifiedByAccountId=new Map(verified.map(item=>[String(item.account_id),item]));
+  };
   const renderRows=()=>{
     rowList.replaceChildren();
     if(!rows.length){
@@ -6004,11 +6020,16 @@ function mountProfileExternalAccountManager(container,userId,requestId){
     }
     rows.forEach(row=>{
       const item=h('article','profile-external-row'),main=h('div','profile-external-row-main');
+      const verified=verifiedByAccountId.get(String(row.id));
       main.append(h('strong',null,String(row.service_name||'外部サービス')),
         h('small',null,(PROFILE_EXTERNAL_CATEGORY_LABELS[row.category]||'その他')+' · '+String(row.account_name||'')),
         h('small',null,row.is_public?'公開プロフィールに表示中':'非公開'));
+      if(verified)main.appendChild(h('small','profile-external-verified','✓ 本人確認済み · '+String(verified.provider_username||'')));
       const rowActions=h('div','profile-external-row-actions');
-      [['edit','編集',''],['toggle',row.is_public?'非公開にする':'公開にする',''],['delete','削除','danger']].forEach(([action,label,extra])=>{
+      const actions=[['edit','編集',''],['toggle',row.is_public?'非公開にする':'公開にする','']];
+      if(oauthProviderForRow(row))actions.push([verified?'unverify':'verify',verified?'確認を解除':'本人確認する','']);
+      actions.push(['delete','削除','danger']);
+      actions.forEach(([action,label,extra])=>{
         const button=h('button',extra,label);button.type='button';
         button.dataset.externalAction=action;button.dataset.externalId=String(row.id||'');rowActions.appendChild(button);
       });
@@ -6072,8 +6093,13 @@ function mountProfileExternalAccountManager(container,userId,requestId){
     rows=Array.isArray(data)?data:[];
     const migrationWarning=await migrateLegacySocialLinks(user);
     if(requestId!==profileLoadId||!container.isConnected||!$('#view-profile-edit').classList.contains('active'))return '';
+    let verificationWarning='';
+    try{await refreshVerificationStatus()}catch(error){console.warn('KURO SNS external-account verification status unavailable:',error);verificationWarning='本人確認状態を取得できませんでした。再読み込みしてください。';}
+    if(requestId!==profileLoadId||!container.isConnected||!$('#view-profile-edit').classList.contains('active'))return '';
     renderRows();
-    return migrationWarning;
+    const pendingId=new URLSearchParams(window.location.search).get('external-account-verify');
+    if(pendingId&&verifiedByAccountId.has(String(pendingId)))setStatus('OAuth認証が完了し、本人確認済みになりました。','success');
+    return migrationWarning||verificationWarning;
   };
   cancel.addEventListener('click',resetForm);
   form.addEventListener('submit',async event=>{
@@ -6108,6 +6134,42 @@ function mountProfileExternalAccountManager(container,userId,requestId){
     const row=rows.find(item=>String(item.id)===String(button.dataset.externalId||''));
     if(!row)return;
     const action=button.dataset.externalAction;
+    if(action==='verify'||action==='unverify'){
+      busy=true;button.disabled=true;
+      try{
+        const user=await ensureOwner();
+        if(action==='verify'){
+          const provider=oauthProviderForRow(row);
+          if(!provider)throw new Error('このサービスのOAuth本人確認には未対応です。');
+          const {data:identityData,error:identityError}=await supabaseAuth.auth.getUserIdentities();
+          if(identityError)throw identityError;
+          const identities=Array.isArray(identityData&&identityData.identities)?identityData.identities:[];
+          const alreadyLinked=identities.some(identity=>String(identity.provider||'').toLowerCase()===provider);
+          if(!alreadyLinked){
+            const redirect=new URL(window.location.href);
+            redirect.searchParams.set('external-account-verify',String(row.id));
+            const {error:linkError}=await supabaseAuth.auth.linkIdentity({provider,options:{redirectTo:redirect.toString()}});
+            if(linkError)throw new Error('OAuth連携を開始できませんでした。Supabase AuthでManual Linkingを有効にし、'+provider+'のOAuthプロバイダー設定を確認してください。詳細: '+(linkError.message||'認証エラー'));
+            return;
+          }
+          const {data,error}=await supabaseAuth.functions.invoke('external-account-verification',{body:{action:'verify',accountId:row.id,provider}});
+          if(error)throw error;
+          if(!data||data.ok!==true)throw new Error(data&&data.error||'本人確認に失敗しました。');
+          await loadRows();
+          setStatus('本人確認が完了しました。','success');
+        }else{
+          const {data,error}=await supabaseAuth.functions.invoke('external-account-verification',{body:{action:'unverify',accountId:row.id}});
+          if(error)throw error;
+          if(!data||data.ok!==true)throw new Error(data&&data.error||'本人確認を解除できませんでした。');
+          await loadRows();
+          setStatus('本人確認を解除しました。','success');
+        }
+      }catch(error){
+        console.error('KURO SNS external-account OAuth verification failed:',error);
+        setStatus(error&&error.message||'本人確認に失敗しました。','error');
+      }finally{busy=false;button.disabled=false}
+      return;
+    }
     if(action==='edit'){
       editingId=row.id;category.input.value=row.category||'other';
       service.input.value=row.service_name||'';accountName.input.value=row.account_name||'';
@@ -6148,8 +6210,17 @@ async function loadPublicExternalAccounts(userId,requestId,container){
       .order('updated_at',{ascending:false})
       .limit(PROFILE_EXTERNAL_ACCOUNT_LIMIT);
     if(error)throw error;
+    const accounts=Array.isArray(data)?data:[];
+    let verifiedIds=new Set();
+    if(accounts.length){
+      const {data:verificationRows,error:verificationError}=await supabaseAuth.from('account_external_account_verifications')
+        .select('account_id,provider,provider_username,verified_at')
+        .in('account_id',accounts.map(row=>row.id));
+      if(verificationError)console.warn('KURO SNS public external-account verification load failed:',verificationError);
+      else verifiedIds=new Set((Array.isArray(verificationRows)?verificationRows:[]).map(row=>String(row.account_id)));
+    }
     if(requestId!==profileLoadId||!$('#view-profile').classList.contains('active'))return;
-    renderPublicProfileExternalAccounts(container,Array.isArray(data)?data:[]);
+    renderPublicProfileExternalAccounts(container,accounts.map(row=>({...row,verified:verifiedIds.has(String(row.id))})));
   }catch(error){
     console.warn('KURO SNS public external accounts could not be loaded:',error);
   }
@@ -6404,8 +6475,17 @@ document.addEventListener('keydown',e=>{
   const authError=new URLSearchParams(window.location.search).get('error_description')||new URLSearchParams(window.location.hash.replace(/^#/,'')).get('error_description');
   if(authError)toast('認証に失敗しました: '+authError);
   ME=await API.me();
-  if(ME)enter();
-  else{$('#login').hidden=false;(REMOTE_API_ENABLED?$('#lhandle'):$('#local-lidentifier')).focus()}
+  if(ME){
+    enter();
+    const pendingExternalVerification=new URLSearchParams(window.location.search).get('external-account-verify');
+    if(pendingExternalVerification&&/^[0-9a-f-]{36}$/i.test(pendingExternalVerification)){
+      const cleanedUrl=new URL(window.location.href);
+      cleanedUrl.searchParams.delete('external-account-verify');
+      cleanedUrl.searchParams.delete('code');
+      window.history.replaceState(window.history.state,'',cleanedUrl.pathname+cleanedUrl.search+cleanedUrl.hash);
+      setTimeout(()=>$('#editbtn').click(),0);
+    }
+  }else{$('#login').hidden=false;(REMOTE_API_ENABLED?$('#lhandle'):$('#local-lidentifier')).focus()}
 })();
 </script>
 
