@@ -3532,7 +3532,7 @@ async function loadChs(){
   $('#cname').textContent=community?community.name:'コミュニティがありません';
   $('#cheadbtn').hidden=!canManageCommunity(community);$('#cheadbtn').disabled=!canManageCommunity(community);
   const adminTools=$('#comm-admin-features');if(adminTools)adminTools.hidden=!canManageCommunity(community);
-  const channelMute=$('#comm-notif-mute'),pinsButton=$('#comm-pins');if(channelMute){channelMute.disabled=!community||!C.chid;const selected=C.chs.find(item=>String(item.id)===String(C.chid));channelMute.textContent=selected&&selected.muted?'通知OFF':'通知ON';channelMute.setAttribute('aria-pressed',String(!!(selected&&selected.muted)))}if(pinsButton)pinsButton.disabled=!community||!C.chid
+  const channelMute=$('#comm-notif-mute'),pinsToolbarButton=$('#comm-pins');if(channelMute){channelMute.disabled=!community||!C.chid;const selected=C.chs.find(item=>String(item.id)===String(C.chid));channelMute.textContent=selected&&selected.muted?'通知OFF':'通知ON';channelMute.setAttribute('aria-pressed',String(!!(selected&&selected.muted)))}if(pinsToolbarButton)pinsToolbarButton.disabled=!community||!C.chid
   $('#cq').disabled=!community;$('#mtoggle').disabled=!community;list.innerHTML='';
   if(!community){
     C.chs=[];C.chid=null;C.mem=[];renderMembers();
