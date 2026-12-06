@@ -2348,15 +2348,23 @@ function appendRealtimeNotification(notification){
 function appendRealtimeChatMessage(event){
   const message=event.message,conversationId=String(event.conversationId||'');
   if(!message||!message.id||!conversationId)return;
+  const isSystem=!!message.systemEvent;
   const item=Array.from($('#convs').querySelectorAll('[data-conversation-id]')).find(node=>node.dataset.conversationId===conversationId);
   if(item){const preview=item.querySelector('.t span');if(preview){const first=Array.isArray(message.media)?message.media[0]:null;const fallback=first?(first.type==='video'?'[動画]':first.type==='audio'?'[音声]':first.type==='file'?'[ファイル]':'[画像]'):(message.img?'[画像]':'メッセージ');preview.textContent=(message.text||'')||fallback;}const stamp=item.querySelector('.r');if(stamp){const badge=stamp.querySelector('.badge');stamp.textContent=tm(message.ts);if(badge)stamp.appendChild(badge)}}
   const active=$('#view-chat').classList.contains('active')&&$('#view-chat').classList.contains('convopen')&&conv&&String(conv.id)===conversationId;
-  if(!active){const current=Number($('#navchat').textContent)||0;setBadge('#navchat',current+1);return}
+  if(!active){if(!isSystem){const current=Number($('#navchat').textContent)||0;setBadge('#navchat',current+1)}else loadConvs({preserveScroll:true});return}
   const body=$('#chatbody');
   if(body.querySelector('[data-message-id="'+CSS.escape(String(message.id))+'"]'))return;
   if(!body.querySelector('[data-message-id]'))body.replaceChildren();
   const oldHeight=body.scrollHeight,oldTop=body.scrollTop,wasAtBottom=oldHeight-oldTop-body.clientHeight<90;
   const m={...message,uid:message.senderId||message.uid,avatar:message.avatar||message.avatar_url||'',mine:false};
+  if(isSystem){
+    appendChatSystemEventRow(body,m);
+    if(lastChatMessageKey===conversationId&&!chatMessagesCache.some(item=>String(item.id)===String(m.id))){chatMessagesCache.push(m);chatMessagesCache.sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id).localeCompare(String(b.id)))}
+    if(wasAtBottom)bottom(body);else body.scrollTop=oldTop+(body.scrollHeight-oldHeight);
+    lastChatMessageKey=conversationId;lastChatMessageSignature='';
+    return;
+  }
   const row=h('div','msg');row.dataset.messageId=String(m.id);
   const stamp=h('div','stamp');stamp.appendChild(h('span',null,tm(m.ts)));
   const bubble=h('div','bubble');
@@ -2415,13 +2423,15 @@ function handleRealtimeEvent(raw){
     if(conv&&conv.group&&String(conv.id)===String(event.groupId))loadMsgs({silent:true}).catch(error=>console.warn('固定メッセージ更新失敗',error));
   }
   else if(event.type==='group_membership'){
-    loadConvs().catch(error=>console.warn('グループ一覧の更新に失敗しました',error));
+    loadConvs({preserveScroll:true}).catch(error=>console.warn('グループ一覧の更新に失敗しました',error));
     const selectedGroupId=conv&&conv.group?String(conv.id):'';
     if(selectedGroupId&&selectedGroupId===String(event.groupId)){
       API.groupInfo(selectedGroupId).then(info=>{
         if(!conv||String(conv.id)!==selectedGroupId)return;
-        conv.participants=info.participants||[];
+        conv={...conv,name:info.name||conv.name,avatar:info.avatar||'',description:info.description||'',muted:!!info.muted,participants:info.participants||[]};
+        $('#chname').textContent=conv.name;$('#chav').replaceChildren(av(conv.name,44,conv.avatar));
         syncChatHeader();
+        loadMsgs({silent:true}).catch(error=>console.warn('グループメッセージの更新に失敗しました',error));
       }).catch(error=>{
         if(conv&&String(conv.id)===selectedGroupId){
           clearSelectedConversation();
@@ -2429,8 +2439,10 @@ function handleRealtimeEvent(raw){
         }
       });
     }
-  }
-  else if(event.type==='community_message')appendRealtimeCommunityMessage(event);
+  }else if(event.type==='group_removed'){
+    if(conv&&String(conv.id)===String(event.groupId)){clearSelectedConversation();$('#view-chat').classList.remove('convopen');toast('グループから削除されました')}
+    loadConvs({preserveScroll:true}).catch(error=>console.warn('グループ一覧の更新に失敗しました',error));
+  }else if(event.type==='community_message')appendRealtimeCommunityMessage(event);
 }
 let es=null,eventsRetryTimer=null,eventsHeartbeatTimer=null,eventsLastPongAt=0,eventsRetryDelay=1000,eventsManuallyStopped=false;
 function scheduleEventsReconnect(){
@@ -4261,6 +4273,13 @@ function chatEmptyState(title,message){
   empty.append(h('strong',null,title),h('span',null,message));
   return empty;
 }
+function appendChatSystemEventRow(target,message){
+  const row=h('div','msg-system');row.dataset.messageId=String(message.id||'');
+  row.style.cssText='display:flex;justify-content:center;align-items:center;width:100%;padding:7px 12px;box-sizing:border-box;';
+  const label=h('span','',message.text||'グループ情報が更新されました');
+  label.style.cssText='display:block;max-width:92%;padding:7px 13px;border-radius:16px;background:#f0f1f5;color:#697080;font-size:12px;line-height:1.5;text-align:center;overflow-wrap:anywhere;';
+  row.appendChild(label);target.appendChild(row);return row;
+}
 function setChatSelectionControls(active){
   $('#chatform').hidden=!active;
   $('#chatsearchtoggle').hidden=!active;
@@ -4525,6 +4544,7 @@ async function loadMsgs(options={}){
   const visibleMessages=filtered;
   if(chatMessageNext){const older=h('button','community-history-more','過去のメッセージを読み込む');older.type='button';older.onclick=()=>loadMsgs({older:true,preserveScroll:true});body.appendChild(older)}
   visibleMessages.forEach(m=>{
+    if(m.systemEvent){appendChatSystemEventRow(body,m);return}
     const row=h('div','msg'+(m.mine?' me':''));row.dataset.messageId=m.id||'';
     const stamp=h('div','stamp',null);stamp.appendChild(h('span',null,tm(m.ts)));
     if(m.mine){
@@ -4614,15 +4634,24 @@ $('#newgroup').onclick=async()=>{
     const users=await API.users('');
     dlg('グループチャットを作成',(box,close)=>{
       const name=inp('',40,'グループ名（任意）'),picker=buildGroupMemberPicker(users);
+      let avatarUrl='';
+      const preview=h('div','group-avatar-preview');
+      const drawAvatar=()=>{preview.replaceChildren(av(name.value.trim()||'グループ',64,avatarUrl));};
+      name.addEventListener('input',drawAvatar);drawAvatar();
+      const chooseImage=bx('画像を設定','ghost',async()=>{
+        try{const uploaded=await pickUpload();if(uploaded){avatarUrl=uploaded;drawAvatar()}}
+        catch(error){toast(error.message||'グループ画像をアップロードできませんでした')}
+      });
+      const clearImage=bx('画像を削除','ghost',()=>{avatarUrl='';drawAvatar()});
       const create=bx('作成','',async()=>{
         const handles=picker.getHandles();if(!handles.length)return toast('参加メンバーを1人以上選んでください');
         await runDialogAction(create,'作成中…',async()=>{
-          const group=await API.createGroupConv(name.value.trim(),handles);
+          const group=await API.createGroupConv(name.value.trim(),handles,avatarUrl);
           close();await loadConvs();await selectConv(group);
           toast(REMOTE?'グループチャットを作成しました':'グループチャットを作成しました（この端末内のローカル保存です）');
         });
       });
-      box.append(fld('グループ名',name),fld('メンバー検索',picker.search),picker.count,sec('参加メンバー'),picker.container,row(bx('キャンセル','ghost',close),create));
+      box.append(fld('グループ名',name),sec('グループ画像'),preview,row(chooseImage,clearImage),fld('メンバー検索',picker.search),picker.count,sec('参加メンバー'),picker.container,row(bx('キャンセル','ghost',close),create));
     },true);
   }catch(error){toast(error.message||'グループチャットを作成できませんでした')}
 };
@@ -4653,11 +4682,14 @@ $('#chatgroupinfo').onclick=async()=>{
       const nameSection=h('section','group-settings-section');
       nameSection.append(sec('グループ名'),fld('グループ名',name));
       let avatarUrl=String(info.avatar||current.avatar||''),avatarPreview=av(info.name||current.name,64,avatarUrl);
+      const drawGroupAvatar=()=>avatarPreview.replaceChildren(av(name.value.trim()||info.name||current.name,64,avatarUrl));
       const avatarAction=bx('グループ画像を変更','ghost',async()=>{
-        try{const uploaded=await pickUpload();if(uploaded){avatarUrl=uploaded;avatarPreview.replaceChildren(av(info.name||current.name,64,avatarUrl));}}
+        try{const uploaded=await pickUpload();if(uploaded){avatarUrl=uploaded;drawGroupAvatar()}}
         catch(error){toast(error.message||'グループ画像を変更できませんでした')}
       });
-      nameSection.append(sec('グループ画像'),avatarPreview,avatarAction,fld('グループの説明',description));
+      const clearAvatar=bx('画像を削除','ghost',()=>{avatarUrl='';drawGroupAvatar()});
+      name.addEventListener('input',drawGroupAvatar);
+      nameSection.append(sec('グループ画像'),avatarPreview,row(avatarAction,clearAvatar),fld('グループの説明',description));
       if(infoUnavailable)nameSection.appendChild(h('div','hint','設定APIに接続できません。再読み込みしてからお試しください。'));
       else nameSection.appendChild(h('div','hint','グループ名は40文字以内、説明は160文字以内です。'));
 
@@ -4683,7 +4715,7 @@ $('#chatgroupinfo').onclick=async()=>{
         item.appendChild(av(member.name||'ユーザー',42,member.avatar||''));
         identity.append(h('b',null,member.name||'ユーザー'));
         if(member.handle)identity.appendChild(h('small',null,'@'+member.handle));
-        right.appendChild(h('span',member.role==='owner'?'owner':'',member.role==='owner'?'オーナー':'メンバー'));
+        right.appendChild(h('span','','メンバー'));
         const isMe=String(member.id)===String(ME&&ME.id);
         if(isMe)right.appendChild(h('small','group-settings-you','あなた'));
         else if(!infoUnavailable){
