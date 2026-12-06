@@ -247,6 +247,59 @@ test("SNS follows Supabase REST requests bypass the unavailable SNS API route", 
   assert.equal(forwarded.headers.get("apikey"), "sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn");
 });
 
+test("public avatar storage requests work on KUROSNS custom domains and remain cacheable", async t => {
+  const originalFetch = globalThis.fetch;
+  const forwarded = [];
+  globalThis.fetch = async request => {
+    forwarded.push(request);
+    return new Response(new Uint8Array([1, 2, 3]), {
+      status: 200,
+      headers: { "content-type": "image/webp", "cache-control": "public, max-age=3600" }
+    });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  for (const origin of ["https://kurosns.cc.cd", "https://www.kurosns.cc.cd"]) {
+    const response = await handleKuroSnsApiProxy(new Request(
+      origin + "/kurosns-api/storage/v1/object/public/avatars/user/avatar.webp",
+      { headers: { origin, referer: origin + "/kurosns/" } }
+    ));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), origin);
+    assert.match(response.headers.get("Cache-Control") || "", /public/);
+  }
+
+  assert.equal(forwarded.length, 2);
+  for (const request of forwarded) {
+    assert.equal(new URL(request.url).origin, "https://cprvpphlfpmiegjiutjn.supabase.co");
+    assert.equal(new URL(request.url).pathname, "/storage/v1/object/public/avatars/user/avatar.webp");
+  }
+});
+
+test("non-avatar Supabase data remains no-store while public avatar cache fallback is safe", async t => {
+  const originalFetch = globalThis.fetch;
+  const paths = [];
+  globalThis.fetch = async request => {
+    paths.push(new URL(request.url).pathname);
+    return new Response("ok", { status: 200 });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const origin = "https://kurosns.cc.cd";
+  const dataResponse = await handleKuroSnsApiProxy(new Request(
+    origin + "/kurosns-api/rest/v1/profiles",
+    { headers: { origin } }
+  ));
+  const avatarResponse = await handleKuroSnsApiProxy(new Request(
+    origin + "/kurosns-api/storage/v1/object/public/avatars/user/avatar.webp",
+    { headers: { origin } }
+  ));
+
+  assert.equal(dataResponse.headers.get("Cache-Control"), "no-store");
+  assert.match(avatarResponse.headers.get("Cache-Control") || "", /public, max-age=60/);
+  assert.equal(paths.length, 2);
+});
+
 test("unsupported paths are not exposed as an open proxy", async t => {
   const originalFetch = globalThis.fetch;
   let called = false;
