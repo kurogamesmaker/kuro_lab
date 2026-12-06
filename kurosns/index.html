@@ -2116,7 +2116,7 @@ const RemoteAPI={
   joinCommunity:code=>R('POST','/communities/join',{code}),joinOfficialCommunity:()=>R('POST','/communities/official/join'),updateCommunity:(id,b)=>R('PATCH','/communities/'+id,b),deleteCommunity:id=>R('DELETE','/communities/'+id),
   leaveCommunity:id=>R('POST','/communities/'+id+'/leave'),resetInvite:id=>R('POST','/communities/'+id+'/invite'),
   members:id=>R('GET','/communities/'+id+'/members'),
-  communityRoles:id=>R('GET','/communities/'+id+'/roles').then(roles=>(Array.isArray(roles)?roles:[]).map(role=>({...role,displayName:role.display_name||null}))),
+  communityRoles:id=>R('GET','/communities/'+id+'/roles').then(roles=>(Array.isArray(roles)?roles:[]).map(role=>({...role,displayName:role.displayName??role.display_name??null}))),
   createCommunityRole:(id,role)=>R('POST','/communities/'+id+'/roles',role),
   updateCommunityRole:(id,roleId,patch)=>R('PATCH','/communities/'+id+'/roles/'+encodeURIComponent(roleId),patch),
   deleteCommunityRole:(id,roleId)=>R('DELETE','/communities/'+id+'/roles/'+encodeURIComponent(roleId)),
