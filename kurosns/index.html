@@ -4237,7 +4237,7 @@ function openCommSettings(){
       const roleLabel=role=>role.name==='owner'?'オーナー':role.name==='admin'?'管理者':role.name==='moderator'?'モデレーター':role.name==='member'?'メンバー':role.name;
       const addRoleRow=role=>{
         const item=h('div','community-settings-listrow'),swatch=h('span','community-settings-role-swatch'),identity=h('div','community-settings-rowmain');
-        swatch.style.background=getColor(role);identity.append(h('strong',null,roleLabel(role)),h('small',null,(role.isBuiltIn?'標準ロール':'カスタムロール')+' ・ '+(role.permissions?Object.values(role.permissions).filter(Boolean).length:0)+'個の権限'));
+        swatch.style.background=getColor(role);identity.append(h('strong',null,roleLabel(role)),h('small',null,(role.isBuiltIn?'標準ロール':'カスタムロール')+' ・ '+(role.permissions?(role.permissions.all===true?COMMUNITY_PERMISSION_ITEMS.length:Object.entries(role.permissions).filter(([key,value])=>key!=='all'&&value===true).length):0)+'個の権限'));
         item.append(swatch,identity);if(role.name!=='owner')item.appendChild(settingButton('編集','ghost',()=>openEditor(role)));list.appendChild(item);
       };
       const closeEditor=()=>{editor.hidden=true;editor.replaceChildren(roleTitle)};
@@ -4251,7 +4251,7 @@ function openCommSettings(){
       const permissionEditor=values=>{
         const grid=h('div','community-settings-role-permissions'),inputs={};
         COMMUNITY_PERMISSION_ITEMS.forEach(permission=>{
-          const label=h('label','community-settings-permission'),checkbox=h('input');checkbox.type='checkbox';checkbox.checked=values&&values[permission.id]===true;
+          const label=h('label','community-settings-permission'),checkbox=h('input');checkbox.type='checkbox';checkbox.checked=!!(values&&(values.all===true||values[permission.id]===true));
           inputs[permission.id]=checkbox;label.append(checkbox,h('span',null,permission.label));grid.appendChild(label);
         });return{grid,inputs};
       };
