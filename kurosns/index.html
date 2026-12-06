@@ -284,6 +284,8 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .cm .avatar{width:40px;height:40px;font-size:15px}
 .cm .nm{font-size:14px;font-weight:700}
 .cm .nm span{font-size:12px;font-weight:400;color:var(--muted);margin-left:8px}
+.cm .nm .community-role-badge{display:inline-flex;align-items:center;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;line-height:1.45;font-weight:800;margin-left:7px;padding:2px 7px;border-radius:999px;color:var(--community-role-color);background:color-mix(in srgb,var(--community-role-color) 14%,transparent)}
+.community-role-tag{background:color-mix(in srgb,var(--community-role-color) 14%,transparent)!important;color:var(--community-role-color)!important}
 .cm .tx{font-size:15px;line-height:1.65;margin-top:2px;word-break:break-word}
 .composer2{flex:none;padding:0 20px 20px}
 .composer2 .field{height:48px;border-radius:14px;background:#F0F0F8;display:flex;align-items:center;padding:0 6px 0 16px}
@@ -2409,8 +2411,11 @@ async function syncActiveData(options={}){
       jobs.push(loadConvs({silent:true,preserveScroll:true}));
       if(conv&&$('#view-chat').classList.contains('convopen'))jobs.push(loadMsgs({silent:true}));
     }else if(view==='community'){
-      if(C.cid&&C.chid)jobs.push(loadChMsgs({silent:true,preserveScroll:true}));
-      else jobs.push(loadComms());
+      if(C.cid&&C.chid){
+        const roleKey=String(C.cid),refreshRoles=force||now-(communityRoleSyncAt.get(roleKey)||0)>=30000;
+        if(refreshRoles)jobs.push(loadMembers({silent:true}).then(()=>loadChMsgs({silent:true,preserveScroll:true})));
+        else jobs.push(loadChMsgs({silent:true,preserveScroll:true}));
+      }else jobs.push(loadComms());
     }
     if(force||now-liveBadgeSyncAt>=30000){
       liveBadgeSyncAt=now;
@@ -2588,7 +2593,8 @@ function normalizeCommunityMessage(message){
     uid:message.uid||senderId,
     name:message.name||(sender&&sender.name)||'ユーザー',
     handle:message.handle||(sender&&sender.handle)||'',
-    avatar:message.avatar||message.avatar_url||(sender&&(sender.avatar||sender.avatar_url))||''
+    avatar:message.avatar||message.avatar_url||(sender&&(sender.avatar||sender.avatar_url))||'',
+    communityRoleBadge:communityRoleBadgeData(sender||message)
   };
 }
 function appendRealtimeCommunityMessage(event){
@@ -3479,6 +3485,42 @@ const cur=()=>C.list.find(x=>String(x.id)===String(C.cid));
 const isAdmin=c=>!!c&&(c.role==='owner'||c.role==='admin'||c.role==='moderator'||['manageChannels','manageMembers','moderateMessages'].some(permission=>typeof hasCommunityPermission==='function'&&hasCommunityPermission(c,permission)));
 const canManageCommunity=c=>!!c&&(c.role==='owner'||c.role==='admin');
 const RL={owner:'オーナー',admin:'管理者',moderator:'モデレーター',member:'メンバー'},RK={owner:4,admin:3,moderator:2,member:1};
+const communityRoleCache=new Map(),communityRoleSyncAt=new Map();
+const COMMUNITY_ROLE_FALLBACK_COLORS={owner:'#d97706',admin:'#dc2626',moderator:'#2563eb'};
+function resolveCommunityRole(member,communityId=C.cid){
+  if(!member)return null;
+  const roles=communityRoleCache.get(String(communityId||''))||[];
+  const roleId=member.roleId||member.role_id||member.communityRoleId||member.community_role_id||'';
+  return roles.find(role=>role&&roleId&&String(role.id)===String(roleId))
+    ||roles.find(role=>role&&member.role&&String(role.name)===String(member.role))
+    ||null;
+}
+function communityRoleBadgeData(member,communityId=C.cid){
+  if(!member)return null;
+  const role=member.communityRole||resolveCommunityRole(member,communityId);
+  const rawName=role&&role.name||member.roleName||member.role_name||member.role||'';
+  if(!rawName||rawName==='member')return null;
+  const label=RL[rawName]||(role&&role.displayName)||String(rawName);
+  const rawColor=role&&role.color||member.roleColor||member.role_color||COMMUNITY_ROLE_FALLBACK_COLORS[rawName]||'#64748b';
+  const color=/^#[0-9a-f]{6}$/i.test(String(rawColor))?String(rawColor):'#64748b';
+  return{id:role&&role.id||member.roleId||member.role_id||rawName,name:String(rawName),label,color};
+}
+function hydrateCommunityMembers(members,communityId){
+  return(Array.isArray(members)?members:[]).map(member=>({
+    ...member,
+    avatar:member.avatar||member.avatar_url||'',
+    communityRole:resolveCommunityRole(member,communityId)
+  }));
+}
+function appendCommunityRoleBadge(container,member,className='community-role-badge'){
+  const data=member&&member.label&&member.color?member:communityRoleBadgeData(member);
+  if(!data)return null;
+  const badge=h('span',className,data.label);
+  badge.style.setProperty('--community-role-color',data.color);
+  badge.title='コミュニティロール: '+data.label;
+  container.appendChild(badge);
+  return badge;
+}
 function updateCommunityComposer(channel=cur()&&C.chs.find(x=>String(x.id)===String(C.chid))){
   const community=cur(),enabled=!!channel&&!!community&&hasCommunityPermission(community,'sendMessages'),input=$('#cinput');
   input.disabled=!enabled||communitySendBusy;$('#cimg').disabled=!enabled||communitySendBusy||!hasCommunityPermission(community,'attachFiles');
@@ -3589,18 +3631,40 @@ async function loadChs(){
   await loadMembers();
   await loadChMsgs();
 }
-async function loadMembers(){
-  const community=cur(),communityId=community&&community.id,requestId=++memberListRequestId;
+async function loadMembers(options={}){
+  const community=cur(),communityId=community&&community.id,requestId=++memberListRequestId,key=String(communityId||''),pane=$('#members'),previousScroll=options.silent&&pane?pane.scrollTop:0;
   if(!community){C.mem=[];renderMembers();return}
-  try{const members=await API.members(communityId);if(requestId!==memberListRequestId||String(C.cid)!==String(communityId))return;C.mem=Array.isArray(members)?members.map(member=>({...member,avatar:member.avatar||member.avatar_url||''})):[];renderMembers()}
-  catch(error){if(requestId===memberListRequestId&&String(C.cid)===String(communityId)){C.mem=[];renderMembers();$('#mlist').appendChild(h('div','hint','メンバーを読み込めませんでした'));console.warn('コミュニティメンバーの取得に失敗しました',error)}}
+  try{
+    const [members,roles]=await Promise.all([
+      API.members(communityId),
+      API.communityRoles(communityId).catch(error=>{
+        console.warn('コミュニティロール定義の取得に失敗しました',error);
+        return communityRoleCache.get(key)||null;
+      })
+    ]);
+    if(requestId!==memberListRequestId||String(C.cid)!==String(communityId))return;
+    if(Array.isArray(roles))communityRoleCache.set(key,roles);
+    C.mem=hydrateCommunityMembers(members,communityId);
+    communityRoleSyncAt.set(key,Date.now());
+    renderMembers();
+    if(options.silent&&pane)pane.scrollTop=previousScroll;
+    if(typeof communityMessagesCache!=='undefined'&&communityMessageDisplayKey===key+':'+String(C.chid||'')){
+      communityMessagesCache=communityMessagesCache.map(normalizeCommunityMessage);
+      communityLastMessageSignature='';
+    }
+  }catch(error){
+    if(requestId===memberListRequestId&&String(C.cid)===String(communityId)){
+      if(!options.silent){C.mem=[];renderMembers();$('#mlist').appendChild(h('div','hint','メンバーを読み込めませんでした'))}
+      console.warn('コミュニティメンバーの取得に失敗しました',error);
+    }
+  }
 }
 function renderMembers(){
   const box=$('#mlist');box.innerHTML='';if(!cur()){box.appendChild(h('div','hint','コミュニティを選択してください'));return}
   const q=(C.mq||'').toLowerCase(),members=C.mem.filter(m=>!q||String(m.name||'').toLowerCase().includes(q)||String(m.handle||'').toLowerCase().includes(q));
   [['オンライン',members.filter(m=>m.online)],['オフライン',members.filter(m=>!m.online)]].forEach(([title,items])=>{
     if(!items.length)return;box.appendChild(h('div','sect gap',title+' — '+items.length));
-    items.forEach(m=>{const b=h('button','mem'+(m.online?'':' off')),avatar=av(m.name,32,m.avatar);b.type='button';b.setAttribute('aria-label',m.name+'、'+(RL[m.role]||RL.member)+(m.online?'、オンライン':'、オフライン'));if(m.online)avatar.classList.add('speak');b.append(avatar,h('span','n',m.name));if(m.role!=='member')b.appendChild(h('span','rtag '+m.role,RL[m.role]||RL.member));b.onclick=()=>openMember(m);box.appendChild(b)});
+    items.forEach(m=>{const b=h('button','mem'+(m.online?'':' off')),avatar=av(m.name,32,m.avatar),roleBadge=communityRoleBadgeData(m);b.type='button';b.setAttribute('aria-label',m.name+(roleBadge?'、'+roleBadge.label:'')+(m.online?'、オンライン':'、オフライン'));if(m.online)avatar.classList.add('speak');b.append(avatar,h('span','n',m.name));if(roleBadge)appendCommunityRoleBadge(b,roleBadge,'rtag community-role-tag');b.onclick=()=>openMember(m);box.appendChild(b)});
   });
   if(!members.length)box.appendChild(h('div','hint',q?'該当するメンバーがいません':'メンバーがいません'));
 }
@@ -3724,7 +3788,8 @@ function msgEl(m,ch){
   }
   const d=h('div','cm'),w=h('div');d.dataset.communityMessageId=String(m.id||'');d.dataset.channelId=String(ch.id||'');w.style.cssText='flex:1;min-width:0';
   const nm=h('div','nm'),n=h('b',null,m.name);n.style.cursor='pointer';n.onclick=()=>{if(m.handle)openUser(m.handle)};
-  nm.append(n,h('span',null,formatMessageDateTime(m.ts)+(m.edited?' (編集済み)':'')));
+  nm.appendChild(n);if(m.communityRoleBadge)appendCommunityRoleBadge(nm,m.communityRoleBadge,'community-role-badge');
+  nm.appendChild(h('span',null,formatMessageDateTime(m.ts)+(m.edited?' (編集済み)':'')));
   if(m.mine&&Number(m.readTotal)>0){
     const readers=Array.isArray(m.readBy)?m.readBy:[];
     const status=h('button','msg-stamp-status','既読 '+Number(m.readCount||0)+'/'+Number(m.readTotal||0));status.type='button';
@@ -3819,7 +3884,7 @@ async function loadChMsgs(options={}){
         const muteButton=$('#comm-notif-mute');if(muteButton&&ch){muteButton.textContent=ch.muted?'通知OFF':'通知ON';muteButton.setAttribute('aria-pressed',String(!!ch.muted))}
       }catch(error){console.warn('コミュニティの既読更新に失敗しました',error)}
     }
-    const signature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.avatar||message.avatar_url||'']));
+    const signature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.avatar||message.avatar_url||'',message.communityRoleBadge&&message.communityRoleBadge.name||'',message.communityRoleBadge&&message.communityRoleBadge.color||'']));
     if(silent&&!olderPage&&messageKey===communityLastMessageKey&&signature===communityLastMessageSignature)return;
     communityLastMessageKey=messageKey;communityLastMessageSignature=signature;
     box.replaceChildren();
@@ -4296,6 +4361,7 @@ function openCommSettings(){
       let members=C.mem.slice();
       if(!members.length){try{members=await API.members(c.id);C.mem=Array.isArray(members)?members:[]}catch(error){box.append(h('div','community-settings-note','メンバー一覧を読み込めませんでした。'));main.appendChild(box);return}}
       const roles=await API.communityRoles(c.id),assignableRoles=roles.filter(role=>role.name!=='owner');
+      communityRoleCache.set(String(c.id),roles);
       const search=inp('',60,'名前またはユーザーIDで検索'),list=h('div','community-settings-list');
       const roleLabel=role=>role.name==='admin'?'管理者':role.name==='moderator'?'モデレーター':role.name==='member'?'メンバー':role.name;
       function paint(query){
@@ -4316,7 +4382,7 @@ function openCommSettings(){
               try{
                 await API.setRole(c.id,member.id,select.value);
                 recordCommunityAudit(c,'メンバーのロールを変更',(member.name||member.handle)+'：'+(currentRole?roleLabel(currentRole):'未設定')+' → '+(assignableRoles.find(role=>String(role.id)===String(select.value))?.name||'ロール'));
-                const next=await API.members(c.id);C.mem=Array.isArray(next)?next:[];toast('メンバーのロールを変更しました');renderSection('members');
+                const next=await API.members(c.id);C.mem=hydrateCommunityMembers(next,c.id);renderMembers();communityMessagesCache=communityMessagesCache.map(normalizeCommunityMessage);communityLastMessageSignature='';toast('メンバーのロールを変更しました');renderSection('members');
               }catch(error){select.value=previous||'';toast(error.message||'ロールを変更できませんでした')}
               finally{select.disabled=false}
             };
@@ -4497,9 +4563,9 @@ function openChSettings(x){
 }
 function openMember(m){
   const c=cur();if(!c)return;
-  const mine=RK[c.role]||0,targetRole=RK[m.role]||1,self=String(m.id)===String(ME.id);
+  const mine=RK[c.role]||0,targetRole=RK[m.role]||1,self=String(m.id)===String(ME.id),memberRoleBadge=communityRoleBadgeData(m),memberRoleLabel=memberRoleBadge?memberRoleBadge.label:(RL[m.role]||RL.member);
   dlg(m.name,(b,close)=>{
-    const top=h('div','mprof'),tx=h('div');tx.append(h('b',null,m.name),h('small',null,'@'+(m.handle||'')+' ・ '+(RL[m.role]||RL.member)+(m.online?' ・ オンライン':'')));top.append(av(m.name,64,m.avatar),tx);b.appendChild(top);
+    const top=h('div','mprof'),tx=h('div');tx.append(h('b',null,m.name),h('small',null,'@'+(m.handle||'')+' ・ '+memberRoleLabel+(m.online?' ・ オンライン':'')));top.append(av(m.name,64,m.avatar),tx);b.appendChild(top);
     const actions=h('div','dcol');
     actions.appendChild(bx('プロフィールを見る','ghost',()=>{close();openUser(m.handle)}));
     if(!self){const message=bx('メッセージを送る','ghost',async()=>runDialogAction(message,'開始中…',async()=>{const conversation=await API.createConv(m.handle);close();go('chat');selectConv(conversation)}));actions.appendChild(message)}
