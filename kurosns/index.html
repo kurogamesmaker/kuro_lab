@@ -1443,7 +1443,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 </section>
 </main></div>
 
-<script src="/kurosns/kuro-sns-config.js?v=20261204-account-a-proxy1"></script>
+<script src="/kurosns/kuro-sns-config.js?v=20261206-individual-read-delegated3"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
 <script>
 /* =====================================================================
@@ -2523,8 +2523,9 @@ function appendRealtimeNotification(notification){
   else avatar.appendChild(ic(kind==='follow'?'user':kind==='dm'?'message':kind==='community'?'users':'bell'));
   const main=h('div','notif-main');main.append(h('span',null,notification.text||'通知'),h('small',null,ago(notification.ts)));
   const label=NOTIFICATION_FILTERS.find(item=>item[0]===kind)?.[1]||'その他';main.appendChild(h('small','notif-kind-label',label+'通知'));
-  main.onclick=async()=>{await markNotificationRead(notification);if(notification.postId)openThread(notification.postId);else if(notification.actorHandle)openUser(notification.actorHandle)};
-  const actions=h('div','notif-actions'),read=h('button','notif-read','既読');read.type='button';read.onclick=()=>markNotificationRead(notification);actions.appendChild(read);
+  main.dataset.notificationOpen=String(notification.id);
+  notificationItemsById.set(String(notification.id),notification);
+  const actions=h('div','notif-actions'),read=h('button','notif-read','既読');read.type='button';read.dataset.notificationRead=String(notification.id);actions.appendChild(read);
   entry.append(avatar,main,actions,h('span','notif-unread-dot'));box.insertBefore(entry,box.firstChild);
   const filters=$('#notif-filters');
   NOTIFICATION_FILTERS.forEach(([value,label])=>{const button=Array.from(filters.children).find(item=>item.textContent.startsWith(label+' '));if(!button)return;const match=button.textContent.match(/(\d+)$/);if(match&&(value==='all'||value==='unread'||value===kind))button.textContent=label+' '+(Number(match[1])+1)});
@@ -5673,21 +5674,37 @@ function getNotificationKind(notification){
   if(kind.includes('community')||kind.includes('channel')||text.includes('コミュニティ'))return 'community';
   return 'other';
 }
-async function markNotificationRead(notification){
-  if(!notification||notification.read||notification.readPending)return;
+async function markNotificationRead(notification,readButton=null){
+  if(!notification||notification.read||notification.readPending)return false;
+  const notificationId=String(notification.id||'');
+  if(!notificationId)throw new Error('通知IDがありません。通知を再読み込みしてください。');
   notification.readPending=true;
+  if(readButton){
+    readButton.disabled=true;
+    readButton.setAttribute('aria-busy','true');
+    readButton.textContent='処理中…';
+  }
   try{
     if(typeof API.readNotif!=='function')throw new Error('個別の既読APIが利用できません。ページを再読み込みしてください。');
-    await API.readNotif(notification.id);
+    await API.readNotif(notificationId);
     notification.read=true;
-    await Promise.all([loadNotifs(),badges(true)]);
+    await Promise.all([loadNotifs({preserveScroll:true}),badges(true)]);
+    return true;
   }catch(error){
+    console.error('個別通知の既読更新に失敗しました',{notificationId,error});
     toast(error.message||'通知を既読にできませんでした');
+    return false;
   }finally{
     notification.readPending=false;
+    if(readButton&&readButton.isConnected){
+      readButton.disabled=false;
+      readButton.removeAttribute('aria-busy');
+      if(!notification.read)readButton.textContent='既読';
+    }
   }
 }
 let notificationLoadRequestId=0;
+let notificationItemsById=new Map();
 async function loadNotifs(options={}){
   const preserveScroll=options.preserveScroll===true,box=$('#nlist'),oldScrollTop=box.scrollTop;
   const requestId=++notificationLoadRequestId;
@@ -5709,16 +5726,22 @@ async function loadNotifs(options={}){
     button.onclick=()=>{notificationFilter=value;loadNotifs()};filters.appendChild(button);
   });
   $('#readall').disabled=!allowed.some(n=>!n.read);
+  notificationItemsById=new Map(allowed.filter(item=>item&&item.id).map(item=>[String(item.id),item]));
   visible.forEach(notification=>{
     const kind=getNotificationKind(notification),entry=h('div','notif'+(notification.read?'':' unread')+(kind==='follow'?' notif-follow':''));
     entry.dataset.notificationId=String(notification.id||'');
     const avatar=h('div','avatar c5');avatar.style.cssText='width:44px;height:44px;flex:none';avatar.appendChild(ic(kind==='follow'?'user':kind==='dm'?'message':kind==='community'?'users':'bell'));
     const main=h('div','notif-main');main.append(h('span',null,notification.text||'通知'),h('small',null,ago(notification.ts)));
     const label=NOTIFICATION_FILTERS.find(item=>item[0]===kind)?.[1]||'その他';main.appendChild(h('small','notif-kind-label',label+'通知'));
-    main.onclick=async()=>{await markNotificationRead(notification);if(notification.postId)openThread(notification.postId);else if(notification.handle)openUser(notification.handle)};
+    main.dataset.notificationOpen=String(notification.id||'');
     const actions=h('div','notif-actions');
-    if(!notification.read){const read=h('button','notif-read','既読');read.type='button';read.onclick=()=>markNotificationRead(notification);actions.appendChild(read)}
-    else actions.appendChild(h('span','caption','既読'));
+    if(!notification.read){
+      const read=h('button','notif-read','既読');
+      read.type='button';
+      read.dataset.notificationRead=String(notification.id||'');
+      read.disabled=!notification.id;
+      actions.appendChild(read);
+    }else actions.appendChild(h('span','caption','既読'));
     entry.append(avatar,main,actions);if(!notification.read)entry.appendChild(h('span','notif-unread-dot'));
     box.appendChild(entry);
   });
@@ -5729,6 +5752,34 @@ async function loadNotifs(options={}){
     if(preserveScroll)box.scrollTop=oldScrollTop;
   }catch(error){if(requestId===notificationLoadRequestId){console.warn('通知の読み込みに失敗しました',error);if(!options.silent)box.replaceChildren(h('div','hint','通知を読み込めませんでした。再度お試しください'))}}
 }
+const notificationListElement=$('#nlist');
+notificationListElement.addEventListener('click',event=>{
+  const target=event.target instanceof Element?event.target:null;
+  if(!target)return;
+  const readButton=target.closest('button[data-notification-read]');
+  if(readButton&&notificationListElement.contains(readButton)){
+    event.preventDefault();
+    event.stopPropagation();
+    const item=notificationItemsById.get(String(readButton.dataset.notificationRead||''));
+    if(item)void markNotificationRead(item,readButton);
+    return;
+  }
+  const main=target.closest('.notif-main[data-notification-open]');
+  if(!main||!notificationListElement.contains(main))return;
+  const item=notificationItemsById.get(String(main.dataset.notificationOpen||''));
+  if(!item)return;
+  void (async()=>{
+    const readOk=await markNotificationRead(item);
+    if(item.conversationId){await openNotificationConversation(item);return;}
+    if(item.postId)openThread(item.postId);
+    else if(item.actorHandle)openUser(item.actorHandle);
+    else if(item.handle)openUser(item.handle);
+    return readOk;
+  })().catch(error=>{
+    console.error('通知を開けませんでした',error);
+    toast(error.message||'通知を開けませんでした');
+  });
+});
 $('#readall').onclick=async()=>{
   try{await API.readNotifs();await Promise.all([loadNotifs(),badges(true)]);toast('すべての通知を既読にしました')}
   catch(error){toast(error.message||'通知を既読にできませんでした')}
