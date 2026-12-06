@@ -161,6 +161,9 @@ export async function handleKuroSnsApiProxy(request, env = {}) {
         const value = forwardedHeaders.get(name);
         if (value) supabaseHeaders.set(name, value);
       }
+      // Use the validated same-origin value, including values synthesized from
+      // trusted KURO SNS Referer or Fetch Metadata when the browser omits Origin.
+      supabaseHeaders.set("origin", origin);
       supabaseHeaders.set("apikey", "sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn");
       if (!supabaseHeaders.has("authorization")) {
         supabaseHeaders.set("authorization", "Bearer sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn");
