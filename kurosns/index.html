@@ -6302,7 +6302,7 @@ function mountProfileExternalAccountManager(container,userId,requestId){
   container.replaceChildren();
   const panel=h('section','profile-external-manager');
   panel.appendChild(h('h3','profile-external-manager-heading','連携アカウント'));
-  panel.appendChild(h('p','profile-external-manager-note','公開をONにしたアカウントだけがプロフィールに表示されます。OAuth本人確認はX・Discord・GitHub・Google・Appleに対応しています。認証後は外部サービスが返したアカウント情報に置き換わり、名前やURLの手入力だけでは本人確認済みになりません。外部サービスのパスワードや認証コードは入力しないでください。'));
+  panel.appendChild(h('p','profile-external-manager-note','公開をONにしたアカウントだけがプロフィールに表示されます。OAuth本人確認はX・Discord・GitHub・Google・Appleに対応しています。DiscordでKURO SNSにログイン済みの場合は、その既存のDiscordログイン連携を再利用するため、通常はもう一度ログインする必要はありません。認証後は外部サービスが返したアカウント情報に置き換わり、名前やURLの手入力だけでは本人確認済みになりません。外部サービスのパスワードや認証コードはKURO SNSに入力しないでください。'));
   const form=h('form','profile-external-manager-form');
   const grid=h('div','profile-external-form-grid');
   const makeField=(label,type,placeholder,maxLength)=>{
@@ -6513,6 +6513,7 @@ function mountProfileExternalAccountManager(container,userId,requestId){
           if(identityError)throw identityError;
           const identities=Array.isArray(identityData&&identityData.identities)?identityData.identities:[];
           const alreadyLinked=identities.some(identity=>String(identity.provider||'').toLowerCase()===provider);
+          if(alreadyLinked)setStatus(provider==='discord'?'既存のDiscordログイン連携を確認しています…':'連携済みOAuthアカウントを確認しています…');
           if(!alreadyLinked){
             const redirect=new URL(window.location.href);
             redirect.searchParams.set('external-account-verify',String(row.id));
