@@ -12,7 +12,7 @@ const helperEnd = html.indexOf("let notificationLoadRequestId=0;", helperStart);
 assert.ok(helperStart >= 0 && helperEnd > helperStart, "shared chat notification reader must exist");
 const helperSource = html.slice(helperStart, helperEnd);
 
-function createReader({ kind, id, communityId = null, notifications, active = true }) {
+function createReader({ kind, id, communityId = null, notifications, active = true, badgeDataReady = false, badgeUpdatedAt = 0, cachedNotifications = [] }) {
   const readIds = [];
   let notificationFetches = 0;
   let badgeUpdates = 0;
@@ -26,9 +26,9 @@ function createReader({ kind, id, communityId = null, notifications, active = tr
         readIds.push(String(notificationId));
       }
     },
-    badgeDataReady: false,
-    badgeUpdatedAt: 0,
-    badgeNotificationCache: [],
+    badgeDataReady,
+    badgeUpdatedAt,
+    badgeNotificationCache: cachedNotifications,
     notificationItemsById: new Map(),
     updateLocalBadges: () => {
       badgeUpdates += 1;
@@ -48,7 +48,7 @@ function createReader({ kind, id, communityId = null, notifications, active = tr
   });
   vm.runInContext(helperSource, context);
   return {
-    read: () => context.markChatNotificationsRead({ kind, id, communityId }),
+    read: (forceRefresh = false) => context.markChatNotificationsRead({ kind, id, communityId }, forceRefresh),
     readIds,
     get notificationFetches() { return notificationFetches; },
     get badgeUpdates() { return badgeUpdates; }
@@ -112,6 +112,24 @@ test("background or non-open conversations do not mark notifications read", asyn
   assert.equal(await reader.read(), 0);
   assert.deepEqual(reader.readIds, []);
   assert.equal(reader.notificationFetches, 0);
+});
+
+
+test("opening a chat bypasses a recent badge cache to fetch the latest notification state", async () => {
+  const reader = createReader({
+    kind: "direct",
+    id: "dm-current",
+    badgeDataReady: true,
+    badgeUpdatedAt: Date.now(),
+    cachedNotifications: [],
+    notifications: [
+      { id: "new-dm-notice", read: false, notification_details: { conversation_id: "dm-current" } }
+    ]
+  });
+
+  assert.equal(await reader.read(true), 1);
+  assert.deepEqual(reader.readIds, ["new-dm-notice"]);
+  assert.equal(reader.notificationFetches, 1);
 });
 
 test("individual notification reads fall back to the supported ID-targeted batch endpoint", () => {
