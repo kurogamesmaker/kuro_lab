@@ -4442,7 +4442,8 @@ async function loadMsgs(options={}){
   const mergedMessages=new Map(chatMessagesCache.map(message=>[String(message.id),message]));
   pageItems.forEach(message=>mergedMessages.set(String(message.id),message));
   chatMessagesCache=[...mergedMessages.values()].sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id).localeCompare(String(b.id)));
-  if(olderPage||newConversation||!chatMessageNext)chatMessageNext=response&&response.next||null;
+  if(activeQuery)chatMessageNext=null;
+  else if(olderPage||newConversation||!chatMessageNext)chatMessageNext=response&&response.next||null;
   const messages=chatMessagesCache;
   const chatSignature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.read,message.avatar||message.avatar_url||'']));
   if(silent&&chatMessageKey===lastChatMessageKey&&chatSignature===lastChatMessageSignature)return;
