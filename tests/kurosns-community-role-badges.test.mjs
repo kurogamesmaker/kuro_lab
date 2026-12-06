@@ -7,6 +7,11 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const html = fs.readFileSync(path.join(root, "kurosns", "index.html"), "utf8");
 
+
+test("community role API preserves the camelCase displayName field", () => {
+  assert.match(html, /displayName:role\\.displayName\\?\\?role\\.display_name\\?\\?null/);
+});
+
 test("community member role IDs resolve to the server role definition", () => {
   assert.match(html, /function resolveCommunityRole\(member,communityId=C\.cid\)/);
   assert.match(html, /String\(role\.id\)===String\(roleId\)/);
