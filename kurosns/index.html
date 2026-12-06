@@ -3824,6 +3824,43 @@ async function runSearch(){
     if(!list.length)box.appendChild(h('div','hint','見つかりませんでした'));
   }catch(error){if(requestId===communitySearchRequestId&&String(C.cid)===String(communityId)){box.innerHTML='';box.appendChild(h('div','community-empty','検索できませんでした。'));toast(error.message||'検索に失敗しました')}}
 }
+async function openForwardDialog(message,source){
+  if(!message)return;
+  try{
+    const conversations=await API.convs(),communityResponse=await API.communities();
+    const communities=Array.isArray(communityResponse)?communityResponse:(communityResponse&&communityResponse.items||[]);
+    const targets=[];
+    (Array.isArray(conversations)?conversations:[]).forEach(conversation=>{
+      if(conversation&&conversation.id)targets.push({value:'chat:'+conversation.id,label:'トーク · '+(conversation.name||'チャット')});
+    });
+    for(const community of communities){
+      let channels=[];try{channels=await API.channels(community.id)}catch(error){console.warn('転送先チャンネルの取得に失敗',error);continue}
+      (channels||[]).forEach(channel=>targets.push({value:'channel:'+channel.id,label:'コミュニティ · '+community.name+' / #'+channel.name}));
+    }
+    if(!targets.length)return toast('転送できるチャット・チャンネルがありません');
+    dlg('メッセージを転送',(box,close)=>{
+      const select=h('select','tool-field');
+      targets.forEach(target=>{const option=h('option');option.value=target.value;option.textContent=target.label;select.appendChild(option)});
+      const preview=h('div','community-settings-note');
+      preview.textContent=String(message.text||message.event?.title||message.poll?.question||'メディア').slice(0,240);
+      const send=bx('転送する','',async()=>{
+        await runDialogAction(send,'転送中…',async()=>{
+          const media=Array.isArray(message.media)?message.media:(message.img?[{url:message.img,type:'image'}]:[]);
+          const text=String(message.text||message.event?.title||message.poll?.question||'');
+          const payload={text,media,forwardedFrom:{name:message.name||'メンバー',messageId:String(message.id||''),source:source||'message'}};
+          const [kind,idValue]=String(select.value||'').split(':');
+          if(kind==='chat')await API.sendMessage(idValue,payload);
+          else if(kind==='channel')await API.sendChMessage(idValue,payload);
+          close();
+          if(kind==='chat'&&conv&&String(conv.id)===String(idValue))await loadMsgs();
+          if(kind==='channel'&&String(C.chid)===String(idValue))await loadChMsgs();
+          toast('メッセージを転送しました');
+        });
+      });
+      box.append(fld('転送先',select),h('small','hint','本文と添付メディアを転送します。元の送信者名を表示します。'),preview,row(bx('キャンセル','ghost',close),send));
+    },true);
+  }catch(error){toast(error.message||'転送先を読み込めませんでした')}
+}
 async function cSend(payload){
   if(!C.chid||communitySendBusy)return false;
   const community=cur();if(!community)return false;
@@ -3872,6 +3909,62 @@ $('#cimg').onclick=()=>{
 };
 
 /* ---------- コミュニティの管理ダイアログ ---------- */
+async function openCommunityCreateTools(){
+  const community=cur(),channel=C.chs.find(item=>String(item.id)===String(C.chid));
+  if(!community||!channel)return toast('チャンネルを選択してください');
+  dlg('チャンネルに作成',(box,close)=>{
+    const question=inp('',100,'例：次のイベントはいつにする？'),options=h('textarea','tool-textarea');
+    options.rows=4;options.placeholder='選択肢を1行ずつ入力（2〜8個）';
+    const multi=h('input');multi.type='checkbox';multi.checked=false;
+    const pollButton=bx('投票を作成','',async()=>{
+      const values=options.value.split(/\r?\n/).map(value=>value.trim()).filter(Boolean);
+      if(!question.value.trim()||values.length<2)return toast('質問と2つ以上の選択肢を入力してください');
+      await runDialogAction(pollButton,'作成中…',async()=>{
+        await API.createCommunityPoll(community.id,{channelId:channel.id,question:question.value.trim(),options:values,allowMultiple:multi.checked});
+        close();await loadChMsgs();toast('投票を投稿しました');
+      });
+    });
+    const eventTitle=inp('',100,'例：KURO SNS交流会'),eventDescription=h('textarea','tool-textarea');eventDescription.rows=2;eventDescription.placeholder='イベントの説明';
+    const eventLocation=inp('',120,'場所（任意）'),eventDate=h('input','tool-field');eventDate.type='datetime-local';
+    const eventButton=bx('イベントを告知','',async()=>{
+      const startsAt=new Date(eventDate.value).getTime();
+      if(!eventTitle.value.trim()||!Number.isFinite(startsAt)||startsAt<=Date.now())return toast('イベント名と未来の開催日時を入力してください');
+      await runDialogAction(eventButton,'投稿中…',async()=>{
+        await API.createCommunityEvent(community.id,{channelId:channel.id,title:eventTitle.value.trim(),description:eventDescription.value.trim(),location:eventLocation.value.trim(),startsAt});
+        close();await loadChMsgs();toast('イベントを告知しました');
+      });
+    });
+    box.append(sec('投票・アンケート'),fld('質問',question),fld('選択肢（改行で区切る）',options),fld('複数選択を許可',multi),row(pollButton));
+    box.append(sec('イベント告知'),fld('イベント名',eventTitle),fld('説明',eventDescription),fld('開催場所',eventLocation),fld('開催日時',eventDate),row(eventButton),row(bx('閉じる','ghost',close)));
+  },true);
+}
+async function openCommunityAdminTools(){
+  const community=cur();if(!community||!canManageCommunity(community))return toast('管理者のみ利用できます');
+  const requests=await API.communityJoinRequests(community.id).catch(error=>{console.warn(error);return []});
+  dlg('コミュニティ管理',(box,close)=>{
+    const approval=h('input');approval.type='checkbox';approval.checked=community.joinApproval===true;
+    const welcome=h('textarea','tool-textarea');welcome.rows=3;welcome.maxLength=500;welcome.value=community.welcomeMessage||'';welcome.placeholder='新規参加者に表示するウェルカムメッセージ';
+    const save=bx('設定を保存','',async()=>{
+      await runDialogAction(save,'保存中…',async()=>{
+        await API.updateCommunity(community.id,{joinApproval:approval.checked,welcomeMessage:welcome.value.trim()});
+        community.joinApproval=approval.checked;community.welcomeMessage=welcome.value.trim();
+        close();await loadComms();toast('コミュニティ設定を保存しました');
+      });
+    });
+    box.append(sec('参加設定'),fld('参加時に管理者の承認を必要にする',approval),fld('ウェルカムメッセージ',welcome),row(save));
+    box.append(sec('参加申請',requests.length?requests.length+'件の承認待ち':'承認待ちの申請はありません'));
+    const list=h('div','community-settings-list');
+    requests.forEach(request=>{
+      const rowEl=h('div','community-settings-listrow'),identity=h('div','community-settings-rowmain');
+      identity.append(h('b',null,request.name||'ユーザー'),h('small',null,request.handle?'@'+request.handle:'参加申請'));
+      const approve=bx('承認','',async()=>runDialogAction(approve,'処理中…',async()=>{await API.reviewCommunityJoinRequest(community.id,request.id,'approve');rowEl.remove();toast('参加申請を承認しました')}));
+      const reject=bx('却下','danger',async()=>runDialogAction(reject,'処理中…',async()=>{await API.reviewCommunityJoinRequest(community.id,request.id,'reject');rowEl.remove();toast('参加申請を却下しました')}));
+      rowEl.append(identity,approve,reject);list.appendChild(rowEl);
+    });
+    if(requests.length)box.appendChild(list);
+    box.appendChild(row(bx('閉じる','ghost',close)));
+  },true);
+}
 async function runDialogAction(button,pendingLabel,action){
   if(!button||button.disabled)return false;
   const label=button.textContent;button.disabled=true;button.textContent=pendingLabel;
@@ -3889,7 +3982,12 @@ function openJoinDlg(){
     const invite=inp('',40,'招待コードを貼り付け');
     const join=bx('参加','ghost',async()=>{
       if(!invite.value.trim())return toast('招待コードを入力してください');
-      await runDialogAction(join,'参加中…',async()=>{const community=await API.joinCommunity(invite.value.trim());close();C.cid=community.id;C.chid=null;await loadComms();toast('コミュニティに参加しました')});
+      await runDialogAction(join,'参加中…',async()=>{
+        const community=await API.joinCommunity(invite.value.trim());
+        close();
+        if(community&&community.pendingApproval){toast('参加申請を送信しました。管理者の承認をお待ちください');return}
+        C.cid=community.id;C.chid=null;await loadComms();toast('コミュニティに参加しました')
+      });
     });
     const official=(C.available||[]).find(item=>item&&item.official);
     if(official&&API.joinOfficialCommunity){
