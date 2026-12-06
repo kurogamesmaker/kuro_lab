@@ -4408,8 +4408,8 @@ function readCommunitySettings(community){
   settings.customRoles=Array.isArray(settings.customRoles)?settings.customRoles.filter(role=>role&&typeof role==='object'&&role.id&&String(role.name||'').trim()).slice(0,50):[];
   settings.memberCustomRoles=settings.memberCustomRoles&&typeof settings.memberCustomRoles==='object'?settings.memberCustomRoles:{};
   settings.notificationMode=settings.notificationMode==='none'?'none':'mentions';
-  settings.channelNotifications=Object.fromEntries(Object.entries(settings.channelNotifications||{}).map(([id,value])=>[id,value==='none'?'none':'mentions']));
   settings.channelNotifications=settings.channelNotifications&&typeof settings.channelNotifications==='object'?settings.channelNotifications:{};
+  settings.channelNotifications=Object.fromEntries(Object.entries(settings.channelNotifications).map(([id,value])=>[id,value==='none'?'none':'mentions']));
   settings.desktopNotifications=settings.desktopNotifications===true;
   return settings;
 }
