@@ -4524,7 +4524,7 @@ async function loadMsgs(options={}){
   if(activeQuery)chatMessageNext=null;
   else if(olderPage||newConversation||!chatMessageNext)chatMessageNext=response&&response.next||null;
   const messages=chatMessagesCache;
-  const chatSignature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.read,message.avatar||message.avatar_url||'']));
+  const chatSignature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.read,message.readAt||message.read_at||null,Number(message.readCount)||0,Number(message.readTotal)||0,(Array.isArray(message.readBy)?message.readBy:[]).map(person=>[person.id,person.readAt,person.name,person.handle,person.avatar]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))),message.avatar||message.avatar_url||'']));
   if(silent&&chatMessageKey===lastChatMessageKey&&chatSignature===lastChatMessageSignature)return;
   if(silent&&typeof API.markRead==='function'){
     try{await API.markRead(selectedConversationId)}catch(error){console.warn('受信メッセージの既読更新に失敗しました',error)}
