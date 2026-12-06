@@ -2800,8 +2800,8 @@ function appendRealtimeChatMessage(event){
   lastChatMessageSignature='';
   if(!isMine){
     const readScope={kind:conv&&conv.group?'group':'direct',id:conversationId};
-    if(typeof API.markRead==='function')API.markRead(conversationId).then(()=>markChatNotificationsRead(readScope)).catch(error=>console.warn('受信メッセージの既読更新に失敗しました',error));
-    else markChatNotificationsRead(readScope).catch(error=>console.warn('チャット通知の既読更新に失敗しました',error));
+    if(typeof API.markRead==='function')API.markRead(conversationId).catch(error=>console.warn('受信メッセージの既読更新に失敗しました',error));
+    scheduleChatNotificationAutoRead(readScope);
   }
 }
 
@@ -2831,7 +2831,9 @@ function appendRealtimeCommunityMessage(event){
   box.appendChild(msgEl(incoming,ch));communityMessagesCache.push(incoming);communityLastMessageSignature='';
   if(!incoming.mine){
     const readScope={kind:'community',id:channelId,communityId:String(C.cid||'')};
-    Promise.resolve(typeof API.markChannelRead==='function'?API.markChannelRead(channelId):null).then(()=>markChatNotificationsRead(readScope)).catch(error=>console.warn('コミュニティメッセージの既読更新に失敗しました',error));
+    Promise.resolve(typeof API.markChannelRead==='function'?API.markChannelRead(channelId):null)
+      .catch(error=>console.warn('コミュニティの既読更新に失敗しました',error))
+      .then(()=>scheduleChatNotificationAutoRead(readScope));
   }
   if(wasAtBottom)bottom(box);else box.scrollTop=oldTop+(box.scrollHeight-oldHeight);
 }
@@ -4120,7 +4122,7 @@ async function loadChMsgs(options={}){
         const muteButton=$('#comm-notif-mute');if(muteButton&&ch){muteButton.textContent=ch.muted?'通知OFF':'通知ON';muteButton.setAttribute('aria-pressed',String(!!ch.muted))}
       }catch(error){console.warn('コミュニティの既読更新に失敗しました',error)}
     }
-    if(!olderPage)await markChatNotificationsRead({kind:'community',id:String(channelId),communityId:String(communityId)});
+    if(!olderPage)await markChatNotificationsRead({kind:'community',id:String(channelId),communityId:String(communityId)},!silent);
     const signature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.avatar||message.avatar_url||'',message.communityRoleBadge&&message.communityRoleBadge.name||'',message.communityRoleBadge&&message.communityRoleBadge.color||'']));
     if(silent&&!olderPage&&messageKey===communityLastMessageKey&&signature===communityLastMessageSignature)return;
     communityLastMessageKey=messageKey;communityLastMessageSignature=signature;
@@ -5455,7 +5457,7 @@ async function loadMsgs(options={}){
   if(typeof API.markRead==='function'){
     try{await API.markRead(selectedConversationId);if(conv&&String(conv.id)===String(selectedConversationId)){conv.lastReadAt=Date.now();updateConversationUnreadState(selectedConversationId,0)}}catch(error){console.warn('受信メッセージの既読更新に失敗しました',error)}
   }
-  await markChatNotificationsRead({kind:conv&&conv.group?'group':'direct',id:String(selectedConversationId)});
+  await markChatNotificationsRead({kind:conv&&conv.group?'group':'direct',id:String(selectedConversationId)},!silent);
   if(chatMessageKey!==lastChatMessageKey)chatMessageDisplayCount=100;
   body.innerHTML='';
   lastChatMessageKey=chatMessageKey;lastChatMessageSignature=chatSignature;
@@ -5940,6 +5942,7 @@ async function markNotificationRead(notification,readButton=null){
   }
 }
 const chatNotificationReadJobs=new Map();
+const chatNotificationReadTimers=new Map();
 let chatNotificationSnapshotAt=0;
 function chatNotificationDetails(item){
   const raw=item&&(item.notification_details??item.notificationDetails??item.details??item.payload);
@@ -5970,7 +5973,7 @@ function notificationBelongsToChat(item,scope){
   }
   return false;
 }
-async function markChatNotificationsRead(scope){
+async function markChatNotificationsRead(scope,forceRefresh=false){
   const kind=String(scope&&scope.kind||''),id=String(scope&&scope.id||'');
   if(!id||!['direct','group','community'].includes(kind)||typeof API.notifs!=='function'||typeof API.readNotif!=='function')return 0;
   if(kind==='community'){
@@ -5981,7 +5984,7 @@ async function markChatNotificationsRead(scope){
   const job=(async()=>{
     const currentTime=Date.now(),cacheTime=Math.max(Number(badgeUpdatedAt)||0,chatNotificationSnapshotAt);
     let list;
-    if(badgeDataReady&&currentTime-cacheTime<8000)list=badgeNotificationCache;
+    if(!forceRefresh&&badgeDataReady&&currentTime-cacheTime<8000)list=badgeNotificationCache;
     else{
       list=await API.notifs();
       chatNotificationSnapshotAt=Date.now();
@@ -6020,6 +6023,19 @@ async function markChatNotificationsRead(scope){
   })().catch(error=>{console.warn('チャット通知の既読確認に失敗しました',{kind,id,error});return 0});
   chatNotificationReadJobs.set(key,job);
   try{return await job}finally{if(chatNotificationReadJobs.get(key)===job)chatNotificationReadJobs.delete(key)}
+}
+function scheduleChatNotificationAutoRead(scope){
+  const kind=String(scope&&scope.kind||''),id=String(scope&&scope.id||'');
+  if(!id)return;
+  const key=kind+':'+id,previous=chatNotificationReadTimers.get(key);
+  if(previous)clearTimeout(previous);
+  const timer=setTimeout(()=>{
+    chatNotificationReadTimers.delete(key);
+    chatNotificationSnapshotAt=0;
+    badgeUpdatedAt=0;
+    markChatNotificationsRead(scope,true).catch(error=>console.warn('新着チャット通知の既読更新に失敗しました',error));
+  },250);
+  chatNotificationReadTimers.set(key,timer);
 }
 let notificationLoadRequestId=0;
 let notificationItemsById=new Map();
