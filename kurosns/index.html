@@ -5373,18 +5373,71 @@ $('#chatmutebtn').onclick=async()=>{
     toast(next?'このトークをミュートしました':'このトークのミュートを解除しました');
   }catch(error){toast(error.message||'ミュート設定を変更できませんでした')}
 };
-async function sendChat(payload){
-  if(!conv)return;
-  const target=chatReplyTarget?{...chatReplyTarget}:null;
-  if(target&&!REMOTE)payload.replyTo=target;
-  const result=await API.sendMessage(conv.id,payload);
-  if(target&&REMOTE){
-    const messageId=result&&(result.id||(result.message&&result.message.id));
-    if(messageId)ephemeralChatReplies.set(String(messageId),target);
+const pendingChatSends=new Map();
+function createClientMessageId(){
+  if(window.crypto&&typeof window.crypto.randomUUID==='function')return window.crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,char=>{const value=Math.random()*16|0;return(char==='x'?value:(value&3|8)).toString(16)});
+}
+function updateChatMessageCache(conversationId,clientId,message){
+  if(String(lastChatMessageKey)!==String(conversationId))return;
+  const index=chatMessagesCache.findIndex(item=>String(item.id)===String(clientId)||String(item.clientId||'')===String(clientId));
+  if(index>=0)chatMessagesCache[index]={...chatMessagesCache[index],...message};
+  else chatMessagesCache.push(message);
+  chatMessagesCache.sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id).localeCompare(String(b.id)));
+  lastChatMessageSignature='';
+}
+function renderChatMessageUpdate(conversationId,oldId,message){
+  if(!conv||String(conv.id)!==String(conversationId)||!$('#view-chat').classList.contains('active')||!$('#view-chat').classList.contains('convopen'))return;
+  const body=$('#chatbody'),old=body.querySelector('[data-message-id="'+CSS.escape(String(oldId))+'"]');
+  if(old)old.replaceWith(renderChatMessageNode(message,conversationId,$('#msgsearch').value.trim()));
+  else body.appendChild(renderChatMessageNode(message,conversationId,$('#msgsearch').value.trim()));
+}
+async function sendPendingChatMessage(clientId){
+  const pending=pendingChatSends.get(String(clientId));
+  if(!pending)return false;
+  pending.message.delivery='sending';
+  renderChatMessageUpdate(pending.conversationId,clientId,pending.message);
+  try{
+    const response=await API.sendMessage(pending.conversationId,{...pending.payload,clientId:pending.clientId});
+    const saved=response&&(response.message||response)||{};
+    const message={...pending.message,...saved,id:String(saved.id||pending.clientId),clientId:pending.clientId,mine:true,uid:ME&&ME.id||pending.message.uid,name:ME&&ME.name||pending.message.name,delivery:'sent'};
+    if(!message.media&&pending.payload.media)message.media=pending.payload.media;
+    if(!message.img&&pending.payload.img)message.img=pending.payload.img;
+    if(pending.target&&message.id)ephemeralChatReplies.set(String(message.id),pending.target);
+    pendingChatSends.delete(String(clientId));
+    updateChatMessageCache(pending.conversationId,clientId,message);
+    renderChatMessageUpdate(pending.conversationId,clientId,message);
+    updateConversationPreview(pending.conversationId,message,false);
+    return true;
+  }catch(error){
+    pending.message.delivery='failed';
+    renderChatMessageUpdate(pending.conversationId,clientId,pending.message);
+    toast(error.message||'メッセージを送信できませんでした。再送信できます');
+    return false;
   }
+}
+function retryChatMessage(clientId){return sendPendingChatMessage(clientId)}
+function sendChat(payload){
+  if(!conv)return false;
+  const target=chatReplyTarget?{...chatReplyTarget}:null,conversationId=String(conv.id),clientId=createClientMessageId();
+  const requestPayload={...payload,clientId};
+  if(target&&!REMOTE)requestPayload.replyTo=target;
+  const message={
+    ...requestPayload,id:clientId,clientId,uid:ME&&ME.id||'',name:ME&&ME.name||'あなた',
+    handle:ME&&ME.handle||'',avatar:ME&&ME.avatar||'',mine:true,ts:Date.now(),delivery:'sending'
+  };
+  pendingChatSends.set(clientId,{clientId,conversationId,payload:requestPayload,message,target});
+  if(String(lastChatMessageKey)===conversationId)updateChatMessageCache(conversationId,clientId,message);
+  if($('#view-chat').classList.contains('active')&&$('#view-chat').classList.contains('convopen')&&conv&&String(conv.id)===conversationId){
+    const body=$('#chatbody'),oldHeight=body.scrollHeight,oldTop=body.scrollTop,wasAtBottom=oldHeight-oldTop-body.clientHeight<90;
+    if(!body.querySelector('[data-message-id]'))body.replaceChildren();
+    body.appendChild(renderChatMessageNode(message,conversationId,$('#msgsearch').value.trim()));
+    if(wasAtBottom)bottom(body);else body.scrollTop=oldTop+(body.scrollHeight-oldHeight);
+  }
+  updateConversationPreview(conversationId,message,false);
   clearChatReply();
-  await Promise.all([loadMsgs(),loadConvs()]);
-  await badges();
+  sendPendingChatMessage(clientId).catch(error=>console.warn('Optimistic chat send failed:',error));
+  return true;
 }
 $('#newgroup').onclick=async()=>{
   try{
