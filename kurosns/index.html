@@ -4235,6 +4235,7 @@ function retryCommunityMessage(clientId){return sendPendingCommunityMessage(clie
 async function cSend(payload){
   if(!C.chid||communitySendBusy)return false;
   const community=cur();if(!community)return false;
+  const communityId=String(community.id||'');if(!communityId)return false;
   if(!hasCommunityPermission(community,'sendMessages')){toast('このコミュニティでメッセージを送信する権限がありません');return false}
   const settings=readCommunitySettings(community),body=String(payload&&payload.text||'');
   if(communityReplyTarget)payload={...payload,replyTo:{...communityReplyTarget}};
