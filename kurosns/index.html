@@ -327,6 +327,36 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .group-settings-role>span{padding:3px 8px;border-radius:12px;background:var(--bg);font-size:10px;font-weight:800;color:var(--muted)}
 .group-settings-role>span.owner{background:var(--accent-soft);color:var(--accent)}
 .group-settings-role .group-settings-you{font-weight:700}
+
+.group-members-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.group-members-heading .dsec{margin:0}
+.group-members-total{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:26px;padding:0 10px;border-radius:14px;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:800}
+.group-members-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.group-members-controls .btn{height:38px;padding:0 15px;border-radius:20px;font-size:12px}
+.group-members-search-label{display:block}
+.group-members-search{height:42px;border-radius:12px}
+.group-members-list{border-top:1px solid var(--line)}
+.group-member-row{min-height:68px;gap:12px;padding:11px 2px}
+.group-member-row>.avatar{width:44px!important;height:44px!important;font-size:16px!important;overflow:hidden}
+.group-member-actions{display:flex;align-items:center;gap:8px}
+.group-member-remove{height:34px!important;padding:0 13px!important;border-radius:17px!important;font-size:12px!important}
+.group-members-add-editor{display:flex;flex-direction:column;gap:12px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg)}
+.group-members-add-editor[hidden]{display:none}
+.group-members-add-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.group-members-add-title{font-size:14px;font-weight:900}
+.group-members-add-help{margin:0;color:var(--muted);font-size:12px;line-height:1.65}
+.group-members-add-editor .group-picker{max-height:min(42vh,380px);background:var(--card);border-radius:13px}
+.group-members-add-editor .group-picker label.group-picker-option{min-height:60px;padding:9px 10px}
+.group-members-add-editor .group-picker-option input[type=checkbox]{width:20px;height:20px;flex:none;accent-color:var(--accent)}
+.group-members-add-editor .group-picker-selected{background:var(--card);border:1px solid var(--line)}
+.group-members-add-actions{display:flex;justify-content:flex-end;gap:8px;position:sticky;bottom:0;padding-top:8px;background:var(--bg)}
+@media(max-width:640px){
+  .group-members-controls{display:grid;grid-template-columns:1fr 1fr}
+  .group-members-controls .btn{width:100%;padding:0 8px}
+  .group-members-controls .btn:last-child{grid-column:1/-1}
+  .group-members-add-editor{padding:11px}
+  .group-member-row{gap:9px}
+}
 .group-settings-notification{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .group-settings-notification-text{display:flex;flex-direction:column;gap:3px;min-width:0}
 .group-settings-notification-text b{font-size:14px}
@@ -4861,11 +4891,22 @@ $('#chatgroupinfo').onclick=async()=>{
       if(infoUnavailable)nameSection.appendChild(h('div','hint','設定APIに接続できません。再読み込みしてからお試しください。'));
       else nameSection.appendChild(h('div','hint','グループ名は40文字以内、説明は160文字以内です。'));
 
-      const membersSection=h('section','group-settings-section');
+      const membersSection=h('section','group-settings-section group-members-panel');
       const members=Array.isArray(info.members)?info.members:[];
-      membersSection.append(sec('参加メンバー ('+(members.length||((info.participants||current.participants||[]).length))+'人)'));
-      const memberList=h('div','group-settings-members');
-      if(infoUnavailable)membersSection.appendChild(h('div','hint','参加メンバー情報はAPIの更新後に表示されます。'));
+      const memberHeading=h('div','group-members-heading');
+      const memberTotal=h('span','group-members-total',members.length+'人');
+      memberHeading.append(sec('参加メンバー'),memberTotal);
+      const memberControls=h('div','group-members-controls');
+      const memberSearch=inp('',80,'名前またはユーザーIDで検索');
+      memberSearch.type='search';memberSearch.className='tool-field group-members-search';
+      memberSearch.setAttribute('aria-label','グループメンバーを検索');
+      const memberSearchLabel=fld('メンバーを検索',memberSearch);
+      memberSearchLabel.className='group-members-search-label';
+      const memberList=h('div','group-settings-members group-members-list');
+      const addEditor=h('div','group-members-add-editor');addEditor.hidden=true;
+      if(infoUnavailable){
+        membersSection.appendChild(h('div','hint','参加メンバー情報はAPIの更新後に表示されます。'));
+      }
       const refreshGroupSettings=async message=>{
         close();
         await loadConvs();
@@ -4878,52 +4919,86 @@ $('#chatgroupinfo').onclick=async()=>{
         }
         if(message)toast(message);
       };
-      members.forEach(member=>{
-        const item=h('div','group-settings-member'),identity=h('div','group-settings-identity'),right=h('div','group-settings-role');
-        item.appendChild(av(member.name||'ユーザー',42,member.avatar||''));
-        identity.append(h('b',null,member.name||'ユーザー'));
-        if(member.handle)identity.appendChild(h('small',null,'@'+member.handle));
-        right.appendChild(h('span','','メンバー'));
-        const isMe=String(member.id)===String(ME&&ME.id);
-        if(isMe)right.appendChild(h('small','group-settings-you','あなた'));
-        else if(!infoUnavailable){
-          const remove=bx('削除','danger',async()=>runDialogAction(remove,'削除中…',async()=>{
-            if(!await ask((member.name||'このユーザー')+'をグループから削除しますか？',false))return;
-            await API.removeGroupMember(current.id,member.id);
-            await refreshGroupSettings((member.name||'メンバー')+'をグループから削除しました');
-          }));
-          right.appendChild(remove);
+      let memberEditMode=false;
+      const paintGroupMembers=()=>{
+        memberList.replaceChildren();
+        const query=memberSearch.value.trim().toLocaleLowerCase();
+        const filtered=members.filter(member=>{
+          const searchable=((member.name||'')+' '+(member.handle||'')).toLocaleLowerCase();
+          return !query||searchable.includes(query);
+        });
+        if(!filtered.length){
+          memberList.appendChild(h('div','hint',members.length?'一致するメンバーがいません':'参加メンバー情報を取得できませんでした。'));
+          return;
         }
-        item.append(identity,right);
-        memberList.appendChild(item);
+        filtered.forEach(member=>{
+          const item=h('div','group-settings-member group-member-row');
+          const identity=h('div','group-settings-identity'),right=h('div','group-settings-role group-member-actions');
+          item.appendChild(av(member.name||'ユーザー',44,member.avatar||''));
+          identity.append(h('b',null,member.name||'ユーザー'));
+          if(member.handle)identity.appendChild(h('small',null,'@'+member.handle));
+          const isMe=String(member.id)===String(ME&&ME.id);
+          right.appendChild(h('span','',isMe?'あなた':'メンバー'));
+          if(memberEditMode&&!isMe&&!infoUnavailable){
+            const remove=bx('削除','danger group-member-remove',async()=>{
+              if(!await ask((member.name||'このユーザー')+'をグループから削除しますか？',false))return;
+              await runDialogAction(remove,'削除中…',async()=>{
+                await API.removeGroupMember(current.id,member.id);
+                await refreshGroupSettings((member.name||'メンバー')+'をグループから削除しました');
+              });
+            });
+            right.appendChild(remove);
+          }
+          item.append(identity,right);
+          memberList.appendChild(item);
+        });
+      };
+      memberSearch.addEventListener('input',paintGroupMembers);
+      const editMembers=bx('編集','ghost',()=>{
+        memberEditMode=!memberEditMode;
+        editMembers.textContent=memberEditMode?'完了':'編集';
+        paintGroupMembers();
       });
-      if(!members.length)memberList.appendChild(h('div','hint','参加メンバー情報を取得できませんでした。'));
-      membersSection.appendChild(memberList);
       if(!infoUnavailable){
-        const add=bx('メンバーを追加','ghost',async()=>{
+        const add=bx('＋ メンバーを追加','',async()=>{
           add.disabled=true;
           try{
             const users=await API.users('');
             const existingIds=new Set(members.map(member=>String(member.id)));
             const picker=buildGroupMemberPicker(users,new Set(),existingIds);
-            const editor=h('div','group-settings-add');
-            const submit=bx('選択した人をメンバーに追加','',async()=>{
+            addEditor.replaceChildren();
+            const back=bx('戻る','ghost',()=>{
+              addEditor.hidden=true;memberControls.hidden=false;memberSearchLabel.hidden=false;memberList.hidden=false;
+            });
+            const head=h('div','group-members-add-head');
+            head.append(h('strong','group-members-add-title','追加するメンバーを選択'),back);
+            const help=h('p','group-members-add-help','あなたがフォローしているユーザーだけが表示されます。複数人を選んで一度に追加できます。');
+            const submit=bx('選択した人を追加（0人）','',async()=>{
               const handles=picker.getHandles();
               if(!handles.length)return toast('追加するメンバーを選んでください');
-              if(!await ask('選択した'+handles.length+'人を、このグループにすぐ追加しますか？',false))return;
+              if(!await ask('選択した'+handles.length+'人を、このグループに追加しますか？',false))return;
               await runDialogAction(submit,'追加中…',async()=>{
                 const result=await API.addGroupMembers(current.id,handles);
                 await refreshGroupSettings((result.added||[]).length+'人のメンバーを追加しました');
               });
             });
-            submit.disabled=true;picker.onChange(chosen=>{submit.disabled=!chosen.length});
-            editor.append(h('p','hint','あなたがフォローしているユーザーだけが候補に表示されます。選択した人は承認なしですぐ参加します。'),fld('メンバーを検索',picker.search),picker.count,picker.selectedPreview,picker.container,row(submit));
-            membersSection.appendChild(editor);
-            add.hidden=true;
+            submit.disabled=true;
+            picker.onChange(chosen=>{
+              submit.disabled=!chosen.length;
+              submit.textContent='選択した人を追加（'+chosen.length+'人）';
+            });
+            const actions=h('div','group-members-add-actions');
+            actions.append(back.cloneNode(true),submit);
+            actions.firstChild.addEventListener('click',()=>{
+              addEditor.hidden=true;memberControls.hidden=false;memberSearchLabel.hidden=false;memberList.hidden=false;
+            });
+            addEditor.append(head,help,fld('ユーザーを検索',picker.search),picker.count,picker.container,picker.selectedPreview,actions);
+            membersSection.appendChild(addEditor);
+            memberControls.hidden=true;memberSearchLabel.hidden=true;memberList.hidden=true;addEditor.hidden=false;
+            picker.search.focus();
           }catch(error){toast(error.message||'追加できるメンバーを読み込めませんでした')}
           finally{add.disabled=false}
         });
-        membersSection.appendChild(add);
         const invite=bx('招待を送る','ghost',async()=>{
           invite.disabled=true;
           try{
@@ -4948,12 +5023,14 @@ $('#chatgroupinfo').onclick=async()=>{
           }catch(error){toast(error.message||'招待を送信できませんでした')}
           finally{invite.disabled=false}
         });
-        membersSection.appendChild(invite);
+        memberControls.append(add,invite,editMembers);
         membersSection.appendChild(h('div','hint','追加はすぐに参加、招待は相手が承認してから参加となります。'));
       }else{
+        editMembers.disabled=true;
         membersSection.appendChild(h('div','hint','メンバー管理APIに接続できないため、追加・削除は現在利用できません。'));
       }
-
+      paintGroupMembers();
+      membersSection.append(memberHeading,memberControls,memberSearchLabel,memberList,addEditor);
       const pinsSection=h('section','group-settings-section');
       pinsSection.append(sec('固定メッセージ'));
       if(pinnedItems.length){
