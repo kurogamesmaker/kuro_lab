@@ -1118,6 +1118,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 <defs>
 <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
 <symbol id="bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0112 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 004 0"/></symbol>
+<symbol id="bell-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10 5.3A6 6 0 0118 9c0 3.2.6 5.1 1.4 6.3M6 9c0 6-2 7-2 7h12M10 20a2 2 0 004 0"/></symbol>
 <symbol id="reply" viewBox="0 0 24 24"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/></symbol>
 <symbol id="repost" viewBox="0 0 24 24"><path d="M17 2l4 4-4 4M3 11V9a3 3 0 013-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 01-3 3H3"/></symbol>
 <symbol id="heart" viewBox="0 0 24 24"><path d="M12 21s-7-4.4-9.3-9A5.3 5.3 0 0112 6.5 5.3 5.3 0 0121.3 12C19 16.6 12 21 12 21z"/></symbol>
@@ -1288,7 +1289,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
   <div class="msgpane">
     <div class="msghead"><span style="color:var(--muted);font-size:22px;font-weight:500">#</span><span id="chtitle"></span><small id="chtopic" style="display:none"></small><span style="flex:1"></span>
       <label class="search sm"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">このコミュニティ内を検索</span><input type="text" id="cq" placeholder="メッセージを検索"></label>
-      <button type="button" class="post-tool" id="comm-pins" disabled>固定一覧</button><button type="button" class="post-tool" id="comm-notif-mute" aria-pressed="false" disabled>通知ON</button><button class="iconbtn" id="mtoggle" aria-label="メンバー一覧"><svg class="i"><use href="#users"/></svg></button></div>
+      <button type="button" class="post-tool" id="comm-pins" disabled>固定一覧</button><button type="button" class="iconbtn" id="comm-notif-mute" aria-label="通知をONにする" title="通知をONにする" aria-pressed="false" disabled><svg class="i"><use href="#bell"/></svg></button><button class="iconbtn" id="mtoggle" aria-label="メンバー一覧"><svg class="i"><use href="#users"/></svg></button></div>
     <div class="msgs" id="cmsgs"></div><div class="chat-message-menu" id="communitymessagemenu" role="menu" hidden></div>
     <div class="community-reply-preview" id="communityreplypreview" hidden><div style="min-width:0"><b>返信先</b><span id="communityreplytext"></span></div><button type="button" id="communityreplycancel" aria-label="返信を解除">×</button></div><div class="composer2" id="cform" aria-label="コミュニティのメッセージ入力"><div class="field"><label class="sr" for="cinput">メッセージ</label><input id="cinput" type="text" autocomplete="off" maxlength="1000" placeholder="チャンネルを選択してください" disabled><button type="button" class="iconbtn" id="cimg" aria-label="写真を送る" disabled><svg class="i"><use href="#image"/></svg></button><button type="button" class="send" id="csend" data-submit aria-label="メッセージを送信" disabled><svg class="i" style="width:18px;height:18px"><use href="#send"/></svg></button></div></div>
   </div>
@@ -2620,6 +2621,16 @@ function createNotificationAvatar(notification,kind){
   if(!source)avatar.appendChild(ic(kind==='follow'?'user':kind==='dm'?'message':kind==='community'?'users':'bell'));
   return avatar;
 }
+function updateCommunityNotificationButton(button,channel){
+  if(!button)return;
+  const muted=!!(channel&&channel.muted);
+  button.disabled=!channel;
+  button.setAttribute('aria-pressed',String(muted));
+  button.setAttribute('aria-label',muted?'通知をONにする':'通知をOFFにする');
+  button.title=muted?'通知をONにする':'通知をOFFにする';
+  const use=button.querySelector('use');
+  if(use)use.setAttribute('href',muted?'#bell-off':'#bell');
+}
 function appendRealtimeNotification(notification){
   if(!notification||!notification.id)return;
   if(!Array.isArray(badgeNotificationCache))badgeNotificationCache=[];
@@ -3818,7 +3829,7 @@ async function loadChs(){
   $('#cname').textContent=community?community.name:'コミュニティがありません';
   $('#cheadbtn').hidden=!canManageCommunity(community);$('#cheadbtn').disabled=!canManageCommunity(community);
   const adminTools=$('#comm-admin-features');if(adminTools)adminTools.hidden=!canManageCommunity(community);
-  const channelMute=$('#comm-notif-mute'),pinsToolbarButton=$('#comm-pins');if(channelMute){channelMute.disabled=!community||!C.chid;const selected=C.chs.find(item=>String(item.id)===String(C.chid));channelMute.textContent=selected&&selected.muted?'通知OFF':'通知ON';channelMute.setAttribute('aria-pressed',String(!!(selected&&selected.muted)))}if(pinsToolbarButton)pinsToolbarButton.disabled=!community||!C.chid
+  const channelMute=$('#comm-notif-mute'),pinsToolbarButton=$('#comm-pins'),selectedChannel=C.chs.find(item=>String(item.id)===String(C.chid));updateCommunityNotificationButton(channelMute,community&&C.chid?selectedChannel:null);if(pinsToolbarButton)pinsToolbarButton.disabled=!community||!C.chid
   $('#cq').disabled=!community;$('#mtoggle').disabled=!community;list.innerHTML='';
   if(!community){
     C.chs=[];C.chid=null;C.mem=[];renderMembers();
@@ -3838,7 +3849,7 @@ async function loadChs(){
   C.chs=Array.isArray(channels)?channels:[];
   if(!C.chs.some(x=>String(x.id)===String(C.chid)))C.chid=C.chs[0]?C.chs[0].id:null;
   const channelMuteButton=$('#comm-notif-mute'),pinsButton=$('#comm-pins'),selectedChannel=C.chs.find(item=>String(item.id)===String(C.chid));
-  if(channelMuteButton){channelMuteButton.disabled=!selectedChannel;channelMuteButton.textContent=selectedChannel&&selectedChannel.muted?'通知OFF':'通知ON';channelMuteButton.setAttribute('aria-pressed',String(!!(selectedChannel&&selectedChannel.muted)))}
+  updateCommunityNotificationButton(channelMuteButton,selectedChannel);
   if(pinsButton)pinsButton.disabled=!selectedChannel;
   renderRail();list.innerHTML='';
   const categorySettings=readCommunitySettings(community);
@@ -4137,7 +4148,7 @@ async function loadChMsgs(options={}){
           }
         });
         if(ch){ch.unread=0;ch.lastReadAt=Date.now()}
-        const muteButton=$('#comm-notif-mute');if(muteButton&&ch){muteButton.textContent=ch.muted?'通知OFF':'通知ON';muteButton.setAttribute('aria-pressed',String(!!ch.muted))}
+        const muteButton=$('#comm-notif-mute');if(muteButton&&ch)updateCommunityNotificationButton(muteButton,ch)
       }catch(error){console.warn('コミュニティの既読更新に失敗しました',error)}
     }
     if(!olderPage)await markChatNotificationsRead({kind:'community',id:String(channelId),communityId:String(communityId)},!silent);
@@ -5133,7 +5144,7 @@ $('#comm-pins').onclick=async()=>{
 $('#comm-notif-mute').onclick=async()=>{
   const channel=C.chs.find(item=>String(item.id)===String(C.chid));if(!channel)return;
   const next=!channel.muted;
-  try{await API.setChannelMuted(channel.id,next);channel.muted=next;$('#comm-notif-mute').textContent=next?'通知OFF':'通知ON';$('#comm-notif-mute').setAttribute('aria-pressed',String(next));toast(next?'このチャンネルの通知をOFFにしました':'このチャンネルの通知をONにしました')}
+  try{await API.setChannelMuted(channel.id,next);channel.muted=next;updateCommunityNotificationButton($('#comm-notif-mute'),channel);toast(next?'このチャンネルの通知をOFFにしました':'このチャンネルの通知をONにしました')}
   catch(error){toast(error.message||'通知設定を変更できませんでした')}
 };
 
