@@ -290,7 +290,12 @@ async function checkAdmin(user){
 }
 async function enter(user){
  try{await window.KuroSecurityGate.verify(db,"center");await checkAdmin(user);showApp(user);}
- catch(error){await db.auth.signOut();showLogin(error?.message||"管理者認証に失敗しました。");}
+ catch(error){
+  // 管理センターの認証失敗で、KURO Lab / Games / SNS の他タブ・他端末まで
+  // Supabase refresh token を失効させない。管理センター内のセッションだけを終了する。
+  try{await db.auth.signOut({scope:"local"});}catch(signOutError){console.warn("KURO Admin local sign-out failed",signOutError?.message||signOutError);}
+  showLogin(error?.message||"管理者認証に失敗しました。");
+ }
 }
 async function signInWithKuroD1(identity,password){
  const gateResponse=await fetch("/api/kuro-auth/gate",{
