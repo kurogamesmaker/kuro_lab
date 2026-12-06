@@ -2832,7 +2832,7 @@ function appendRealtimeCommunityMessage(event){
   const incoming=normalizeCommunityMessage(message);
   incoming.mine=String(ME&&ME.id||'')===senderId;
   // WebSocketで届いた新着も即時に通知判定する（ポーリング待ちにしない）。
-  notifyCommunityMessageUpdates([incoming],cur(),ch);
+  notifyCommunityMessageUpdates([incoming],cur(),ch,true);
   box.appendChild(msgEl(incoming,ch));communityMessagesCache.push(incoming);communityLastMessageSignature='';
   if(!incoming.mine){
     const readScope={kind:'community',id:channelId,communityId:String(C.cid||'')};
@@ -4070,10 +4070,10 @@ function communityMessageMentionsMe(text){
   }
   return false;
 }
-function notifyCommunityMessageUpdates(messages,community,channel){
+function notifyCommunityMessageUpdates(messages,community,channel,mergeSeen=false){
   if(!community||!channel||!Array.isArray(messages))return;
-  const key=String(community.id)+':'+String(channel.id),seen=communityMessageSeenIds.get(key),current=new Set(messages.map(message=>String(message.id)));
-  if(!seen){communityMessageSeenIds.set(key,current);return}
+  const key=String(community.id)+':'+String(channel.id),seen=communityMessageSeenIds.get(key),current=new Set([...(mergeSeen&&seen?seen:[]),...messages.map(message=>String(message.id))]);
+  if(!seen&&!mergeSeen){communityMessageSeenIds.set(key,current);return}
   const settings=readCommunitySettings(community),mode=settings.channelNotifications[String(channel.id)]||settings.notificationMode||'mentions';
   if(settings.desktopNotifications&&mode!=='none'&&typeof window.Notification==='function'&&window.Notification.permission==='granted'&&document.visibilityState==='hidden'){
     messages.forEach(message=>{
