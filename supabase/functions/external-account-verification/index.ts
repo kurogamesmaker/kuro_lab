@@ -12,13 +12,15 @@ const providerLabels: Record<string, string> = {
   discord: "Discord",
   github: "GitHub",
   google: "Google",
-  apple: "Apple"
+  apple: "Apple",
+  x: "X"
 };
 const providerAliases: Record<string, string[]> = {
   discord: ["discord"],
   github: ["github", "githubcom"],
   google: ["google"],
-  apple: ["apple", "appleid"]
+  apple: ["apple", "appleid"],
+  x: ["x", "twitter"]
 };
 
 function cors(origin: string | null) {
@@ -89,6 +91,16 @@ function canonicalProviderIdentity(identity: Record<string, unknown>, provider: 
       !candidate.includes("--");
     const accountName = validLogin ? candidate : ("GitHub ID: " + providerId).slice(0, 80);
     const profileUrl = validLogin ? "https://github.com/" + candidate : "";
+    return { providerId, accountName, profileUrl };
+  }
+
+  if (provider === "x") {
+    const candidate = cleanIdentityText(
+      data.username || data.user_name || data.preferred_username || data.screen_name
+    );
+    const validUsername = /^[A-Za-z0-9_]{1,15}$/.test(candidate);
+    const accountName = validUsername ? candidate : ("X ID: " + providerId).slice(0, 80);
+    const profileUrl = validUsername ? "https://x.com/" + candidate : "";
     return { providerId, accountName, profileUrl };
   }
 
