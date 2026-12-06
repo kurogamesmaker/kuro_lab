@@ -3961,7 +3961,9 @@ function msgEl(m,ch){
   const nm=h('div','nm'),n=h('b',null,m.name);n.style.cursor='pointer';n.onclick=()=>{if(m.handle)openUser(m.handle)};
   nm.appendChild(n);if(m.communityRoleBadge)appendCommunityRoleBadge(nm,m.communityRoleBadge,'community-role-badge');
   nm.appendChild(h('span',null,formatMessageDateTime(m.ts)+(m.edited?' (編集済み)':'')));
-  if(m.mine&&Number(m.readTotal)>0){
+  if(m.mine&&m.delivery==='sending')nm.appendChild(h('small','msg-stamp-status','送信中…'));
+  else if(m.mine&&m.delivery==='failed'){const retry=h('button','msg-stamp-status','送信失敗 · 再送信');retry.type='button';retry.onclick=event=>{event.stopPropagation();retryCommunityMessage(String(m.clientId||m.id))};nm.appendChild(retry)}
+  if(m.mine&&m.delivery!=='sending'&&m.delivery!=='failed'&&Number(m.readTotal)>0){
     const readers=Array.isArray(m.readBy)?m.readBy:[];
     const status=h('button','msg-stamp-status','既読 '+Number(m.readCount||0)+'/'+Number(m.readTotal||0));status.type='button';
     status.title=readers.map(person=>person.name||'ユーザー').join('、')||'既読ユーザーはいません';
@@ -4127,6 +4129,41 @@ async function openForwardDialog(message,source){
     },true);
   }catch(error){toast(error.message||'転送先を読み込めませんでした')}
 }
+const pendingCommunitySends=new Map();
+function updateCommunityMessageCache(channelId,clientId,message){
+  const key=String(C.cid)+':'+String(channelId);
+  if(communityMessageDisplayKey!==key)return;
+  const index=communityMessagesCache.findIndex(item=>String(item.id)===String(clientId)||String(item.clientId||'')===String(clientId));
+  if(index>=0)communityMessagesCache[index]={...communityMessagesCache[index],...message};
+  else communityMessagesCache.push(message);
+  communityMessagesCache.sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id).localeCompare(String(b.id)));
+  communityLastMessageSignature='';
+}
+function renderCommunityMessageUpdate(channelId,oldId,message){
+  if(!$('#view-community').classList.contains('active')||String(C.chid)!==String(channelId)||$('#cq').value.trim())return;
+  const channel=C.chs.find(item=>String(item.id)===String(channelId));if(!channel)return;
+  const box=$('#cmsgs'),old=box.querySelector('[data-community-message-id="'+CSS.escape(String(oldId))+'"]');
+  if(old)old.replaceWith(msgEl(message,channel));
+  else box.appendChild(msgEl(message,channel));
+}
+async function sendPendingCommunityMessage(clientId){
+  const pending=pendingCommunitySends.get(String(clientId));if(!pending)return false;
+  pending.message.delivery='sending';renderCommunityMessageUpdate(pending.channelId,clientId,pending.message);
+  try{
+    const response=await API.sendChMessage(pending.channelId,{...pending.payload,clientId:pending.clientId});
+    const saved=response&&(response.message||response)||{};
+    const message=normalizeCommunityMessage({...pending.message,...saved,id:String(saved.id||pending.clientId),clientId:pending.clientId,mine:true,delivery:'sent'});
+    message.mine=true;message.delivery='sent';
+    pendingCommunitySends.delete(String(clientId));
+    updateCommunityMessageCache(pending.channelId,clientId,message);
+    renderCommunityMessageUpdate(pending.channelId,clientId,message);
+    return true;
+  }catch(error){
+    pending.message.delivery='failed';renderCommunityMessageUpdate(pending.channelId,clientId,pending.message);
+    toast(error.message||'メッセージを送信できませんでした。再送信できます');return false;
+  }
+}
+function retryCommunityMessage(clientId){return sendPendingCommunityMessage(clientId)}
 async function cSend(payload){
   if(!C.chid||communitySendBusy)return false;
   const community=cur();if(!community)return false;
@@ -4140,13 +4177,20 @@ async function cSend(payload){
   if(mentions>Number(settings.mentionLimit==null?5:settings.mentionLimit)){toast('1投稿あたりのメンション上限を超えています');return false}
   const now=Date.now(),slow=Number(settings.slowModeSeconds)||0,last=Number(settings.lastSentAt)||0;
   if(slow>0&&last&&now-last<slow*1000){toast('スローモード中です。あと'+Math.ceil((slow*1000-(now-last))/1000)+'秒待ってください');return false}
-  const channelId=C.chid,communityId=C.cid;communitySendBusy=true;updateCommunityComposer();$('#cq').value='';
-  try{
-    await API.sendChMessage(channelId,payload);
-    clearCommunityReply();settings.lastSentAt=Date.now();writeCommunitySettings(community,settings);
-    if(String(C.cid)===String(communityId)&&String(C.chid)===String(channelId))await loadChMsgs();return true
-  }catch(error){toast(error.message||'メッセージを送信できませんでした');return false}
-  finally{communitySendBusy=false;updateCommunityComposer()}
+  const channelId=String(C.chid),clientId=createClientMessageId();
+  communitySendBusy=true;updateCommunityComposer();$('#cq').value='';
+  const message=normalizeCommunityMessage({...payload,id:clientId,clientId,uid:ME&&ME.id||'',senderId:ME&&ME.id||'',name:ME&&ME.name||'あなた',handle:ME&&ME.handle||'',avatar:ME&&ME.avatar||'',mine:true,ts:now,delivery:'sending'});
+  message.mine=true;message.delivery='sending';
+  pendingCommunitySends.set(clientId,{clientId,channelId,payload:{...payload,clientId},message});
+  updateCommunityMessageCache(channelId,clientId,message);
+  if($('#view-community').classList.contains('active')&&String(C.chid)===channelId&&!$('#cq').value.trim()){
+    const box=$('#cmsgs'),oldHeight=box.scrollHeight,oldTop=box.scrollTop,wasAtBottom=oldHeight-oldTop-box.clientHeight<90,channel=C.chs.find(item=>String(item.id)===channelId);
+    if(channel){if(!box.querySelector('[data-community-message-id]'))box.replaceChildren();box.appendChild(msgEl(message,channel));if(wasAtBottom)bottom(box);else box.scrollTop=oldTop+(box.scrollHeight-oldHeight)}
+  }
+  clearCommunityReply();settings.lastSentAt=now;writeCommunitySettings(community,settings);
+  communitySendBusy=false;updateCommunityComposer();
+  sendPendingCommunityMessage(clientId).catch(error=>console.warn('Optimistic community send failed:',error));
+  return true;
 }
 $('#cinput').addEventListener('input',()=>updateCommunityComposer());
 sub('#cform',async()=>{const input=$('#cinput'),text=input.value.trim();if(!text||!C.chid||communitySendBusy)return;input.value='';updateCommunityComposer();const sent=await cSend({text});if(!sent){input.value=text;updateCommunityComposer()}});
