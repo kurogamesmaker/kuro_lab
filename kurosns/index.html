@@ -4130,17 +4130,17 @@ async function openForwardDialog(message,source){
   }catch(error){toast(error.message||'転送先を読み込めませんでした')}
 }
 const pendingCommunitySends=new Map();
-function updateCommunityMessageCache(channelId,clientId,message){
-  const key=String(C.cid)+':'+String(channelId);
-  if(communityMessageDisplayKey!==key)return;
+function updateCommunityMessageCache(communityId,channelId,clientId,message){
+  const key=String(communityId)+':'+String(channelId);
+  if(String(C.cid)!==String(communityId)||communityMessageDisplayKey!==key)return;
   const index=communityMessagesCache.findIndex(item=>String(item.id)===String(clientId)||String(item.clientId||'')===String(clientId));
   if(index>=0)communityMessagesCache[index]={...communityMessagesCache[index],...message};
   else communityMessagesCache.push(message);
   communityMessagesCache.sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id).localeCompare(String(b.id)));
   communityLastMessageSignature='';
 }
-function renderCommunityMessageUpdate(channelId,oldId,message){
-  if(!$('#view-community').classList.contains('active')||String(C.chid)!==String(channelId)||$('#cq').value.trim())return;
+function renderCommunityMessageUpdate(communityId,channelId,oldId,message){
+  if(!$('#view-community').classList.contains('active')||String(C.cid)!==String(communityId)||String(C.chid)!==String(channelId)||$('#cq').value.trim())return;
   const channel=C.chs.find(item=>String(item.id)===String(channelId));if(!channel)return;
   const box=$('#cmsgs'),old=box.querySelector('[data-community-message-id="'+CSS.escape(String(oldId))+'"]');
   if(old)old.replaceWith(msgEl(message,channel));
@@ -4148,18 +4148,18 @@ function renderCommunityMessageUpdate(channelId,oldId,message){
 }
 async function sendPendingCommunityMessage(clientId){
   const pending=pendingCommunitySends.get(String(clientId));if(!pending)return false;
-  pending.message.delivery='sending';renderCommunityMessageUpdate(pending.channelId,clientId,pending.message);
+  pending.message.delivery='sending';renderCommunityMessageUpdate(pending.communityId,pending.channelId,clientId,pending.message);
   try{
     const response=await API.sendChMessage(pending.channelId,{...pending.payload,clientId:pending.clientId});
     const saved=response&&(response.message||response)||{};
     const message=normalizeCommunityMessage({...pending.message,...saved,id:String(saved.id||pending.clientId),clientId:pending.clientId,mine:true,delivery:'sent'});
     message.mine=true;message.delivery='sent';
     pendingCommunitySends.delete(String(clientId));
-    updateCommunityMessageCache(pending.channelId,clientId,message);
-    renderCommunityMessageUpdate(pending.channelId,clientId,message);
+    updateCommunityMessageCache(pending.communityId,pending.channelId,clientId,message);
+    renderCommunityMessageUpdate(pending.communityId,pending.channelId,clientId,message);
     return true;
   }catch(error){
-    pending.message.delivery='failed';renderCommunityMessageUpdate(pending.channelId,clientId,pending.message);
+    pending.message.delivery='failed';renderCommunityMessageUpdate(pending.communityId,pending.channelId,clientId,pending.message);
     toast(error.message||'メッセージを送信できませんでした。再送信できます');return false;
   }
 }
@@ -4181,8 +4181,8 @@ async function cSend(payload){
   communitySendBusy=true;updateCommunityComposer();$('#cq').value='';
   const message=normalizeCommunityMessage({...payload,id:clientId,clientId,uid:ME&&ME.id||'',senderId:ME&&ME.id||'',name:ME&&ME.name||'あなた',handle:ME&&ME.handle||'',avatar:ME&&ME.avatar||'',mine:true,ts:now,delivery:'sending'});
   message.mine=true;message.delivery='sending';
-  pendingCommunitySends.set(clientId,{clientId,channelId,payload:{...payload,clientId},message});
-  updateCommunityMessageCache(channelId,clientId,message);
+  pendingCommunitySends.set(clientId,{clientId,communityId,channelId,payload:{...payload,clientId},message});
+  updateCommunityMessageCache(communityId,channelId,clientId,message);
   if($('#view-community').classList.contains('active')&&String(C.chid)===channelId&&!$('#cq').value.trim()){
     const box=$('#cmsgs'),oldHeight=box.scrollHeight,oldTop=box.scrollTop,wasAtBottom=oldHeight-oldTop-box.clientHeight<90,channel=C.chs.find(item=>String(item.id)===channelId);
     if(channel){if(!box.querySelector('[data-community-message-id]'))box.replaceChildren();box.appendChild(msgEl(message,channel));if(wasAtBottom)bottom(box);else box.scrollTop=oldTop+(box.scrollHeight-oldHeight)}
