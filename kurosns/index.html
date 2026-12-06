@@ -5953,7 +5953,10 @@ function notificationBelongsToChat(item,scope){
     return notificationHasScopeId(item,details,['group_id','groupId','groupID','conversation_id','conversationId','conversationID'],scope.id);
   }
   if(scope.kind==='community'){
-    if(notificationHasScopeId(item,details,['channel_id','channelId','community_channel_id','communityChannelId'],scope.id))return true;
+    const channelKeys=['channel_id','channelId','community_channel_id','communityChannelId'];
+    if(notificationHasScopeId(item,details,channelKeys,scope.id))return true;
+    const hasChannel=[item,details].some(source=>channelKeys.some(key=>source&&source[key]!=null&&String(source[key])!==''));
+    if(hasChannel)return false;
     const hasMessage=!!(item.message_id||item.messageId||details.message_id||details.messageId);
     return hasMessage&&notificationHasScopeId(item,details,['community_id','communityId'],scope.communityId);
   }
