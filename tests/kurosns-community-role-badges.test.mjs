@@ -50,3 +50,17 @@ test("community admins can assign ordinary and custom roles but do not see forbi
   assert.match(editor, /const canAssignRole=canManageRoles&&String\(member\.id\)!==String\(ME\.id\)&&member\.role!=='owner'&&!\(actorIsAdmin&&targetIsAdmin\)/);
   assert.match(editor, /await API\.setRole\(c\.id,member\.id,select\.value\)/);
 });
+
+test("owners can rename built-in role labels while stable role IDs and permission keys remain unchanged", () => {
+  const settingsStart = html.indexOf("async function renderRoles()");
+  const settingsEnd = html.indexOf("function renderInvites()", settingsStart);
+  const editor = html.slice(settingsStart, settingsEnd);
+  assert.ok(settingsStart >= 0 && settingsEnd > settingsStart);
+  assert.match(editor, /const ownerRole=role\.name==='owner',name=inp\(role\.displayName\|\|roleLabel\(role\),24,'ロール名'\)/);
+  assert.doesNotMatch(editor, /name\.disabled=role\.isBuiltIn/);
+  assert.match(editor, /const patch=\{displayName:nextName\}/);
+  assert.match(editor, /if\(!role\.isBuiltIn\)patch\.name=nextName/);
+  assert.match(editor, /if\(ownerRole\)editor\.appendChild\(h\('div','community-settings-note'/);
+  assert.match(html, /const label=\(role&&role\.displayName\)\|\|RL\[rawName\]\|\|String\(rawName\)/);
+  assert.match(html, /role\.display_name\|\|null/);
+});
