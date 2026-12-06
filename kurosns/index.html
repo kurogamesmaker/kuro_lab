@@ -6003,7 +6003,7 @@ function mountProfileExternalAccountManager(container,userId,requestId){
     submit.textContent='アカウントを追加';cancel.hidden=true;
   };
   const oauthProviderForRow=row=>{
-    const service=String(row&&row.service_name||'').trim().toLowerCase().replace(/[\\s._-]+/g,'');
+    const service=String(row&&row.service_name||'').trim().toLowerCase().replace(/[\s._-]+/g,'');
     const aliases={discord:'discord',github:'github',githubcom:'github',google:'google',apple:'apple',appleid:'apple'};
     return aliases[service]||'';
   };
