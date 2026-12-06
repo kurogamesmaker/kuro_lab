@@ -300,6 +300,39 @@ test("non-avatar Supabase data remains no-store while public avatar cache fallba
   assert.equal(paths.length, 2);
 });
 
+test("KUROSNS avatar requests synthesize Origin from a same-origin Referer without Origin header", async t => {
+  const originalFetch = globalThis.fetch;
+  let forwarded;
+  globalThis.fetch = async request => {
+    forwarded = request;
+    return new Response(new Uint8Array([1, 2, 3]), {
+      status: 200,
+      headers: { "content-type": "image/png" }
+    });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const origin = "https://kurosns.cc.cd";
+  const response = await handleKuroSnsApiProxy(new Request(
+    origin + "/kurosns-api/storage/v1/object/public/avatars/user/avatar.png",
+    { headers: { referer: origin + "/kurosns/" } }
+  ));
+
+  assert.equal(response.status, 200);
+  assert.equal(forwarded.headers.get("origin"), origin);
+  assert.match(response.headers.get("Cache-Control") || "", /public, max-age=60/);
+});
+
+test("KUROSNS avatar renderer retries transient image failures before falling back to initials", () => {
+  const html = fs.readFileSync(new URL("../kurosns/index.html", import.meta.url), "utf8");
+  assert.match(html, /function avatarRetrySource\(/);
+  assert.match(html, /_kuro_avatar_retry/);
+  assert.match(html, /if\(attempt<2\)/);
+  assert.match(html, /window\.setTimeout\(\(\)=>loadAttempt\(attempt\+1\)/);
+  assert.match(html, /e\.dataset\.avatarState='retrying'/);
+  assert.match(html, /avatar image failed after retries/);
+});
+
 test("unsupported paths are not exposed as an open proxy", async t => {
   const originalFetch = globalThis.fetch;
   let called = false;
