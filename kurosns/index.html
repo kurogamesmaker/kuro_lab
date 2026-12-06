@@ -5012,10 +5012,12 @@ $('#chatgroupinfo').onclick=async()=>{
       const editMembers=bx('編集','ghost',()=>{
         memberEditMode=!memberEditMode;
         editMembers.textContent=memberEditMode?'完了':'編集';
+        if(addMemberButton)addMemberButton.hidden=!memberEditMode;
         paintGroupMembers();
       });
+      let addMemberButton=null;
       if(!infoUnavailable){
-        const add=bx('＋ メンバーを追加','',async()=>{
+        const add=bx('＋ 追加','',async()=>{
           add.disabled=true;
           try{
             const users=await API.users('');
@@ -5064,8 +5066,10 @@ $('#chatgroupinfo').onclick=async()=>{
           }catch(error){toast(error.message||'追加できるメンバーを読み込めませんでした')}
           finally{add.disabled=false}
         });
-        memberControls.append(add,editMembers);
-        // 追加と招待の違いは操作ボタンの下にまとめて表示する。
+        addMemberButton=add;
+        addMemberButton.hidden=true;
+        memberControls.append(editMembers,addMemberButton);
+        // メンバー編集を開始したときだけ追加操作を表示する。
       }else{
         editMembers.disabled=true;
       }
