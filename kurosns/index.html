@@ -5021,62 +5021,50 @@ $('#chatgroupinfo').onclick=async()=>{
             const users=await API.users('');
             const existingIds=new Set(members.map(member=>String(member.id)));
             const picker=buildGroupMemberPicker(users,new Set(),existingIds);
-            addEditor.replaceChildren();
+            const note=h('textarea','tool-field');
+            note.maxLength=300;note.rows=2;note.placeholder='招待メッセージ（任意）';
             const closeAdd=()=>{
               addEditor.hidden=true;memberControls.hidden=false;memberSearchLabel.hidden=false;memberList.hidden=false;
             };
-            const back=bx('戻る','ghost',closeAdd);
             const head=h('div','group-members-add-head');
-            head.append(h('strong','group-members-add-title','追加するメンバーを選択'),back);
-            const help=h('p','group-members-add-help','あなたがフォローしているユーザーだけが表示されます。複数人を選んで一度に追加できます。');
-            const submit=bx('選択した人を追加（0人）','',async()=>{
+            head.append(h('strong','group-members-add-title','追加するメンバーを選択'),bx('戻る','ghost',closeAdd));
+            const help=h('p','group-members-add-help','フォロー中のユーザーから選択してください。複数人をまとめて選べます。');
+            const actions=h('div','group-members-add-actions');
+            const addSelected=bx('追加','',async()=>{
               const handles=picker.getHandles();
-              if(!handles.length)return toast('追加するメンバーを選んでください');
+              if(!handles.length)return toast('メンバーを選択してください');
               if(!await ask('選択した'+handles.length+'人を、このグループに追加しますか？',false))return;
-              await runDialogAction(submit,'追加中…',async()=>{
+              await runDialogAction(addSelected,'追加中…',async()=>{
                 const result=await API.addGroupMembers(current.id,handles);
                 await refreshGroupSettings((result.added||[]).length+'人のメンバーを追加しました');
               });
             });
-            submit.disabled=true;
-            picker.onChange(chosen=>{
-              submit.disabled=!chosen.length;
-              submit.textContent='選択した人を追加（'+chosen.length+'人）';
-            });
-            const actions=h('div','group-members-add-actions');
-            actions.append(bx('戻る','ghost',closeAdd),submit);
-            addEditor.append(head,help,fld('ユーザーを検索',picker.search),picker.count,picker.container,picker.selectedPreview,actions);
-            membersSection.appendChild(addEditor);
-            memberControls.hidden=true;memberSearchLabel.hidden=true;memberList.hidden=true;addEditor.hidden=false;
-            picker.search.focus();
-          }catch(error){toast(error.message||'追加できるメンバーを読み込めませんでした')}
-          finally{add.disabled=false}
-        });
-        const invite=bx('招待を送る','ghost',async()=>{
-          invite.disabled=true;
-          try{
-            const users=await API.users('');
-            const existingIds=new Set(members.map(member=>String(member.id)));
-            const picker=buildGroupMemberPicker(users,new Set(),existingIds);
-            const editor=h('div','group-settings-add'),note=h('textarea','tool-field');
-            note.maxLength=300;note.rows=3;note.placeholder='例：このグループで一緒に話しませんか？';
-            const submit=bx('選択した人に招待をDMで送る','',async()=>{
-              const handles=picker.getHandles();if(!handles.length)return toast('招待するユーザーを選んでください');
+            const inviteSelected=bx('招待','ghost',async()=>{
+              const handles=picker.getHandles();
+              if(!handles.length)return toast('招待するメンバーを選択してください');
               if(!await ask('選択した'+handles.length+'人に、グループ招待をDMで送信しますか？',false))return;
-              await runDialogAction(submit,'DMを送信中…',async()=>{
+              await runDialogAction(inviteSelected,'招待中…',async()=>{
                 const result=await API.inviteGroupMembers(current.id,handles,note.value.trim());
                 const count=(result.invited||[]).length;
                 const skipped=(result.alreadyMember||[]).length+(result.alreadyInvited||[]).length+(result.notFollowing||[]).length;
                 await refreshGroupSettings(count+'人にDMで招待を送りました'+(skipped?'（'+skipped+'人は対象外または招待済み）':''));
               });
             });
-            submit.disabled=true;picker.onChange(chosen=>{submit.disabled=!chosen.length});
-            editor.append(h('p','hint','招待は相手とのDMに届きます。相手が「参加する」を選ぶまで、グループには追加されません。候補はあなたがフォロー中の人だけです。'),fld('招待する人を検索',picker.search),picker.count,picker.selectedPreview,picker.container,fld('招待メッセージ（任意）',note),row(submit));
-            membersSection.appendChild(editor);invite.hidden=true;
-          }catch(error){toast(error.message||'招待を送信できませんでした')}
-          finally{invite.disabled=false}
+            addSelected.disabled=true;inviteSelected.disabled=true;
+            picker.onChange(chosen=>{
+              const hasSelection=chosen.length>0;
+              addSelected.disabled=!hasSelection;inviteSelected.disabled=!hasSelection;
+              addSelected.textContent='追加（'+chosen.length+'人）';
+              inviteSelected.textContent='招待（'+chosen.length+'人）';
+            });
+            actions.append(addSelected,inviteSelected);
+            addEditor.replaceChildren(head,help,fld('ユーザーを検索',picker.search),picker.count,picker.container,picker.selectedPreview,fld('招待メッセージ（任意）',note),actions);
+            memberControls.hidden=true;memberSearchLabel.hidden=true;memberList.hidden=true;addEditor.hidden=false;
+            picker.search.focus();
+          }catch(error){toast(error.message||'追加できるメンバーを読み込めませんでした')}
+          finally{add.disabled=false}
         });
-        memberControls.append(add,invite,editMembers);
+        memberControls.append(add,editMembers);
         // 追加と招待の違いは操作ボタンの下にまとめて表示する。
       }else{
         editMembers.disabled=true;
