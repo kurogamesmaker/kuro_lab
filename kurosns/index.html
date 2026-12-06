@@ -3586,9 +3586,11 @@ function openCommunityMessageMenu(message,event,ch){
   const picker=h('div','emoji-options');
   CHAT_REACTION_EMOJIS.slice(0,8).forEach(emoji=>{const b=h('button');b.type='button';b.textContent=emoji;b.title=emoji+'でリアクション';b.onclick=async()=>{closeCommunityMessageMenu();try{if(typeof API.reactChMessage!=='function')throw new Error('この接続ではコミュニティのリアクションに未対応です');await API.reactChMessage(ch.id,message.id,emoji);await loadChMsgs()}catch(error){toast(error.message||'リアクションできませんでした')}};picker.appendChild(b)});
   menu.appendChild(picker);add('返信','↩',()=>setCommunityReply(message));
+  add('転送','➜',()=>openForwardDialog(message,'community'));
+  if(canManageCommunity(cur()))add(message.pinned?'ピン留めを解除':'メッセージを固定','📌',async()=>{if(message.pinned)await API.unpinCommunityMessage(ch.id,message.id);else await API.pinCommunityMessage(ch.id,message.id);await loadChMsgs()});
   if(message.text)add('コピー','▢',async()=>{try{await navigator.clipboard.writeText(String(message.text));toast('メッセージをコピーしました')}catch(_){toast('コピーできませんでした')}});
   if(message.mine&&message.text)add('編集','✎',async()=>{const value=await ask('メッセージを編集',true,message.text,1000);if(value){await API.editChMessage(ch.id,message.id,value);await loadChMsgs()}});
-  if(message.canDelete)add('削除','⌫',async()=>{if(!await ask('このメッセージを削除しますか？',false))return;await API.deleteChMessage(ch.id,message.id);await loadChMsgs()},'danger');
+  if(message.mine||canManageCommunity(cur()))add('削除','⌫',async()=>{if(!await ask('このメッセージを削除しますか？',false))return;await API.deleteChMessage(ch.id,message.id);await loadChMsgs()},'danger');
   menu.hidden=false;const rect=event&&event.currentTarget&&event.currentTarget.getBoundingClientRect?event.currentTarget.getBoundingClientRect():null;
   const x=event&&Number.isFinite(event.clientX)&&event.clientX?event.clientX:(rect?rect.left:16),y=event&&Number.isFinite(event.clientY)&&event.clientY?event.clientY:(rect?rect.bottom:80);
   menu.style.left=Math.max(8,Math.min(x,window.innerWidth-220))+'px';menu.style.top=Math.max(8,Math.min(y,window.innerHeight-300))+'px';
@@ -3632,6 +3634,48 @@ function appendCommunityReactions(message,target,ch){
   });
   if(bar.children.length)target.appendChild(bar);
 }
+function appendCommunityMedia(target,message){
+  const media=Array.isArray(message&&message.media)?message.media:(message&&message.img?[message.img]:[]);
+  media.slice(0,6).forEach(raw=>{
+    const item=typeof raw==='string'?{url:raw,type:'image'}:(raw||{}),url=safeImg(item.url||'');
+    if(!url)return;
+    if(String(item.type||'image').toLowerCase()==='video'){
+      const video=h('video','community-media-video');video.src=url;video.controls=true;video.playsInline=true;video.preload='metadata';video.setAttribute('aria-label',item.name||'送信動画');
+      video.addEventListener('click',event=>event.stopPropagation());target.appendChild(video);
+    }else{
+      const image=h('img','pimg');image.src=url;image.alt=item.name||'送信画像';image.loading='lazy';image.addEventListener('click',event=>event.stopPropagation());target.appendChild(image);
+    }
+  });
+}
+function appendCommunityPoll(target,poll){
+  if(!poll)return;
+  const card=h('section','community-poll-card'),question=h('b',null,poll.question||'投票');
+  card.appendChild(question);
+  (poll.options||[]).forEach((option,index)=>{
+    const count=Number((poll.counts||{})[String(index)]||0),selected=(poll.userVotes||[]).includes(index);
+    const button=h('button','community-poll-option'+(selected?' selected':''));button.type='button';
+    const label=h('span',null,String(option)),amount=h('small',null,String(count)+'票');button.append(label,amount);
+    button.onclick=async event=>{event.stopPropagation();if(poll.endsAt&&Number(poll.endsAt)<=Date.now())return toast('この投票は終了しました');try{await API.voteCommunityPoll(poll.id,[index]);await loadChMsgs()}catch(error){toast(error.message||'投票できませんでした')}};
+    card.appendChild(button);
+  });
+  const footer=h('small','community-poll-foot',String(Number(poll.total)||0)+'票'+(poll.allowMultiple?' · 複数選択可':' · 1人1票'));
+  card.appendChild(footer);target.appendChild(card);
+}
+function appendCommunityEvent(target,eventData){
+  if(!eventData)return;
+  const card=h('section','community-event-card'),date=new Date(Number(eventData.startsAt));
+  card.append(h('b',null,eventData.title||'イベント'),h('p',null,eventData.description||''));
+  card.appendChild(h('small','community-event-date','開催：'+(Number.isNaN(date.getTime())?'日時未設定':date.toLocaleString('ja-JP'))+(eventData.location?' · '+eventData.location:'')));
+  const counts=eventData.counts||{},summary=h('small','community-poll-foot','参加 '+Number(counts.going||0)+'人 · 興味あり '+Number(counts.interested||0)+'人');
+  card.appendChild(summary);
+  const actions=h('div','community-event-actions');
+  [['going','参加する'],['interested','興味あり'],['declined','不参加']].forEach(([status,label])=>{
+    const button=h('button','settings-choice'+(eventData.myStatus===status?' active':''),label);button.type='button';
+    button.onclick=async e=>{e.stopPropagation();try{await API.rsvpCommunityEvent(eventData.id,status);await loadChMsgs()}catch(error){toast(error.message||'参加状況を更新できませんでした')}};
+    actions.appendChild(button);
+  });
+  card.appendChild(actions);target.appendChild(card);
+}
 function msgEl(m,ch){
   if(m&&m.systemEvent){
     const row=h('div','msg-system');row.dataset.communityMessageId=String(m.id||'');row.dataset.channelId=String(ch&&ch.id||'');
@@ -3643,13 +3687,23 @@ function msgEl(m,ch){
   const d=h('div','cm'),w=h('div');d.dataset.communityMessageId=String(m.id||'');d.dataset.channelId=String(ch.id||'');w.style.cssText='flex:1;min-width:0';
   const nm=h('div','nm'),n=h('b',null,m.name);n.style.cursor='pointer';n.onclick=()=>{if(m.handle)openUser(m.handle)};
   nm.append(n,h('span',null,tm(m.ts)+(m.edited?'(編集済み)':'')));
+  if(m.mine&&Number(m.readTotal)>0){
+    const readers=Array.isArray(m.readBy)?m.readBy:[];
+    const status=h('button','msg-stamp-status','既読 '+Number(m.readCount||0)+'/'+Number(m.readTotal||0));status.type='button';
+    status.title=readers.map(person=>person.name||'ユーザー').join('、')||'既読ユーザーはいません';
+    status.onclick=event=>{event.stopPropagation();dlg('既読ユーザー',(box,close)=>{box.append(h('p','hint',readers.length+' / '+Number(m.readTotal||0)+'人が既読'));const list=h('div','group-settings-members');readers.forEach(person=>{const item=h('div','group-settings-member'),identity=h('div','group-settings-identity');item.appendChild(av(person.name||'ユーザー',36,person.avatar||''));identity.append(h('b',null,person.name||'ユーザー'));if(person.handle)identity.appendChild(h('small',null,'@'+person.handle));item.appendChild(identity);list.appendChild(item)});if(!readers.length)list.appendChild(h('div','hint','まだ既読ユーザーはいません'));box.append(list,row(bx('閉じる','ghost',close)))},true)};
+    nm.appendChild(status);
+  }
   const acts=h('span','macts'),ib=(icon,label,fn)=>{const b=h('button','iconbtn');b.type='button';b.title=label;b.setAttribute('aria-label',label);b.appendChild(ic(icon));b.onclick=fn;return b};
   if(m.mine&&m.text)acts.appendChild(ib('edit','編集',async()=>{const t=await ask('メッセージを編集',true,m.text,1000);if(t){await API.editChMessage(ch.id,m.id,t);loadChMsgs()}}));
   if(m.canDelete)acts.appendChild(ib('trash','削除',async()=>{if(!await ask('このメッセージを削除しますか?',false))return;await API.deleteChMessage(ch.id,m.id);if(!m.mine){const community=cur();if(community)recordCommunityAudit(community,'メッセージを削除','#'+ch.name+' / '+(m.name||'ユーザー'),'moderation')}loadChMsgs()}));
   if(acts.children.length)nm.appendChild(acts);
   if(m.replyTo){const quote=h('button','community-reply-quote');quote.type='button';quote.textContent=(m.replyTo.name||'返信先')+'：'+(m.replyTo.text||'メッセージ');quote.title='返信元メッセージへ移動';quote.onclick=event=>{event.stopPropagation();if(m.replyTo.id)jumpToCommunityMessage(m.replyTo.id).catch(error=>toast(error.message||'返信元へ移動できませんでした'))};w.appendChild(quote)}
   const tx=h('div','tx');highlightCommunityMentions(tx,m.text||'');w.append(nm,tx);
-  const u=safeImg(m.img);if(u){const i=h('img','pimg');i.src=u;w.appendChild(i)}
+  if(m.pinned)w.appendChild(h('small','community-pinned-label','📌 ピン留め'));
+  if(m.forwardedFrom)w.appendChild(h('small','message-forwarded','転送 · '+String(m.forwardedFrom.name||'メッセージ')));
+  if(m.text)appendUrlPreview(w,m.text);
+  appendCommunityPoll(w,m.poll);appendCommunityEvent(w,m.event);appendCommunityMedia(w,m);
   appendCommunityReactions(m,w,ch);
   d.setAttribute('role','button');d.tabIndex=0;d.setAttribute('aria-label','メッセージの操作を開く');
   d.onclick=event=>{if(event.target.closest('button')||event.target.closest('a'))return;event.stopPropagation();openCommunityMessageMenu(m,event,ch)};
