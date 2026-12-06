@@ -4739,8 +4739,8 @@ $('#comm-pins').onclick=async()=>{
     dlg('ピン留めされたメッセージ',(box,close)=>{
       if(!items.length)box.appendChild(h('div','hint','固定されたメッセージはありません'));
       items.forEach(item=>{
-        const button=bx('','#','');
-        button.replaceChildren(h('b',null,item.name||'メンバー'),h('small',null,String(item.text||'[メディア]').slice(0,100)));
+        const button=h('button','community-pinned-row');button.type='button';
+        button.append(h('b',null,item.name||'メンバー'),h('small',null,String(item.text||'[メディア]').slice(0,100)));
         button.onclick=()=>{close();jumpToCommunityMessage(item.id).catch(error=>toast(error.message||'メッセージを開けませんでした'))};
         box.appendChild(button);
       });
