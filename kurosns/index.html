@@ -3526,7 +3526,7 @@ function communityRoleBadgeData(member,communityId=C.cid){
   if(!member)return null;
   const role=member.communityRole||resolveCommunityRole(member,communityId);
   const rawName=role&&role.name||member.roleName||member.role_name||member.role||'';
-  if(!rawName||rawName==='member')return null;
+  if(!rawName||(rawName==='member'&&!(role&&role.displayName)))return null;
   const label=(role&&role.displayName)||RL[rawName]||String(rawName);
   const rawColor=role&&role.color||member.roleColor||member.role_color||COMMUNITY_ROLE_FALLBACK_COLORS[rawName]||'#64748b';
   const color=/^#[0-9a-f]{6}$/i.test(String(rawColor))?String(rawColor):'#64748b';
