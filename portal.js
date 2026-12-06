@@ -734,7 +734,7 @@ function getAuthReturnPath(){
  function completeAuthReturn(){var next=getAuthReturnPath();if(!next)return false;safeStorageRemove("localStorage","kuro_auth_return_path");location.replace(next);return true;}
  function openLogin(){var modal=$("#portal-login-modal");if(!modal)return;modal.hidden=false;var email=$("#portal-login-email");if(email)email.focus();}
 function setRecoveryMode(active){
- ["portal-login-form","portal-auth-help","portal-register-switch","portal-recovery-form"].forEach(function(id){var el=$("#"+id);if(el)el.hidden=id==="portal-recovery-form"?!active:active;});
+ ["portal-login-form","portal-auth-help","portal-login-switch","portal-register-switch","portal-recovery-form"].forEach(function(id){var el=$("#"+id);if(el)el.hidden=id==="portal-recovery-form"?!active:active;});
  document.querySelectorAll(".portal-oauth,.portal-oauth-note").forEach(function(el){el.hidden=active;});
  var title=$("#portal-login-title"),loginError=$("#portal-login-error"),recoveryError=$("#portal-recovery-error");
  if(active){if(title)title.textContent="新しいパスワードを設定";if(loginError)loginError.textContent="";if(recoveryError)recoveryError.textContent="メールのリンクを確認しました。新しいパスワードを入力してください。";}
@@ -745,7 +745,7 @@ async function savePortalCommonBio(event){event.preventDefault();var input=$("#p
 function updateAccountUI(){var account=$("#portal-account-button");if(account){var label=st.user?"マイページ":"ログイン",avatar=st.user&&st.kuroProfile&&st.kuroProfile.avatar_url,avatarHtml=avatar?'<img class="portal-account-avatar" src="'+esc(portalAvatarImageUrl(avatar))+'" alt=""><span class="portal-account-avatar-fallback" aria-hidden="true" hidden><svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.2"></circle><path d="M5.2 20c.6-3.2 3-5.2 6.8-5.2s6.2 2 6.8 5.2"></path></svg></span>':'<span class="portal-account-avatar-fallback" aria-hidden="true"><svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.2"></circle><path d="M5.2 20c.6-3.2 3-5.2 6.8-5.2s6.2 2 6.8 5.2"></path></svg></span>';account.innerHTML=avatarHtml+'<span>'+label+'</span>';var img=account.querySelector(".portal-account-avatar");if(img)img.onerror=function(){img.hidden=true;var fallback=account.querySelector(".portal-account-avatar-fallback");if(fallback)fallback.hidden=false;};account.setAttribute("aria-label",st.user?"ログイン中。マイページを開く":"ログイン・新規登録");}}
 function initLogin(){
  var intendedReturn=getAuthReturnPath();if(intendedReturn)safeStorageSet("localStorage","kuro_auth_return_path",intendedReturn);
- if(new URLSearchParams(location.search).get("auth")==="1")openLogin();
+ if(new URLSearchParams(location.search).get("auth")==="1")openLogin();if(new URLSearchParams(location.search).get("mode")==="signup"){var authModal=$("#portal-login-modal");if(authModal)setTimeout(function(){var tab=$("#portal-register-switch");if(tab)tab.click();},0);}
  var account=$("#portal-account-button");if(account)account.onclick=function(){if(st.user)location.href="/account/";else openLogin();};updateAccountUI();
  var close=$("#portal-login-close");if(close)close.onclick=function(){var m=$("#portal-login-modal");if(m)m.hidden=true;};
  function showLoginError(message){var el=$("#portal-login-error");if(el)el.textContent=message;}
@@ -756,7 +756,24 @@ function initLogin(){
  async function oauth(provider){var ids={google:"portal-google-login",apple:"portal-apple-login",discord:"portal-discord-login"},labels={google:"Google",apple:"Apple",discord:"Discord"},id=ids[provider],b=$("#"+id),er=$("#portal-login-error");if(!b)return;b.disabled=true;if(er)er.textContent="";try{var r=await db.auth.signInWithOAuth({provider:provider,options:{redirectTo:location.origin+"/"}});if(r.error)throw r.error;}catch(err){var msg=String(err&&err.message||"");if(er)er.textContent=/provider is not enabled|unsupported provider/i.test(msg)?labels[provider]+"ログインはSupabase側でまだ有効化されていません。設定後に利用できます。":(msg||"ログインを開始できませんでした。");b.disabled=false;}}
  var google=$("#portal-google-login");if(google)google.onclick=function(){oauth("google");};var apple=$("#portal-apple-login");if(apple)apple.onclick=function(){oauth("apple");};var discord=$("#portal-discord-login");if(discord)discord.onclick=function(){oauth("discord");};
  var modal=$("#portal-login-modal");if(modal)modal.onclick=function(e){if(e.target.id==="portal-login-modal")e.currentTarget.hidden=true;};
- var sw=$("#portal-register-switch");if(sw)sw.onclick=function(){var form=$("#portal-login-form");if(!form)return;var reg=form.dataset.mode!=="register",help=$("#portal-auth-help"),g=$("#portal-google-login"),a=$("#portal-apple-login"),d=$("#portal-discord-login"),note=document.querySelector("#portal-login-modal .portal-oauth-note"),warning=$("#portal-username-warning");if(warning)warning.hidden=!reg;if(help)help.hidden=reg;if(g)g.hidden=reg;if(a)a.hidden=reg;if(d)d.hidden=false;if(note)note.hidden=false;form.dataset.mode=reg?"register":"login";var title=$("#portal-login-title"),submit=$("#portal-login-submit"),pw=$("#portal-login-password");if(title)title.textContent=reg?"KURO Labに新規登録":"KURO Labにログイン";if(submit)submit.textContent=reg?"アカウントを作成":"ログイン";sw.textContent=reg?"ログインに戻る":"新規アカウント作成";if(pw){pw.autocomplete=reg?"new-password":"current-password";pw.minLength=reg?8:1;}var identityLabel=document.querySelector('label[for="portal-login-email"]'),identityInput=$("#portal-login-email");if(identityLabel)identityLabel.textContent=reg?"ユーザーネーム":"ユーザーネーム / メールアドレス";if(identityInput)identityInput.placeholder=reg?"3〜24文字のユーザーネーム":"ユーザーネームまたはメールアドレス";showLoginError(reg?"新規登録はユーザーネーム（半角英数字・_の3〜24文字）とパスワードで行います。":"");};
+ var formForMode=$("#portal-login-form"),loginTab=$("#portal-login-switch"),registerTab=$("#portal-register-switch");
+ function setPortalAuthMode(register){
+  if(!formForMode)return;
+  var help=$("#portal-auth-help"),warning=$("#portal-username-warning"),description=$("#portal-auth-description"),title=$("#portal-login-title"),submit=$("#portal-login-submit"),pw=$("#portal-login-password"),identityLabel=document.querySelector('label[for="portal-login-email"]'),identityInput=$("#portal-login-email");
+  formForMode.dataset.mode=register?"register":"login";
+  if(help)help.hidden=register;if(warning)warning.hidden=!register;
+  if(loginTab){loginTab.classList.toggle("active",!register);loginTab.setAttribute("aria-selected",String(!register));}
+  if(registerTab){registerTab.classList.toggle("active",register);registerTab.setAttribute("aria-selected",String(register));}
+  if(title)title.textContent=register?"新規アカウントを作成":"おかえりなさい";
+  if(description)description.textContent=register?"ユーザーネームとパスワードを設定してKUROを始めましょう。":"KURO共通アカウントにログインして、サービスを続けましょう。";
+  if(submit)submit.textContent=register?"アカウントを作成":"ログイン";
+  if(pw){pw.autocomplete=register?"new-password":"current-password";pw.minLength=register?8:1;}
+  if(identityLabel)identityLabel.textContent=register?"ユーザーネーム":"ユーザーネーム / メールアドレス";
+  if(identityInput)identityInput.placeholder=register?"3〜24文字のユーザーネーム":"ユーザーネームまたはメールアドレス";
+  showLoginError(register?"ユーザーネームは半角英数字と_の3〜24文字で設定してください。":"");
+ }
+ if(loginTab)loginTab.onclick=function(){setPortalAuthMode(false);};
+ if(registerTab)registerTab.onclick=function(){setPortalAuthMode(true);};
  var login=$("#portal-login-form");if(login)login.onsubmit=async function(e){e.preventDefault();var b=$("#portal-login-submit"),em=$("#portal-login-email"),pw=$("#portal-login-password"),er=$("#portal-login-error");if(!b||!em||!pw)return;var reg=this.dataset.mode==="register",identity=em.value.trim(),password=pw.value;b.disabled=true;if(er)er.textContent="";try{if(!db)throw new Error("認証ライブラリを読み込めませんでした。ページを再読み込みしてお試しください。");var r;if(reg){if(!/^[A-Za-z0-9_]{3,24}$/.test(identity))throw new Error("ユーザーネームは半角英数字と_の3〜24文字で入力してください。");r=await usernamePasswordAuth("register",identity,password);}else{r=await usernamePasswordAuth("login",identity,password);}if(r.error)throw r.error;pw.value="";st.user=(r.data&&r.data.user)||(r.data&&r.data.session&&r.data.session.user)||st.user;updateAccountUI();loadKuroId(st.user);if(modal)modal.hidden=true;toast(reg?"アカウントを作成しました。データを同期しています。":"ログインしました。データを同期しています。");render();await sync(true);if(completeAuthReturn())return;}catch(err){var msg=String(err&&err.message||err||"通信エラー");if(er)er.textContent=(reg?"新規登録できませんでした：":"ログインできませんでした：")+msg+(useCloudflare?"（Cloudflare中継通信）":"");console.error("KURO portal auth error",err);}finally{b.disabled=false;}};
 }
 
