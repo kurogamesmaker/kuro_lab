@@ -587,6 +587,9 @@
   $("accountAppleLogin").addEventListener("click", function () {
     beginOAuthLogin("apple", "accountAppleLogin", "Apple");
   });
+  $("accountDiscordLogin").addEventListener("click", function () {
+    beginOAuthLogin("discord", "accountDiscordLogin", "Discord");
+  });
 
   $("accountPasswordForm").addEventListener("submit", async function (event) {
     event.preventDefault();
