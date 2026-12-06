@@ -4385,6 +4385,7 @@ function openCommSettings(){
       };
       const openEditor=role=>{
         closeEditor();createPanel.hidden=true;editor.hidden=false;
+        // Keep built-in role keys immutable; the owner edits their visible display name.
         const ownerRole=role.name==='owner',name=inp(role.displayName||roleLabel(role),24,'ロール名');let color=getColor(role);
         const permissions=permissionEditor(role.permissions||{});
         const save=settingButton('変更を保存','',async()=>runDialogAction(save,'保存中…',async()=>{
