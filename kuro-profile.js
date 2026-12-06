@@ -422,15 +422,26 @@
         db.from("follows").select("following_id", { count: "exact", head: true }).eq("follower_id", userId),
         viewerId && String(viewerId) !== String(userId)
           ? db.from("follows").select("follower_id").eq("follower_id", viewerId).eq("following_id", userId).maybeSingle()
-          : Promise.resolve({ data: null, error: null })
+          : Promise.resolve({ data: null, error: null }),
+        db.from("account_external_accounts")
+          .select("id,category,service_name,account_name,profile_url")
+          .eq("user_id", userId)
+          .eq("is_public", true)
+          .order("updated_at", { ascending: false })
+          .limit(30)
       ]);
-      var profileResult = results[0], followersResult = results[1], followingResult = results[2], viewerFollowResult = results[3];
+      var profileResult = results[0], followersResult = results[1], followingResult = results[2],
+          viewerFollowResult = results[3], externalAccountsResult = results[4];
       if (profileResult.error) throw profileResult.error;
       if (followersResult.error) throw followersResult.error;
       if (followingResult.error) throw followingResult.error;
       if (viewerFollowResult.error) throw viewerFollowResult.error;
+      if (externalAccountsResult.error) throw externalAccountsResult.error;
       return {
-        data: profileResult.data,
+        data: profileResult.data ? {
+          ...profileResult.data,
+          external_accounts: Array.isArray(externalAccountsResult.data) ? externalAccountsResult.data : []
+        } : null,
         counts: {
           followers: Number(followersResult.count) || 0,
           following: Number(followingResult.count) || 0
@@ -442,7 +453,7 @@
     }
     var payload = await loadD1PublicProfile(userId, viewerId);
     return {
-      data: payload.profile,
+      data: payload.profile ? { ...payload.profile, external_accounts: [] } : null,
       counts: payload.counts || { followers: null, following: null },
       isFollowing: Boolean(payload.isFollowing),
       error: null,
@@ -608,10 +619,30 @@
         ["x_url","X","𝕏"],["instagram_url","Instagram","◎"],
         ["discord_url","Discord","◉"],["line_url","LINE","▣"]
       ].filter(function(item){return typeof socialLinks[item[0]]==="string"&&/^https:\/\//i.test(socialLinks[item[0]]);});
-      var socialLinksHtml = socialLinkItems.length
-        ? '<section class="kuro-profile-external-links"><h3>外部SNS</h3><div>' + socialLinkItems.map(function(item){
-            return '<a href="' + escapeHtml(socialLinks[item[0]]) + '" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">' + item[2] + '</span>' + item[1] + '</a>';
-          }).join("") + '</div></section>'
+      var linkedAccountItems = Array.isArray(profile.external_accounts) ? profile.external_accounts : [];
+      var linkedAccountsHtml = linkedAccountItems.map(function(item) {
+        if (!item || typeof item !== "object") return "";
+        var service = String(item.service_name || "外部サービス").slice(0, 40);
+        var accountName = String(item.account_name || "").slice(0, 80);
+        var category = String(item.category || "other");
+        var icon = category === "game" ? "🎮" : category === "streaming" ? "📺" : category === "social" ? "💬" : "🔗";
+        var safeUrl = "";
+        try {
+          var candidate = new URL(String(item.profile_url || ""));
+          if (candidate.protocol === "https:" && !candidate.username && !candidate.password) safeUrl = candidate.href;
+        } catch (_) {}
+        var label = escapeHtml(service) + (accountName ? " · " + escapeHtml(accountName) : "");
+        return safeUrl
+          ? '<a href="' + escapeHtml(safeUrl) + '" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">' + icon + '</span>' + label + '</a>'
+          : '<span class="kuro-profile-external-label"><span aria-hidden="true">' + icon + '</span>' + label + '</span>';
+      }).filter(Boolean);
+      var socialLinksHtml = socialLinkItems.length || linkedAccountsHtml.length
+        ? '<section class="kuro-profile-external-links"><h3>外部アカウント</h3><div>' +
+            socialLinkItems.map(function(item){
+              return '<a href="' + escapeHtml(socialLinks[item[0]]) + '" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">' + item[2] + '</span>' + item[1] + '</a>';
+            }).join("") +
+            linkedAccountsHtml.join("") +
+          '</div></section>'
         : "";
       var coinBalance = coinBalanceResult && !coinBalanceResult.error ? Number(coinBalanceResult.data && coinBalanceResult.data.balance) : NaN;
       var coinBalanceLabel = Number.isFinite(coinBalance)
