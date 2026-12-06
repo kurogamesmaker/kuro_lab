@@ -2516,7 +2516,7 @@ async function syncActiveData(options={}){
     else if(view==='chat')jobs.push(syncNewChatMessages());
     else if(view==='community'){
       if(C.cid&&C.chid){
-        const roleKey=String(C.cid),refreshRoles=force&&reason==='realtime-connected'&&now-(communityRoleSyncAt.get(roleKey)||0)>=30000;
+        const roleKey=String(C.cid),refreshRoles=force||now-(communityRoleSyncAt.get(roleKey)||0)>=30000;
         if(refreshRoles)jobs.push(loadMembers({silent:true}));
         jobs.push(syncNewCommunityMessages());
       }
