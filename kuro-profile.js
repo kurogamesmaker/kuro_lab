@@ -432,6 +432,18 @@
       ]);
       var profileResult = results[0], followersResult = results[1], followingResult = results[2],
           viewerFollowResult = results[3], externalAccountsResult = results[4];
+      var externalVerificationRows = [];
+      if (!externalAccountsResult.error && Array.isArray(externalAccountsResult.data) && externalAccountsResult.data.length) {
+        var verificationResult = await db.from("account_external_account_verifications")
+          .select("account_id,provider,provider_username,verified_at")
+          .in("account_id", externalAccountsResult.data.map(function (item) { return item.id; }));
+        if (verificationResult.error) {
+          console.warn("KURO public external-account verification unavailable:", verificationResult.error);
+        } else {
+          externalVerificationRows = Array.isArray(verificationResult.data) ? verificationResult.data : [];
+        }
+      }
+      var verifiedExternalAccountIds = new Set(externalVerificationRows.map(function (item) { return String(item.account_id); }));
       if (profileResult.error) throw profileResult.error;
       if (followersResult.error) throw followersResult.error;
       if (followingResult.error) throw followingResult.error;
@@ -443,7 +455,9 @@
         data: profileResult.data ? {
           ...profileResult.data,
           external_accounts: !externalAccountsResult.error && Array.isArray(externalAccountsResult.data)
-            ? externalAccountsResult.data
+            ? externalAccountsResult.data.map(function (item) {
+                return Object.assign({}, item, { verified: verifiedExternalAccountIds.has(String(item.id)) });
+              })
             : []
         } : null,
         counts: {
@@ -636,9 +650,12 @@
           if (candidate.protocol === "https:" && !candidate.username && !candidate.password) safeUrl = candidate.href;
         } catch (_) {}
         var label = escapeHtml(service) + (accountName ? " · " + escapeHtml(accountName) : "");
+        var verifiedBadge = item.verified === true
+          ? '<small class="kuro-profile-external-verified" style="display:inline-block;margin-left:6px;color:#15803d;font-size:11px;font-weight:800">✓ 本人確認済み</small>'
+          : "";
         return safeUrl
-          ? '<a href="' + escapeHtml(safeUrl) + '" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">' + icon + '</span>' + label + '</a>'
-          : '<span class="kuro-profile-external-label"><span aria-hidden="true">' + icon + '</span>' + label + '</span>';
+          ? '<a href="' + escapeHtml(safeUrl) + '" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">' + icon + '</span>' + label + verifiedBadge + '</a>'
+          : '<span class="kuro-profile-external-label"><span aria-hidden="true">' + icon + '</span>' + label + verifiedBadge + '</span>';
       }).filter(Boolean);
       var socialLinksHtml = socialLinkItems.length || linkedAccountsHtml.length
         ? '<section class="kuro-profile-external-links"><h3>外部アカウント</h3><div>' +
