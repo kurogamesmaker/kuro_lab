@@ -4110,11 +4110,11 @@ function openCommSettings(){
         await runDialogAction(chooseIcon,'画像をアップロード中…',async()=>{
           const url=await API.upload(file);
           await API.updateCommunity(c.id,{iconImage:url});
-          c.iconImage=url;showIcon(url);await loadComms();toast('コミュニティアイコンを更新しました');
+          c.iconImage=url;showIcon(url);clearIcon.disabled=false;await loadComms();toast('コミュニティアイコンを更新しました');
         });
       });
       const clearIcon=settingButton('画像を削除','ghost',async()=>runDialogAction(clearIcon,'削除中…',async()=>{
-        await API.updateCommunity(c.id,{iconImage:''});c.iconImage='';showIcon('');await loadComms();toast('コミュニティアイコンを削除しました');
+        await API.updateCommunity(c.id,{iconImage:''});c.iconImage='';showIcon('');clearIcon.disabled=true;await loadComms();toast('コミュニティアイコンを削除しました');
       }));
       clearIcon.disabled=!c.iconImage;
       iconActions.append(h('strong',null,'コミュニティアイコン'),h('small',null,'JPEG・PNG・WebP / 5MB以下。変更はすべてのメンバーに反映されます。'),row(chooseIcon,clearIcon));
