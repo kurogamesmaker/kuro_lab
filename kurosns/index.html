@@ -2831,6 +2831,8 @@ function appendRealtimeCommunityMessage(event){
   const senderId=String(message.senderId||message.sender_id||message.uid||message.authorId||'');
   const incoming=normalizeCommunityMessage(message);
   incoming.mine=String(ME&&ME.id||'')===senderId;
+  // WebSocketで届いた新着も即時に通知判定する（ポーリング待ちにしない）。
+  notifyCommunityMessageUpdates([incoming],cur(),ch);
   box.appendChild(msgEl(incoming,ch));communityMessagesCache.push(incoming);communityLastMessageSignature='';
   if(!incoming.mine){
     const readScope={kind:'community',id:channelId,communityId:String(C.cid||'')};
