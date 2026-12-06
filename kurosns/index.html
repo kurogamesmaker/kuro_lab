@@ -3762,7 +3762,7 @@ async function loadChMsgs(options={}){
   const silent=options.silent===true,preserveScroll=options.preserveScroll===true,olderPage=options.older===true;
   if(olderPage&&(!communityMessageNext||communityOlderBusy))return;
   if(olderPage)communityOlderBusy=true;
-  const requestId=++communityMessageRequestId,communityId=C.cid,channelId=C.chid,searchQuery=$('#cq').value.trim(),ch=C.chs.find(x=>String(x.id)===String(channelId)),previousLastReadAt=Number(ch&&ch.lastReadAt||0),box=$('#cmsgs');
+  const requestId=++communityMessageRequestId,communityId=C.cid,channelId=C.chid,searchQuery=$('#cq').value.trim(),ch=C.chs.find(x=>String(x.id)===String(channelId)),previousLastReadAt=Number(ch&&ch.lastReadAt||0),previousUnreadCount=Number(ch&&ch.unread||0),box=$('#cmsgs');
   const oldHeight=box.scrollHeight,oldTop=box.scrollTop,wasAtBottom=oldHeight-oldTop-box.clientHeight<90;
   $('#chtitle').textContent=ch?ch.name:'';const topic=$('#chtopic');topic.textContent=ch&&ch.topic?ch.topic:'';topic.style.display=ch&&ch.topic?'':'none';updateCommunityComposer(ch||null);
   if(!communityId){if(olderPage)communityOlderBusy=false;box.replaceChildren(h('div','community-empty','コミュニティを選択してください'));return}
@@ -3809,7 +3809,7 @@ async function loadChMsgs(options={}){
     }
     let unreadMarkerAdded=false;
     messages.forEach(message=>{
-      if(!unreadMarkerAdded&&previousLastReadAt>0&&Number(ch&&ch.unread||0)>0&&!message.mine&&Number(message.ts)>previousLastReadAt){
+      if(!unreadMarkerAdded&&previousLastReadAt>0&&previousUnreadCount>0&&!message.mine&&Number(message.ts)>previousLastReadAt){
         box.appendChild(h('div','unread-divider','未読メッセージ'));unreadMarkerAdded=true;
       }
       box.appendChild(msgEl(message,ch));
@@ -5009,7 +5009,7 @@ async function loadMsgs(options={}){
   const silent=options.silent===true,preserveScroll=options.preserveScroll===true,olderPage=options.older===true;
   if(olderPage&&(!chatMessageNext||chatOlderBusy))return;
   if(olderPage)chatOlderBusy=true;
-  const requestId=++chatMessageLoadId,selectedConversationId=conv&&conv.id,lastReadAt=Number(conv&&conv.lastReadAt||0);
+  const requestId=++chatMessageLoadId,selectedConversationId=conv&&conv.id,lastReadAt=Number(conv&&conv.lastReadAt||0),unreadCountAtOpen=Number(conv&&conv.unread||0);
   const body=$('#chatbody'),oldHeight=body.scrollHeight,oldTop=body.scrollTop,wasAtBottom=oldHeight-oldTop-body.clientHeight<90;
   if(!silent)body.innerHTML='';
   if(!selectedConversationId){if(olderPage)chatOlderBusy=false;setChatSelectionControls(false);body.appendChild(chatEmptyState('トークを選んでください','左側の一覧から会話を選ぶと、ここにメッセージが表示されます。'));return;}
@@ -5055,7 +5055,7 @@ async function loadMsgs(options={}){
   if(chatMessageNext){const older=h('button','community-history-more','過去のメッセージを読み込む');older.type='button';older.onclick=()=>loadMsgs({older:true,preserveScroll:true});body.appendChild(older)}
   let unreadMarkerAdded=false;
   visibleMessages.forEach(m=>{
-    if(!unreadMarkerAdded&&!query&&lastReadAt>0&&Number(conv&&conv.unread||0)>0&&!m.mine&&Number(m.ts)>lastReadAt){
+    if(!unreadMarkerAdded&&!query&&lastReadAt>0&&unreadCountAtOpen>0&&!m.mine&&Number(m.ts)>lastReadAt){
       body.appendChild(h('div','unread-divider','未読メッセージ'));unreadMarkerAdded=true;
     }
     if(m.systemEvent){appendChatSystemEventRow(body,m);return}
