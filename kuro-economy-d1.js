@@ -706,18 +706,26 @@ function kuroSafeHexEqual(left, right) {
 }
 async function syncSnsReadState(env, userId, action, ids = []) {
   const secret = String(env?.KURO_SNS_NOTIFICATION_SECRET || "");
-  if (!secret) { console.warn("KURO SNS read sync skipped: bridge secret is not configured"); return; }
+  if (!secret) {
+    throw new KuroEconomyError(503, "KURO SNSの既読同期設定を確認できません。時間をおいて再度お試しください。");
+  }
   const raw = JSON.stringify({ action, user_id: userId, ids });
   const timestamp = String(Date.now());
   try {
     const signature = await kuroHmacHex(secret, timestamp + "." + raw);
     const response = await fetch("https://api.kurosns.cc.cd/api/notifications/read-sync", {
       method: "POST", headers: { "content-type": "application/json", "x-kuro-sns-timestamp": timestamp, "x-kuro-sns-signature": signature },
-      body: raw, signal: AbortSignal.timeout(3500)
+      body: raw, signal: AbortSignal.timeout(5000)
     });
-    if (!response.ok) console.warn("KURO SNS read sync returned", response.status);
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      console.error("KURO SNS read sync failed", { status: response.status, detail: detail.slice(0, 240) });
+      throw new KuroEconomyError(503, "KURO SNSへの既読同期に失敗しました。再度お試しください。");
+    }
   } catch (error) {
-    console.warn("KURO SNS read sync unavailable:", String(error?.message || error).slice(0, 160));
+    if (error instanceof KuroEconomyError) throw error;
+    console.error("KURO SNS read sync unavailable:", String(error?.message || error).slice(0, 160));
+    throw new KuroEconomyError(503, "KURO SNSへの既読同期に接続できません。再度お試しください。");
   }
 }
 export async function handleKuroSnsNotificationBridge(request, env = {}) {
