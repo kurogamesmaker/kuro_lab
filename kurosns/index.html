@@ -5933,6 +5933,7 @@ async function markNotificationRead(notification,readButton=null){
   }
 }
 const chatNotificationReadJobs=new Map();
+let chatNotificationSnapshotAt=0;
 function chatNotificationDetails(item){
   const raw=item&&(item.notification_details??item.notificationDetails??item.details??item.payload);
   if(raw&&typeof raw==='object'&&!Array.isArray(raw))return raw;
@@ -5971,7 +5972,19 @@ async function markChatNotificationsRead(scope){
   const key=kind+':'+id;
   if(chatNotificationReadJobs.has(key))return chatNotificationReadJobs.get(key);
   const job=(async()=>{
-    const list=badgeDataReady?badgeNotificationCache:await API.notifs();
+    const currentTime=Date.now(),cacheTime=Math.max(Number(badgeUpdatedAt)||0,chatNotificationSnapshotAt);
+    let list;
+    if(badgeDataReady&&currentTime-cacheTime<8000)list=badgeNotificationCache;
+    else{
+      list=await API.notifs();
+      chatNotificationSnapshotAt=Date.now();
+      if(Array.isArray(list)){
+        badgeNotificationCache=list;
+        badgeDataReady=true;
+        badgeUpdatedAt=chatNotificationSnapshotAt;
+        updateLocalBadges();
+      }
+    }
     const notifications=Array.isArray(list)?list:[];
     const pending=notifications.filter(item=>item&&item.id&&!item.read&&!item.read_at&&!item.readAt&&!item.readPending&&notificationBelongsToChat(item,{...scope,kind,id}));
     if(!pending.length)return 0;
