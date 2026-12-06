@@ -333,6 +333,9 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .msg-stamp-status{font-size:10px;color:var(--muted);margin-top:2px}
 .msg-reply-button{font-size:10px;color:var(--accent);font-weight:700;margin-top:3px}
 .msg-reply-quote{font-size:11px;color:var(--muted);border-left:2px solid var(--accent);padding-left:8px;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:320px}
+.chat-attachment-video{display:block;width:min(360px,75vw);max-height:320px;border-radius:12px;background:#111;margin-top:6px}
+.chat-attachment-audio{display:block;width:min(320px,70vw);max-width:100%;margin-top:6px}
+.chat-attachment-file{display:inline-flex;align-items:center;gap:8px;margin-top:6px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--accent);font-size:12px;font-weight:700;overflow-wrap:anywhere}
 .msg-hit{background:#FFF0A8;color:#2A2600;border-radius:3px;padding:0 1px}
 .conv-muted{font-size:10px;color:var(--muted);font-weight:500}
 .conv-unread-dot{width:8px;height:8px;border-radius:50%;background:var(--accent);display:inline-block;margin-right:5px}
@@ -1079,6 +1082,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 <div class="modal" id="dlg" hidden><div id="dbox"></div></div>
 <div class="modal" id="ask" hidden><div><h2 id="atitle"></h2><input id="ainput" maxlength="40"><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn ghost" id="acancel">キャンセル</button><button type="button" class="btn" id="aok">OK</button></div></div></div>
 <input type="file" id="file" accept="image/*" hidden>
+<input type="file" id="chat-attachment" accept="image/*,video/mp4,video/webm,video/quicktime,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip" multiple hidden>
 <input type="file" id="video-file" accept="video/mp4,video/webm,video/quicktime" hidden>
 <div class="modal" id="lb" hidden style="cursor:zoom-out"><img id="lbi" alt="" style="max-width:92vw;max-height:92vh;border-radius:12px"></div>
 <div class="modal story-modal" id="storyviewer" hidden>
@@ -1173,7 +1177,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
     <div class="chatbody" id="chatbody"><div class="chat-empty"><strong>トークを選んでください</strong><span>左側の一覧から会話を選ぶと、ここにメッセージが表示されます。</span></div></div>
     <div class="chat-reply-preview" id="chatreplypreview" hidden><div><small>返信先</small><span id="chatreplytext"></span></div><button type="button" id="chatreplycancel" aria-label="返信を解除">×</button></div>
     <div class="chat-message-menu" id="chatmessagemenu" role="menu" hidden></div>
-    <div class="inputbar" id="chatform" hidden><button type="button" class="iconbtn" id="chimg" aria-label="写真を送る"><svg class="i"><use href="#image"/></svg></button>
+    <div class="inputbar" id="chatform" hidden><button type="button" class="iconbtn" id="chimg" aria-label="ファイル・動画・音声を添付" title="ファイル・動画・音声を添付"><svg class="i"><use href="#image"/></svg></button>
       <div class="field"><label class="sr" for="msg">メッセージ</label><input id="msg" type="text" placeholder="メッセージを入力" autocomplete="off"></div>
       <button type="button" class="send" data-submit aria-label="送信"><svg class="i" style="width:20px;height:20px"><use href="#send"/></svg></button></div>
   </div>
@@ -1610,7 +1614,7 @@ const LocalAPI={
   groupInfo:async id=>{const d=db(),c=d.convs.find(x=>String(x.id)===String(id)&&x.group);if(!c)throw friendly('グループが見つかりません');const people=[...(d.users||[]),d.user].filter(Boolean),lookup=new Map(people.map(user=>[String(user.id),user]));const members=(c.participants||[]).map(userId=>{const person=lookup.get(String(userId));return person?{id:person.id,name:person.name||'ユーザー',handle:person.handle||'',avatar:person.avatar||'',role:String(c.createdBy)===String(userId)?'owner':'member'}:{id:userId,name:'ユーザー',handle:'',avatar:'',role:String(c.createdBy)===String(userId)?'owner':'member'}});return{...c,role:String(c.createdBy)===String(d.user.id)?'owner':'member',members,participants:members.map(member=>member.id)}},
   leaveGroupConv:async id=>mut(d=>{const index=d.convs.findIndex(x=>String(x.id)===String(id)&&x.group);if(index<0)throw friendly('グループが見つかりません');d.convs.splice(index,1);delete d.msgs[id]}),
   messages:async i=>(db().msgs[i]||[]).map(m=>({...m})),
-  sendMessage:async(i,b)=>mut(d=>{const c=d.convs.find(x=>String(x.id)===String(i));if(!c)throw friendly('トークが見つかりません');const message={id:uid(),mine:true,name:d.user.name,handle:d.user.handle,text:b.text||'',img:b.img||'',ts:Date.now(),delivery:'sent'};if(b.replyTo)message.replyTo={...b.replyTo};if(b.storyReply)message.storyReply={...b.storyReply};(d.msgs[i]=d.msgs[i]||[]).push(message);return message}),
+  sendMessage:async(i,b)=>mut(d=>{const c=d.convs.find(x=>String(x.id)===String(i));if(!c)throw friendly('トークが見つかりません');const message={id:uid(),mine:true,name:d.user.name,handle:d.user.handle,text:b.text||'',img:b.img||'',media:Array.isArray(b.media)?b.media:[],ts:Date.now(),delivery:'sent'};if(b.replyTo)message.replyTo={...b.replyTo};if(b.storyReply)message.storyReply={...b.storyReply};(d.msgs[i]=d.msgs[i]||[]).push(message);return message}),
   editMessage:async(i,id,text)=>mut(d=>{const m=(d.msgs[i]||[]).find(x=>String(x.id)===String(id));if(!m||!m.mine)throw friendly('自分のメッセージだけ編集できます');m.text=text;m.edited=true;m.editedAt=Date.now();return m}),
   deleteMessage:async(i,id)=>mut(d=>{const list=d.msgs[i]||[],m=list.find(x=>String(x.id)===String(id));if(!m||!m.mine)throw friendly('自分のメッセージだけ削除できます');d.msgs[i]=list.filter(x=>String(x.id)!==String(id))}),
   reactMessage:async(i,id,emoji)=>mut(d=>{
@@ -2308,7 +2312,7 @@ function appendRealtimeChatMessage(event){
   const message=event.message,conversationId=String(event.conversationId||'');
   if(!message||!message.id||!conversationId)return;
   const item=Array.from($('#convs').querySelectorAll('[data-conversation-id]')).find(node=>node.dataset.conversationId===conversationId);
-  if(item){const preview=item.querySelector('.t span');if(preview)preview.textContent=(message.text||'')|| (message.img?'[画像]':'メッセージ');const stamp=item.querySelector('.r');if(stamp){const badge=stamp.querySelector('.badge');stamp.textContent=tm(message.ts);if(badge)stamp.appendChild(badge)}}
+  if(item){const preview=item.querySelector('.t span');if(preview){const first=Array.isArray(message.media)?message.media[0]:null;const fallback=first?(first.type==='video'?'[動画]':first.type==='audio'?'[音声]':first.type==='file'?'[ファイル]':'[画像]'):(message.img?'[画像]':'メッセージ');preview.textContent=(message.text||'')||fallback;}const stamp=item.querySelector('.r');if(stamp){const badge=stamp.querySelector('.badge');stamp.textContent=tm(message.ts);if(badge)stamp.appendChild(badge)}}
   const active=$('#view-chat').classList.contains('active')&&$('#view-chat').classList.contains('convopen')&&conv&&String(conv.id)===conversationId;
   if(!active){const current=Number($('#navchat').textContent)||0;setBadge('#navchat',current+1);return}
   const body=$('#chatbody');
@@ -2322,7 +2326,7 @@ function appendRealtimeChatMessage(event){
   if(m.storyReply){const quote=h('div','msg-story-quote');quote.append(h('b',null,'ストーリーへの返信'),h('span',null,m.storyReply.text||'画像のストーリー'));bubble.appendChild(quote)}
   if(m.replyTo){const quote=h('div','msg-reply-quote');quote.textContent=(m.replyTo.name||'返信先')+'：'+(m.replyTo.text||'メッセージ');bubble.appendChild(quote)}
   if(m.text){const text=h('div');appendChatText(text,m.text,$('#msgsearch').value.trim());bubble.appendChild(text)}
-  const imageUrl=safeImg(m.img);if(imageUrl){const image=h('img','pimg');image.src=imageUrl;image.alt='送信画像';image.loading='lazy';bubble.appendChild(image)}
+  appendChatMedia(bubble,m)
   appendChatReactions(m,bubble,conversationId);
   bubble.setAttribute('role','button');bubble.tabIndex=0;bubble.setAttribute('aria-label','メッセージメニューを開く');
   bubble.onclick=e=>{e.stopPropagation();openChatMessageMenu(m,e)};bubble.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();openChatMessageMenu(m,e)};
@@ -4318,6 +4322,25 @@ function appendChatText(target,text,query){
 }
 
 const CHAT_REACTION_EMOJIS=['❤️','😂','😮','👍','🙏','🔥','👏','🥰','🎉','😢'];
+function appendChatMedia(target,message){
+  const source=Array.isArray(message&&message.media)?message.media:(message&&message.img?[message.img]:[]);
+  source.slice(0,6).forEach(value=>{
+    const item=typeof value==='string'?{url:value,type:'image'}:(value||{});
+    const url=safeImg(item.url||'');if(!url)return;
+    const type=String(item.type||'image').toLowerCase();
+    if(type==='video'){
+      const video=h('video','chat-attachment-video');video.src=url;video.controls=true;video.playsInline=true;video.preload='metadata';video.setAttribute('aria-label',item.name||'送信動画');
+      video.addEventListener('click',event=>event.stopPropagation());target.appendChild(video);
+    }else if(type==='audio'){
+      const audio=h('audio','chat-attachment-audio');audio.src=url;audio.controls=true;audio.preload='metadata';audio.setAttribute('aria-label',item.name||'送信音声');
+      audio.addEventListener('click',event=>event.stopPropagation());target.appendChild(audio);
+    }else if(type==='file'){
+      const link=h('a','chat-attachment-file',item.name||'ファイルを開く');link.href=url;link.target='_blank';link.rel='noopener noreferrer';link.addEventListener('click',event=>event.stopPropagation());target.appendChild(link);
+    }else{
+      const image=h('img','pimg');image.src=url;image.alt=item.name||'送信画像';image.loading='lazy';image.addEventListener('click',event=>event.stopPropagation());target.appendChild(image);
+    }
+  });
+}
 function appendChatReactions(message,target,conversationId){
   const reactions=message.reactions||{},bar=h('div','msg-reactions');
   Object.entries(reactions).forEach(([emoji,rawUsers])=>{
@@ -4501,8 +4524,7 @@ async function loadMsgs(options={}){
       appendChatText(text,m.text,query);
       bubble.appendChild(text);
     }
-    const url=safeImg(m.img);
-    if(url){const image=h('img','pimg');image.src=url;image.alt='送信画像';image.loading='lazy';bubble.appendChild(image)}
+    appendChatMedia(bubble,m);
     appendChatReactions(m,bubble,selectedConversationId);
     bubble.setAttribute('role','button');bubble.tabIndex=0;
     bubble.setAttribute('aria-label','メッセージメニューを開く');
@@ -4791,10 +4813,32 @@ sub('#chatform',async()=>{
   input.value='';
   try{await sendChat({text})}catch(error){input.value=text;toast(error.message||'送信できませんでした')}
 });
-$('#chimg').onclick=async()=>{
+$('#chimg').onclick=()=>{
   if(!conv)return;
-  const url=await pickUpload();
-  if(url){try{await sendChat({img:url})}catch(error){toast(error.message||'画像を送信できませんでした')}}
+  const input=$('#chat-attachment');input.value='';
+  input.onchange=async()=>{
+    const files=Array.from(input.files||[]).slice(0,6);if(!files.length)return;
+    const attachments=[];
+    try{
+      for(const file of files){
+        const mime=String(file.type||'').toLowerCase();
+        if(!file.size||file.size>50*1024*1024)throw new Error('添付ファイルは1件50MB以下にしてください');
+        if(mime.startsWith('video/')){
+          const uploaded=await API.uploadVideo(file);
+          attachments.push({...uploaded,name:file.name,mime});
+        }else{
+          if(file.size>20*1024*1024)throw new Error('画像・音声・文書は1件20MB以下にしてください');
+          const url=await API.upload(file);
+          const type=mime.startsWith('image/')?'image':mime.startsWith('audio/')?'audio':'file';
+          attachments.push({url,type,name:file.name,mime});
+        }
+      }
+      await sendChat({media:attachments});
+      toast(attachments.length+'件のファイルを送信しました');
+    }catch(error){toast(error.message||'添付ファイルを送信できませんでした')}
+    finally{input.value=''}
+  };
+  input.click();
 };
 
 /* ---------- 通知 ---------- */
