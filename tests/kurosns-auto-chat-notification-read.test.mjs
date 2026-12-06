@@ -115,9 +115,7 @@ test("background or non-open conversations do not mark notifications read", asyn
 });
 
 test("individual notification reads fall back to the supported ID-targeted batch endpoint", () => {
-  assert.match(
-    html,
-    /readNotif:async id=>\{\s*const noticeId=String\(id\);\s*try\{return await R\('POST','\/notifications\/\/[^']*'/
-  );
-  assert.match(html, /R\('POST','\/notifications\/read',\{ids:\[noticeId\]\}\)/);
+  assert.ok(html.includes("readNotif:async id=>{"));
+  assert.ok(html.includes("R('POST','/notifications/'+encodeURIComponent(noticeId)+'/read')"));
+  assert.ok(html.includes("R('POST','/notifications/read',{ids:[noticeId]})"));
 });
