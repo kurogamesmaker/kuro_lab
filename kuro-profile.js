@@ -436,11 +436,15 @@
       if (followersResult.error) throw followersResult.error;
       if (followingResult.error) throw followingResult.error;
       if (viewerFollowResult.error) throw viewerFollowResult.error;
-      if (externalAccountsResult.error) throw externalAccountsResult.error;
+      if (externalAccountsResult.error) {
+        console.warn("KURO public external accounts unavailable:", externalAccountsResult.error);
+      }
       return {
         data: profileResult.data ? {
           ...profileResult.data,
-          external_accounts: Array.isArray(externalAccountsResult.data) ? externalAccountsResult.data : []
+          external_accounts: !externalAccountsResult.error && Array.isArray(externalAccountsResult.data)
+            ? externalAccountsResult.data
+            : []
         } : null,
         counts: {
           followers: Number(followersResult.count) || 0,
