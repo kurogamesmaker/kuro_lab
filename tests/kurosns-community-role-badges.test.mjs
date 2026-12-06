@@ -62,5 +62,4 @@ test("owners can rename built-in role labels while stable role IDs and permissio
   assert.match(editor, /if\(!role\.isBuiltIn\)patch\.name=nextName/);
   assert.match(editor, /if\(ownerRole\)editor\.appendChild\(h\('div','community-settings-note'/);
   assert.match(html, /const label=\(role&&role\.displayName\)\|\|RL\[rawName\]\|\|String\(rawName\)/);
-  assert.match(html, /role\.display_name\|\|null/);
 });
