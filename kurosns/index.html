@@ -5968,8 +5968,9 @@ function notificationBelongsToChat(item,scope){
     if(notificationHasScopeId(item,details,channelKeys,scope.id))return true;
     const hasChannel=[item,details].some(source=>channelKeys.some(key=>source&&source[key]!=null&&String(source[key])!==''));
     if(hasChannel)return false;
-    const hasMessage=!!(item.message_id||item.messageId||details.message_id||details.messageId);
-    return hasMessage&&notificationHasScopeId(item,details,['community_id','communityId'],scope.communityId);
+    const messageId=String(item.message_id||item.messageId||details.message_id||details.messageId||'');
+    const visibleMessage=!!messageId&&Array.isArray(communityMessagesCache)&&communityMessagesCache.some(message=>String(message&&message.id||'')===messageId);
+    return visibleMessage&&notificationHasScopeId(item,details,['community_id','communityId'],scope.communityId);
   }
   return false;
 }
