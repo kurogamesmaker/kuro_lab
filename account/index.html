@@ -26,7 +26,23 @@
     .account-field input{width:100%;min-height:46px;padding:11px 13px;border:1px solid #dce5ef;border-radius:11px;background:#fbfcfe;color:#17243c;font:inherit;font-size:14px;outline:none;box-sizing:border-box}
     .account-field textarea{width:100%;min-height:100px;padding:11px 13px;border:1px solid #dce5ef;border-radius:11px;background:#fbfcfe;color:#17243c;font:inherit;font-size:14px;line-height:1.7;outline:none;box-sizing:border-box;resize:vertical}
     .account-field textarea:focus{border-color:#83b4f5;box-shadow:0 0 0 3px #e8f2ff}
-    .account-field input:focus{border-color:#83b4f5;box-shadow:0 0 0 3px #e8f2ff}
+    .account-field input:focus,.account-field select:focus{border-color:#83b4f5;box-shadow:0 0 0 3px #e8f2ff}
+    .account-field select{width:100%;min-height:46px;padding:11px 13px;border:1px solid #dce5ef;border-radius:11px;background:#fbfcfe;color:#17243c;font:inherit;font-size:14px;outline:none;box-sizing:border-box}
+    .account-external-fields{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+    .account-external-list{display:grid;gap:10px;margin-top:18px}
+    .account-external-empty{margin:0;padding:16px;border:1px dashed #d7e1ee;border-radius:12px;color:#8390a3;font-size:12px;text-align:center}
+    .account-external-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px;border:1px solid #e4ebf4;border-radius:13px;background:#fcfdff}
+    .account-external-main{min-width:0;display:grid;gap:5px}
+    .account-external-title{color:#263b57;font-size:13px;font-weight:900;overflow-wrap:anywhere}
+    .account-external-title a{color:inherit;text-decoration:none}
+    .account-external-title a:hover{text-decoration:underline}
+    .account-external-meta{color:#7b899c;font-size:11px;overflow-wrap:anywhere}
+    .account-external-visibility{font-size:10px;font-weight:850;white-space:nowrap}
+    .account-external-visibility.public{color:#168153}.account-external-visibility.private{color:#748196}
+    .account-external-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex:0 0 auto}
+    .account-external-actions .account-button{min-height:34px;padding:0 10px;background:#f2f6fc;color:#36506f;border:1px solid #dce5ef;font-size:11px}
+    .account-external-actions .account-button.danger{background:#fff4f4;color:#b92c3b;border-color:#f0d3d7}
+    @media(max-width:600px){.account-external-fields{grid-template-columns:1fr}.account-external-item{align-items:flex-start;flex-direction:column}.account-external-actions{justify-content:flex-start;width:100%}}
     .account-hint{color:#8290a4;font-size:11px;font-weight:500;line-height:1.7}
     .account-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 17px;border:0;border-radius:11px;background:#2878ee;color:#fff;font-size:13px;font-weight:850;cursor:pointer}
     .account-button:hover{background:#1e65cf}
@@ -93,7 +109,7 @@
         <p class="account-hint">新規登録が必要な場合は <a href="/?auth=1&amp;next=%2Faccount%2F">KUROLABトップ（ログイン・新規登録）</a> から登録できます。</p>
       </div>
       <nav class="account-nav" aria-label="サービスへ移動">
-        <a href="/">KUROLABトップ</a><a href="#accountProfileCard">共通プロフィール編集</a><a href="/account/points/">ポイント履歴</a><a href="https://kurolab.cc.cd/kurosns/">KURO SNS</a><a href="/games/">KURO GAMES</a>
+        <a href="/">KUROLABトップ</a><a href="#accountProfileCard">共通プロフィール編集</a><a href="#accountExternalAccountsCard">外部アカウント</a><a href="/account/points/">ポイント履歴</a><a href="https://kurolab.cc.cd/kurosns/">KURO SNS</a><a href="/games/">KURO GAMES</a>
       </nav>
     </section>
 
@@ -108,6 +124,44 @@
         <div class="account-actions"><button id="accountBioSubmit" class="account-button" type="submit">自己紹介を保存</button></div>
         <p id="accountBioStatus" class="account-status" role="status" aria-live="polite"></p>
       </form>
+    </section>
+
+    <section id="accountExternalAccountsCard" class="account-card" hidden>
+      <h2>外部アカウント連携</h2>
+      <p>ゲーム・SNS・配信サービスなどのアカウント情報をKUROLABプロフィールにまとめられます。初期設定は非公開です。公開を選んだものだけ、共通プロフィールに表示されます。</p>
+      <div class="account-warning" style="border-color:#dce8f7;background:#f7faff;color:#52657e">
+        ここで登録するのはプロフィール情報です。外部サービスへのログイン認証や本人確認は行いません。外部サービスのパスワードや認証コードは入力しないでください。本人確認済みのマークは付きません。
+      </div>
+      <form id="accountExternalForm">
+        <div class="account-external-fields">
+          <label class="account-field">カテゴリー
+            <select id="accountExternalCategory" required>
+              <option value="game">ゲーム</option>
+              <option value="social">SNS・ソーシャル</option>
+              <option value="streaming">配信</option>
+              <option value="other">その他</option>
+            </select>
+          </label>
+          <label class="account-field">サービス名
+            <input id="accountExternalService" type="text" maxlength="40" placeholder="例：Steam、LINE、Discord" required>
+          </label>
+          <label class="account-field">アカウント名・ユーザーID
+            <input id="accountExternalName" type="text" maxlength="80" placeholder="サービス上の表示名やID" required>
+          </label>
+          <label class="account-field">プロフィールURL（任意）
+            <input id="accountExternalUrl" type="url" inputmode="url" maxlength="500" placeholder="https://...">
+          </label>
+        </div>
+        <label class="account-check"><input id="accountExternalPublic" type="checkbox"><span>このアカウントをKUROLABの公開プロフィールに表示する</span></label>
+        <div class="account-actions">
+          <button id="accountExternalSubmit" class="account-button" type="submit">アカウントを追加</button>
+          <button id="accountExternalCancel" class="account-button" type="button" style="background:#fff;color:#53657d;border:1px solid #dce5ef" hidden>編集をキャンセル</button>
+        </div>
+        <p id="accountExternalStatus" class="account-status" role="status" aria-live="polite"></p>
+      </form>
+      <div id="accountExternalList" class="account-external-list" aria-live="polite">
+        <p class="account-external-empty">連携アカウントを読み込み中…</p>
+      </div>
     </section>
 
     <section id="accountEmailCard" class="account-card" hidden>
@@ -165,6 +219,6 @@
       </form>
     </section>
   </main>
-  <script src="/account/account.js?v=20261204emailnow1"></script>
+  <script src="/account/account.js?v=20261206externalaccounts1"></script>
 </body>
 </html>
