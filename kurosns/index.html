@@ -4072,12 +4072,12 @@ function notifyCommunityMessageUpdates(messages,community,channel){
   if(!community||!channel||!Array.isArray(messages))return;
   const key=String(community.id)+':'+String(channel.id),seen=communityMessageSeenIds.get(key),current=new Set(messages.map(message=>String(message.id)));
   if(!seen){communityMessageSeenIds.set(key,current);return}
-  const settings=readCommunitySettings(community),mode=settings.channelNotifications[String(channel.id)]||settings.notificationMode||'all';
+  const settings=readCommunitySettings(community),mode=settings.channelNotifications[String(channel.id)]||settings.notificationMode||'mentions';
   if(settings.desktopNotifications&&mode!=='none'&&typeof window.Notification==='function'&&window.Notification.permission==='granted'&&document.visibilityState==='hidden'){
     messages.forEach(message=>{
       const id=String(message.id);if(seen.has(id)||message.mine===true||message.systemEvent)return;
-      const mentionsMe=communityMessageMentionsMe(message.text);
-      if(mode==='mentions'&&!mentionsMe)return;
+      const mentionsMe=communityMessageMentionsMe(message.text),isReply=!!(message.replyTo&&message.replyTo.id);
+      if(!mentionsMe&&!isReply)return;
       const notification=new window.Notification('#'+channel.name+' · '+(message.name||'新しいメッセージ'),{body:String(message.text||'[画像]').slice(0,160),tag:'kuro-community-'+community.id+'-'+channel.id});
       notification.onclick=()=>{window.focus();C.cid=community.id;C.chid=channel.id;go('community');loadChs().catch(error=>console.warn(error))};
     });
@@ -4396,7 +4396,7 @@ const COMMUNITY_ROLE_DEFAULTS={
 };
 function readCommunitySettings(community){
   const id=String(community&&community.id||'');
-  const defaults={categories:['一般'],rolePermissions:{},customRoles:[],memberCustomRoles:{},bannedWords:[],slowModeSeconds:0,blockLinks:false,mentionLimit:5,welcome:'',rules:'',lastSentAt:0,notificationMode:'all',channelNotifications:{},desktopNotifications:false};
+  const defaults={categories:['一般'],rolePermissions:{},customRoles:[],memberCustomRoles:{},bannedWords:[],slowModeSeconds:0,blockLinks:false,mentionLimit:5,welcome:'',rules:'',lastSentAt:0,notificationMode:'mentions',channelNotifications:{},desktopNotifications:false};
   if(!id)return defaults;
   let stored=null;
   try{stored=JSON.parse(localStorage.getItem(COMMUNITY_SETTINGS_KEY+':'+id)||'null')}catch(_){}
@@ -4407,7 +4407,8 @@ function readCommunitySettings(community){
   settings.rolePermissions=settings.rolePermissions&&typeof settings.rolePermissions==='object'?settings.rolePermissions:{};
   settings.customRoles=Array.isArray(settings.customRoles)?settings.customRoles.filter(role=>role&&typeof role==='object'&&role.id&&String(role.name||'').trim()).slice(0,50):[];
   settings.memberCustomRoles=settings.memberCustomRoles&&typeof settings.memberCustomRoles==='object'?settings.memberCustomRoles:{};
-  settings.notificationMode=['all','mentions','none'].includes(settings.notificationMode)?settings.notificationMode:'all';
+  settings.notificationMode=settings.notificationMode==='none'?'none':'mentions';
+  settings.channelNotifications=Object.fromEntries(Object.entries(settings.channelNotifications||{}).map(([id,value])=>[id,value==='none'?'none':'mentions']));
   settings.channelNotifications=settings.channelNotifications&&typeof settings.channelNotifications==='object'?settings.channelNotifications:{};
   settings.desktopNotifications=settings.desktopNotifications===true;
   return settings;
@@ -4782,14 +4783,14 @@ function openCommSettings(){
     async function renderNotifications(){
       const settings=readCommunitySettings(c),box=card('コミュニティ通知','通知方法はこのブラウザとこのコミュニティに保存されます。サーバー側のプッシュ配信は含みません。');
       const mode=h('select','community-settings-select');
-      [['all','すべてのメッセージ'],['mentions','メンションのみ'],['none','通知しない']].forEach(([value,label])=>{const option=h('option',null,label);option.value=value;mode.appendChild(option)});
-      mode.value=settings.notificationMode||'all';box.append(field('既定の通知方法',mode));
+      [['mentions','返信・メンションのみ'],['none','通知しない']].forEach(([value,label])=>{const option=h('option',null,label);option.value=value;mode.appendChild(option)});
+      mode.value=settings.notificationMode||'mentions';box.append(field('既定の通知方法',mode));
       let channels=[];try{channels=await API.channels(c.id)}catch(error){box.append(h('div','community-settings-note','チャンネル一覧を読み込めませんでした。'))}
       const overrides=h('div','community-settings-list'),selectors=[];
       channels.forEach(channel=>{
         const line=h('div','community-notification-row'),copy=h('span'),select=h('select');
         copy.append(h('strong',null,'# '+channel.name),h('small',null,'このチャンネルだけ通知方法を上書き'));
-        [['','コミュニティの既定値'],['all','すべて'],['mentions','メンションのみ'],['none','通知しない']].forEach(([value,label])=>{const option=h('option',null,label);option.value=value;select.appendChild(option)});
+        [['','コミュニティの既定値'],['mentions','返信・メンションのみ'],['none','通知しない']].forEach(([value,label])=>{const option=h('option',null,label);option.value=value;select.appendChild(option)});
         select.value=settings.channelNotifications[String(channel.id)]||'';selectors.push([String(channel.id),select]);line.append(copy,select);overrides.appendChild(line);
       });
       if(!channels.length)overrides.appendChild(h('div','community-settings-empty','チャンネルがありません。'));
@@ -4808,7 +4809,7 @@ function openCommSettings(){
         recordCommunityAudit(c,'通知設定を更新','既定値・チャンネル別通知・デスクトップ通知','notifications');toast('通知設定を保存しました');
       });
       box.append(h('h3',null,'チャンネル別の通知'),overrides,desktopLine,permissionText,row(request,save));
-      box.append(h('div','community-settings-note','デスクトップ通知はページが開いている間に、そのチャンネルの新着メッセージを受信した場合に表示します。ページを閉じた状態でのプッシュ通知や、サーバーを介した通知配信は未対応です。'));
+      box.append(h('div','community-settings-note','デスクトップ通知はページが開いている間に、そのチャンネルで自分への返信またはメンションを受信した場合のみ表示します。ページを閉じた状態でのプッシュ通知や、サーバーを介した通知配信は未対応です。'));
       main.appendChild(box);
     }
     function renderDanger(){
