@@ -5139,7 +5139,7 @@ function updateConversationUnreadState(conversationId,unread=0){
   const node=Array.from($('#convs').querySelectorAll('[data-conversation-id]')).find(item=>item.dataset.conversationId===key);
   if(node){
     const preview=node.querySelector('.t span');
-    if(preview)preview.textContent=(count?'● ':'')+String(preview.textContent||'').replace(/^●\\s*/,'');
+    if(preview)preview.textContent=(count?'● ':'')+String(preview.textContent||'').replace(/^●\s*/,'');
     const stamp=node.querySelector('.r'),badge=stamp&&stamp.querySelector('.badge');
     if(badge)badge.remove();
     if(count&&stamp)stamp.appendChild(h('span','badge',count>99?'99+':count));
