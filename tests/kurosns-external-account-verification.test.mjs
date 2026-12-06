@@ -13,6 +13,10 @@ const migration = fs.readFileSync(path.join(root, "supabase", "migrations", "202
 test("external-account verification uses real Supabase OAuth identity linking", () => {
   assert.match(html, /auth\.linkIdentity\(\{provider,options:\{redirectTo:/);
   assert.match(html, /auth\.getUserIdentities\(\)/);
+  assert.match(html, /auth\.linkIdentity\(\{provider,options:\{redirectTo:/);
+  assert.match(html, /external-account-verify/);
+  assert.match(html, /functions\.invoke\('external-account-verification',\{body:\{action:'verify',accountId:pendingRow\.id,provider\}\}\)/);
+  assert.match(html, /cleanedUrl\.searchParams\.delete\('external-account-verify'\)/);
   assert.match(html, /本人確認する/);
   assert.match(html, /external-account-verify/);
 });
