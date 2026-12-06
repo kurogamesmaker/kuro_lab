@@ -6272,13 +6272,31 @@ function mountProfileExternalAccountManager(container,userId,requestId){
     rows=Array.isArray(data)?data:[];
     const migrationWarning=await migrateLegacySocialLinks(user);
     if(requestId!==profileLoadId||!container.isConnected||!$('#view-profile-edit').classList.contains('active'))return '';
-    let verificationWarning='';
-    try{await refreshVerificationStatus()}catch(error){console.warn('KURO SNS external-account verification status unavailable:',error);verificationWarning='本人確認状態を取得できませんでした。再読み込みしてください。';}
+    let verificationWarning='',callbackMessage='';
+    const pendingId=new URLSearchParams(window.location.search).get('external-account-verify');
+    if(pendingId){
+      try{
+        const pendingRow=rows.find(row=>String(row.id)===String(pendingId));
+        if(!pendingRow)throw new Error('本人確認する外部アカウントが見つかりません。');
+        const provider=oauthProviderForRow(pendingRow);
+        if(!provider)throw new Error('このサービスのOAuth本人確認には未対応です。');
+        const {data,error}=await supabaseAuth.functions.invoke('external-account-verification',{body:{action:'verify',accountId:pendingRow.id,provider}});
+        if(error)throw error;
+        if(!data||data.ok!==true)throw new Error(data&&data.error||'OAuth認証後の本人確認に失敗しました。');
+        callbackMessage='OAuth認証が完了し、本人確認済みになりました。';
+      }catch(error){
+        console.warn('KURO SNS OAuth callback verification failed:',error);
+        verificationWarning=error&&error.message||'OAuth認証後の本人確認に失敗しました。';
+      }finally{
+        const cleanedUrl=new URL(window.location.href);
+        cleanedUrl.searchParams.delete('external-account-verify');
+        window.history.replaceState(window.history.state,'',cleanedUrl.pathname+cleanedUrl.search+cleanedUrl.hash);
+      }
+    }
+    try{await refreshVerificationStatus()}catch(error){console.warn('KURO SNS external-account verification status unavailable:',error);verificationWarning=verificationWarning||'本人確認状態を取得できませんでした。再読み込みしてください。';}
     if(requestId!==profileLoadId||!container.isConnected||!$('#view-profile-edit').classList.contains('active'))return '';
     renderRows();
-    const pendingId=new URLSearchParams(window.location.search).get('external-account-verify');
-    if(pendingId&&verifiedByAccountId.has(String(pendingId)))setStatus('OAuth認証が完了し、本人確認済みになりました。','success');
-    return migrationWarning||verificationWarning;
+    return migrationWarning||verificationWarning||callbackMessage;
   };
   cancel.addEventListener('click',resetForm);
   form.addEventListener('submit',async event=>{
@@ -6658,10 +6676,6 @@ document.addEventListener('keydown',e=>{
     enter();
     const pendingExternalVerification=new URLSearchParams(window.location.search).get('external-account-verify');
     if(pendingExternalVerification&&/^[0-9a-f-]{36}$/i.test(pendingExternalVerification)){
-      const cleanedUrl=new URL(window.location.href);
-      cleanedUrl.searchParams.delete('external-account-verify');
-      cleanedUrl.searchParams.delete('code');
-      window.history.replaceState(window.history.state,'',cleanedUrl.pathname+cleanedUrl.search+cleanedUrl.hash);
       setTimeout(()=>$('#editbtn').click(),0);
     }
   }else{$('#login').hidden=false;(REMOTE_API_ENABLED?$('#lhandle'):$('#local-lidentifier')).focus()}
