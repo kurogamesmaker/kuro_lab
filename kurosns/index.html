@@ -3700,15 +3700,24 @@ function highlightCommunityMentions(container,text){
   if(cursor<value.length)container.appendChild(document.createTextNode(value.slice(cursor)));
 }
 async function jumpToCommunityMessage(messageId){
-  let target=$('#cmsgs').querySelector('[data-community-message-id="'+CSS.escape(String(messageId))+'"]');
+  const targetSelector='[data-community-message-id="'+CSS.escape(String(messageId))+'"]';
+  let target=$('#cmsgs').querySelector(targetSelector);
   if(!target){
-    const index=communityMessagesCache.findIndex(message=>String(message.id)===String(messageId));
-    if(index<0){toast('返信元メッセージが見つかりません');return}
-    communityMessageDisplayCount=Math.max(communityMessageDisplayCount,communityMessagesCache.length-index);
-    await loadChMsgs({preserveScroll:true});
-    target=$('#cmsgs').querySelector('[data-community-message-id="'+CSS.escape(String(messageId))+'"]');
+    let previousCursor='';
+    let pagesLoaded=0;
+    while(!target&&communityMessageNext&&pagesLoaded<30){
+      const cursor=JSON.stringify(communityMessageNext);
+      if(cursor===previousCursor)break;
+      previousCursor=cursor;
+      const beforeCount=communityMessagesCache.length;
+      await loadChMsgs({older:true,preserveScroll:true});
+      pagesLoaded++;
+      target=$('#cmsgs').querySelector(targetSelector);
+      if(target)break;
+      if(communityMessagesCache.length===beforeCount&&JSON.stringify(communityMessageNext)===cursor)break;
+    }
   }
-  if(!target){toast('返信元メッセージを表示できませんでした');return}
+  if(!target){toast('固定メッセージを履歴から読み込めませんでした');return}
   target.scrollIntoView({behavior:'smooth',block:'center'});target.classList.add('community-message-highlight');
   setTimeout(()=>target.classList.remove('community-message-highlight'),1400);
 }
