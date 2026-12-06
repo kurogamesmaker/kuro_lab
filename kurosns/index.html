@@ -1969,7 +1969,7 @@ async function saveSupabaseProfile(values){
   if(authError)throw authError;
   const authUser=data&&data.user;
   if(!authUser)throw new Error('ログインセッションがありません');
-  const profile={id:authUser.id,username:String(ME&&ME.handle||authUser.user_metadata&&authUser.user_metadata.handle||'').replace(/^@/,''),display_name:values.name,bio:values.bio||'',avatar_url:values.avatar||'',website:values.link||'',social_links:values.socials||{}};
+  const profile={id:authUser.id,username:String(ME&&ME.handle||authUser.user_metadata&&authUser.user_metadata.handle||'').replace(/^@/,''),display_name:values.name,bio:values.bio||'',avatar_url:values.avatar||'',website:values.link||''};
   if(!profile.username)throw new Error('ユーザーIDを確認できません。再ログインしてください');
   const {data:updated,error}=await supabaseAuth.from('profiles').upsert(profile,{onConflict:'id'}).select(SUPABASE_PROFILE_FIELDS).single();
   if(error)throw error;
