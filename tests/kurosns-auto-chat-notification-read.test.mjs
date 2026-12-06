@@ -27,6 +27,7 @@ function createReader({ kind, id, communityId = null, notifications, active = tr
       }
     },
     badgeDataReady: false,
+    badgeUpdatedAt: 0,
     badgeNotificationCache: [],
     notificationItemsById: new Map(),
     updateLocalBadges: () => {
