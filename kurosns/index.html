@@ -2763,7 +2763,14 @@ function appendRealtimeChatMessage(event){
   const senderId=String(message.senderId||message.sender_id||message.uid||message.authorId||'');
   const isSystem=!!message.systemEvent;
   const isMine=message.mine===true||String(ME&&ME.id||'')===senderId;
-  const m={...message,uid:senderId||message.uid,avatar:message.avatar||message.avatar_url||'',mine:isMine};
+  const m={
+    ...message,
+    uid:senderId||message.uid,
+    name:message.name||message.senderName||message.sender_name||'',
+    handle:message.handle||message.senderHandle||message.sender_handle||'',
+    avatar:message.avatar||message.avatar_url||message.senderAvatar||message.sender_avatar||'',
+    mine:isMine
+  };
   const active=$('#view-chat').classList.contains('active')&&$('#view-chat').classList.contains('convopen')&&conv&&String(conv.id)===conversationId;
   updateConversationPreview(conversationId,m,!active&&!isSystem&&!isMine);
   if(!active)return;
@@ -2793,9 +2800,9 @@ function normalizeCommunityMessage(message){
   return {
     ...message,
     uid:message.uid||senderId,
-    name:message.name||(sender&&sender.name)||'ユーザー',
-    handle:message.handle||(sender&&sender.handle)||'',
-    avatar:message.avatar||message.avatar_url||(sender&&(sender.avatar||sender.avatar_url))||'',
+    name:message.name||message.senderName||message.sender_name||(sender&&sender.name)||'ユーザー',
+    handle:message.handle||message.senderHandle||message.sender_handle||(sender&&sender.handle)||'',
+    avatar:message.avatar||message.avatar_url||message.senderAvatar||message.sender_avatar||(sender&&(sender.avatar||sender.avatar_url))||'',
     communityRoleBadge:communityRoleBadgeData(sender||message)
   };
 }
