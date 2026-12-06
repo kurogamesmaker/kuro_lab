@@ -2055,12 +2055,23 @@ const RemoteAPI={
   bans:c=>R('GET','/communities/'+c+'/bans'),unban:(c,u)=>R('DELETE','/communities/'+c+'/bans/'+u),
   searchComm:(c,q)=>R('GET','/communities/'+c+'/search?q='+encodeURIComponent(q)),
   channels:c=>R('GET','/communities/'+c+'/channels'),createChannel:(c,n)=>R('POST','/communities/'+c+'/channels',{name:n}),
+  communityJoinRequests:id=>R('GET','/communities/'+id+'/join-requests'),
+  reviewCommunityJoinRequest:(communityId,requestId,action)=>R('POST','/communities/'+communityId+'/join-requests/'+requestId,{action}),
   updateChannel:(id,b)=>R('PATCH','/channels/'+id,b),deleteChannel:id=>R('DELETE','/channels/'+id),
+  markChannelRead:id=>R('POST','/channels/'+id+'/read'),
+  setChannelMuted:(id,muted)=>R('PATCH','/channels/'+id+'/settings',{muted:!!muted}),
+  communityPins:id=>R('GET','/channels/'+id+'/pins'),
+  pinCommunityMessage:(channelId,messageId)=>R('POST','/channels/'+channelId+'/pins',{messageId}),
+  unpinCommunityMessage:(channelId,messageId)=>R('DELETE','/channels/'+channelId+'/pins/'+encodeURIComponent(messageId)),
+  createCommunityPoll:(id,b)=>R('POST','/communities/'+id+'/polls',b),
+  voteCommunityPoll:(id,options)=>R('POST','/community-polls/'+id+'/votes',{options}),
+  createCommunityEvent:(id,b)=>R('POST','/communities/'+id+'/events',b),
+  rsvpCommunityEvent:(id,status)=>R('POST','/community-events/'+id+'/rsvp',{status}),
   editChMessage:(c,m,t)=>R('PATCH','/channels/'+c+'/messages/'+m,{text:t}),deleteChMessage:(c,m)=>R('DELETE','/channels/'+c+'/messages/'+m),
   changePassword:(o,n)=>R('POST','/me/password',{old:o,new:n}),deleteAccount:pw=>R('DELETE','/me',{password:pw}),
   chMessages:(i,cursor)=>R('GET','/channels/'+i+'/messages?'+new URLSearchParams({limit:40,...(cursor||{})}).toString()),sendChMessage:(i,b)=>R('POST','/channels/'+i+'/messages',b),
   reactChMessage:(ch,id,emoji)=>R('PUT','/channels/'+ch+'/messages/'+id+'/reactions',{emoji}),
-  convs:()=>R('GET','/conversations').then(list=>list.map(c=>({...c,muted:readChatPrefs()[c.id]?.muted===true}))),createConv:hd=>R('POST','/conversations',{handle:hd.replace(/^@/,'')}),
+  convs:()=>R('GET','/conversations').then(list=>list.map(c=>({...c,muted:c.group?!!c.muted:readChatPrefs()[c.id]?.muted===true}))),createConv:hd=>R('POST','/conversations',{handle:hd.replace(/^@/,'')}),
   createGroupConv:(name,handles,avatarUrl)=>R('POST','/conversations/group',{name,handles,avatarUrl}),
   editMessage:(i,id,text)=>R('PATCH','/conversations/'+i+'/messages/'+id,{text}),
   deleteMessage:(i,id)=>R('DELETE','/conversations/'+i+'/messages/'+id),
@@ -4620,18 +4631,45 @@ async function loadConvs(options={}){
 }
 function appendChatText(target,text,query){
   const value=String(text||'');
-  if(!query){target.appendChild(document.createTextNode(value));return}
-  const lower=value.toLocaleLowerCase(),needle=query.toLocaleLowerCase();
-  let from=0,index;
-  while((index=lower.indexOf(needle,from))!==-1){
-    if(index>from)target.appendChild(document.createTextNode(value.slice(from,index)));
-    target.appendChild(h('mark','msg-hit',value.slice(index,index+query.length)));
-    from=index+query.length;
+  const lower=value.toLocaleLowerCase(),needle=String(query||'').toLocaleLowerCase();
+  const appendPlain=(part)=>{
+    if(!part)return;
+    if(!needle){target.appendChild(document.createTextNode(part));return}
+    let from=0,index;
+    while((index=part.toLocaleLowerCase().indexOf(needle,from))!==-1){
+      if(index>from)target.appendChild(document.createTextNode(part.slice(from,index)));
+      target.appendChild(h('mark','msg-hit',part.slice(index,index+needle.length)));
+      from=index+needle.length;
+    }
+    if(from<part.length)target.appendChild(document.createTextNode(part.slice(from)));
+  };
+  const pattern=/(https?:\/\/[^\s<>"']+|@[A-Za-z0-9_.-]{2,32})/g;let cursor=0,match;
+  while((match=pattern.exec(value))){
+    appendPlain(value.slice(cursor,match.index));
+    const token=match[0];
+    if(token.startsWith('http')){
+      const anchor=h('a','message-inline-link',token);anchor.href=token;anchor.target='_blank';anchor.rel='noopener noreferrer';
+      anchor.addEventListener('click',event=>event.stopPropagation());target.appendChild(anchor);
+    }else{
+      const mention=h('span','chat-mention',token),handle=token.slice(1);
+      mention.title='@'+handle;mention.style.cursor='pointer';
+      mention.addEventListener('click',event=>{event.stopPropagation();if(handle.toLowerCase()!=='everyone')openUser(handle)});
+      target.appendChild(mention);
+    }
+    cursor=pattern.lastIndex;
   }
-  if(from<value.length)target.appendChild(document.createTextNode(value.slice(from)));
+  appendPlain(value.slice(cursor));
 }
 
 const CHAT_REACTION_EMOJIS=['❤️','😂','😮','👍','🙏','🔥','👏','🥰','🎉','😢'];
+function appendUrlPreview(target,text){
+  const match=String(text||'').match(/https?:\/\/[^\s<>"']+/i);if(!match)return;
+  const raw=match[0].replace(/[),.!?。、「」]+$/,'');let url;
+  try{url=new URL(raw);if(!['http:','https:'].includes(url.protocol))return}catch(_){return}
+  const card=h('a','message-link-preview');card.href=url.href;card.target='_blank';card.rel='noopener noreferrer';
+  card.append(h('b',null,url.hostname),h('small',null,url.href.length>110?url.href.slice(0,107)+'…':url.href));
+  card.addEventListener('click',event=>event.stopPropagation());target.appendChild(card);
+}
 function appendChatMedia(target,message){
   const source=Array.isArray(message&&message.media)?message.media:(message&&message.img?[message.img]:[]);
   source.slice(0,6).forEach(value=>{
@@ -4660,7 +4698,6 @@ function appendChatReactions(message,target,conversationId){
     const button=h('button','msg-reaction'+(active?' on':''),emoji+' '+users.length);
     button.type='button';button.title=emoji+'でリアクション';button.setAttribute('aria-pressed',String(active));
     button.onclick=async()=>{
-      if(REMOTE){toast('この接続ではDMリアクションを利用できません');return}
       button.disabled=true;
       try{await API.reactMessage(conversationId,message.id,emoji);await loadMsgs()}
       catch(error){toast(error.message||'リアクションできませんでした')}
@@ -4691,7 +4728,6 @@ function openChatMessageMenu(message,event){
     button.setAttribute('aria-label',emoji+'でリアクション');
     button.onclick=async()=>{
       closeChatMessageMenu();
-      if(REMOTE){toast('この接続ではDMリアクションを利用できません');return}
       button.disabled=true;
       try{await API.reactMessage(conv.id,message.id,emoji);await loadMsgs()}
       catch(error){toast(error.message||'リアクションできませんでした')}
@@ -4780,7 +4816,7 @@ async function loadMsgs(options={}){
   const messages=chatMessagesCache;
   const chatSignature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.groupInvite&&[message.groupInvite.id,message.groupInvite.status,message.groupInvite.groupId],message.groupInviteResponse&&[message.groupInviteResponse.id,message.groupInviteResponse.status,message.groupInviteResponse.action],message.read,message.readAt||message.read_at||null,Number(message.readCount)||0,Number(message.readTotal)||0,(Array.isArray(message.readBy)?message.readBy:[]).map(person=>[person.id,person.readAt,person.name,person.handle,person.avatar]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))),message.avatar||message.avatar_url||'']));
   if(silent&&chatMessageKey===lastChatMessageKey&&chatSignature===lastChatMessageSignature)return;
-  if(silent&&typeof API.markRead==='function'){
+  if(typeof API.markRead==='function'){
     try{await API.markRead(selectedConversationId)}catch(error){console.warn('受信メッセージの既読更新に失敗しました',error)}
   }
   if(chatMessageKey!==lastChatMessageKey)chatMessageDisplayCount=100;
@@ -4830,10 +4866,14 @@ async function loadMsgs(options={}){
       quote.textContent=(m.replyTo.name||'返信先')+'：'+(m.replyTo.text||'メッセージ');
       bubble.appendChild(quote);
     }
+    if(m.forwardedFrom){
+      const forwarded=h('div','message-forwarded');forwarded.textContent='転送 · '+String(m.forwardedFrom.name||'メッセージ');
+      bubble.appendChild(forwarded);
+    }
     if(m.text){
       const text=h('div');
       appendChatText(text,m.text,query);
-      bubble.appendChild(text);
+      bubble.appendChild(text);appendUrlPreview(bubble,m.text);
     }
     appendGroupInviteContent(bubble,m,selectedConversationId);
     appendChatMedia(bubble,m);
