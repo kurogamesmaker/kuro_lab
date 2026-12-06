@@ -12,7 +12,7 @@ const helperEnd = html.indexOf("let notificationLoadRequestId=0;", helperStart);
 assert.ok(helperStart >= 0 && helperEnd > helperStart, "shared chat notification reader must exist");
 const helperSource = html.slice(helperStart, helperEnd);
 
-function createReader({ kind, id, communityId = null, notifications, active = true, badgeDataReady = false, badgeUpdatedAt = 0, cachedNotifications = [] }) {
+function createReader({ kind, id, communityId = null, notifications, active = true, badgeDataReady = false, badgeUpdatedAt = 0, cachedNotifications = [], visibleMessageIds = [] }) {
   const readIds = [];
   let notificationFetches = 0;
   let badgeUpdates = 0;
@@ -35,6 +35,7 @@ function createReader({ kind, id, communityId = null, notifications, active = tr
     },
     conv: { id, group: kind === "group" },
     C: { chid: id },
+    communityMessagesCache: visibleMessageIds.map(messageId => ({ id: messageId })),
     $: selector => ({
       classList: {
         contains: value => {
@@ -90,10 +91,12 @@ test("opening a community channel does not read notifications from sibling chann
     kind: "community",
     id: "channel-current",
     communityId: "community-1",
+    visibleMessageIds: ["message-1", "message-3"],
     notifications: [
       { id: "channel-current-notice", read: false, notification_details: { channel_id: "channel-current", community_id: "community-1", message_id: "message-1" } },
       { id: "channel-other-notice", read: false, notification_details: { channel_id: "channel-other", community_id: "community-1", message_id: "message-2" } },
-      { id: "community-linked-notice", read: false, notification_details: { community_id: "community-1", message_id: "message-3" } }
+      { id: "community-linked-notice", read: false, notification_details: { community_id: "community-1", message_id: "message-3" } },
+      { id: "community-other-message-notice", read: false, notification_details: { community_id: "community-1", message_id: "message-4" } }
     ]
   });
 
