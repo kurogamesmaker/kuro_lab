@@ -4407,7 +4407,7 @@ function openCommSettings(){
       const roles=await API.communityRoles(c.id),assignableRoles=roles.filter(role=>role.name!=='owner'&&(!actorIsAdmin||role.name!=='admin'));
       communityRoleCache.set(String(c.id),roles);
       const search=inp('',60,'名前またはユーザーIDで検索'),list=h('div','community-settings-list');
-      const roleLabel=role=>role.name==='admin'?'管理者':role.name==='moderator'?'モデレーター':role.name==='member'?'メンバー':role.name;
+      const roleLabel=role=>role.displayName||(role.name==='admin'?'管理者':role.name==='moderator'?'モデレーター':role.name==='member'?'メンバー':role.name);
       function paint(query){
         list.replaceChildren();const q=query.toLowerCase();
         const rows=members.filter(member=>!q||String(member.name||'').toLowerCase().includes(q)||String(member.handle||'').toLowerCase().includes(q));
