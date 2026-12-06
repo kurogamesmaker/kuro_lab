@@ -46,3 +46,22 @@ test("basic profile saves do not overwrite the linked-account legacy field", () 
   assert.match(html, /const profile=\{id:authUser\.id,username:[^\n]+website:values\.link\|\|''\}/);
   assert.doesNotMatch(html, /social_links:values\.socials/);
 });
+
+test("Discord verification reuses an already linked Discord login identity", () => {
+  assert.match(html, /supabaseAuth\.auth\.getUserIdentities\(\)/);
+  assert.match(html, /identity\.provider\|\|''\)\.toLowerCase\(\)===provider/);
+  assert.match(html, /if\(!alreadyLinked\)[\s\S]*?supabaseAuth\.auth\.linkIdentity\(\{provider,options:\{redirectTo:redirect\.toString\(\)\}\}\)/);
+  assert.match(html, /if\(action==='verify'\)[\s\S]*?functions\.invoke\('external-account-verification',[\s\S]*?action:'verify'/);
+});
+
+test("OAuth callback completes server-side verification for the selected external account", () => {
+  assert.match(html, /get\('external-account-verify'\)/);
+  assert.match(html, /functions\.invoke\('external-account-verification',\{body:\{action:'verify',accountId:pendingRow\.id,provider\}\}\)/);
+  assert.match(html, /OAuth認証が完了し、外部サービスが返したアカウント情報で本人確認しました/);
+});
+
+test("public verified badge is based on verification records, not user-entered labels", () => {
+  assert.match(html, /from\('account_external_account_verifications'\)/);
+  assert.match(html, /verifiedIds\.has\(String\(row\.id\)\)/);
+  assert.match(html, /if\(row\.verified===true\)chip\.appendChild/);
+});
