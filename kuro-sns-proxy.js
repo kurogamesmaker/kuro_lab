@@ -122,7 +122,7 @@ export async function handleKuroSnsApiProxy(request, env = {}) {
     if (upstreamPath.startsWith("/api/supabase-proxy/")) {
       // Supabase REST/Auth/Storage/Functions are served by the KUROLAB Worker
       // directly. The separate SNS API host does not own this route.
-      const allowedOrigins = new Set(["https://kurolab.cc.cd", "https://www.kurolab.cc.cd"]);
+      const allowedOrigins = new Set(["https://kurolab.cc.cd", "https://www.kurolab.cc.cd", "https://kurosns.cc.cd", "https://www.kurosns.cc.cd"]);
       let origin = forwardedHeaders.get("Origin") || "";
       if (!origin) {
         const fetchSite = String(request.headers.get("Sec-Fetch-Site") || "").toLowerCase();
@@ -185,7 +185,16 @@ export async function handleKuroSnsApiProxy(request, env = {}) {
       try {
         const response = await fetch(supabaseRequest);
         const responseHeaders = new Headers(response.headers);
-        responseHeaders.set("Cache-Control", "no-store");
+        const isPublicAvatar = request.method === "GET" &&
+          /^\/storage\/v1\/object\/public\/avatars\//i.test(supabasePath);
+        if (!isPublicAvatar) {
+          responseHeaders.set("Cache-Control", "no-store");
+        } else if (!responseHeaders.has("Cache-Control") ||
+                   /no-store/i.test(responseHeaders.get("Cache-Control") || "")) {
+          // Avatar upload paths are UUID-versioned and the bucket is public.
+          // Keep public images cacheable to avoid refetching every avatar on each render.
+          responseHeaders.set("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+        }
         responseHeaders.set("Access-Control-Allow-Origin", origin);
         responseHeaders.set("Vary", "Origin");
         return new Response(response.body, {
