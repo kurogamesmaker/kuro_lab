@@ -552,8 +552,10 @@
     if (item.kind === "admin") {
       result = await client.from("admin_message_reads").upsert({ message_id: item.id, user_id: user.id, read_at: now }, { onConflict: "message_id,user_id" });
     } else if (item.kind === "social" || item.kind === "points" || item.kind === "level") {
+      // The D1 economy endpoint is the single write authority. It updates the
+      // notification mirrors and synchronizes KURO SNS; do not issue a second
+      // browser-side Supabase UPDATE that can fail after the D1 write succeeded.
       await callEconomyNotifications(client, "POST", { action: "mark_read", id: item.id });
-      result = await client.from("notifications").update({ read_at: now }).eq("id", item.id).eq("recipient_id", user.id);
     } else if (item.kind === "announcement") {
       const ids = Array.isArray(prefs.readAnnouncements) ? prefs.readAnnouncements.slice() : [];
       if (!ids.includes(item.id)) ids.push(item.id);
@@ -590,8 +592,9 @@
       const operations = [];
       if (admin.length) operations.push(client.from("admin_message_reads").upsert(admin.map((row) => ({ message_id: row.id, user_id: user.id, read_at: now })), { onConflict: "message_id,user_id" }));
       if (social.length) {
+        // D1 is authoritative for social/game notifications and performs the
+        // cross-service synchronization. Avoid a duplicate Supabase write.
         await callEconomyNotifications(client, "POST", { action: "mark_read_many", ids: social.map((row) => row.id) });
-        operations.push(client.from("notifications").update({ read_at: now }).eq("recipient_id", user.id).in("id", social.map((row) => row.id)));
       }
       if (announcements.length) {
         const ids = Array.isArray(prefs.readAnnouncements) ? prefs.readAnnouncements.slice() : [];
