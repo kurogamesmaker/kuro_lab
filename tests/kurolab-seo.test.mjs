@@ -7,19 +7,23 @@ const robots = readFileSync(new URL("../robots.txt", import.meta.url), "utf8");
 const sitemap = readFileSync(new URL("../sitemap.xml", import.meta.url), "utf8");
 
 test("homepage title identifies KURO Lab and the Japanese brand name", () => {
-  assert.match(home, /<title>KURO Lab（クロラボ）公式サイト｜ゲーム・SNS・Web検索<\\/title>/);
+  assert.ok(home.includes("<title>KURO Lab（クロラボ）公式サイト｜ゲーム・SNS・Web検索</title>"));
 });
 
 test("homepage has a descriptive search snippet and canonical URL", () => {
-  assert.match(home, /<meta name="description" content="KURO Lab（クロラボ）は、無料ブラウザゲーム/);
-  assert.match(home, /<link rel="canonical" href="https:\\/\\/kurolab\\.cc\\.cd\\/">/);
-  assert.match(home, /<meta name="robots" content="index,follow">/);
+  assert.ok(home.includes('meta name="description" content="KURO Lab（クロラボ）は、無料ブラウザゲーム'));
+  assert.ok(home.includes('<link rel="canonical" href="https://kurolab.cc.cd/">'));
+  assert.ok(home.includes('<meta name="robots" content="index,follow">'));
 });
 
 test("homepage structured data identifies the website, organization and homepage", () => {
-  const blocks = [...home.matchAll(/<script type="application\\/ld\\+json">([\\s\\S]*?)<\\/script>/gi)];
-  assert.ok(blocks.length > 0, "JSON-LD schema is missing");
-  const data = JSON.parse(blocks[0][1]);
+  const marker = '<script type="application/ld+json">';
+  const start = home.indexOf(marker);
+  assert.notEqual(start, -1, "JSON-LD schema is missing");
+  const bodyStart = start + marker.length;
+  const end = home.indexOf("</script>", bodyStart);
+  assert.notEqual(end, -1, "JSON-LD schema is not closed");
+  const data = JSON.parse(home.slice(bodyStart, end));
   assert.ok(data["@graph"].some((node) => node["@type"] === "WebSite" && node.alternateName.includes("クロラボ")));
   assert.ok(data["@graph"].some((node) => node["@type"] === "Organization" && node.alternateName === "クロラボ"));
   assert.ok(data["@graph"].some((node) => node["@type"] === "WebPage" && node.url === "https://kurolab.cc.cd/"));
@@ -33,8 +37,8 @@ test("homepage describes and links to the core KURO services", () => {
 });
 
 test("robots.txt and sitemap expose the public homepage to crawlers", () => {
-  assert.match(robots, /User-agent: \\*/);
-  assert.match(robots, /Allow: \\//);
-  assert.match(robots, /Sitemap: https:\\/\\/kurolab\\.cc\\.cd\\/sitemap\\.xml/);
-  assert.match(sitemap, /<loc>https:\\/\\/kurolab\\.cc\\.cd\\/<\\/loc>/);
+  assert.ok(robots.includes("User-agent: *"));
+  assert.ok(robots.includes("Allow: /"));
+  assert.ok(robots.includes("Sitemap: https://kurolab.cc.cd/sitemap.xml"));
+  assert.ok(sitemap.includes("<loc>https://kurolab.cc.cd/</loc>"));
 });
