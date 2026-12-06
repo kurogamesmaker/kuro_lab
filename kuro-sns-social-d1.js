@@ -189,8 +189,12 @@ async function getNotifications(env,userId,limit){
 }
 async function updateNotificationCopies(env,userId,ids,action){
  const dbs=[getDb(env,"KURO_SNS_DB"),...NOTIFICATION_MIRRORS.map(name=>getDb(env,name))],marks=ids.map(()=>"?").join(","),timestamp=new Date().toISOString(),sql=action==="read"?"UPDATE notifications SET read_at=? WHERE recipient_id=? AND read_at IS NULL AND id IN ("+marks+")":"DELETE FROM notifications WHERE recipient_id=? AND id IN ("+marks+")",params=action==="read"?[timestamp,userId,...ids]:[userId,...ids];
- const results=await Promise.allSettled(dbs.map(db=>db.prepare(sql).bind(...params).run())),failed=results.filter(x=>x.status==="rejected").length;if(failed)console.error("KURO SNS notification mirror update incomplete",{action,failed});
- return {updated:results.length-failed,read_at:timestamp};
+ const results=await Promise.allSettled(dbs.map(db=>db.prepare(sql).bind(...params).run())),failed=results.filter(x=>x.status==="rejected").length;
+ if(failed){
+  console.error("KURO SNS notification mirror update incomplete",{action,userId,failed,total:dbs.length});
+  throw new SocialError(503,"通知の既読状態をすべてのデータベースへ同期できませんでした。再度お試しください。","NOTIFICATION_MIRROR_SYNC_FAILED");
+ }
+ return {updated:results.reduce((sum,result)=>sum+Number(result.value?.meta?.changes||0),0),read_at:timestamp,mirrors_updated:results.length,mirrors_total:dbs.length};
 }
 export async function handleKuroD1Social(request,env){
  const origin=request.headers.get("Origin");
