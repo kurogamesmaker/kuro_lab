@@ -4391,7 +4391,8 @@ function openCommSettings(){
       const box=card('メンバー管理','参加中のメンバーを検索し、ロールを割り当てられます。');
       let members=C.mem.slice();
       if(!members.length){try{members=await API.members(c.id);C.mem=Array.isArray(members)?members:[]}catch(error){box.append(h('div','community-settings-note','メンバー一覧を読み込めませんでした。'));main.appendChild(box);return}}
-      const roles=await API.communityRoles(c.id),assignableRoles=roles.filter(role=>role.name!=='owner');
+      const actorIsAdmin=c.role==='admin';
+      const roles=await API.communityRoles(c.id),assignableRoles=roles.filter(role=>role.name!=='owner'&&(!actorIsAdmin||role.name!=='admin'));
       communityRoleCache.set(String(c.id),roles);
       const search=inp('',60,'名前またはユーザーIDで検索'),list=h('div','community-settings-list');
       const roleLabel=role=>role.name==='admin'?'管理者':role.name==='moderator'?'モデレーター':role.name==='member'?'メンバー':role.name;
@@ -4404,7 +4405,9 @@ function openCommSettings(){
           const currentRole=roles.find(role=>String(role.id)===String(member.roleId))||roles.find(role=>role.name===member.role);
           info.append(h('strong',null,member.name||'ユーザー'),h('small',null,'@'+(member.handle||'')+' ・ '+(currentRole?roleLabel(currentRole):member.role||'メンバー')));
           identity.appendChild(info);item.appendChild(identity);
-          if(canManageRoles&&String(member.id)!==String(ME.id)&&member.role!=='owner'){
+          const targetIsAdmin=member.role==='admin'||!!(currentRole&&currentRole.name==='admin');
+          const canAssignRole=canManageRoles&&String(member.id)!==String(ME.id)&&member.role!=='owner'&&!(actorIsAdmin&&targetIsAdmin);
+          if(canAssignRole){
             const select=h('select','community-settings-select');
             assignableRoles.forEach(role=>{const option=h('option',null,roleLabel(role));option.value=role.id;select.appendChild(option)});
             select.value=currentRole?currentRole.id:'';
