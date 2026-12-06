@@ -80,6 +80,8 @@
   let currentUser = null;
   let accountHasPassword = false;
   let busy = false;
+  let externalAccountRows = [];
+  let editingExternalAccountId = null;
 
   function setStatus(id, message, kind) {
     const node = $(id);
@@ -116,6 +118,7 @@
         $("accountPasswordCard").hidden = true;
         $("accountEmailCard").hidden = true;
         $("accountProfileCard").hidden = true;
+        $("accountExternalAccountsCard").hidden = true;
         $("accountDeleteCard").hidden = true;
         return;
       }
@@ -128,6 +131,7 @@
       $("accountUser").hidden = true;
       $("accountPasswordCard").hidden = true;
       $("accountEmailCard").hidden = true;
+      $("accountExternalAccountsCard").hidden = true;
       $("accountDeleteCard").hidden = true;
       return;
     }
@@ -148,6 +152,14 @@
     $("accountDisplayName").textContent = getReadableName(profile, currentUser);
     $("accountBioInput").value = profile && typeof profile.bio === "string" ? profile.bio : "";
     $("accountProfileCard").hidden = false;
+    $("accountExternalAccountsCard").hidden = false;
+    try {
+      await loadExternalAccounts();
+      setStatus("accountExternalStatus", "", "");
+    } catch (externalError) {
+      console.error("KURO external accounts load failed", externalError);
+      setStatus("accountExternalStatus", externalError && externalError.message || "外部アカウントを読み込めませんでした。", "error");
+    }
     $("accountUser").hidden = false;
     $("accountLoggedOut").hidden = true;
     $("accountPasswordCard").hidden = false;
@@ -170,6 +182,257 @@
       setStatus("accountPasswordStatus", "初回パスワードを設定すると、共通アカウントの準備が完了します。", "success");
     }
   }
+
+
+  const EXTERNAL_ACCOUNT_TABLE = "account_external_accounts";
+  const EXTERNAL_ACCOUNT_LIMIT = 30;
+  const EXTERNAL_CATEGORY_LABELS = Object.freeze({
+    game: "ゲーム",
+    social: "SNS・ソーシャル",
+    streaming: "配信",
+    other: "その他"
+  });
+
+  function safeExternalProfileUrl(value) {
+    const raw = String(value || "").trim();
+    if (!raw) return "";
+    try {
+      const url = new URL(raw);
+      if (url.protocol !== "https:" || url.username || url.password || url.href.length > 500) return "";
+      return url.href;
+    } catch (_) {
+      return "";
+    }
+  }
+
+  async function loadExternalAccounts() {
+    if (!currentUser) return;
+    const { data, error } = await client.from(EXTERNAL_ACCOUNT_TABLE)
+      .select("id,category,service_name,account_name,profile_url,is_public,created_at,updated_at")
+      .eq("user_id", currentUser.id)
+      .order("updated_at", { ascending: false })
+      .limit(EXTERNAL_ACCOUNT_LIMIT);
+    if (error) throw error;
+    externalAccountRows = Array.isArray(data) ? data : [];
+    renderExternalAccounts();
+  }
+
+  function renderExternalAccounts() {
+    const list = $("accountExternalList");
+    if (!list) return;
+    list.replaceChildren();
+
+    if (!externalAccountRows.length) {
+      const empty = document.createElement("p");
+      empty.className = "account-external-empty";
+      empty.textContent = "まだ外部アカウントは登録されていません。上のフォームから追加できます。";
+      list.appendChild(empty);
+      return;
+    }
+
+    externalAccountRows.forEach((row) => {
+      const item = document.createElement("article");
+      item.className = "account-external-item";
+
+      const main = document.createElement("div");
+      main.className = "account-external-main";
+
+      const title = document.createElement("strong");
+      title.className = "account-external-title";
+      const href = safeExternalProfileUrl(row.profile_url);
+      if (href) {
+        const anchor = document.createElement("a");
+        anchor.href = href;
+        anchor.target = "_blank";
+        anchor.rel = "noopener noreferrer";
+        anchor.textContent = String(row.service_name || "外部サービス");
+        title.appendChild(anchor);
+      } else {
+        title.textContent = String(row.service_name || "外部サービス");
+      }
+
+      const meta = document.createElement("span");
+      meta.className = "account-external-meta";
+      meta.textContent = (EXTERNAL_CATEGORY_LABELS[row.category] || "その他") + " · " + String(row.account_name || "");
+
+      const visibility = document.createElement("span");
+      visibility.className = "account-external-visibility " + (row.is_public ? "public" : "private");
+      visibility.textContent = row.is_public ? "公開プロフィールに表示中" : "非公開";
+
+      main.append(title, meta, visibility);
+
+      const actions = document.createElement("div");
+      actions.className = "account-external-actions";
+      [
+        ["edit", "編集", ""],
+        ["toggle", row.is_public ? "非公開にする" : "公開にする", ""],
+        ["delete", "削除", "danger"]
+      ].forEach(([action, label, extraClass]) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "account-button" + (extraClass ? " " + extraClass : "");
+        button.dataset.externalAction = action;
+        button.dataset.externalId = String(row.id || "");
+        button.textContent = label;
+        actions.appendChild(button);
+      });
+
+      item.append(main, actions);
+      list.appendChild(item);
+    });
+  }
+
+  function resetExternalAccountForm() {
+    editingExternalAccountId = null;
+    $("accountExternalForm").reset();
+    $("accountExternalSubmit").textContent = "アカウントを追加";
+    $("accountExternalCancel").hidden = true;
+  }
+
+  function startExternalAccountEdit(row) {
+    editingExternalAccountId = row.id;
+    $("accountExternalCategory").value = row.category || "other";
+    $("accountExternalService").value = row.service_name || "";
+    $("accountExternalName").value = row.account_name || "";
+    $("accountExternalUrl").value = row.profile_url || "";
+    $("accountExternalPublic").checked = row.is_public === true;
+    $("accountExternalSubmit").textContent = "変更を保存";
+    $("accountExternalCancel").hidden = false;
+    $("accountExternalForm").scrollIntoView({ behavior: "smooth", block: "center" });
+    $("accountExternalService").focus();
+  }
+
+  $("accountExternalCancel").addEventListener("click", resetExternalAccountForm);
+
+  $("accountExternalForm").addEventListener("submit", async function (event) {
+    event.preventDefault();
+    if (busy || !currentUser) return;
+
+    const category = $("accountExternalCategory").value;
+    const serviceName = String($("accountExternalService").value || "").trim();
+    const accountName = String($("accountExternalName").value || "").trim();
+    const rawUrl = String($("accountExternalUrl").value || "").trim();
+    const profileUrl = safeExternalProfileUrl(rawUrl);
+
+    if (!Object.prototype.hasOwnProperty.call(EXTERNAL_CATEGORY_LABELS, category)) {
+      setStatus("accountExternalStatus", "カテゴリーを選択してください。", "error");
+      return;
+    }
+    if (!serviceName || serviceName.length > 40 || !accountName || accountName.length > 80) {
+      setStatus("accountExternalStatus", "サービス名は40文字以内、アカウント名は80文字以内で入力してください。", "error");
+      return;
+    }
+    if (rawUrl && !profileUrl) {
+      setStatus("accountExternalStatus", "プロフィールURLは認証情報を含まないHTTPSのURLを入力してください。", "error");
+      return;
+    }
+    if (!editingExternalAccountId && externalAccountRows.length >= EXTERNAL_ACCOUNT_LIMIT) {
+      setStatus("accountExternalStatus", "登録できる外部アカウントは最大30件です。", "error");
+      return;
+    }
+
+    busy = true;
+    const button = $("accountExternalSubmit");
+    const originalLabel = editingExternalAccountId ? "変更を保存" : "アカウントを追加";
+    setBusy(button, true, "保存中…");
+    setStatus("accountExternalStatus", "", "");
+    try {
+      const auth = await client.auth.getUser();
+      if (auth.error || !auth.data || !auth.data.user || auth.data.user.id !== currentUser.id) {
+        throw new Error("ログイン状態を確認できません。再ログインしてください。");
+      }
+      const values = {
+        category,
+        service_name: serviceName,
+        account_name: accountName,
+        profile_url: profileUrl,
+        is_public: $("accountExternalPublic").checked,
+        updated_at: new Date().toISOString()
+      };
+
+      if (editingExternalAccountId) {
+        const { data, error } = await client.from(EXTERNAL_ACCOUNT_TABLE)
+          .update(values)
+          .eq("id", editingExternalAccountId)
+          .eq("user_id", currentUser.id)
+          .select("id")
+          .maybeSingle();
+        if (error) throw error;
+        if (!data) throw new Error("更新できるアカウントが見つかりません。再読み込みしてください。");
+      } else {
+        const { data, error } = await client.from(EXTERNAL_ACCOUNT_TABLE)
+          .insert({ ...values, user_id: currentUser.id })
+          .select("id")
+          .single();
+        if (error) throw error;
+        if (!data) throw new Error("アカウントを保存できませんでした。");
+      }
+
+      resetExternalAccountForm();
+      await loadExternalAccounts();
+      setStatus("accountExternalStatus", "外部アカウントを保存しました。", "success");
+    } catch (error) {
+      console.error("KURO external account save failed", error);
+      setStatus("accountExternalStatus", error && error.message || "保存できませんでした。", "error");
+    } finally {
+      busy = false;
+      setBusy(button, false, originalLabel);
+      button.textContent = editingExternalAccountId ? "変更を保存" : "アカウントを追加";
+    }
+  });
+
+  $("accountExternalList").addEventListener("click", async function (event) {
+    const button = event.target.closest("[data-external-action]");
+    if (!button || busy || !currentUser) return;
+    const row = externalAccountRows.find((item) => String(item.id) === String(button.dataset.externalId || ""));
+    if (!row) return;
+
+    const action = button.dataset.externalAction;
+    if (action === "edit") {
+      startExternalAccountEdit(row);
+      return;
+    }
+    if (action === "delete" && !window.confirm("この外部アカウントを削除しますか？")) return;
+
+    busy = true;
+    button.disabled = true;
+    try {
+      const auth = await client.auth.getUser();
+      if (auth.error || !auth.data || !auth.data.user || auth.data.user.id !== currentUser.id) {
+        throw new Error("ログイン状態を確認できません。再ログインしてください。");
+      }
+
+      if (action === "toggle") {
+        const { data, error } = await client.from(EXTERNAL_ACCOUNT_TABLE)
+          .update({ is_public: !row.is_public, updated_at: new Date().toISOString() })
+          .eq("id", row.id)
+          .eq("user_id", currentUser.id)
+          .select("id")
+          .maybeSingle();
+        if (error) throw error;
+        if (!data) throw new Error("公開設定を変更できませんでした。再読み込みしてください。");
+        setStatus("accountExternalStatus", row.is_public ? "非公開に変更しました。" : "公開プロフィールに表示する設定にしました。", "success");
+      } else if (action === "delete") {
+        const { data, error } = await client.from(EXTERNAL_ACCOUNT_TABLE)
+          .delete()
+          .eq("id", row.id)
+          .eq("user_id", currentUser.id)
+          .select("id")
+          .maybeSingle();
+        if (error) throw error;
+        if (!data) throw new Error("削除できるアカウントが見つかりません。再読み込みしてください。");
+        if (String(editingExternalAccountId || "") === String(row.id)) resetExternalAccountForm();
+        setStatus("accountExternalStatus", "外部アカウントを削除しました。", "success");
+      }
+      await loadExternalAccounts();
+    } catch (error) {
+      console.error("KURO external account action failed", error);
+      setStatus("accountExternalStatus", error && error.message || "操作に失敗しました。", "error");
+    } finally {
+      busy = false;
+      button.disabled = false;
+    }
+  });
 
   $("accountEmailForm").addEventListener("submit", async function (event) {
     event.preventDefault();
