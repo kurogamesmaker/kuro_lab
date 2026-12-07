@@ -7193,6 +7193,12 @@ window.addEventListener('beforeunload',event=>{if(profileEditHasChanges()){event
 
 $('#logoutbtn').onclick=async()=>{stopEvents();await API.logout();try{localStorage.removeItem('kuro-sns-mobile-last-user')}catch(_){}ME=null;showAuthMode('login');$('#login').hidden=false};
 
+/* Mobile-only offline shell cache; the root service worker remains responsible for push notifications. */
+if('serviceWorker' in navigator&&window.location.pathname.startsWith('/kurosns/mobile/')){
+  navigator.serviceWorker.register('/kurosns/mobile/mobile-sw.js',{scope:'/kurosns/mobile/'})
+    .catch(error=>console.warn('KURO SNS mobile offline shell registration failed:',error));
+}
+
 /* ---------- ログイン / 新規登録 / OAuth / 起動 ---------- */
 let authMode='login';
 function showAuthMode(mode='login'){
