@@ -376,7 +376,7 @@ test("production page configuration sends SNS API and Supabase traffic through K
   assert.match(config, /apiBase:\s*["']https:\/\/sns-api\.kurolab\.cc\.cd\/api["']/);
   assert.match(config, /supabaseUrl:\s*["']https:\/\/sns-api\.kurolab\.cc\.cd\/api\/supabase-proxy["']/);
   assert.doesNotMatch(config, /api\.kurosns\.cc\.cd/);
-  assert.match(html, /kuro-sns-config\.js\?v=20261204-account-a-proxy1/);
+  assert.match(html, /kuro-sns-config\.js\?v=20261207-gateway1/);
 });
 
 
