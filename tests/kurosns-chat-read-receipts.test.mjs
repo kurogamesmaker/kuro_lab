@@ -118,5 +118,5 @@ test("group-message receipt events update the unique reader list and count", asy
   vm.runInContext(helper + "\napplyRealtimeChatRead({conversationId:'group-1',readerId:'reader-b',reader:{id:'reader-b',name:'B'},readAt:456,messageIds:['group-message'],group:true});", context);
 
   assert.equal(messages[0].readCount, 2);
-  assert.deepEqual(messages[0].readBy.map(person => person.id), ["reader-a", "reader-b"]);
+  assert.equal(JSON.stringify(messages[0].readBy.map(person => person.id)), JSON.stringify(["reader-a", "reader-b"]));
 });
