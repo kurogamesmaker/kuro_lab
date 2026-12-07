@@ -87,7 +87,11 @@ footer{padding:24px 0 34px;border-top:1px solid var(--line);color:#8c829f;font-s
 .line-sticker-crop-overlay{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:16px;background:#05040cf2;backdrop-filter:blur(12px)}
 .line-sticker-crop-overlay[hidden]{display:none!important}
 .line-sticker-crop-dialog{width:min(620px,100%);max-height:92dvh;overflow:auto;border:1px solid #51436b;border-radius:18px;background:#151321;box-shadow:0 30px 100px #000a}
-.line-sticker-crop-preview{display:grid;place-items:center;padding:18px;background:repeating-conic-gradient(#272333 0% 25%,#171521 0% 50%) 50%/20px 20px;min-height:280px}
+.line-sticker-crop-preview{position:relative;display:grid;place-items:center;padding:18px 18px 58px;background:repeating-conic-gradient(#272333 0% 25%,#171521 0% 50%) 50%/20px 20px;min-height:280px}
+.line-sticker-crop-quick-ratios{position:absolute;left:10px;right:10px;bottom:10px;display:none;justify-content:center;gap:6px;flex-wrap:wrap;padding:7px;border:1px solid #51436b;border-radius:12px;background:#100e19ee;backdrop-filter:blur(8px)}
+.line-sticker-crop-quick-ratios.visible{display:flex}
+.line-sticker-crop-quick-ratios button{min-height:34px;padding:0 10px;border:1px solid #51436b;border-radius:8px;background:#242034;color:#e9e1f6;font-size:11px;font-weight:850;cursor:pointer}
+.line-sticker-crop-quick-ratios button:active{background:#49366b;border-color:#a78bfa}
 #lineStickerCropCanvas{display:block;width:min(100%,460px);height:auto;max-height:54dvh;object-fit:contain;touch-action:none;border:2px solid #a78bfa;border-radius:5px;cursor:grab;box-shadow:0 8px 28px #0008}
 #lineStickerCropCanvas:active{cursor:grabbing}
 .line-sticker-crop-controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px 18px}
@@ -172,7 +176,7 @@ footer{padding:24px 0 34px;border-top:1px solid var(--line);color:#8c829f;font-s
  <section class="line-sticker-crop-dialog" role="dialog" aria-modal="true" aria-labelledby="lineStickerCropTitle">
   <div class="dialog-head"><h2 id="lineStickerCropTitle">スタンプを切り取る</h2><button class="close" id="lineStickerCropClose" type="button" aria-label="切り取りを中止">×</button></div>
   <p class="line-sticker-crop-help" id="lineStickerCropProgress">画像上の枠をドラッグして移動、四隅をドラッグして大きさを調整できます。比率は「切り取り比率」から変更できます。</p>
-  <div class="line-sticker-crop-preview"><canvas id="lineStickerCropCanvas" width="370" height="320"></canvas></div>
+  <div class="line-sticker-crop-preview"><canvas id="lineStickerCropCanvas" width="370" height="320"></canvas><div class="line-sticker-crop-quick-ratios" id="lineStickerCropQuickRatios" aria-label="切り取り比率"><button type="button" data-crop-ratio="1">1:1</button><button type="button" data-crop-ratio="1.3333333333">4:3</button><button type="button" data-crop-ratio="0.75">3:4</button><button type="button" data-crop-ratio="1.7777777778">16:9</button><button type="button" data-crop-ratio="0.5625">9:16</button><button type="button" data-crop-ratio="1.15625">370:320</button></div></div>
   <div class="line-sticker-crop-controls">
    <label>出力幅（px）<input id="lineStickerCropWidth" type="number" min="64" max="1024" step="1" value="370"></label>
    <label>出力高さ（px）<input id="lineStickerCropHeight" type="number" min="64" max="1024" step="1" value="320"></label>
@@ -713,12 +717,13 @@ $("lineStickerCropCanvas").addEventListener("pointerdown",event=>{
  else if(Math.hypot(x-(r.x+r.w),y-(r.y+r.h))<hit)handle="br";
  else if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)handle="move";
  else return;
- lineStickerCropPointer={id:event.pointerId,x,y,handle,rect:{...r}};canvas.setPointerCapture(event.pointerId);
+ lineStickerCropPointer={id:event.pointerId,x,y,handle,moved:false,rect:{...r}};canvas.setPointerCapture(event.pointerId);
 });
 $("lineStickerCropCanvas").addEventListener("pointermove",event=>{
  const p=lineStickerCropPointer;if(!p||p.id!==event.pointerId)return;
  const canvas=event.currentTarget,box=canvas.getBoundingClientRect(),x=(event.clientX-box.left)*canvas.width/box.width,y=(event.clientY-box.top)*canvas.height/box.height,dx=x-p.x,dy=y-p.y,base=p.rect;
- if(p.handle==="move")lineStickerCropRect=lineStickerCropClampRect({...base,x:base.x+dx,y:base.y+dy});
+ if(Math.hypot(dx,dy)>3)p.moved=true;
+  if(p.handle==="move")lineStickerCropRect=lineStickerCropClampRect({...base,x:base.x+dx,y:base.y+dy});
  else{
   const ratio=base.w/base.h;let anchorX,anchorY,w;
   if(p.handle==="br"){anchorX=base.x;anchorY=base.y;w=Math.max(24,Math.max(dx,dy*ratio)+base.w)}
@@ -734,8 +739,16 @@ $("lineStickerCropCanvas").addEventListener("pointermove",event=>{
  }
  lineStickerCropDraw();
 });
-$("lineStickerCropCanvas").addEventListener("pointerup",()=>{lineStickerCropPointer=null});
-$("lineStickerCropCanvas").addEventListener("pointercancel",()=>{lineStickerCropPointer=null});
+$("lineStickerCropCanvas").addEventListener("pointerup",()=>{
+  const p=lineStickerCropPointer;lineStickerCropPointer=null;
+  if(p&&!p.moved&&p.handle==="move")$("lineStickerCropQuickRatios").classList.toggle("visible");
+ });
+ $("lineStickerCropCanvas").addEventListener("pointercancel",()=>{lineStickerCropPointer=null});
+ $("lineStickerCropQuickRatios").addEventListener("click",event=>{
+  const button=event.target.closest("[data-crop-ratio]");if(!button)return;
+  $("lineStickerCropAspect").value=button.dataset.cropRatio;lineStickerCropApplyAspect();
+  $("lineStickerCropQuickRatios").classList.remove("visible");
+ });
 
 $("lineStickerDraft").addEventListener("click",event=>{
  const button=event.target.closest("[data-line-remove]");if(!button)return;
