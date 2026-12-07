@@ -7,10 +7,12 @@ on:
     paths:
       - "test/kuro-sns.html"
       - "test/kuro-sns-config.js"
+      - "kurosns/kuro-sns-config.js"
       - "test/kuro-sns-worker.js"
       - "test/kuro-sns-interim-worker.js"
       - "test/kuro-sns-interim-worker.test.mjs"
       - "test/kuro-sns-worker.test.mjs"
+      - "tests/kuro-sns-reverse-proxy.test.mjs"
       - "tests/kuro-sns-notification-bridge.test.mjs"
       - "test/kuro-sns-lab-notifications.test.mjs"
       - "test/kuro-sns-supabase-proxy.test.mjs"
@@ -33,7 +35,7 @@ jobs:
         with:
           node-version: 22
       - name: Test KURO SNS Cloudflare Worker and Supabase proxy
-        run: node --test test/kuro-sns-worker.test.mjs tests/kuro-sns-notification-bridge.test.mjs test/kuro-sns-lab-notifications.test.mjs test/kuro-sns-supabase-proxy.test.mjs test/kuro-sns-interim-worker.test.mjs
+        run: node --test test/kuro-sns-worker.test.mjs tests/kuro-sns-reverse-proxy.test.mjs tests/kuro-sns-notification-bridge.test.mjs test/kuro-sns-lab-notifications.test.mjs test/kuro-sns-supabase-proxy.test.mjs test/kuro-sns-interim-worker.test.mjs
       - name: Check the actual inline SNS application
         run: |
           node <<'NODE'
