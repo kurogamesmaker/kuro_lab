@@ -327,6 +327,82 @@ async function getTargetSubscriptions(db, recipientIds) {
   });
 }
 
+export async function sendKuroD1PushForNotification(env, row) {
+  const db = env?.KURO_BACKEND_DB;
+  const recipientId = String(row?.recipient_id || "");
+  const notificationId = String(row?.id || "");
+  if (!db || !UUID_RE.test(recipientId) || !UUID_RE.test(notificationId)) {
+    return { sent: 0, registered: 0, skipped: "invalid_notification" };
+  }
+  const subscriptions = await getTargetSubscriptions(db, [recipientId]);
+  if (!subscriptions.length) return { sent: 0, registered: 0, skipped: "no_subscription" };
+
+  const kind = String(row?.type || "").toLowerCase();
+  const labels = {
+    mention: "あなたがメンションされました",
+    community: "コミュニティに新しい通知があります",
+    community_mention: "コミュニティでメンションされました",
+    community_message: "コミュニティに新しいメッセージがあります",
+    community_reply: "コミュニティに新しい返信があります",
+    community_invite: "コミュニティへの招待が届きました",
+    group_invite: "グループチャットへの招待が届きました",
+    invite: "招待が届きました",
+    system: "KUROからお知らせがあります",
+    announcement: "新しいお知らせがあります",
+    follow: "あなたをフォローしました",
+    follow_back: "フォローがありました",
+    like: "あなたの投稿にいいねしました",
+    reply: "あなたの投稿に返信がありました",
+    message: "新しいメッセージが届きました"
+  };
+  let details = {};
+  try {
+    details = typeof row.notification_details === "string"
+      ? JSON.parse(row.notification_details)
+      : (row.notification_details || {});
+    if (!details || typeof details !== "object" || Array.isArray(details)) details = {};
+  } catch (_) { details = {}; }
+  let title = "KURO";
+  if (row.group_id && env?.KURO_SNS_DB) {
+    const group = await env.KURO_SNS_DB.prepare("SELECT name FROM group_conversations WHERE id=? LIMIT 1")
+      .bind(String(row.group_id)).first().catch(() => null);
+    if (group?.name) title = String(group.name).slice(0, 80);
+  }
+  const body = String(details.message || labels[kind] || "新しい通知が届きました").slice(0, 160);
+  const payload = JSON.stringify({
+    title,
+    body,
+    url: "/kurosns/?notification=" + encodeURIComponent(notificationId),
+    tag: "kuro-notification-" + notificationId
+  });
+  getVapidConfig(env);
+  const results = await mapWithConcurrency(subscriptions, 20, async subscription => {
+    try {
+      await sendWebPush(subscription.subscription, payload, env);
+      return { id: subscription.id, user_id: subscription.user_id, ok: true, stale: false };
+    } catch (error) {
+      const statusCode = Number(error?.statusCode) || 0;
+      console.warn("[kuro-push] notification bridge delivery failed", { statusCode, type: kind });
+      return { id: subscription.id, user_id: subscription.user_id, ok: false, stale: statusCode === 404 || statusCode === 410 };
+    }
+  });
+  const staleIds = results.filter(result => !result.ok && result.stale).map(result => result.id);
+  let pruned = 0;
+  if (staleIds.length) {
+    const marks = staleIds.map(() => "?").join(",");
+    const cleanup = await db.prepare(
+      "DELETE FROM push_subscriptions WHERE user_id=? AND id IN (" + marks + ")"
+    ).bind(recipientId, ...staleIds).run();
+    pruned = Number(cleanup?.meta?.changes) || 0;
+  }
+  return {
+    sent: results.filter(result => result.ok).length,
+    registered: results.length,
+    failed: results.filter(result => !result.ok && !result.stale).length,
+    pruned
+  };
+}
+
 
 const PUSH_TEXT_ENCODER = new TextEncoder();
 
