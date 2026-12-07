@@ -7901,6 +7901,12 @@ document.addEventListener('keydown',e=>{
 
 
 
+<script type="module">
+import { registerPlugin } from "https://esm.sh/@capacitor/core@7.4.3";
+if (window.Capacitor?.isNativePlatform?.()) {
+  window.KuroCallBackground = registerPlugin("KuroCallBackground");
+}
+</script>
 </body>
 </html>
 <!-- KURO SNS full-page UI deployment refresh: dedicated deploy -->
