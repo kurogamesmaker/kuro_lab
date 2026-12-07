@@ -359,7 +359,10 @@ async function saveLineStickerPack(body, db, user) {
   if (new TextEncoder().encode(serialized).byteLength > 30000) fail(413, "スタンプパックのデータが大きすぎます。");
   const now = nowIso();
   const id = packId || uuid();
-  if (packId) {
+  const existing = packId
+    ? await db.prepare("SELECT id FROM kuro_sns_sticker_packs WHERE id=? LIMIT 1").bind(packId).first()
+    : null;
+  if (existing) {
     const result = await db.prepare(
       "UPDATE kuro_sns_sticker_packs SET name=?,description=?,stickers_json=?,is_published=?,sort_order=?,updated_at=?,published_at=? WHERE id=?"
     ).bind(name, description, serialized, isPublished ? 1 : 0, sortOrder, now, isPublished ? now : null, id).run();
