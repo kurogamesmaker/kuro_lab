@@ -26,6 +26,7 @@ if (!(await exists(platformDir))) {
 }
 
 run("npx", ["cap", "sync", "android"]);
+run("node", ["scripts/configure-native-call.mjs"]);
 
 const task = variant === "release" ? "assembleRelease" : "assembleDebug";
 if (process.platform === "win32") {
