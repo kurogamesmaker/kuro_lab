@@ -8,7 +8,7 @@
     "cap:sync": "npm run build && cap sync && node scripts/configure-native-call.mjs",
     "android:debug": "npm run build && node scripts/build-android.mjs debug",
     "android:release": "npm run build && node scripts/build-android.mjs release",
-    "ios:prepare": "npm run build && (test -d ios || npx cap add ios) && npx cap sync ios && node scripts/configure-native-call.mjs"
+    "ios:prepare": "npm run build && node scripts/prepare-ios.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.3",
