@@ -526,8 +526,9 @@ function lineStickerCropDraw(){
  ctx.strokeStyle="#c4b5fd";ctx.lineWidth=Math.max(2,w/320);ctx.setLineDash([]);ctx.strokeRect(r.x,r.y,r.w,r.h);
  ctx.strokeStyle="rgba(255,255,255,.55)";ctx.lineWidth=1;ctx.beginPath();
  for(let n=1;n<3;n++){ctx.moveTo(r.x+r.w*n/3,r.y);ctx.lineTo(r.x+r.w*n/3,r.y+r.h);ctx.moveTo(r.x,r.y+r.h*n/3);ctx.lineTo(r.x+r.w,r.y+r.h*n/3)}ctx.stroke();
- const hs=Math.max(9,Math.min(15,w/28));ctx.fillStyle="#fff";ctx.strokeStyle="#7c3aed";ctx.lineWidth=2;
- [[r.x,r.y],[r.x+r.w,r.y],[r.x,r.y+r.h],[r.x+r.w,r.y+r.h]].forEach(([x,y])=>{ctx.beginPath();ctx.roundRect(x-hs/2,y-hs/2,hs,hs,3);ctx.fill();ctx.stroke()});
+ const displayScale=w/Math.max(1,canvas.getBoundingClientRect().width),hs=Math.max(12,Math.min(42,20*displayScale));ctx.fillStyle="#fff";ctx.strokeStyle="#7c3aed";ctx.lineWidth=Math.max(2,2*displayScale);
+ [[r.x,r.y],[r.x+r.w,r.y],[r.x,r.y+r.h],[r.x+r.w,r.y+r.h]].forEach(([x,y])=>{ctx.beginPath();ctx.arc(x,y,hs/2,0,Math.PI*2);ctx.fill();ctx.stroke()});
+ [[r.x+r.w/2,r.y],[r.x+r.w/2,r.y+r.h],[r.x,r.y+r.h/2],[r.x+r.w,r.y+r.h/2]].forEach(([x,y],i)=>{ctx.beginPath();ctx.roundRect(x-hs*.7,y-hs*.35,hs*1.4,hs*.7,hs*.3);ctx.fill();ctx.stroke()});
  ctx.restore();
 }
 function lineStickerCropClampRect(r){
@@ -709,35 +710,46 @@ $("lineStickerCropClose").addEventListener("click",lineStickerCropClose);
 $("lineStickerCropOverlay").addEventListener("click",event=>{if(event.target===$("lineStickerCropOverlay"))lineStickerCropClose()});
 $("lineStickerCropCanvas").addEventListener("pointerdown",event=>{
  if(!lineStickerCropImage||!lineStickerCropRect)return;
- const canvas=event.currentTarget,rect=canvas.getBoundingClientRect(),x=(event.clientX-rect.left)*canvas.width/rect.width,y=(event.clientY-rect.top)*canvas.height/rect.height,r=lineStickerCropRect,hit=Math.max(34,Math.round(canvas.width/rect.width*30));
+ const canvas=event.currentTarget,rect=canvas.getBoundingClientRect(),x=(event.clientX-rect.left)*canvas.width/rect.width,y=(event.clientY-rect.top)*canvas.height/rect.height,r=lineStickerCropRect,hit=Math.max(36,Math.round(canvas.width/rect.width*28)),near=(a,b)=>Math.abs(a-b)<=hit;
  let handle="";
  if(Math.hypot(x-r.x,y-r.y)<hit)handle="tl";
  else if(Math.hypot(x-(r.x+r.w),y-r.y)<hit)handle="tr";
  else if(Math.hypot(x-r.x,y-(r.y+r.h))<hit)handle="bl";
  else if(Math.hypot(x-(r.x+r.w),y-(r.y+r.h))<hit)handle="br";
+ else if(y>=r.y-hit&&y<=r.y+r.h+hit&&near(x,r.x))handle="l";
+ else if(y>=r.y-hit&&y<=r.y+r.h+hit&&near(x,r.x+r.w))handle="r";
+ else if(x>=r.x-hit&&x<=r.x+r.w+hit&&near(y,r.y))handle="t";
+ else if(x>=r.x-hit&&x<=r.x+r.w+hit&&near(y,r.y+r.h))handle="b";
  else if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)handle="move";
  else return;
- lineStickerCropPointer={id:event.pointerId,x,y,handle,moved:false,rect:{...r}};canvas.setPointerCapture(event.pointerId);
+ lineStickerCropPointer={id:event.pointerId,x,y,handle,moved:false,rect:{...r}};canvas.setPointerCapture(event.pointerId);event.preventDefault();
 });
 $("lineStickerCropCanvas").addEventListener("pointermove",event=>{
  const p=lineStickerCropPointer;if(!p||p.id!==event.pointerId)return;
- const canvas=event.currentTarget,box=canvas.getBoundingClientRect(),x=(event.clientX-box.left)*canvas.width/box.width,y=(event.clientY-box.top)*canvas.height/box.height,dx=x-p.x,dy=y-p.y,base=p.rect;
+ const canvas=event.currentTarget,box=canvas.getBoundingClientRect(),x=(event.clientX-box.left)*canvas.width/box.width,y=(event.clientY-box.top)*canvas.height/box.height,dx=x-p.x,dy=y-p.y,base=p.rect,ratio=base.w/base.h;
  if(Math.hypot(dx,dy)>3)p.moved=true;
-  if(p.handle==="move")lineStickerCropRect=lineStickerCropClampRect({...base,x:base.x+dx,y:base.y+dy});
+ if(p.handle==="move")lineStickerCropRect=lineStickerCropClampRect({...base,x:base.x+dx,y:base.y+dy});
  else{
-  const ratio=base.w/base.h;let anchorX,anchorY,signX,signY;
-  if(p.handle==="br"){anchorX=base.x;anchorY=base.y;signX=1;signY=1}
-  if(p.handle==="tl"){anchorX=base.x+base.w;anchorY=base.y+base.h;signX=-1;signY=-1}
-  if(p.handle==="tr"){anchorX=base.x;anchorY=base.y+base.h;signX=1;signY=-1}
-  if(p.handle==="bl"){anchorX=base.x+base.w;anchorY=base.y;signX=-1;signY=1}
-  const projected=(dx*signX+dy*signY/ratio)/(1+1/(ratio*ratio));
-  const maxW=Math.max(24,Math.min(signX>0?canvas.width-anchorX:anchorX,(signY>0?canvas.height-anchorY:anchorY)*ratio));
-  const w=Math.max(24,Math.min(maxW,base.w+projected)),h=w/ratio;
-  if(p.handle==="br")lineStickerCropRect={x:anchorX,y:anchorY,w,h};
-  if(p.handle==="tl")lineStickerCropRect={x:anchorX-w,y:anchorY-h,w,h};
-  if(p.handle==="tr")lineStickerCropRect={x:anchorX,y:anchorY-h,w,h};
-  if(p.handle==="bl")lineStickerCropRect={x:anchorX-w,y:anchorY,w,h};
-  lineStickerCropRect=lineStickerCropClampRect(lineStickerCropRect);
+  let anchorX,anchorY,signX,signY,w;
+  if(["br","tr","r"].includes(p.handle)){anchorX=base.x;signX=1}
+  if(["bl","tl","l"].includes(p.handle)){anchorX=base.x+base.w;signX=-1}
+  if(["br","bl","b"].includes(p.handle)){anchorY=base.y;signY=1}
+  if(["tr","tl","t"].includes(p.handle)){anchorY=base.y+base.h;signY=-1}
+  if(p.handle==="r")w=base.w+dx;
+  else if(p.handle==="l")w=base.w-dx;
+  else if(p.handle==="b")w=(base.h+dy)*ratio;
+  else if(p.handle==="t")w=(base.h-dy)*ratio;
+  else{
+   const projected=(dx*signX+dy*signY/ratio)/(1+1/(ratio*ratio));
+   w=base.w+projected;
+  }
+  const fixedX=signX===1?base.x:signX===-1?base.x+base.w:base.x+base.w/2;
+  const fixedY=signY===1?base.y:signY===-1?base.y+base.h:base.y+base.h/2;
+  const maxW=Math.max(24,Math.min(signX===1?canvas.width-fixedX:signX===-1?fixedX:2*Math.min(fixedX,canvas.width-fixedX),(signY===1?canvas.height-fixedY:signY===-1?fixedY:2*Math.min(fixedY,canvas.height-fixedY))*ratio));
+  w=Math.max(24,Math.min(maxW,w));const h=w/ratio;
+  const nx=signX===1?fixedX:signX===-1?fixedX-w:fixedX-w/2;
+  const ny=signY===1?fixedY:signY===-1?fixedY-h:fixedY-h/2;
+  lineStickerCropRect=lineStickerCropClampRect({x:nx,y:ny,w,h});
  }
  lineStickerCropDraw();
 });
