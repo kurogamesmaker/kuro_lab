@@ -7,7 +7,9 @@ const html = fs.readFileSync(new URL("../shop-studio/index.html", import.meta.ur
 
 function loadInlineFunction(name, nextName) {
   const start = html.indexOf(`function ${name}(`);
-  const end = html.indexOf(`function ${nextName}(`, start);
+  const end = nextName.startsWith("const ")
+    ? html.indexOf(nextName, start)
+    : html.indexOf(`function ${nextName}(`, start);
   assert.notEqual(start, -1, `${name} must exist in the studio page`);
   assert.notEqual(end, -1, `${nextName} must follow ${name}`);
   const context = {};
