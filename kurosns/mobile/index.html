@@ -2476,6 +2476,9 @@ async function fetchAndCacheMobileMedia(url,kind='image'){
     try{
       const response=await fetch(key,{mode:'cors',credentials:'same-origin'});
       if(!response.ok||response.type==='opaque')return null;
+      const contentLength=Number(response.headers.get('content-length')||0);
+      const sizeLimit=kind==='video'?MOBILE_MEDIA_MAX_VIDEO_BYTES:MOBILE_MEDIA_MAX_IMAGE_BYTES;
+      if(contentLength>sizeLimit)return null;
       const blob=await response.blob();
       const limit=kind==='video'?MOBILE_MEDIA_MAX_VIDEO_BYTES:MOBILE_MEDIA_MAX_IMAGE_BYTES;
       if(!blob.size||blob.size>limit)return null;
@@ -2541,7 +2544,15 @@ function startMobileMediaCache(){
   scan(document);
   const observer=new MutationObserver(records=>{
     for(const record of records){
-      if(record.type==='attributes'){observeMobileMediaElement(record.target);if(record.target.tagName==='IMG'&&!record.target.dataset.kuroMediaLocal){record.target.dataset.kuroMediaBusy='0';observeMobileMediaElement(record.target)}}
+      if(record.type==='attributes'){
+        const target=record.target;
+        if((target.tagName==='IMG'||target.tagName==='VIDEO')&&!target.dataset.kuroMediaLocal){
+          target.dataset.kuroOriginalMedia=target.getAttribute('src')||'';
+          target.dataset.kuroMediaBusy='0';
+          mobileMediaObserved.delete(target);
+          observeMobileMediaElement(target);
+        }
+      }
       for(const node of record.addedNodes||[])scan(node);
     }
   });
