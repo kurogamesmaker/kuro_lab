@@ -65,8 +65,8 @@ jobs:
           }
           const apiBase = config.match(/apiBase:\s*["']([^"']+)["']/)?.[1];
           const supabaseUrl = config.match(/supabaseUrl:\s*["']([^"']+)["']/)?.[1];
-          if (apiBase !== "https://sns-api.kurolab.cc.cd/api") throw new Error("SNS API base must use the Kurogamesmaker gateway");
-          if (supabaseUrl !== "https://sns-api.kurolab.cc.cd/api/supabase-proxy") throw new Error("Supabase client must use the Kurogamesmaker gateway proxy");
+          if (apiBase !== "https://kurolab.cc.cd/kurosns-api/api") throw new Error("SNS API base must use the Kurogamesmaker same-origin gateway route");
+          if (supabaseUrl !== "https://kurolab.cc.cd/kurosns-api/api/supabase-proxy") throw new Error("Supabase client must use the Kurogamesmaker same-origin gateway route");
           if (config.includes("api.kurosns.cc.cd") || config.includes(".supabase.co") || config.includes("sb_publishable_")) throw new Error("Browser config must not bypass the gateway or expose Supabase credentials");
 
           const ids = [...html.matchAll(/\bid\s*=\s*["']([^"']+)["']/gi)].map((match) => match[1]);
