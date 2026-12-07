@@ -223,7 +223,7 @@ test("LINE Studio saves pack metadata and image URLs only from its dedicated sto
   }, db, { id: OWNER });
   assert.equal(result.pack.id, PACK);
   assert.equal(result.pack.isPublished, true);
-  assert.deepEqual(result.pack.stickers, [{ id: STICKER, name: "やった", imageUrl: STICKER_URL, sortOrder: 0 }]);
+  assert.deepEqual(result.pack.stickers, [{ id: STICKER, name: "やった", imageUrl: STICKER_URL }]);
   assert.ok(writes.some(call => /UPDATE kuro_sns_sticker_packs/.test(call.sql)));
 });
 
