@@ -7314,6 +7314,7 @@ document.addEventListener('keydown',e=>{
   if(authError)toast('認証に失敗しました: '+authError);
   try{ME=await API.me();if(ME)saveMobileProfileSnapshot()}
   catch(error){ME=restoreMobileProfileSnapshot();if(!ME)throw error;console.warn('KURO SNS is using the saved mobile profile while offline:',error)}
+  if(!ME)ME=restoreMobileProfileSnapshot();
   if(ME){
     enter();
     const pendingExternalVerification=new URLSearchParams(window.location.search).get('external-account-verify');
