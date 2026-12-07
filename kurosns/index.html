@@ -1521,6 +1521,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
  </div>
  <div class="kuro-call-mini-controls">
   <button type="button" id="kuroCallMiniMic" disabled>マイク準備中</button>
+  <button type="button" id="kuroCallMiniCamera" hidden disabled>カメラ準備中</button>
   <button type="button" class="restore" id="kuroCallMiniRestore">通話画面に戻る</button>
   <button type="button" class="end" id="kuroCallMiniEnd">終了</button>
  </div>
@@ -3019,6 +3020,10 @@ function syncKuroCallMiniBar(){
  const mic=$('#kuroCallMiniMic');
  mic.disabled=!kuroLocalAudio||incoming;
  mic.textContent=!kuroLocalAudio?'マイク準備中':kuroMicEnabled?'マイクをOFF':'マイクをON';
+ const camera=$('#kuroCallMiniCamera');
+ camera.hidden=!active||kuroCall.mode!=='video'||incoming;
+ camera.disabled=!kuroLocalVideo||incoming;
+ camera.textContent=!kuroLocalVideo?'カメラ準備中':kuroCameraEnabled?'カメラをOFF':'カメラをON';
  $('#kuroCallMiniRestore').disabled=!active;
  $('#kuroCallMinimize').hidden=incoming||!active;
  mini.hidden=!active||!kuroCallMinimized;
@@ -3083,7 +3088,7 @@ async function joinKuroAgoraCall(){
  });
  client.on('user-left',user=>$('#kuroCallVideos').querySelector('[data-uid="'+String(user.uid)+'"]')?.remove());
  client.on('token-privilege-will-expire',async()=>{
-  try{const fresh=await requestKuroCallToken();await client.renewToken(fresh.token)}catch(error){console.warn('Agora token renewal failed',error);$('#kuroCallStatus').textContent='接続の更新に失敗しました。通話を終了して再接続してください。'}
+  try{const fresh=await requestKuroCallToken();await client.renewToken(fresh.token)}catch(error){console.warn('Agora token renewal failed',error);updateKuroCallStatus('接続の更新に失敗しました。通話を終了して再接続してください。')}
  });
  const audio=await AgoraRTC.createMicrophoneAudioTrack();kuroLocalAudio=audio;
  const tracks=[audio];
@@ -3171,6 +3176,7 @@ async function toggleKuroCallCamera(){
 $('#kuroCallMinimize')?.addEventListener('click',()=>setKuroCallMinimized(true));
 $('#kuroCallMiniRestore')?.addEventListener('click',()=>setKuroCallMinimized(false));
 $('#kuroCallMiniMic')?.addEventListener('click',()=>toggleKuroCallMic());
+$('#kuroCallMiniCamera')?.addEventListener('click',()=>toggleKuroCallCamera());
 $('#kuroCallMiniEnd')?.addEventListener('click',()=>finishKuroCall(true));
 $('#kuroCallAccept')?.addEventListener('click',()=>answerKuroCall());
 $('#kuroCallReject')?.addEventListener('click',()=>rejectKuroCall());
