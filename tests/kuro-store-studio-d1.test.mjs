@@ -186,3 +186,69 @@ test("Shop Studio delete uses soft delete and preserves owned inventory history"
   assert.ok(writes.some(row => /UPDATE kuro_store_items SET is_active=0,deleted_at=\?/.test(row.sql)));
   assert.ok(writes.every(row => !/DELETE FROM kuro_store_user_inventory|DELETE FROM kuro_store_transactions/.test(row.sql)));
 });
+
+const PACK = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const STICKER = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+const STICKER_URL = "https://cprvpphlfpmiegjiutjn.supabase.co/storage/v1/object/public/kuro-store-assets/stickers/" + PACK + "/sample.webp";
+
+test("LINE Studio is owner-only even when a user is a Shop Studio editor", async () => {
+  const db = mockDb({
+    first: async sql => /kuro_store_studio_members/.test(sql) ? member("editor") : null
+  });
+  await assert.rejects(
+    handleKuroD1StoreStudioAction("line_sticker_list", {}, db, { id: OWNER }),
+    error => error.status === 403 && /ownerのみ/.test(error.message)
+  );
+});
+
+test("LINE Studio saves pack metadata and image URLs only from its dedicated storage folder", async () => {
+  const writes = [];
+  const row = {
+    id: PACK, name: "KURO Friends", description: "テスト用",
+    stickers_json: JSON.stringify([{ id: STICKER, name: "やった", imageUrl: STICKER_URL }]),
+    is_published: 1, sort_order: 10, created_at: "a", updated_at: "b", published_at: "b"
+  };
+  const db = mockDb({
+    first: async sql => {
+      if (/kuro_store_studio_members/.test(sql)) return member("owner");
+      if (/SELECT id,name,description,stickers_json/.test(sql)) return row;
+      return null;
+    },
+    run: async (sql, values) => { writes.push({ sql, values }); return { meta: { changes: 1 } }; }
+  });
+  const result = await handleKuroD1StoreStudioAction("line_sticker_save", {
+    packId: PACK, name: row.name, description: row.description, sortOrder: 10,
+    isPublished: true,
+    stickers: [{ id: STICKER, name: "やった", imageUrl: STICKER_URL }]
+  }, db, { id: OWNER });
+  assert.equal(result.pack.id, PACK);
+  assert.equal(result.pack.isPublished, true);
+  assert.deepEqual(result.pack.stickers, [{ id: STICKER, name: "やった", imageUrl: STICKER_URL, sortOrder: 0 }]);
+  assert.ok(writes.some(call => /UPDATE kuro_sns_sticker_packs/.test(call.sql)));
+});
+
+test("LINE Studio rejects sticker images outside the dedicated asset bucket", async () => {
+  const writes = [];
+  const db = mockDb({
+    first: async sql => /kuro_store_studio_members/.test(sql) ? member("owner") : null,
+    run: async (sql, values) => { writes.push({ sql, values }); return { meta: { changes: 1 } }; }
+  });
+  await assert.rejects(
+    handleKuroD1StoreStudioAction("line_sticker_save", {
+      packId: PACK, name: "Fake", sortOrder: 0, isPublished: true,
+      stickers: [{ id: STICKER, name: "outside", imageUrl: "https://attacker.example/image.png" }]
+    }, db, { id: OWNER }),
+    error => error.status === 400 && /専用の保存先/.test(error.message)
+  );
+  assert.equal(writes.length, 0);
+});
+
+test("LINE Studio pack deletion is restricted to owners", async () => {
+  const db = mockDb({
+    first: async sql => /kuro_store_studio_members/.test(sql) ? member("editor") : null
+  });
+  await assert.rejects(
+    handleKuroD1StoreStudioAction("line_sticker_delete", { packId: PACK }, db, { id: OWNER }),
+    error => error.status === 403
+  );
+});
