@@ -27,7 +27,6 @@ for (const [label, html] of clients) {
     assert.match(picker, /imageUrl:source/);
     assert.match(picker, /stillSameTarget/);
     assert.match(picker, /targetContext\.kind==="community"/);
-    assert.match(picker, /targetContext\.kind==='community'/);
     assert.match(picker, /appendKuroStickerContent\(bubble,m\.sticker\)/);
     assert.match(html, /function appendKuroStickerContent\(target,sticker\)/);
   });
