@@ -963,6 +963,24 @@ async function readKuroAdminUserDetailExtras(env, userId) {
   return { game_summary, game_stats:gameStats, game_stats_available:gameStatsAvailable, social };
 }
 
+
+async function handlePublicStickers(db) {
+  const rows = await getAll(db.prepare(
+    "SELECT id,name,description,stickers_json,sort_order,updated_at FROM kuro_sns_sticker_packs WHERE is_published=1 ORDER BY sort_order ASC,updated_at DESC"
+  ));
+  const packs = rows.map(row => {
+    let stickers = [];
+    try { stickers = typeof row.stickers_json === "string" ? JSON.parse(row.stickers_json) : (row.stickers_json || []); } catch (_) {}
+    return {
+      id: String(row.id), name: String(row.name || ""), description: String(row.description || ""),
+      stickers: (Array.isArray(stickers) ? stickers : []).map(item => ({
+        id: String(item.id || ""), name: String(item.name || ""), imageUrl: String(item.imageUrl || "")
+      })).filter(item => item.id && item.name && item.imageUrl)
+    };
+  }).filter(pack => pack.id && pack.name && pack.stickers.length);
+  return { packs, source: "cloudflare-d1" };
+}
+
 export async function handleKuroEconomyRequest(request, env) {
   const origin = request.headers.get("Origin") || null;
   if (request.method === "OPTIONS") {
@@ -983,12 +1001,18 @@ export async function handleKuroEconomyRequest(request, env) {
     const isNotifications = url.pathname === "/api/kuro-economy/notifications";
     const isLevelActivity = url.pathname === "/api/kuro-economy/level-activity";
     const isPublicCosmetics = url.pathname === "/api/kuro-economy/public-cosmetics";
-    if (!isAdmin && !isStore && !isNotifications && !isLevelActivity && !isPublicCosmetics) throw new KuroEconomyError(404, "not_found");
+    const isPublicStickers = url.pathname === "/api/kuro-economy/public-stickers";
+    if (!isAdmin && !isStore && !isNotifications && !isLevelActivity && !isPublicCosmetics && !isPublicStickers) throw new KuroEconomyError(404, "not_found");
     const db = await requireDb(env, isNotifications ? "KURO_BACKEND_DB" : "KURO_STORE_DB");
 
     if (isPublicCosmetics) {
       if (request.method !== "GET") throw new KuroEconomyError(405, "GET required");
       const data = await handlePublicCosmetics(url, db);
+      return response(data, 200, origin);
+    }
+    if (isPublicStickers) {
+      if (request.method !== "GET") throw new KuroEconomyError(405, "GET required");
+      const data = await handlePublicStickers(db);
       return response(data, 200, origin);
     }
 
