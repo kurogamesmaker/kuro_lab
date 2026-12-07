@@ -2431,7 +2431,7 @@ const mobileMediaObjectUrls=new Map();
 const mobileMediaObserved=new WeakSet();
 function mobileMediaUrlKey(url){
   const value=String(url||'').trim();
-  return /^https?:\\/\\//i.test(value)?value:'';
+  return /^https?:\/\//i.test(value)?value:'';
 }
 function readMobileMediaCache(url){
   const key=mobileMediaUrlKey(url);if(!key)return Promise.resolve(null);
