@@ -3628,7 +3628,7 @@ async function loadUsers(){
     const reason=(u.commonFollowing||[]).length?'共通フォロー '+u.commonFollowing.length+'人':(u.interestMatches||[]).length?'興味が近い':'最近の投稿からおすすめ';
     t.appendChild(h('span',null,'@'+u.handle+' ・ '+reason));
     const follow=h('button','btn'+(u.isFollowing?' fol':''),u.isFollowing?'フォロー中':'フォロー');
-    follow.onclick=async e=>{e.stopPropagation();follow.disabled=true;try{await API.follow(u.handle,!u.isFollowing);await loadUsers();await loadDiscover();await badges()}catch(error){toast(error.message||'フォローを更新できませんでした')}finally{follow.disabled=false}};
+    follow.onclick=async e=>{e.stopPropagation();follow.disabled=true;try{await followAndPush(u.handle,!u.isFollowing,u.id);await loadUsers();await loadDiscover();await badges()}catch(error){toast(error.message||'フォローを更新できませんでした')}finally{follow.disabled=false}};
     row.style.cursor='pointer';row.onclick=()=>openUser(u.handle);row.append(av(u.name,40,u.avatar),t,follow);box.appendChild(row);
   });
   if(!users.length)box.appendChild(h('div','hint',query?'該当するユーザーがいません':'おすすめできるユーザーがまだいません'));
@@ -3701,7 +3701,7 @@ function discoverCard(user){
   follow.type='button';follow.onclick=async()=>{
     follow.disabled=true;
     try{
-      await API.follow(user.handle,!user.isFollowing);
+      await followAndPush(user.handle,!user.isFollowing,user.id);
       toast(user.isFollowing?'フォローを解除しました':'フォローしました');
       await loadDiscover();
       await loadUsers();
@@ -6011,6 +6011,12 @@ $('#chimg').onclick=()=>{
 
 /* ---------- 通知 ---------- */
 
+async function followAndPush(handle,following,targetUserId){
+  await API.follow(handle,following);
+  if(following&&REMOTE&&UUID_RE.test(String(targetUserId||''))){
+    void sendKuroPushEvent({type:'follow',targetUserId:String(targetUserId)}).catch(error=>console.warn('KURO follow push skipped:',error));
+  }
+}
 async function kuroPushAccessToken(){
   if(!supabaseAuth)throw new Error('Supabaseのログイン機能を利用できません。');
   const result=await supabaseAuth.auth.getSession();
@@ -6365,7 +6371,7 @@ async function showRelationships(handle,kind){
             if(String(person.id)!==String(ME.id)){
               const follow=bx(person.viewerFollows?'フォロー中':'フォロー','ghost',async()=>{
                 follow.disabled=true;
-                try{await API.follow(person.handle,!person.viewerFollows);person.viewerFollows=!person.viewerFollows;follow.textContent=person.viewerFollows?'フォロー中':'フォロー';await badges(true);toast('フォロー状態を更新しました')}
+                try{await followAndPush(person.handle,!person.viewerFollows,person.id);person.viewerFollows=!person.viewerFollows;follow.textContent=person.viewerFollows?'フォロー中':'フォロー';await badges(true);toast('フォロー状態を更新しました')}
                 catch(error){toast(error.message||'フォローを更新できませんでした')}
                 finally{follow.disabled=false}
               });
@@ -6443,7 +6449,7 @@ async function showRelationships(handle,kind){
               if(!next&&typeof window.confirm==='function'&&!window.confirm(person.name+' さんのフォローを解除しますか？'))return;
               follow.disabled=true;
               try{
-                await API.follow(person.handle,next);
+                await followAndPush(person.handle,next,person.id);
                 person.viewerFollows=next;
                 if(ownProfile&&activeKind==='following'&&!next){
                   const index=following.findIndex(item=>String(item.id)===String(person.id));
@@ -6843,7 +6849,7 @@ async function loadProfile(options={}){
   $('#editbtn').style.display=$('#logoutbtn').style.display=u.isMe?'':'none';
   const fb=$('#followbtn');fb.style.display=$('#dmbtn').style.display=u.isMe?'none':'';fb.textContent=u.isFollowing?'フォロー中':'フォローする';fb.className='btn'+(u.isFollowing?' ghost':'');
   fb.setAttribute('aria-pressed',String(!!u.isFollowing));
-  fb.onclick=async()=>{fb.disabled=true;try{await API.follow(u.handle,!u.isFollowing);await loadProfile();await loadDiscover();await loadUsers();await badges()}catch(error){toast(error.message||'フォローを更新できませんでした')}finally{fb.disabled=false}};
+  fb.onclick=async()=>{fb.disabled=true;try{await followAndPush(u.handle,!u.isFollowing,u.id);await loadProfile();await loadDiscover();await loadUsers();await badges()}catch(error){toast(error.message||'フォローを更新できませんでした')}finally{fb.disabled=false}};
   $('#dmbtn').onclick=async()=>{const c=await API.createConv(u.handle);go('chat');selectConv(c)};
   const r=await API.feed({author:u.id});
   if(requestId!==profileLoadId||!$('#view-profile').classList.contains('active'))return;
