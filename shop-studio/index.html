@@ -589,7 +589,9 @@ function lineStickerOpenEditor(pack=null){
  lineStickerRenderDraft();
  $("lineStickerName").focus();
 }
+function lineStickerEditorCleanup(){lineStickerDraft.forEach(item=>{if(item.previewUrl)URL.revokeObjectURL(item.previewUrl)})}
 function lineStickerCloseEditor(){
+ lineStickerCropClose();lineStickerEditorCleanup();
  $("lineStickerEditor").hidden=true;lineStickerEditingId=null;lineStickerDraft=[];
  $("lineStickerFiles").value="";lineStickerRenderDraft();lineStickerNotice("");
 }
@@ -602,10 +604,13 @@ async function lineStickerSave(){
  $("lineStickerSave").disabled=true;
  try{
   lineStickerNotice("画像をアップロードしています…");
-  for(const file of files){
-   const imageUrl=await uploadImage(file,"stickers/"+lineStickerEditingId);
-   const ext=file.name.replace(/\.[^.]+$/,"");
-   lineStickerDraft.push({id:crypto.randomUUID(),name:(ext||"スタンプ").slice(0,30),imageUrl});
+  for(const item of lineStickerDraft){
+   if(item.cropBlob){
+    const file=new File([item.cropBlob],(item.name||"sticker")+".png",{type:"image/png"});
+    item.imageUrl=await uploadImage(file,"stickers/"+lineStickerEditingId);
+    item.cropBlob=null;
+    if(item.previewUrl){URL.revokeObjectURL(item.previewUrl);item.previewUrl=""}
+   }
   }
   const payload={packId:lineStickerEditingId,name,description,sortOrder,stickers:lineStickerDraft.map(({id,name,imageUrl})=>({id,name,imageUrl})),isPublished:(lineStickerPacks.find(pack=>pack.id===lineStickerEditingId)||{}).isPublished===true};
   await api("line_sticker_save",payload);
@@ -627,10 +632,46 @@ $("lineStickerSave").addEventListener("click",lineStickerSave);
 $("lineStickerFiles").addEventListener("change",()=>{
  const files=Array.from($("lineStickerFiles").files||[]);
  if(lineStickerDraft.length+files.length>60){lineStickerNotice("1パックにつき最大60個です。","error");$("lineStickerFiles").value="";return}
- lineStickerNotice(files.length?files.length+"個の画像を保存時に追加します。":"");
+ lineStickerCropStart(files);
 });
+$("lineStickerCropWidth").addEventListener("change",lineStickerCropDimensions);
+$("lineStickerCropHeight").addEventListener("change",lineStickerCropDimensions);
+$("lineStickerCropZoom").addEventListener("input",()=>{lineStickerCropZoom=Math.max(1,Number($("lineStickerCropZoom").value)/100);lineStickerCropDraw()});
+$("lineStickerCropPreset").addEventListener("change",()=>{
+ const preset=lineStickerCropPresets[Number($("lineStickerCropPreset").value)];if(!preset)return;
+ $("lineStickerCropWidth").value=preset.width;$("lineStickerCropHeight").value=preset.height;lineStickerCropDimensions();
+});
+$("lineStickerCropSavePreset").addEventListener("click",()=>{
+ const width=Math.max(64,Math.min(1024,Math.round(Number($("lineStickerCropWidth").value)||370))),height=Math.max(64,Math.min(1024,Math.round(Number($("lineStickerCropHeight").value)||320)));
+ const name=prompt("この切り取り枠の名前を入力してください。",width+" × "+height);
+ if(!name||!name.trim())return;
+ lineStickerCropPresets=lineStickerCropPresets.filter(p=>!(p.width===width&&p.height===height));
+ lineStickerCropPresets.unshift({name:name.trim().slice(0,24),width,height});lineStickerCropPresets=lineStickerCropPresets.slice(0,12);
+ lineStickerCropWriteSettings(width,height);lineStickerCropRenderPresets();$("lineStickerCropPreset").value="0";lineStickerNotice("切り取り枠サイズをこのブラウザーに保存しました。","success");
+});
+$("lineStickerCropReset").addEventListener("click",lineStickerCropReset);
+$("lineStickerCropApply").addEventListener("click",lineStickerCropApply);
+$("lineStickerCropCancel").addEventListener("click",lineStickerCropClose);
+$("lineStickerCropClose").addEventListener("click",lineStickerCropClose);
+$("lineStickerCropOverlay").addEventListener("click",event=>{if(event.target===$("lineStickerCropOverlay"))lineStickerCropClose()});
+$("lineStickerCropCanvas").addEventListener("pointerdown",event=>{
+ if(!lineStickerCropImage)return;
+ lineStickerCropPointer={id:event.pointerId,x:event.clientX,y:event.clientY};
+ event.currentTarget.setPointerCapture(event.pointerId);
+});
+$("lineStickerCropCanvas").addEventListener("pointermove",event=>{
+ if(!lineStickerCropPointer||lineStickerCropPointer.id!==event.pointerId)return;
+ const rect=event.currentTarget.getBoundingClientRect();
+ lineStickerCropOffsetX+=(event.clientX-lineStickerCropPointer.x)*(event.currentTarget.width/rect.width);
+ lineStickerCropOffsetY+=(event.clientY-lineStickerCropPointer.y)*(event.currentTarget.height/rect.height);
+ lineStickerCropPointer.x=event.clientX;lineStickerCropPointer.y=event.clientY;lineStickerCropDraw();
+});
+$("lineStickerCropCanvas").addEventListener("pointerup",()=>{lineStickerCropPointer=null});
+$("lineStickerCropCanvas").addEventListener("pointercancel",()=>{lineStickerCropPointer=null});
+
 $("lineStickerDraft").addEventListener("click",event=>{
  const button=event.target.closest("[data-line-remove]");if(!button)return;
+ const removed=lineStickerDraft.find(item=>String(item.id)===String(button.dataset.lineRemove));if(removed?.previewUrl)URL.revokeObjectURL(removed.previewUrl);
  lineStickerDraft=lineStickerDraft.filter(item=>String(item.id)!==String(button.dataset.lineRemove));lineStickerRenderDraft();
 });
 $("lineStickerPacks").addEventListener("click",async event=>{
