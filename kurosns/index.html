@@ -1508,7 +1508,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 <div class="kuro-call-overlay" id="kuroCallOverlay" role="dialog" aria-modal="true" aria-labelledby="kuroCallTitle" hidden>
  <section class="kuro-call-panel">
   <header class="kuro-call-head">
-   <div><b id="kuroCallTitle">KURO SNS 通話</b><small id="kuroCallStatus">準備しています…</small></div>
+   <div><b id="kuroCallTitle">KURO SNS 通話</b><small id="kuroCallStatus">準備しています…</small><small id="kuroCallClock" style="display:block;font-variant-numeric:tabular-nums;opacity:.85"></small></div>
    <div class="kuro-call-head-actions"><button type="button" id="kuroCallMinimize" aria-label="通話画面を小さくする">小さくする</button></div>
   </header>
   <div class="kuro-call-videos" id="kuroCallVideos"><div class="kuro-call-empty">通話の準備ができると、ここに参加者が表示されます。</div></div>
@@ -1518,7 +1518,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 </div>
 <div class="kuro-call-mini" id="kuroCallMiniBar" role="region" aria-label="通話中のミニウィンドウ" hidden>
  <div class="kuro-call-mini-head" id="kuroCallMiniHead">
-  <div class="kuro-call-mini-copy"><b id="kuroCallMiniTitle">KURO SNS 通話</b><small id="kuroCallMiniStatus">通話中</small></div>
+  <div class="kuro-call-mini-copy"><b id="kuroCallMiniTitle">KURO SNS 通話</b><small id="kuroCallMiniStatus">通話中</small><small id="kuroCallMiniClock" style="display:block;font-variant-numeric:tabular-nums;opacity:.85"></small></div>
  </div>
  <div class="kuro-call-mini-controls">
   <button type="button" id="kuroCallMiniMic" disabled>マイク準備中</button>
@@ -2995,6 +2995,27 @@ function appendRealtimeCommunityMessage(event){
 }
 
 let kuroCall=null,kuroAgoraClient=null,kuroLocalAudio=null,kuroLocalVideo=null,kuroAgoraSdkPromise=null,kuroMicEnabled=true,kuroCameraEnabled=true,kuroCallMinimized=false,kuroCallUiState='';
+let kuroCallAudioContext=null,kuroCallToneTimer=null,kuroCallToneTimeouts=[],kuroCallToneNodes=new Set();
+let kuroCallClockTimer=null,kuroCallClockMode='',kuroCallWaitStartedAt=0,kuroCallStartedAt=0;
+function unlockKuroCallAudio(){
+ const AudioContextClass=window.AudioContext||window.webkitAudioContext;if(!AudioContextClass)return null;
+ try{if(!kuroCallAudioContext)kuroCallAudioContext=new AudioContextClass();if(kuroCallAudioContext.state==='suspended')kuroCallAudioContext.resume().catch(()=>{});return kuroCallAudioContext}catch(error){console.warn('KURO call audio unavailable:',error);return null}
+}
+function playKuroCallTone(frequency,duration=.22,volume=.045){
+ const context=unlockKuroCallAudio();if(!context||context.state!=='running')return;
+ try{const oscillator=context.createOscillator(),gain=context.createGain(),now=context.currentTime;oscillator.type='sine';oscillator.frequency.setValueAtTime(frequency,now);gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(Math.max(.0002,volume),now+.025);gain.gain.setValueAtTime(Math.max(.0002,volume),now+Math.max(.03,duration-.06));gain.gain.exponentialRampToValueAtTime(.0001,now+duration);oscillator.connect(gain);gain.connect(context.destination);kuroCallToneNodes.add(oscillator);oscillator.onended=()=>{kuroCallToneNodes.delete(oscillator);try{oscillator.disconnect();gain.disconnect()}catch(_){}};oscillator.start(now);oscillator.stop(now+duration+.02)}catch(error){console.warn('KURO call tone failed:',error)}
+}
+function clearKuroCallToneTimeouts(){kuroCallToneTimeouts.forEach(id=>clearTimeout(id));kuroCallToneTimeouts=[]}
+function stopKuroCallTone(){if(kuroCallToneTimer){clearInterval(kuroCallToneTimer);kuroCallToneTimer=null}clearKuroCallToneTimeouts();for(const node of kuroCallToneNodes){try{node.stop()}catch(_){}}kuroCallToneNodes.clear()}
+function playKuroCallTonePattern(kind){if(kind==='incoming'){playKuroCallTone(440,.42,.055);kuroCallToneTimeouts.push(setTimeout(()=>playKuroCallTone(480,.42,.055),520))}else{playKuroCallTone(440,.78,.035);kuroCallToneTimeouts.push(setTimeout(()=>playKuroCallTone(480,.78,.035),980))}}
+function startKuroCallTone(kind){stopKuroCallTone();const context=unlockKuroCallAudio();const run=()=>{if(kuroCall)playKuroCallTonePattern(kind)};if(context?.state==='running')run();else if(context)context.resume().then(run).catch(()=>{});kuroCallToneTimer=setInterval(run,kind==='incoming'?2600:4200)}
+function playKuroCallCue(kind){stopKuroCallTone();const context=unlockKuroCallAudio();const run=()=>{if(kind==='connected'){playKuroCallTone(784,.13,.05);kuroCallToneTimeouts.push(setTimeout(()=>playKuroCallTone(1046,.18,.05),170))}else if(kind==='ended'){playKuroCallTone(587,.16,.045);kuroCallToneTimeouts.push(setTimeout(()=>playKuroCallTone(392,.24,.045),210))}};if(context?.state==='running')run();else if(context)context.resume().then(run).catch(()=>{})}
+function formatKuroCallTime(milliseconds){const seconds=Math.max(0,Math.floor(milliseconds/1000));return String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0')}
+function updateKuroCallClock(){const clock=$('#kuroCallClock'),miniClock=$('#kuroCallMiniClock');let label='';if(kuroCallClockMode==='waiting')label=(kuroCallUiState==='incoming'?'着信中 ':'応答待ち ')+formatKuroCallTime(Date.now()-(kuroCallWaitStartedAt||Date.now()));else if(kuroCallClockMode==='connecting')label='接続中…';else if(kuroCallClockMode==='connected')label='通話時間 '+formatKuroCallTime(Date.now()-(kuroCallStartedAt||Date.now()));if(clock)clock.textContent=label;if(miniClock)miniClock.textContent=label}
+function startKuroCallClock(mode){if(kuroCallClockTimer){clearInterval(kuroCallClockTimer);kuroCallClockTimer=null}kuroCallClockMode=mode;if(mode==='waiting')kuroCallWaitStartedAt=Date.now();if(mode==='connected')kuroCallStartedAt=Date.now();updateKuroCallClock();if(mode==='waiting'||mode==='connected')kuroCallClockTimer=setInterval(updateKuroCallClock,1000)}
+function markKuroCallConnected(){stopKuroCallTone();startKuroCallClock('connected');playKuroCallCue('connected');updateKuroCallStatus('通話に接続しました')}
+document.addEventListener('pointerdown',unlockKuroCallAudio,{once:true,passive:true});
+
 function loadKuroAgoraSdk(){
  if(window.AgoraRTC)return Promise.resolve(window.AgoraRTC);
  if(kuroAgoraSdkPromise)return kuroAgoraSdkPromise;
@@ -3039,6 +3060,7 @@ function syncKuroCallMiniBar(){
  const status=$('#kuroCallStatus')?.textContent||'通話中';
  $('#kuroCallMiniTitle').textContent=title;
  $('#kuroCallMiniStatus').textContent=status;
+ $('#kuroCallMiniClock').textContent=$('#kuroCallClock')?.textContent||'';
  const mic=$('#kuroCallMiniMic');
  mic.disabled=!kuroLocalAudio||incoming;
  mic.textContent=!kuroLocalAudio?'マイク準備中':kuroMicEnabled?'マイクをOFF':'マイクをON';
@@ -3067,6 +3089,8 @@ function renderKuroCallUi(state){
  const overlay=$('#kuroCallOverlay');if(!overlay)return;
  kuroCallUiState=state;kuroCallMinimized=false;
  overlay.hidden=false;
+ if(state==='incoming'||state==='outgoing'){startKuroCallClock('waiting');startKuroCallTone(state==='incoming'?'incoming':'outgoing')}
+ else{stopKuroCallTone();startKuroCallClock('connecting')}
  $('#kuroCallTitle').textContent=state==='incoming'?'着信：'+(kuroCall.fromName||'KURO SNSユーザー'):'通話：'+(kuroCall.conversationName||'トーク');
  $('#kuroCallStatus').textContent=state==='incoming'?(kuroCall.mode==='video'?'ビデオ通話の着信があります':'音声通話の着信があります'):state==='outgoing'?'相手を呼び出しています…':state==='connecting'?'通話に接続しています…':'通話中';
  $('#kuroCallIncoming').hidden=state!=='incoming';
@@ -3119,12 +3143,15 @@ async function joinKuroAgoraCall(){
  await client.publish(tracks);
  $('#kuroCallVideos').replaceChildren();
  addKuroCallTile(credentials.uid,'あなた',kuroLocalVideo);
- updateKuroCallStatus('通話に接続しました');
+ markKuroCallConnected();
  $('#kuroCallMic').textContent='マイクをOFF';$('#kuroCallCamera').textContent='カメラをOFF';
  $('#kuroCallCamera').hidden=kuroCall.mode!=='video';
 }
 async function finishKuroCall(notify=true){
  const old=kuroCall;
+ stopKuroCallTone();if(old)playKuroCallCue('ended');
+ if(kuroCallClockTimer){clearInterval(kuroCallClockTimer);kuroCallClockTimer=null}
+ kuroCallClockMode='';kuroCallWaitStartedAt=0;kuroCallStartedAt=0;updateKuroCallClock();
  if(notify&&old){try{await R('POST','/calls/signal',{...kuroCallPayload('end')})}catch(error){console.warn('Call end signal failed',error)}}
  const client=kuroAgoraClient;kuroAgoraClient=null;
  try{if(client)await client.leave()}catch(error){console.warn('Agora leave failed',error)}
@@ -3148,6 +3175,7 @@ async function startKuroCall(mode){
 }
 async function answerKuroCall(){
  if(!kuroCall)return;
+ unlockKuroCallAudio();stopKuroCallTone();
  try{
   await R('POST','/calls/signal',{...kuroCallPayload('accept')});
   renderKuroCallUi('connecting');
@@ -3171,11 +3199,14 @@ function handleKuroCallSignal(event){
   renderKuroCallUi('incoming');
  }else if(kuroCall&&String(kuroCall.callId)===String(event.callId)){
   if(event.signalType==='accept'&&kuroCall.initiator){
-   updateKuroCallStatus('相手が応答しました。接続中…');
+   stopKuroCallTone();startKuroCallClock('connecting');updateKuroCallStatus('相手が応答しました。接続中…');
    if(!kuroAgoraClient)joinKuroAgoraCall().catch(async error=>{await finishKuroCall(false);toast('通話に接続できませんでした：'+(error.message||'接続エラー'))});
   }
-  else if(event.signalType==='reject')updateKuroCallStatus('相手が通話を拒否しました');
-  else if(event.signalType==='busy')updateKuroCallStatus('相手は別の通話中です');
+  else if(event.signalType==='reject'||event.signalType==='busy'){
+   updateKuroCallStatus(event.signalType==='reject'?'相手が通話を拒否しました':'相手は別の通話中です');
+   stopKuroCallTone();playKuroCallCue('ended');
+   setTimeout(()=>{if(kuroCall&&String(kuroCall.callId)===String(event.callId))finishKuroCall(false)},900);
+  }
   else if(event.signalType==='end')finishKuroCall(false);
  }
 }
