@@ -6046,6 +6046,10 @@ function sendKuroPushNotificationsFromResponse(value){
     seen.add(item);
     const id=item.notificationId||item.notification_id;
     if(typeof id==='string'&&UUID_RE.test(id))ids.add(id);
+    const directMessageId=item.messageId||item.message_id;
+    if(typeof directMessageId==='string'&&UUID_RE.test(directMessageId))void sendKuroPushEvent({messageId:directMessageId}).catch(error=>console.warn('KURO invite message push skipped:',error));
+    const groupMessageId=item.groupMessageId||item.group_message_id;
+    if(typeof groupMessageId==='string'&&UUID_RE.test(groupMessageId))void sendKuroPushEvent({groupMessageId}).catch(error=>console.warn('KURO invite group push skipped:',error));
     if(item.notification&&typeof item.notification==='object'){
       const nestedId=item.notification.id;
       if(typeof nestedId==='string'&&UUID_RE.test(nestedId))ids.add(nestedId);
