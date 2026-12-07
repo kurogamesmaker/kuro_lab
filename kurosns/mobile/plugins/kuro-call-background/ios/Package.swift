@@ -8,12 +8,12 @@ let package = Package(
         .library(name: "KuroCallBackgroundPlugin", targets: ["KuroCallBackgroundPlugin"])
     ],
     dependencies: [
-        .package(name: " Capacitor", path: "../../../../../node_modules/@capacitor/ios")
+        .package(name: "Capacitor", path: "../../../../node_modules/@capacitor/ios")
     ],
     targets: [
         .target(
             name: "KuroCallBackgroundPlugin",
-            dependencies: [.product(name: "Capacitor", package: " Capacitor")],
+            dependencies: [.product(name: "Capacitor", package: "Capacitor")],
             path: "Plugin"
         )
     ]
