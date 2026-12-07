@@ -137,6 +137,10 @@ async function resolveEvent(snsDb, user, event) {
     const members = await snsDb.prepare(
       "SELECT user_id FROM group_chat_members WHERE group_id=? LIMIT 200"
     ).bind(message.group_id).all();
+    const mentions = await snsDb.prepare(
+      "SELECT mentioned_user_id FROM group_chat_mentions WHERE message_id=? AND group_id=? LIMIT 200"
+    ).bind(groupMessageId, message.group_id).all();
+    const mentionedIds = [...new Set((mentions?.results || []).map(row => String(row.mentioned_user_id)).filter(id => id && id !== user.id))];
     const memberIds = [...new Set((members?.results || []).map(row => String(row.user_id)).filter(Boolean))];
     if (!memberIds.includes(user.id)) {
       throw new KuroPushError(403, "グループへの参加を確認できません。", "GROUP_MEMBERSHIP_REQUIRED");
@@ -146,7 +150,7 @@ async function resolveEvent(snsDb, user, event) {
     return {
       recipientIds: memberIds.filter(id => id !== user.id),
       title: group?.name ? String(group.name).slice(0, 80) : "KURO グループチャット",
-      message: String(message.content || "新しいグループメッセージが届いたよ").slice(0, 160),
+      message: (mentionedIds.length ? "メンション: " : "") + String(message.content || "新しいグループメッセージが届いたよ").slice(0, 145),
       tag: "kuro-group-" + message.group_id
     };
   }
@@ -194,6 +198,77 @@ async function resolveEvent(snsDb, user, event) {
       title: "KURO",
       message: ("あなたの投稿に返信しました: " + String(reply.content || "返信が届きました")).slice(0, 160),
       tag: "kuro-reply-" + reply.post_id
+    };
+  }
+
+  const notificationId = typeof event.notificationId === "string" ? event.notificationId : "";
+  if (notificationId) {
+    if (!UUID_RE.test(notificationId)) throw new KuroPushError(400, "通知IDが正しくありません。", "INVALID_NOTIFICATION_ID");
+    const notification = await snsDb.prepare(
+      "SELECT id,recipient_id,actor_id,type,group_id,message_id,notification_details FROM notifications WHERE id=? LIMIT 1"
+    ).bind(notificationId).first();
+    if (!notification || notification.actor_id !== user.id) {
+      throw new KuroPushError(403, "通知の送信元を確認できません。", "NOTIFICATION_FORBIDDEN");
+    }
+    if (!UUID_RE.test(String(notification.recipient_id || "")) || notification.recipient_id === user.id) {
+      return { recipientIds: [], title: "KURO", message: "新しい通知があります", tag: "kuro-notification-" + notificationId };
+    }
+    const kind = String(notification.type || "").toLowerCase();
+    const labels = {
+      mention: "あなたがメンションされました",
+      community_mention: "コミュニティでメンションされました",
+      community_message: "コミュニティに新しいメッセージがあります",
+      community_reply: "コミュニティに新しい返信があります",
+      community_invite: "コミュニティへの招待が届きました",
+      group_invite: "グループチャットへの招待が届きました",
+      invite: "招待が届きました",
+      system: "KUROからお知らせがあります",
+      announcement: "新しいお知らせがあります",
+      reply: "あなたの投稿に返信がありました",
+      like: "あなたの投稿にいいねしました",
+      follow: "あなたをフォローしました",
+      follow_back: "フォローがありました",
+      message: "新しいメッセージが届きました"
+    };
+    let details = {};
+    try {
+      details = notification.notification_details ? JSON.parse(notification.notification_details) : {};
+      if (!details || typeof details !== "object" || Array.isArray(details)) details = {};
+    } catch (_) { details = {}; }
+    const group = notification.group_id
+      ? await snsDb.prepare("SELECT name FROM group_conversations WHERE id=? LIMIT 1").bind(notification.group_id).first()
+      : null;
+    const preview = typeof details.message === "string" ? details.message : "";
+    return {
+      recipientIds: [String(notification.recipient_id)],
+      title: group?.name ? String(group.name).slice(0, 80) : "KURO",
+      message: (preview || labels[kind] || "新しい通知が届きました").slice(0, 160),
+      tag: "kuro-notification-" + notificationId,
+      url: "/kurosns/?notification=" + encodeURIComponent(notificationId)
+    };
+  }
+
+  const groupMentionMessageId = typeof event.groupMentionMessageId === "string" ? event.groupMentionMessageId : "";
+  if (groupMentionMessageId) {
+    if (!UUID_RE.test(groupMentionMessageId)) throw new KuroPushError(400, "メッセージIDが正しくありません。", "INVALID_MESSAGE_ID");
+    const message = await snsDb.prepare(
+      "SELECT id,group_id,sender_id,content FROM group_chat_messages WHERE id=? LIMIT 1"
+    ).bind(groupMentionMessageId).first();
+    if (!message || message.sender_id !== user.id) {
+      throw new KuroPushError(403, "メンション元のメッセージを確認できません。", "GROUP_MENTION_FORBIDDEN");
+    }
+    const mentions = await snsDb.prepare(
+      "SELECT mentioned_user_id FROM group_chat_mentions WHERE message_id=? AND group_id=? LIMIT 200"
+    ).bind(groupMentionMessageId, message.group_id).all();
+    const recipientIds = [...new Set((mentions?.results || []).map(row => String(row.mentioned_user_id)).filter(id => UUID_RE.test(id) && id !== user.id))];
+    const group = await snsDb.prepare("SELECT name FROM group_conversations WHERE id=? LIMIT 1")
+      .bind(message.group_id).first();
+    return {
+      recipientIds,
+      title: group?.name ? String(group.name).slice(0, 80) : "KURO グループチャット",
+      message: ("あなたがメンションされました: " + String(message.content || "メッセージでメンションされました")).slice(0, 160),
+      tag: "kuro-group-mention-" + groupMentionMessageId,
+      url: "/kurosns/?group=" + encodeURIComponent(message.group_id)
     };
   }
 
@@ -661,7 +736,8 @@ export async function handleKuroD1Push(request, env) {
         title,
         body: message,
         url: "/kurosns/",
-        tag
+        tag,
+        url: resolved.url || "/kurosns/"
       });
       const results = await mapWithConcurrency(subscriptions, 20, async (row) => {
         try {
