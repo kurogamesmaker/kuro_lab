@@ -290,8 +290,10 @@ async function buildAgoraRtcToken(channel,uid,certificate){
  const issueTs=Math.floor(Date.now()/1000),ttl=AGORA_TOKEN_TTL;
  const saltBytes=crypto.getRandomValues(new Uint8Array(4));
  const salt=(new DataView(saltBytes.buffer).getUint32(0,true)%99999999)+1;
- let signing=await agoraHmac(agoraEncoder.encode(certificate),agoraU32(issueTs));
- signing=await agoraHmac(signing,agoraU32(salt));
+ // Match Agora AccessToken2 exactly: HMAC key is the little-endian timestamp/salt,
+ // and the message is the App Certificate / previous signing value.
+ let signing=await agoraHmac(agoraU32(issueTs),agoraEncoder.encode(certificate));
+ signing=await agoraHmac(agoraU32(salt),signing);
  const privilegeMap=agoraConcat([
   agoraU16(3),agoraU16(1),agoraU32(ttl),agoraU16(2),agoraU32(ttl),agoraU16(3),agoraU32(ttl)
  ]);
