@@ -251,6 +251,62 @@ function bytesToBase64Url(value) {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
+function deriveVapidPublicKey(privateKey) {
+  const scalarBytes = base64UrlToBytes(privateKey);
+  if (scalarBytes.length !== 32) throw new Error("Invalid VAPID private key");
+  let scalar = 0n;
+  for (const byte of scalarBytes) scalar = (scalar << 8n) | BigInt(byte);
+  const p = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
+  const n = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
+  if (scalar <= 0n || scalar >= n) throw new Error("Invalid VAPID private scalar");
+  const mod = value => ((value % p) + p) % p;
+  const pow = (base, exponent) => {
+    let result = 1n, value = mod(base), power = exponent;
+    while (power > 0n) {
+      if (power & 1n) result = mod(result * value);
+      value = mod(value * value);
+      power >>= 1n;
+    }
+    return result;
+  };
+  const inv = value => pow(value, p - 2n);
+  const add = (left, right) => {
+    if (!left) return right;
+    if (!right) return left;
+    if (left.x === right.x && mod(left.y + right.y) === 0n) return null;
+    const slope = left.x === right.x && left.y === right.y
+      ? mod((3n * left.x * left.x - 3n) * inv(2n * left.y))
+      : mod((right.y - left.y) * inv(right.x - left.x));
+    const x = mod(slope * slope - left.x - right.x);
+    return { x, y: mod(slope * (left.x - x) - left.y) };
+  };
+  const generator = {
+    x: 0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296n,
+    y: 0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5n
+  };
+  let result = null, point = generator, remaining = scalar;
+  while (remaining > 0n) {
+    if (remaining & 1n) result = add(result, point);
+    point = add(point, point);
+    remaining >>= 1n;
+  }
+  if (!result) throw new Error("VAPID public key derivation failed");
+  const toBytes = value => {
+    const out = new Uint8Array(32);
+    let current = value;
+    for (let index = 31; index >= 0; index -= 1) {
+      out[index] = Number(current & 255n);
+      current >>= 8n;
+    }
+    return out;
+  };
+  const publicBytes = new Uint8Array(65);
+  publicBytes[0] = 4;
+  publicBytes.set(toBytes(result.x), 1);
+  publicBytes.set(toBytes(result.y), 33);
+  return bytesToBase64Url(publicBytes);
+}
+
 function concatBytes() {
   const arrays = Array.from(arguments);
   const total = arrays.reduce((sum, value) => sum + value.length, 0);
@@ -295,8 +351,9 @@ async function hkdfExpand(pseudorandomKey, info, length) {
 }
 
 function getVapidConfig(env) {
-  const publicKey = String(env?.VAPID_PUBLIC_KEY || "").trim();
   const privateKey = String(env?.VAPID_PRIVATE_KEY || "").trim();
+  let publicKey = String(env?.VAPID_PUBLIC_KEY || "").trim();
+  if (!publicKey && privateKey) publicKey = deriveVapidPublicKey(privateKey);
   const subject = String(env?.VAPID_SUBJECT || "").trim();
   if (!publicKey || !privateKey || !subject) {
     throw new KuroPushError(503, "CloudflareのVAPID設定が不足しています。", "VAPID_CONFIG_MISSING");
@@ -499,14 +556,12 @@ async function mapWithConcurrency(items, concurrency, mapper) {
 export async function handleKuroD1Push(request, env) {
   const origin = request.headers.get("Origin");
   if (request.method === "GET") {
-    const publicKey = String(env?.VAPID_PUBLIC_KEY || "").trim();
-    let publicBytes;
-    try { publicBytes = base64UrlToBytes(publicKey); }
-    catch (_) { return json({ error: { message: "VAPID公開鍵が設定されていません。", code: "VAPID_PUBLIC_KEY_MISSING" } }, 503, origin); }
-    if (publicBytes.length !== 65 || publicBytes[0] !== 4) {
-      return json({ error: { message: "VAPID公開鍵の形式が正しくありません。", code: "VAPID_PUBLIC_KEY_INVALID" } }, 503, origin);
+    try {
+      const config = getVapidConfig(env);
+      return json({ success: true, publicKey: config.publicKey }, 200, origin);
+    } catch (error) {
+      return json({ error: { message: error?.message || "VAPID設定を読み込めません。", code: error?.code || "VAPID_CONFIG_MISSING" } }, 503, origin);
     }
-    return json({ success: true, publicKey }, 200, origin);
   }
   if (request.method === "OPTIONS") {
     if (origin && !ALLOWED_ORIGINS.has(origin)) return new Response(null, { status: 403 });
