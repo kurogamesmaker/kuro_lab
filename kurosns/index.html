@@ -5844,6 +5844,8 @@ function buildGroupMemberPicker(users,selectedIds=new Set(),excludedIds=new Set(
 $('#chatreplycancel').onclick=clearChatReply;
 function syncChatHeader(){
   $('#chatcallaudio').hidden=!conv;
+  $('#chatsettings').hidden=!conv;
+  if(!conv)closeChatSettingsMenu();
   if(!conv){$('#chatcallchoices').hidden=true;$('#chatcallaudio').setAttribute('aria-expanded','false');return}
   const muted=!!conv.muted;
   $('#chatmutebtn').innerHTML=muted?'<svg class="i" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/><path d="m3 3 18 18"/></svg>':'<svg class="i" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>';
