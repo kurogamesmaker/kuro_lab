@@ -279,14 +279,18 @@
     } catch (_) { return ""; }
   }
 
-  function render() {
-    if (!root) return;
-    const shown = visibleItems();
+  function countUnreadItems() {
     const loadedSocialUnread = items.filter((item) =>
       (item.kind === "social" || item.kind === "points" || item.kind === "level") && !item.read
     ).length;
     const loadedUnread = items.filter((item) => !item.read).length;
-    const unread = loadedUnread - loadedSocialUnread + (socialUnreadCount == null ? loadedSocialUnread : socialUnreadCount);
+    return Math.max(0, loadedUnread - loadedSocialUnread + (socialUnreadCount == null ? loadedSocialUnread : socialUnreadCount));
+  }
+
+  function render() {
+    if (!root) return;
+    const shown = visibleItems();
+    const unread = countUnreadItems();
     count.textContent = "未読 " + unread + " 件";
     status.textContent = user ? items.length + " 件の通知" : "ログインすると通知が表示されます";
     markAllButton.disabled = !unread || !user;
@@ -460,6 +464,7 @@
         : null;
       if (!user) {
         items = [];
+        socialUnreadCount = 0;
         prefs = {};
         paintBadges(0);
         render();
@@ -543,7 +548,7 @@
       const dismissed = new Set(Array.isArray(prefs.dismissedNotifications) ? prefs.dismissedNotifications : []);
       items = next.filter((row) => !dismissed.has(row.key)).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
       if (sequence !== refreshSequence) return;
-      paintBadges(items.filter((row) => !row.read).length);
+      paintBadges(countUnreadItems());
       render();
     } catch (error) {
       console.error("[KURO notification box] load failed:", error);
@@ -577,7 +582,7 @@
     if ((item.kind === "social" || item.kind === "points" || item.kind === "level") && Number.isFinite(socialUnreadCount)) {
       socialUnreadCount = Math.max(0, socialUnreadCount - 1);
     }
-    paintBadges(items.filter((row) => !row.read).length);
+    paintBadges(countUnreadItems());
     render();
   }
 
@@ -589,7 +594,7 @@
     prefs = Object.assign({}, prefs, { dismissedNotifications: ids.slice(-500) });
     saveLocalPreferences(user.id, prefs);
     items = items.filter((row) => row.key !== item.key);
-    paintBadges(items.filter((row) => !row.read).length);
+    paintBadges(countUnreadItems());
     render();
   }
 
