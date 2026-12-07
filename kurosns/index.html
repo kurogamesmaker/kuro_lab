@@ -2881,7 +2881,7 @@ async function openKuroStickerPicker(onSelect){
 }
 
 function callHistoryStatusLabel(history){
- const labels={ringing:"呼び出し中",connected:"通話中",completed:"通話終了",missed:"不在着信",declined:"応答なし",busy:"通話中",cancelled:"発信キャンセル"};
+ const labels={ringing:"呼び出し中",connected:"通話中",completed:"通話終了",missed:"不在着信",declined:"応答なし",busy:"相手は通話中",cancelled:"発信キャンセル"};
  return labels[String(history&&history.status||"")]||"通話履歴";
 }
 function renderCallHistoryMessageNode(message,conversationId){
@@ -2904,7 +2904,8 @@ function renderCallHistoryMessageNode(message,conversationId){
    ["発信者",String(history.callerName||message.name||"ユーザー")],
    ["日時",new Date(Number(history.startedAt||message.ts||Date.now())).toLocaleString("ja-JP")],
    ["通話時間",history.status==="completed"?Math.floor(Number(history.durationSeconds||0)/60)+"分"+(Number(history.durationSeconds||0)%60)+"秒":"—"],
-   ["参加者",String(Array.isArray(history.participants)?history.participants.length:0)+"人"]
+   ["参加者",String(Array.isArray(history.participants)?history.participants.length:0)+"人"],
+   ["グループ応答",history.responses&&typeof history.responses==="object"?Object.values(history.responses).filter(value=>value==="declined").length+"人が辞退・"+Object.values(history.responses).filter(value=>value==="busy").length+"人が通話中":"—"]
   ];
   const list=h("div","call-history-detail-list");
   for(const [label,value] of lines){const item=h("div","call-history-detail-item");item.append(h("small",null,label),h("b",null,value));list.appendChild(item)}
@@ -3278,9 +3279,13 @@ function handleKuroCallSignal(event){
    if(!kuroAgoraClient)joinKuroAgoraCall().catch(async error=>{await finishKuroCall(false);toast('通話に接続できませんでした：'+(error.message||'接続エラー'))});
   }
   else if(event.signalType==='reject'||event.signalType==='busy'){
-   updateKuroCallStatus(event.signalType==='reject'?'相手が通話を拒否しました':'相手は別の通話中です');
-   stopKuroCallTone();
-   setTimeout(()=>{if(kuroCall&&String(kuroCall.callId)===String(event.callId))finishKuroCall(false)},900);
+   if(kuroCall.conversationType==='group'){
+    updateKuroCallStatus('グループ通話への応答を待っています…');
+   }else{
+    updateKuroCallStatus(event.signalType==='reject'?'相手が通話を拒否しました':'相手は別の通話中です');
+    stopKuroCallTone();
+    setTimeout(()=>{if(kuroCall&&String(kuroCall.callId)===String(event.callId))finishKuroCall(false)},900);
+   }
   }
   else if(event.signalType==='end')finishKuroCall(false);
  }
