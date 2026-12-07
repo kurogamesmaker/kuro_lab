@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/kurosns-mobile-separation
+      - feature/kurosns-background-calling
     paths:
       - "kurosns/mobile/**"
       - ".github/workflows/build-kurosns-mobile.yml"
@@ -47,6 +48,8 @@ jobs:
 
       - name: Sync Capacitor
         run: npx cap sync android
+      - name: Configure native background calling
+        run: node scripts/configure-native-call.mjs
 
       - name: Build debug APK
         working-directory: kurosns/mobile/android
