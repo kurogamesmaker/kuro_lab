@@ -25,7 +25,10 @@ class CaptureD1 {
   constructor(changes = 1) { this.calls = []; this.changes = changes; }
   prepare(sql) {
     const owner = this;
-    return { bind(...args) { return { run: async () => { owner.calls.push({ sql, args }); return { meta: { changes: owner.changes } }; } }; } };
+    return { bind(...args) { return {
+      run: async () => { owner.calls.push({ sql, args }); return { meta: { changes: owner.changes } }; },
+      all: async () => ({ results: [] })
+    }; } };
   }
 }
 
