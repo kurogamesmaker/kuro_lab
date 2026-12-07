@@ -1,8 +1,7 @@
 // KURO SNS production backend connection settings.
-// Route API and Supabase SDK traffic through the dedicated Cloudflare SNS gateway.
-const KURO_SNS_GATEWAY = "https://sns-api.kurolab.cc.cd";
+// Supabase SDK URLs point to the Cloudflare Worker proxy; no Supabase host/key is exposed in the browser.
 window.KURO_SNS_CONFIG = Object.freeze({
-  apiBase: KURO_SNS_GATEWAY + "/api",
-  supabaseUrl: KURO_SNS_GATEWAY + "/api/supabase-proxy",
+  apiBase: window.location.origin + "/kurosns-api/api",
+  supabaseUrl: window.location.origin + "/kurosns-api",
   supabaseAnonKey: "kuro-sns-cloudflare-proxy"
 });
