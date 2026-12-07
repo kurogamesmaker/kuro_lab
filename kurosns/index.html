@@ -1484,7 +1484,8 @@ const KURO_SUPABASE_URL_RAW = String(KURO_CONFIG.supabaseUrl || '');
 const KURO_SUPABASE_URL = KURO_SUPABASE_URL_RAW.endsWith('/') ? KURO_SUPABASE_URL_RAW.slice(0,-1) : KURO_SUPABASE_URL_RAW;
 const REMOTE_API_ENABLED = !!(KURO_CONFIG.apiBase && KURO_SUPABASE_URL && KURO_CONFIG.supabaseAnonKey);
 // Shared UUID validator used by post, chat, invite, and push-notification flows.
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+var UUID_RE = window.UUID_RE || /^[0-9a-f]{8}-[0-9a-f]{3}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+window.UUID_RE = UUID_RE;
 
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
