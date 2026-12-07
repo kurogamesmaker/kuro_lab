@@ -177,6 +177,20 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .kuro-sticker-choice{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-width:0;min-height:92px;padding:7px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);cursor:pointer}
 .kuro-sticker-choice:hover{border-color:var(--accent);background:var(--accent-soft)}
 .kuro-sticker-choice img{width:64px;height:64px;object-fit:contain}.kuro-sticker-choice small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px}
+.kuro-sticker-picker-overlay{position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.48);backdrop-filter:blur(3px)}
+.kuro-sticker-picker{display:flex;flex-direction:column;width:min(390px,calc(100vw - 28px));max-height:min(560px, min(72vh,620px));overflow:hidden;border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--ink);box-shadow:0 18px 60px rgba(0,0,0,.28)}
+.kuro-sticker-picker-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-bottom:1px solid var(--line);font-size:14px;font-weight:850}
+.kuro-sticker-picker-close{width:32px;height:32px;flex:none;border:0;border-radius:50%;background:var(--bg);color:var(--ink);font-size:20px;cursor:pointer}
+.kuro-sticker-picker-packs{display:flex;gap:7px;overflow-x:auto;padding:9px 12px;border-bottom:1px solid var(--line);scrollbar-width:thin}
+.kuro-sticker-picker-pack{flex:none;max-width:150px;padding:7px 11px;border:1px solid var(--line);border-radius:18px;background:var(--bg);color:var(--ink);font-size:11px;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.kuro-sticker-picker-pack[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.kuro-sticker-picker-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;overflow-y:auto;overscroll-behavior:contain;padding:10px}
+.kuro-sticker-picker-item{display:grid;place-items:center;min-width:0;aspect-ratio:1;border:0;border-radius:12px;background:transparent;cursor:pointer;touch-action:manipulation}
+.kuro-sticker-picker-item:hover,.kuro-sticker-picker-item:focus-visible{outline:2px solid var(--accent);background:var(--accent-soft)}
+.kuro-sticker-picker-item img{width:100%;height:100%;max-width:76px;max-height:76px;object-fit:contain;padding:5px;pointer-events:none}
+.kuro-sticker-picker-hint{padding:0 12px 10px;color:var(--muted);font-size:10px;text-align:center}
+@media(max-width:600px){.kuro-sticker-picker-overlay{align-items:flex-end;padding:0}.kuro-sticker-picker{width:100%;max-height:min(58vh,470px);border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom)}.kuro-sticker-picker-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding:8px}.kuro-sticker-picker-item img{max-width:68px;max-height:68px}}
+
 .msg{position:relative}
 .call-history-message{display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:min(340px,88%);margin:8px 0}
 .call-history-card{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:15px;background:var(--card);color:var(--text);box-shadow:0 1px 4px rgba(0,0,0,.04);cursor:pointer}
@@ -3184,23 +3198,53 @@ async function openKuroStickerPicker(onSelect){
   if(!conv&&!C.chid){toast("トークまたはコミュニティを選択してください");return}
   try{
     const result=await API.stickerPacks(),packs=Array.isArray(result)?result:(result&&Array.isArray(result.packs)?result.packs:[]);
-    const available=packs.filter(pack=>Array.isArray(pack.stickers)&&pack.stickers.length);
+    const available=packs.map(pack=>({...pack,stickers:(Array.isArray(pack.stickers)?pack.stickers:[]).filter(sticker=>kuroStickerImageSource(sticker&&sticker.imageUrl))})).filter(pack=>pack.stickers.length);
     if(!available.length){toast("公開中のスタンプパックはまだありません");return}
-    dlg("スタンプを選択",(box,close)=>{
-      const list=h("div","kuro-sticker-dialog-list");
-      available.forEach(pack=>{
-        list.appendChild(h("div","kuro-sticker-dialog-pack",pack.name||"スタンプ"));
-        pack.stickers.forEach(sticker=>{
-          const source=kuroStickerImageSource(sticker.imageUrl);if(!source)return;
-          const button=h("button","kuro-sticker-choice");button.type="button";
-          const image=h("img");image.src=source;image.alt=sticker.name||"スタンプ";image.loading="lazy";
-          button.append(image,h("small",null,sticker.name||"スタンプ"));
-          button.onclick=()=>{close();Promise.resolve(onSelect({id:"custom",packId:pack.id,stickerId:sticker.id,name:sticker.name||"スタンプ"})).catch(error=>toast(error.message||"スタンプを送信できませんでした"))};
-          list.appendChild(button);
-        });
+    const overlay=h("div","kuro-sticker-picker-overlay");
+    overlay.setAttribute("role","presentation");
+    const panel=h("section","kuro-sticker-picker");
+    panel.setAttribute("role","dialog");panel.setAttribute("aria-modal","true");panel.setAttribute("aria-label","スタンプを選択");
+    const head=h("div","kuro-sticker-picker-head");
+    head.appendChild(h("span",null,"スタンプ"));
+    const closeButton=h("button","kuro-sticker-picker-close","×");closeButton.type="button";closeButton.setAttribute("aria-label","閉じる");
+    head.appendChild(closeButton);
+    const tabs=h("div","kuro-sticker-picker-packs");tabs.setAttribute("role","tablist");
+    const grid=h("div","kuro-sticker-picker-grid");
+    const hint=h("div","kuro-sticker-picker-hint","スタンプをタップして送信");
+    let activeIndex=0,closed=false;
+    const close=()=>{
+      if(closed)return;closed=true;overlay.remove();
+      document.removeEventListener("keydown",onKeyDown);
+    };
+    const onKeyDown=event=>{if(event.key==="Escape")close()};
+    const renderPack=()=>{
+      tabs.replaceChildren();grid.replaceChildren();
+      available.forEach((pack,index)=>{
+        const tab=h("button","kuro-sticker-picker-pack",pack.name||"スタンプ");
+        tab.type="button";tab.setAttribute("role","tab");tab.setAttribute("aria-selected",String(index===activeIndex));tab.setAttribute("aria-pressed",String(index===activeIndex));
+        tab.onclick=()=>{activeIndex=index;renderPack()};
+        tabs.appendChild(tab);
       });
-      box.append(list,row(bx("閉じる","ghost",close)));
-    },true);
+      const pack=available[activeIndex];
+      pack.stickers.forEach(sticker=>{
+        const source=kuroStickerImageSource(sticker.imageUrl);if(!source)return;
+        const button=h("button","kuro-sticker-picker-item");button.type="button";
+        button.title=String(sticker.name||"スタンプ");button.setAttribute("aria-label",String(sticker.name||"スタンプ"));
+        const image=h("img");image.src=source;image.alt=String(sticker.name||"スタンプ");image.loading="lazy";image.decoding="async";
+        button.appendChild(image);
+        button.onclick=()=>{
+          if(closed)return;
+          close();
+          Promise.resolve().then(()=>onSelect({id:"custom",packId:pack.id,stickerId:sticker.id,name:sticker.name||"スタンプ"})).catch(error=>toast(error.message||"スタンプを送信できませんでした"));
+        };
+        grid.appendChild(button);
+      });
+    };
+    closeButton.onclick=close;
+    overlay.addEventListener("click",event=>{if(event.target===overlay)close()});
+    panel.append(head,tabs,grid,hint);overlay.appendChild(panel);document.body.appendChild(overlay);
+    document.addEventListener("keydown",onKeyDown);
+    renderPack();
   }catch(error){toast(error.message||"スタンプを読み込めませんでした")}
 }
 
