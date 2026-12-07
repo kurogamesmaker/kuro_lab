@@ -30,6 +30,12 @@ for (const [label, html] of clients) {
     assert.match(html, /function appendKuroStickerContent\(target,sticker\)/);
   });
 
+  test(label + " sticker-only messages render without a chat bubble background", () => {
+    assert.match(html, /classList\.add\("sticker-only"\)/);
+    assert.match(html, /\.msg \.bubble\.sticker-only[^\\n]*background:transparent!important/);
+    assert.match(html, /\.cm\.sticker-only:hover\{background:transparent\}/);
+  });
+
   test(label + " chat and community messages render custom stickers", () => {
     assert.match(html, /appendKuroStickerContent\(bubble,m\.sticker\)/);
     assert.match(html, /appendKuroStickerContent\(w,m\.sticker\)/);
