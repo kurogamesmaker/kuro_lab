@@ -513,6 +513,7 @@ function lineStickerCropReset(){
 function lineStickerCropClose(){
  $("lineStickerCropOverlay").hidden=true;lineStickerCropQueue=[];lineStickerCropCurrent=null;lineStickerCropImage=null;lineStickerCropPointer=null;
  if(lineStickerCropObjectUrl){URL.revokeObjectURL(lineStickerCropObjectUrl);lineStickerCropObjectUrl=""}
+ $("lineStickerFiles").value="";
 }
 function lineStickerCropNext(){
  if(!lineStickerCropQueue.length){
