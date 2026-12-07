@@ -9,6 +9,54 @@ const SUPABASE_PATH_PREFIXES = [
   "/functions/v1/"
 ];
 
+const STICKER_ASSET_ORIGIN = "https://cprvpphlfpmiegjiutjn.supabase.co";
+const STICKER_ASSET_PATH = "/storage/v1/object/public/kuro-store-assets/stickers/";
+const STICKER_STORAGE_RELAY_URL = "https://kurolab.cc.cd/api/kuro-storage-relay";
+
+function routeStickerAssetUrl(value) {
+  if (typeof value !== "string") return value;
+  let asset;
+  try { asset = new URL(value); } catch (_) { return value; }
+  if (asset.origin !== STICKER_ASSET_ORIGIN || !asset.pathname.startsWith(STICKER_ASSET_PATH)) {
+    return value;
+  }
+  return STICKER_STORAGE_RELAY_URL + "?resource=" +
+    encodeURIComponent(asset.pathname + asset.search);
+}
+
+function routeStickerAssets(value) {
+  if (Array.isArray(value)) return value.map(routeStickerAssets);
+  if (!value || typeof value !== "object") return routeStickerAssetUrl(value);
+  const result = {};
+  for (const [key, child] of Object.entries(value)) {
+    result[key] = routeStickerAssets(child);
+  }
+  return result;
+}
+
+async function rewriteStickerAssetsThroughGateway(response) {
+  const contentType = String(response.headers.get("content-type") || "").toLowerCase();
+  if (!contentType.includes("json") || response.status === 204 || response.status === 304) {
+    return response;
+  }
+  const source = await response.clone().text();
+  if (!source.includes(STICKER_ASSET_ORIGIN + STICKER_ASSET_PATH)) return response;
+  let data;
+  try { data = JSON.parse(source); } catch (_) { return response; }
+  const rewritten = JSON.stringify(routeStickerAssets(data));
+  if (rewritten === source) return response;
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  headers.delete("content-encoding");
+  headers.delete("etag");
+  headers.delete("content-md5");
+  return new Response(rewritten, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  });
+}
+
 function mapUpstreamPath(pathname) {
   if (pathname === DIRECT_API_PREFIX || pathname.startsWith(DIRECT_API_PREFIX + "/")) {
     return pathname;
@@ -278,8 +326,9 @@ export async function handleKuroSnsApiProxy(request, env = {}) {
       headers: forwardedHeaders
     });
     const upstream = await fetch(upstreamRequest);
+    const stickerSafeUpstream = await rewriteStickerAssetsThroughGateway(upstream);
 
-    const headers = new Headers(upstream.headers);
+    const headers = new Headers(stickerSafeUpstream.headers);
     const location = headers.get("Location");
     if (location) {
       try {
@@ -295,9 +344,9 @@ export async function handleKuroSnsApiProxy(request, env = {}) {
       }
     }
 
-    return new Response(upstream.body, {
-      status: upstream.status,
-      statusText: upstream.statusText,
+    return new Response(stickerSafeUpstream.body, {
+      status: stickerSafeUpstream.status,
+      statusText: stickerSafeUpstream.statusText,
       headers
     });
   } catch (error) {
