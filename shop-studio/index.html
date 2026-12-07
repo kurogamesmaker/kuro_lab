@@ -766,10 +766,16 @@ lineStickerCropCanvas.addEventListener("pointermove",event=>{
   lineStickerCropRect=lineStickerCropClampRect({...base,x:base.x+dx,y:base.y+dy});
  }else{
   let left=base.x,top=base.y,right=base.x+base.w,bottom=base.y+base.h;
-  if(p.handle.includes("l")||p.handle==="l")left=Math.max(0,Math.min(right-24,base.x+dx));
-  if(p.handle.includes("r")||p.handle==="r")right=Math.min(lineStickerCropCanvas.width,Math.max(left+24,base.x+base.w+dx));
-  if(p.handle.includes("t")||p.handle==="t")top=Math.max(0,Math.min(bottom-24,base.y+dy));
-  if(p.handle.includes("b")||p.handle==="b")bottom=Math.min(lineStickerCropCanvas.height,Math.max(top+24,base.y+base.h+dy));
+  const moveLeft=p.handle==="l"||p.handle.includes("l");
+  const moveRight=p.handle==="r"||p.handle.includes("r");
+  const moveTop=p.handle==="t"||p.handle.includes("t");
+  const moveBottom=p.handle==="b"||p.handle.includes("b");
+  // Move only the edges represented by the grabbed handle. Previously the
+  // opposite edge was also shifted, so dragging the left edge could not resize.
+  if(moveLeft)left=Math.max(0,Math.min(base.x+base.w-24,base.x+dx));
+  if(moveRight)right=Math.min(lineStickerCropCanvas.width,Math.max(base.x+24,base.x+base.w+dx));
+  if(moveTop)top=Math.max(0,Math.min(base.y+base.h-24,base.y+dy));
+  if(moveBottom)bottom=Math.min(lineStickerCropCanvas.height,Math.max(base.y+24,base.y+base.h+dy));
   lineStickerCropRect={x:left,y:top,w:right-left,h:bottom-top};
   lineStickerCropSyncOutputSize();
  }
