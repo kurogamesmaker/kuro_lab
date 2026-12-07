@@ -636,6 +636,40 @@ async function getCallParticipants(env,kind,conversationId,userId){
  if(members.length<2)throw Object.assign(new Error("通話相手がいません"),{status:409});
  return members;
 }
+async function persistAgoraCallHistory(env,conversationType,conversationId,callId,actor,signalType,mode){
+ const db=conversationType==="dm"?env.DB_DM:env.DB_GROUP;
+ const table=conversationType==="dm"?"direct_messages":"group_messages";
+ const keyColumn=conversationType==="dm"?"conversation_id":"group_id";
+ const conversationTable=conversationType==="dm"?"direct_conversations":"group_conversations";
+ const ts=now(),participants=await getCallParticipants(env,conversationType,conversationId,actor.id);
+ const existing=await first(stmt(db,"SELECT id,payload,created_at FROM "+table+" WHERE "+keyColumn+"=? AND json_extract(payload,'$.callHistory.callId')=? LIMIT 1",conversationId,callId));
+ if(!existing&&signalType==="invite"){
+  const history={callId,mode,status:"ringing",callerId:String(actor.id),callerName:String(actor.name||actor.handle||"ユーザー"),participants,startedAt:ts,connectedAt:null,endedAt:null,durationSeconds:0};
+  const messageId=id(),bodyText=mode==="video"?"ビデオ通話を発信しました":"音声通話を発信しました",payload=JSON.stringify({callHistory:history});
+  if(conversationType==="dm")await run(stmt(db,"INSERT INTO direct_messages(id,conversation_id,sender_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",messageId,conversationId,actor.id,bodyText,"[]",null,payload,ts));
+  else await run(stmt(db,"INSERT INTO group_messages(id,group_id,sender_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",messageId,conversationId,actor.id,bodyText,"[]",null,payload,ts));
+  await run(stmt(db,"UPDATE "+conversationTable+" SET updated_at=? WHERE id=?",ts,conversationId));
+  const message={id:messageId,senderId:String(actor.id),text:bodyText,media:[],ts,callHistory:history};
+  await Promise.all(participants.map(memberId=>broadcast(env,memberId,{type:"message",conversationId,group:conversationType==="group",message})));
+  return history;
+ }
+ if(!existing)return null;
+ let history={};try{history=JSON.parse(existing.payload||"{}").callHistory||{}}catch{}
+ if(String(history.callId||"")!==callId)return null;
+ if(signalType==="accept"&&history.status==="ringing")history={...history,status:"connected",connectedAt:ts};
+ else if(signalType==="reject"&&conversationType==="dm"&&history.status==="ringing")history={...history,status:"declined",endedAt:ts,durationSeconds:0};
+ else if(signalType==="end"){
+  const connectedAt=Number(history.connectedAt||0);
+  history={...history,status:connectedAt?"completed":"missed",endedAt:ts,durationSeconds:connectedAt?Math.max(0,Math.floor((ts-connectedAt)/1000)):0};
+ }
+ const duration=Number(history.durationSeconds||0);
+ const bodyText=history.status==="completed"?(history.mode==="video"?"ビデオ通話":"音声通話")+"・"+Math.floor(duration/60)+"分"+(duration%60)+"秒":history.status==="missed"?"不在着信":history.status==="declined"?"応答なし":history.mode==="video"?"ビデオ通話":"音声通話";
+ await run(stmt(db,"UPDATE "+table+" SET body=?,payload=? WHERE id=? AND "+keyColumn+"=?",bodyText,JSON.stringify({callHistory:history}),existing.id,conversationId));
+ await run(stmt(db,"UPDATE "+conversationTable+" SET updated_at=? WHERE id=?",ts,conversationId));
+ const message={id:existing.id,senderId:String(history.callerId||actor.id),text:bodyText,media:[],ts:Number(existing.created_at||ts),callHistory:history,delivery:"sent"};
+ await Promise.all(participants.map(memberId=>broadcast(env,memberId,{type:"message",conversationId,group:conversationType==="group",message})));
+ return history;
+}
 async function handleAgoraCallRoute(request,env,user,kind,ctx){
  const input=await body(request);
  const conversationType=String(input.conversationType||"");
@@ -663,6 +697,7 @@ async function handleAgoraCallRoute(request,env,user,kind,ctx){
  const mode=input.mode==="video"?"video":"audio";
  if(!["invite","accept","reject","end","busy"].includes(signalType))return bad("通話イベントが正しくありません",400);
  if(!env.REALTIME)return bad("通話通知用Realtimeが利用できません",503);
+ await persistAgoraCallHistory(env,conversationType,conversationId,callId,user,signalType,mode);
  const event={
   type:"call_signal",signalType,callId,conversationType,conversationId,
   fromUserId:String(user.id),fromName:String(user.name||user.handle||"ユーザー"),
