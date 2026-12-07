@@ -55,6 +55,7 @@
   void ensureD1ChatAdapter(db).catch(error => console.warn('[KURO D1 chat adapter]',error));
   let user = null;
   let items = [];
+  let socialUnreadCount = null;
   let prefs = {};
   let filter = "all";
   let busy = false;
@@ -281,7 +282,11 @@
   function render() {
     if (!root) return;
     const shown = visibleItems();
-    const unread = items.filter((item) => !item.read).length;
+    const loadedSocialUnread = items.filter((item) =>
+      (item.kind === "social" || item.kind === "points" || item.kind === "level") && !item.read
+    ).length;
+    const loadedUnread = items.filter((item) => !item.read).length;
+    const unread = loadedUnread - loadedSocialUnread + (socialUnreadCount == null ? loadedSocialUnread : socialUnreadCount);
     count.textContent = "未読 " + unread + " 件";
     status.textContent = user ? items.length + " 件の通知" : "ログインすると通知が表示されます";
     markAllButton.disabled = !unread || !user;
@@ -465,6 +470,7 @@
         client.from("admin_messages").select("id,title,body,href,audience,recipient_id,created_at,service_scope,portal_announcement_id").eq("published", true).or("audience.eq.all,recipient_id.eq." + user.id).order("created_at", { ascending: false }).limit(200),
         callEconomyNotifications(client).then((result) => ({
           data: Array.isArray(result?.notifications) ? result.notifications : [],
+          unread_count: result?.unread_count ?? null,
           error: null
         })),
         loadPortalAnnouncements(client)
@@ -473,6 +479,10 @@
         if (!result) throw new Error("通知データの応答がありません。");
         if (result.error) throw result.error;
       }
+      const reportedSocialUnread = Number(socialResult.unread_count);
+      socialUnreadCount = socialResult.unread_count != null && Number.isFinite(reportedSocialUnread)
+        ? Math.max(0, Math.floor(reportedSocialUnread))
+        : null;
       const messages = objectRows(messagesResult.data).filter((row) => row.id != null && row.id !== "");
       const messageIds = messages.map((row) => row.id);
       const readsResult = messageIds.length
@@ -564,6 +574,9 @@
     }
     if (result.error) throw result.error;
     item.read = true;
+    if ((item.kind === "social" || item.kind === "points" || item.kind === "level") && Number.isFinite(socialUnreadCount)) {
+      socialUnreadCount = Math.max(0, socialUnreadCount - 1);
+    }
     paintBadges(items.filter((row) => !row.read).length);
     render();
   }
@@ -581,29 +594,28 @@
   }
 
   async function markAllRead() {
-    if (!user || !items.length) return;
+    const hasLoadedUnread = items.some((row) => !row.read);
+    if (!user || (!hasLoadedUnread && !(Number(socialUnreadCount) > 0))) return;
     markAllButton.disabled = true;
     try {
       const client = activeDb();
       const now = new Date().toISOString();
       const admin = items.filter((row) => row.kind === "admin" && !row.read);
-      const social = items.filter((row) => (row.kind === "social" || row.kind === "points" || row.kind === "level") && !row.read);
       const announcements = items.filter((row) => row.kind === "announcement" && !row.read);
       const operations = [];
       if (admin.length) operations.push(client.from("admin_message_reads").upsert(admin.map((row) => ({ message_id: row.id, user_id: user.id, read_at: now })), { onConflict: "message_id,user_id" }));
-      if (social.length) {
-        // D1 is authoritative for social/game notifications and performs the
-        // cross-service synchronization. Avoid a duplicate Supabase write.
-        await callEconomyNotifications(client, "POST", { action: "mark_read_many", ids: social.map((row) => row.id) });
-      }
+      // The API performs a true all-notifications update and synchronizes the
+      // SNS notification database; do not limit it to IDs on the first page.
+      operations.push(callEconomyNotifications(client, "POST", { action: "mark_all_read" }));
+      const results = await Promise.all(operations);
+      for (const result of results) if (result?.error) throw result.error;
       if (announcements.length) {
         const ids = Array.isArray(prefs.readAnnouncements) ? prefs.readAnnouncements.slice() : [];
         announcements.forEach((row) => { if (!ids.includes(row.id)) ids.push(row.id); });
         prefs = Object.assign({}, prefs, { readAnnouncements: ids.slice(-300) });
         saveLocalPreferences(user.id, prefs);
       }
-      const results = await Promise.all(operations);
-      for (const result of results) if (result.error) throw result.error;
+      socialUnreadCount = 0;
       items.forEach((row) => { row.read = true; });
       paintBadges(0);
       render();
