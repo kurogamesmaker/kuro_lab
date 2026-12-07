@@ -875,6 +875,7 @@ export async function handleKuroD1Push(request, env) {
           title: resolved.title,
           message: resolved.message,
           tag: resolved.tag,
+          url: resolved.url || "/kurosns/",
           source: "cloudflare-d1"
         }, 200, origin);
       }
