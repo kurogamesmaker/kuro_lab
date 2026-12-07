@@ -1,5 +1,19 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
 const now=()=>Date.now(), id=()=>crypto.randomUUID();
+const STICKER_ASSET_PREFIX="https://cprvpphlfpmiegjiutjn.supabase.co/storage/v1/object/public/kuro-store-assets/stickers/";
+const STICKER_STORAGE_GATEWAY="https://kurolab.cc.cd/api/kuro-storage-relay";
+function stickerAssetGatewayUrl(value){
+ let parsed;
+ try{parsed=new URL(String(value||""))}catch{return ""}
+ if(parsed.origin==="https://kurolab.cc.cd"&&parsed.pathname==="/api/kuro-storage-relay"&&String(parsed.searchParams.get("resource")||"").startsWith("/storage/v1/object/public/kuro-store-assets/stickers/"))return parsed.href;
+ if(parsed.origin!=="https://cprvpphlfpmiegjiutjn.supabase.co"||!parsed.pathname.startsWith("/storage/v1/object/public/kuro-store-assets/stickers/"))return "";
+ return STICKER_STORAGE_GATEWAY+"?resource="+encodeURIComponent(parsed.pathname+parsed.search);
+}
+function normalizeStoredSticker(value){
+ if(!value||typeof value!=="object"||String(value.id||"")!=="custom")return value||null;
+ const imageUrl=stickerAssetGatewayUrl(value.imageUrl);
+ return imageUrl?{...value,imageUrl}:null;
+}
 const KURO_STICKER_IDS=new Set(["joy","love","sad","surprise","angry","sleep","ok","clap","heart","sorry","fire","party"]);
 async function normalizeSticker(value){
  const stickerId=typeof value==="string"?value:(value&&typeof value==="object"?String(value.id||""):"");
@@ -13,8 +27,9 @@ async function normalizeSticker(value){
  const data=await response.json().catch(()=>({})),packs=Array.isArray(data?.packs)?data.packs:[];
  const pack=packs.find(item=>String(item.id)===packId);
  const sticker=pack&&Array.isArray(pack.stickers)?pack.stickers.find(item=>String(item.id)===customStickerId):null;
- if(!sticker||typeof sticker.imageUrl!=="string"||!sticker.imageUrl.startsWith("https://cprvpphlfpmiegjiutjn.supabase.co/storage/v1/object/public/kuro-store-assets/stickers/"))return null;
- return{id:"custom",packId,stickerId:customStickerId,name:String(sticker.name||"スタンプ").slice(0,30),imageUrl:sticker.imageUrl};
+ const imageUrl=stickerAssetGatewayUrl(sticker?.imageUrl);
+ if(!sticker||!imageUrl)return null;
+ return{id:"custom",packId,stickerId:customStickerId,name:String(sticker.name||"スタンプ").slice(0,30),imageUrl};
 }
 
 const clientMessageId=value=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value||""))?String(value):id();
@@ -765,7 +780,8 @@ async function route(request,env,u,ctx){
   const response=await fetch("https://kurolab.cc.cd/api/kuro-economy/public-stickers",{headers:{accept:"application/json"}});
   if(!response.ok)return bad("公開スタンプを読み込めませんでした",502);
   const data=await response.json().catch(()=>({}));
-  return json({packs:Array.isArray(data?.packs)?data.packs:[]});
+  const packs=(Array.isArray(data?.packs)?data.packs:[]).map(pack=>({...pack,stickers:(Array.isArray(pack?.stickers)?pack.stickers:[]).map(sticker=>{const imageUrl=stickerAssetGatewayUrl(sticker?.imageUrl);return imageUrl?{...sticker,imageUrl}:null;}).filter(Boolean)})).filter(pack=>pack.id&&pack.name&&pack.stickers.length);
+  return json({packs});
  }
  if(p==="/me"&&m==="GET"){await ensureOfficialCommunity(env,u._accessToken,u.id);return json(profile(u));}
  if(p==="/me"&&m==="PATCH"){
@@ -1392,6 +1408,7 @@ async function route(request,env,u,ctx){
   }
   const items=page.map(row=>{
    const extras=JSON.parse(row.payload||"{}");
+   if(extras.sticker)extras.sticker=normalizeStoredSticker(extras.sticker);
    if(extras.groupInvite&&inviteStatuses.has(String(extras.groupInvite.id)))extras.groupInvite={...extras.groupInvite,status:inviteStatuses.get(String(extras.groupInvite.id))};
    if(extras.communityInvite&&communityInviteStatuses.has(String(extras.communityInvite.id)))extras.communityInvite={...extras.communityInvite,status:communityInviteStatuses.get(String(extras.communityInvite.id))};
    const profileRow=profiles.get(String(row.sender_id)),person=profileRow?profileFromRow(profileRow):null;
@@ -1407,7 +1424,7 @@ async function route(request,env,u,ctx){
   const direct=await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",x[1],u.id));
   if(direct){
    const existing=await first(stmt(env.DB_DM,"SELECT id,sender_id,body,media_json,payload,created_at FROM direct_messages WHERE id=? AND conversation_id=?",mid,x[1]));
-   if(existing){if(String(existing.sender_id)!==String(u.id))return bad("メッセージIDが既に使用されています",409);let prior={},priorMedia=[];try{prior=JSON.parse(existing.payload||"{}")}catch{}try{priorMedia=JSON.parse(existing.media_json||"[]")}catch{}return json({id:existing.id,mine:true,name:u.name,text:existing.body||"",img:mediaUrl(priorMedia[0])||"",media:priorMedia,ts:existing.created_at,replyTo:prior.replyTo||null,storyReply:prior.storyReply||null,forwardedFrom:prior.forwardedFrom||null,sticker:prior.sticker||null});}
+   if(existing){if(String(existing.sender_id)!==String(u.id))return bad("メッセージIDが既に使用されています",409);let prior={},priorMedia=[];try{prior=JSON.parse(existing.payload||"{}")}catch{}try{priorMedia=JSON.parse(existing.media_json||"[]")}catch{}return json({id:existing.id,mine:true,name:u.name,text:existing.body||"",img:mediaUrl(priorMedia[0])||"",media:priorMedia,ts:existing.created_at,replyTo:prior.replyTo||null,storyReply:prior.storyReply||null,forwardedFrom:prior.forwardedFrom||null,sticker:normalizeStoredSticker(prior.sticker)});}
    await run(stmt(env.DB_DM,"INSERT INTO direct_messages(id,conversation_id,sender_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",mid,x[1],u.id,messageText,JSON.stringify(media),b.replyTo?.id||null,JSON.stringify({replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker:sticker}),ts));
    await run(stmt(env.DB_DM,"UPDATE direct_conversations SET updated_at=? WHERE id=?",ts,x[1]));
    const recipients=await all(stmt(env.DB_DM,"SELECT user_id FROM direct_participants WHERE conversation_id=? AND user_id<>?",x[1],u.id));
@@ -1860,6 +1877,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   const items=page.map(row=>{
    const profile=profiles.get(String(row.author_id)),person=profile?profileFromRow(profile):null;let extras={},media=[];
    try{extras=JSON.parse(row.payload||"{}")}catch{}try{media=JSON.parse(row.media_json||"[]")}catch{}
+   if(extras.sticker)extras.sticker=normalizeStoredSticker(extras.sticker);
    const readers=readBy.get(String(row.id))||[];
    return{...extras,id:row.id,uid:row.author_id,name:person?.name||(row.author_id===u.id?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",bio:person?.bio||"",text:row.body,img:media[0]?.url||media[0]||"",media,ts:row.created_at,mine:row.author_id===u.id,edited:!!row.edited_at,replyTo:extras.replyTo||row.reply_to||null,pinned:!!row.pinned,reactions:reactions.get(String(row.id))||{},readBy:readers,readCount:readers.length,readTotal:Math.max(0,members.length-(row.author_id===u.id?1:0))};
   });
@@ -1903,7 +1921,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   for(const recipient of recipients){
    const channelSettings=await first(stmt(env.DB_COMMUNITY,"SELECT muted FROM community_channel_settings WHERE channel_id=? AND user_id=?",channelId,recipient.user_id));
    if(Number(channelSettings?.muted)!==1){notificationRecipientIds.push(String(recipient.user_id));await notify(env,recipient.user_id,u.id,"community",u.name+"さんが #"+String(member.channel_name||"チャンネル")+" に投稿しました",{communityId:member.community_id,channelId,messageId:mid,handle:u.handle})}
-   await broadcast(env,recipient.user_id,{type:"community_message",channelId,message:{id:mid,text:messageText,img:media[0]?.url||media[0]||"",media,ts,...realtimeSenderFields(u),replyTo:replyInfo,forwardedFrom:payload.forwardedFrom,sticker:payload.sticker}});
+   await broadcast(env,recipient.user_id,{type:"community_message",channelId,message:{id:mid,text:messageText,img:media[0]?.url||media[0]||"",media,ts,...realtimeSenderFields(u),replyTo:replyInfo,forwardedFrom:payload.forwardedFrom,sticker:normalizeStoredSticker(payload.sticker)}});
   }
   if(replyId){
    const parent=await first(stmt(env.DB_COMMUNITY,"SELECT author_id,body FROM community_messages WHERE id=? AND channel_id=? AND deleted_at IS NULL",replyId,channelId));
