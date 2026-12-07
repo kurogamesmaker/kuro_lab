@@ -1110,6 +1110,34 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .profile-external-chip .profile-external-verified{margin-left:6px}
 </style>
 <link rel="stylesheet" href="/auth/kuro-auth.css?v=20261207shared">
+
+<style id="kuroAgoraCallStyles">
+.kuro-call-overlay{position:fixed;inset:0;z-index:5000;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(8,10,22,.78);backdrop-filter:blur(8px)}
+.kuro-call-overlay[hidden]{display:none}
+.kuro-call-panel{display:flex;flex-direction:column;gap:16px;width:min(760px,100%);max-height:92vh;overflow:auto;padding:20px;border:1px solid var(--line);border-radius:22px;background:var(--card);color:var(--ink);box-shadow:0 24px 80px rgba(0,0,0,.35)}
+.kuro-call-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.kuro-call-head b{display:block;font-size:18px;font-weight:900}
+.kuro-call-head small{display:block;margin-top:4px;color:var(--muted);font-size:13px}
+.kuro-call-videos{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;min-height:150px}
+.kuro-call-tile{position:relative;display:flex;align-items:center;justify-content:center;min-height:150px;overflow:hidden;border:1px solid var(--line);border-radius:15px;background:#171827;color:#fff}
+.kuro-call-tile video{width:100%;height:100%;min-height:150px;object-fit:cover}
+.kuro-call-tile span{position:absolute;left:10px;bottom:9px;padding:4px 8px;border-radius:12px;background:rgba(0,0,0,.55);font-size:12px}
+.kuro-call-empty{grid-column:1/-1;display:flex;align-items:center;justify-content:center;min-height:150px;padding:20px;border:1px dashed var(--line);border-radius:15px;color:var(--muted);font-size:13px;text-align:center}
+.kuro-call-controls,.kuro-call-incoming>div{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
+.kuro-call-controls button,.kuro-call-incoming button{min-height:44px;padding:0 17px;border:1px solid var(--line);border-radius:24px;background:var(--bg);color:var(--ink);font:inherit;font-size:13px;font-weight:800}
+.kuro-call-controls button.end,.kuro-call-incoming button:last-child{border-color:#c83e4c;background:#d94857;color:#fff}
+.kuro-call-incoming{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--bg)}
+.kuro-call-incoming[hidden]{display:none}
+.kuro-call-incoming>b{font-size:14px}
+@media(max-width:640px){
+ .kuro-call-overlay{padding:0}
+ .kuro-call-panel{width:100%;height:100%;max-height:none;gap:14px;padding:calc(16px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom));border:0;border-radius:0}
+ .kuro-call-videos{flex:1;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));align-content:center;min-height:180px}
+ .kuro-call-tile,.kuro-call-tile video{min-height:170px}
+ .kuro-call-controls{padding-bottom:env(safe-area-inset-bottom)}
+ .kuro-call-controls button,.kuro-call-incoming button{min-height:46px;padding:0 13px}
+}
+</style>
 </head>
 <body>
 <a class="skip-link" href="#main-content">本文へ移動</a>
@@ -1301,7 +1329,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
     <div style="flex:1;min-height:0;overflow-y:auto" id="convs"></div>
   </div>
   <div class="chatpane">
-    <header class="chathead"><button class="iconbtn backbtn" id="chback" aria-label="戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg></button><span id="chav"></span><div class="who2"><b id="chname">トークを選んでください</b><span id="chstatus"></span></div><button type="button" class="chat-head-action" id="chatgroupinfo" title="グループチャット設定" aria-label="グループチャット設定" hidden>⚙ 設定</button><button type="button" class="chat-head-action" id="chatsearchtoggle" aria-expanded="false" hidden>検索</button><button type="button" class="chat-head-action" id="chatmutebtn" aria-pressed="false" hidden>ミュート</button></header>
+    <header class="chathead"><button class="iconbtn backbtn" id="chback" aria-label="戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg></button><span id="chav"></span><div class="who2"><b id="chname">トークを選んでください</b><span id="chstatus"></span></div><button type="button" class="chat-head-action" id="chatcallaudio" title="音声通話" aria-label="音声通話" hidden>☎ 通話</button><button type="button" class="chat-head-action" id="chatcallvideo" title="ビデオ通話" aria-label="ビデオ通話" hidden>▣ ビデオ</button><button type="button" class="chat-head-action" id="chatgroupinfo" title="グループチャット設定" aria-label="グループチャット設定" hidden>⚙ 設定</button><button type="button" class="chat-head-action" id="chatsearchtoggle" aria-expanded="false" hidden>検索</button><button type="button" class="chat-head-action" id="chatmutebtn" aria-pressed="false" hidden>ミュート</button></header>
     <div class="chat-searchbar" id="chatsearchbar" hidden><input type="search" id="msgsearch" maxlength="80" placeholder="このトーク内を検索"><button type="button" id="msgsearchclear">クリア</button><span id="msgsearchcount"></span></div>
     <div class="chatbody" id="chatbody"><div class="chat-empty"><strong>トークを選んでください</strong><span>左側の一覧から会話を選ぶと、ここにメッセージが表示されます。</span></div></div>
     <div class="chat-reply-preview" id="chatreplypreview" hidden><div><small>返信先</small><span id="chatreplytext"></span></div><button type="button" id="chatreplycancel" aria-label="返信を解除">×</button></div>
@@ -1448,6 +1476,15 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 
 <script src="/kurosns/kuro-sns-config.js?v=20261204-account-a-proxy1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
+
+<div class="kuro-call-overlay" id="kuroCallOverlay" role="dialog" aria-modal="true" aria-labelledby="kuroCallTitle" hidden>
+ <section class="kuro-call-panel">
+  <header class="kuro-call-head"><div><b id="kuroCallTitle">KURO SNS 通話</b><small id="kuroCallStatus">準備しています…</small></div></header>
+  <div class="kuro-call-videos" id="kuroCallVideos"><div class="kuro-call-empty">通話の準備ができると、ここに参加者が表示されます。</div></div>
+  <div class="kuro-call-incoming" id="kuroCallIncoming" hidden><b>着信しています</b><div><button type="button" id="kuroCallAccept">応答する</button><button type="button" id="kuroCallReject">拒否する</button></div></div>
+  <div class="kuro-call-controls" id="kuroCallControls"><button type="button" id="kuroCallMic">マイクをOFF</button><button type="button" id="kuroCallCamera" hidden>カメラをOFF</button><button type="button" class="end" id="kuroCallEnd">通話を終了</button></div>
+ </section>
+</div>
 <script>
 /* =====================================================================
  *  Kuro SNS — 接続設定
@@ -2878,6 +2915,148 @@ function appendRealtimeCommunityMessage(event){
   }
   if(wasAtBottom)bottom(box);else box.scrollTop=oldTop+(box.scrollHeight-oldHeight);
 }
+
+let kuroCall=null,kuroAgoraClient=null,kuroLocalAudio=null,kuroLocalVideo=null,kuroAgoraSdkPromise=null,kuroMicEnabled=true,kuroCameraEnabled=true;
+function loadKuroAgoraSdk(){
+ if(window.AgoraRTC)return Promise.resolve(window.AgoraRTC);
+ if(kuroAgoraSdkPromise)return kuroAgoraSdkPromise;
+ kuroAgoraSdkPromise=new Promise((resolve,reject)=>{
+  const script=document.createElement('script');
+  script.src='https://download.agora.io/sdk/release/AgoraRTC_N-4.24.0.js';
+  script.async=true;script.onload=()=>window.AgoraRTC?resolve(window.AgoraRTC):reject(new Error('Agora SDKを読み込めませんでした'));
+  script.onerror=()=>reject(new Error('Agora SDKの読み込みに失敗しました'));
+  document.head.appendChild(script);
+ });
+ return kuroAgoraSdkPromise;
+}
+function kuroCallPayload(signalType){
+ return {signalType,conversationType:kuroCall.conversationType,conversationId:kuroCall.conversationId,callId:kuroCall.callId,mode:kuroCall.mode};
+}
+function renderKuroCallUi(state){
+ const overlay=$('#kuroCallOverlay');if(!overlay)return;
+ overlay.hidden=false;
+ $('#kuroCallTitle').textContent=state==='incoming'?'着信：'+(kuroCall.fromName||'KURO SNSユーザー'):'通話：'+(kuroCall.conversationName||'トーク');
+ $('#kuroCallStatus').textContent=state==='incoming'?(kuroCall.mode==='video'?'ビデオ通話の着信があります':'音声通話の着信があります'):state==='outgoing'?'相手を呼び出しています…':state==='connecting'?'通話に接続しています…':'通話中';
+ $('#kuroCallIncoming').hidden=state!=='incoming';
+ $('#kuroCallControls').hidden=state==='incoming';
+ $('#kuroCallMic').hidden=state==='incoming';
+ $('#kuroCallCamera').hidden=state==='incoming'||kuroCall.mode!=='video';
+ $('#kuroCallVideos').replaceChildren();
+ if(state==='incoming')$('#kuroCallVideos').appendChild(Object.assign(h('div','kuro-call-empty'),'textContent' in h('div')?{}:{}));
+ if(state==='incoming')$('#kuroCallVideos').textContent='相手から'+(kuroCall.mode==='video'?'ビデオ':'音声')+'通話が届いています。';
+}
+function addKuroCallTile(uid,label,videoTrack=null){
+ const box=h('div','kuro-call-tile');box.dataset.uid=String(uid);
+ if(videoTrack){videoTrack.play(box)}
+ else{const avatar=h('div',null,'●');avatar.style.cssText='font-size:38px;opacity:.7';box.appendChild(avatar)}
+ const caption=h('span',null,label||('参加者 '+uid));box.appendChild(caption);
+ $('#kuroCallVideos').appendChild(box);return box;
+}
+async function requestKuroCallToken(){
+ return R('POST','/calls/token',{conversationType:kuroCall.conversationType,conversationId:kuroCall.conversationId,callId:kuroCall.callId});
+}
+async function joinKuroAgoraCall(){
+ if(!kuroCall)throw new Error('通話情報がありません');
+ const AgoraRTC=await loadKuroAgoraSdk();
+ const credentials=await requestKuroCallToken();
+ if(!credentials||!credentials.token||!credentials.appId)throw new Error('通話トークンを取得できませんでした');
+ const client=AgoraRTC.createClient({mode:'rtc',codec:'vp8'});kuroAgoraClient=client;
+ client.on('user-published',async(user,mediaType)=>{
+  try{
+   await client.subscribe(user,mediaType);
+   let tile=$('#kuroCallVideos').querySelector('[data-uid="'+String(user.uid)+'"]');
+   if(!tile)tile=addKuroCallTile(user.uid,'参加者 '+user.uid);
+   if(mediaType==='audio')user.audioTrack?.play();
+   if(mediaType==='video'){
+    tile.replaceChildren();user.videoTrack?.play(tile);
+    const caption=h('span',null,'参加者 '+user.uid);tile.appendChild(caption);
+   }
+  }catch(error){console.warn('Agora remote track subscribe failed',error)}
+ });
+ client.on('user-unpublished',(user,mediaType)=>{
+  if(mediaType==='video'){const tile=$('#kuroCallVideos').querySelector('[data-uid="'+String(user.uid)+'"]');if(tile)tile.textContent='カメラOFF'}
+ });
+ client.on('user-left',user=>$('#kuroCallVideos').querySelector('[data-uid="'+String(user.uid)+'"]')?.remove());
+ client.on('token-privilege-will-expire',async()=>{
+  try{const fresh=await requestKuroCallToken();await client.renewToken(fresh.token)}catch(error){console.warn('Agora token renewal failed',error);$('#kuroCallStatus').textContent='接続の更新に失敗しました。通話を終了して再接続してください。'}
+ });
+ const audio=await AgoraRTC.createMicrophoneAudioTrack();kuroLocalAudio=audio;
+ const tracks=[audio];
+ if(kuroCall.mode==='video'){const video=await AgoraRTC.createCameraVideoTrack();kuroLocalVideo=video;tracks.push(video)}
+ await client.join(credentials.appId,credentials.channel,credentials.token,credentials.uid);
+ await client.publish(tracks);
+ $('#kuroCallVideos').replaceChildren();
+ addKuroCallTile(credentials.uid,'あなた',kuroLocalVideo);
+ $('#kuroCallStatus').textContent='通話に接続しました';
+ $('#kuroCallMic').textContent='マイクをOFF';$('#kuroCallCamera').textContent='カメラをOFF';
+ $('#kuroCallCamera').hidden=kuroCall.mode!=='video';
+}
+async function finishKuroCall(notify=true){
+ const old=kuroCall;
+ if(notify&&old){try{await R('POST','/calls/signal',{...kuroCallPayload('end')})}catch(error){console.warn('Call end signal failed',error)}}
+ const client=kuroAgoraClient;kuroAgoraClient=null;
+ try{if(client)await client.leave()}catch(error){console.warn('Agora leave failed',error)}
+ for(const track of [kuroLocalAudio,kuroLocalVideo]){try{track?.stop();track?.close()}catch(_){}}
+ kuroLocalAudio=null;kuroLocalVideo=null;kuroCall=null;kuroMicEnabled=true;kuroCameraEnabled=true;
+ if($('#kuroCallOverlay'))$('#kuroCallOverlay').hidden=true;
+ if($('#kuroCallVideos'))$('#kuroCallVideos').replaceChildren();
+}
+async function startKuroCall(mode){
+ if(!conv||!ME)return toast('先にトークを選択してください');
+ if(!REMOTE)return toast('通話にはオンライン接続が必要です');
+ if(kuroCall)return toast('すでに通話画面を開いています');
+ kuroCall={callId:crypto.randomUUID(),conversationType:conv.group?'group':'dm',conversationId:String(conv.id),conversationName:conv.name||'トーク',mode:mode==='video'?'video':'audio',initiator:true};
+ renderKuroCallUi('outgoing');
+ try{
+  await R('POST','/calls/signal',{...kuroCallPayload('invite')});
+  await joinKuroAgoraCall();
+ }catch(error){await finishKuroCall(false);toast('通話を開始できませんでした：'+(error.message||'接続エラー'))}
+}
+async function answerKuroCall(){
+ if(!kuroCall)return;
+ try{
+  await R('POST','/calls/signal',{...kuroCallPayload('accept')});
+  renderKuroCallUi('connecting');
+  await joinKuroAgoraCall();
+ }catch(error){await finishKuroCall(false);toast('通話に参加できませんでした：'+(error.message||'接続エラー'))}
+}
+async function rejectKuroCall(){
+ if(!kuroCall)return;
+ try{await R('POST','/calls/signal',{...kuroCallPayload('reject')})}catch(error){console.warn('Call reject signal failed',error)}
+ await finishKuroCall(false);
+}
+function handleKuroCallSignal(event){
+ if(!event||event.fromUserId===String(ME?.id))return;
+ if(event.signalType==='invite'){
+  if(kuroCall){
+   R('POST','/calls/signal',{signalType:'busy',conversationType:event.conversationType,conversationId:event.conversationId,callId:event.callId,mode:event.mode}).catch(()=>{});
+   return;
+  }
+  kuroCall={callId:String(event.callId),conversationType:event.conversationType,conversationId:String(event.conversationId),conversationName:event.fromName||'トーク',fromName:event.fromName||'KURO SNSユーザー',mode:event.mode==='video'?'video':'audio',initiator:false};
+  renderKuroCallUi('incoming');
+ }else if(kuroCall&&String(kuroCall.callId)===String(event.callId)){
+  if(event.signalType==='accept'&&kuroCall.initiator)$('#kuroCallStatus').textContent='相手が応答しました。接続中…';
+  else if(event.signalType==='reject')$('#kuroCallStatus').textContent='相手が通話を拒否しました';
+  else if(event.signalType==='busy')$('#kuroCallStatus').textContent='相手は別の通話中です';
+  else if(event.signalType==='end')finishKuroCall(false);
+ }
+}
+$('#chatcallaudio')?.addEventListener('click',()=>startKuroCall('audio'));
+$('#chatcallvideo')?.addEventListener('click',()=>startKuroCall('video'));
+$('#kuroCallAccept')?.addEventListener('click',()=>answerKuroCall());
+$('#kuroCallReject')?.addEventListener('click',()=>rejectKuroCall());
+$('#kuroCallEnd')?.addEventListener('click',()=>finishKuroCall(true));
+$('#kuroCallMic')?.addEventListener('click',async()=>{
+ if(!kuroLocalAudio)return;
+ kuroMicEnabled=!kuroMicEnabled;await kuroLocalAudio.setEnabled(kuroMicEnabled);
+ $('#kuroCallMic').textContent=kuroMicEnabled?'マイクをOFF':'マイクをON';
+});
+$('#kuroCallCamera')?.addEventListener('click',async()=>{
+ if(!kuroLocalVideo)return;
+ kuroCameraEnabled=!kuroCameraEnabled;await kuroLocalVideo.setEnabled(kuroCameraEnabled);
+ $('#kuroCallCamera').textContent=kuroCameraEnabled?'カメラをOFF':'カメラをON';
+});
+
 function handleRealtimeEvent(raw){
   let event;try{event=JSON.parse(raw.data)}catch(error){console.warn('Realtime event parse failed',error);return}
   if(!event||typeof event!=='object')return;
@@ -2887,6 +3066,7 @@ function handleRealtimeEvent(raw){
     appendRealtimeNotification(event.notification);
     
   }else if(event.type==='message')appendRealtimeChatMessage(event);
+  else if(event.type==='call_signal')handleKuroCallSignal(event);
   else if(event.type==='group_invite'){
     const button=$('#groupinvites');if(button)button.textContent='招待 ●';
   }
@@ -5194,7 +5374,7 @@ function setChatSelectionControls(active){
   if(!active){$('#chatgroupinfo').hidden=true;$('#chatsearchbar').hidden=true;$('#chatsearchtoggle').setAttribute('aria-expanded','false')}
 }
 function clearSelectedConversation(){
-  conv=null;clearChatReply();setChatSelectionControls(false);
+  conv=null;$('#chatcallaudio').hidden=true;$('#chatcallvideo').hidden=true;clearChatReply();setChatSelectionControls(false);
   $('#chname').textContent='トークを選んでください';$('#chav').replaceChildren();$('#chstatus').textContent='';
   $('#chatbody').replaceChildren(chatEmptyState('トークを選んでください','左側の一覧から会話を選ぶと、ここにメッセージが表示されます。'));
 }
@@ -5233,6 +5413,7 @@ function buildGroupMemberPicker(users,selectedIds=new Set(),excludedIds=new Set(
 }
 $('#chatreplycancel').onclick=clearChatReply;
 function syncChatHeader(){
+  $('#chatcallaudio').hidden=!conv;$('#chatcallvideo').hidden=!conv;
   if(!conv)return;
   const muted=!!conv.muted;
   $('#chatmutebtn').textContent=muted?'ミュート中':'ミュート';
