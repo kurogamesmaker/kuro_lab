@@ -171,11 +171,12 @@ footer{padding:24px 0 34px;border-top:1px solid var(--line);color:#8c829f;font-s
 <div class="line-sticker-crop-overlay" id="lineStickerCropOverlay" hidden>
  <section class="line-sticker-crop-dialog" role="dialog" aria-modal="true" aria-labelledby="lineStickerCropTitle">
   <div class="dialog-head"><h2 id="lineStickerCropTitle">スタンプを切り取る</h2><button class="close" id="lineStickerCropClose" type="button" aria-label="切り取りを中止">×</button></div>
-  <p class="line-sticker-crop-help" id="lineStickerCropProgress">画像上の枠をドラッグして移動、四隅をドラッグして大きさを調整できます。</p>
+  <p class="line-sticker-crop-help" id="lineStickerCropProgress">画像上の枠をドラッグして移動、四隅をドラッグして大きさを調整できます。比率は「切り取り比率」から変更できます。</p>
   <div class="line-sticker-crop-preview"><canvas id="lineStickerCropCanvas" width="370" height="320"></canvas></div>
   <div class="line-sticker-crop-controls">
    <label>出力幅（px）<input id="lineStickerCropWidth" type="number" min="64" max="1024" step="1" value="370"></label>
    <label>出力高さ（px）<input id="lineStickerCropHeight" type="number" min="64" max="1024" step="1" value="320"></label>
+   <label class="wide">切り取り比率<select id="lineStickerCropAspect"><option value="custom">自由設定（幅・高さを個別指定）</option><option value="1">1:1（正方形）</option><option value="1.3333333333">4:3（横長）</option><option value="0.75">3:4（縦長）</option><option value="1.7777777778">16:9（横長）</option><option value="0.5625">9:16（縦長）</option><option value="1.15625">370:320（スタンプ推奨）</option></select></label>
    <label class="wide">保存済みの枠サイズ<select id="lineStickerCropPreset"><option value="">プリセットを選択</option></select></label>
    <label class="wide">拡大・縮小 <div class="line-sticker-zoom-row"><button id="lineStickerCropZoomOut" type="button" aria-label="縮小">−</button><input id="lineStickerCropZoom" type="range" min="100" max="400" step="1" value="100"><button id="lineStickerCropZoomIn" type="button" aria-label="拡大">＋</button></div></label>
   </div>
@@ -668,8 +669,20 @@ $("lineStickerFiles").addEventListener("change",()=>{
  if(lineStickerDraft.length+files.length>60){lineStickerNotice("1パックにつき最大60個です。","error");$("lineStickerFiles").value="";return}
  lineStickerCropStart(files);
 });
-$("lineStickerCropWidth").addEventListener("change",lineStickerCropDimensions);
-$("lineStickerCropHeight").addEventListener("change",lineStickerCropDimensions);
+function lineStickerCropApplyAspect(){
+ const select=$("lineStickerCropAspect"),ratio=Number(select.value);
+ if(!Number.isFinite(ratio)||ratio<=0)return;
+ let width=Math.max(64,Math.min(1024,Math.round(Number($("lineStickerCropWidth").value)||370)));
+ let height=Math.round(width/ratio);
+ if(height>1024){height=1024;width=Math.round(height*ratio)}
+ if(height<64){height=64;width=Math.round(height*ratio)}
+ width=Math.max(64,Math.min(1024,width));height=Math.max(64,Math.min(1024,height));
+ $("lineStickerCropWidth").value=width;$("lineStickerCropHeight").value=height;
+ lineStickerCropDimensions();
+}
+$("lineStickerCropAspect").addEventListener("change",lineStickerCropApplyAspect);
+$("lineStickerCropWidth").addEventListener("change",()=>{$("lineStickerCropAspect").value="custom";lineStickerCropDimensions()});
+$("lineStickerCropHeight").addEventListener("change",()=>{$("lineStickerCropAspect").value="custom";lineStickerCropDimensions()});
 $("lineStickerCropZoom").addEventListener("input",()=>lineStickerCropSetZoom(Number($("lineStickerCropZoom").value)/100));
 $("lineStickerCropZoomIn").addEventListener("click",()=>lineStickerCropSetZoom(lineStickerCropZoom+.1));
 $("lineStickerCropZoomOut").addEventListener("click",()=>lineStickerCropSetZoom(lineStickerCropZoom-.1));
