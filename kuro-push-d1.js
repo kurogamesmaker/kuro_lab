@@ -111,7 +111,42 @@ function normalizeSubscription(value) {
   };
 }
 
-async function resolveEvent(snsDb, user, event) {
+async function verifyKuroCallBridge(request, rawBody, env, user, event) {
+  const timestamp = String(request.headers.get("x-kuro-sns-timestamp") || "");
+  const signature = String(request.headers.get("x-kuro-sns-signature") || "").toLowerCase();
+  const timestampNumber = Number(timestamp);
+  const secret = String(env?.KURO_SNS_NOTIFICATION_SECRET || "");
+  if (!secret || !/^[0-9]{10,16}$/.test(timestamp) ||
+      !Number.isFinite(timestampNumber) || Math.abs(Date.now() - timestampNumber) > 300000) {
+    throw new KuroPushError(401, "通話通知の署名を確認できません。", "CALL_BRIDGE_AUTH_REQUIRED");
+  }
+  const key = await crypto.subtle.importKey(
+    "raw", PUSH_TEXT_ENCODER.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const digest = new Uint8Array(await crypto.subtle.sign(
+    "HMAC", key, PUSH_TEXT_ENCODER.encode(timestamp + "." + rawBody)
+  ));
+  const expected = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+  if (!/^[a-f0-9]{64}$/.test(signature) || signature.length !== expected.length) {
+    throw new KuroPushError(401, "通話通知の署名が正しくありません。", "CALL_BRIDGE_SIGNATURE_INVALID");
+  }
+  let difference = 0;
+  for (let index = 0; index < expected.length; index += 1) difference |= expected.charCodeAt(index) ^ signature.charCodeAt(index);
+  if (difference !== 0 || String(event?.senderId || "") !== String(user.id)) {
+    throw new KuroPushError(401, "通話通知の送信元を確認できません。", "CALL_BRIDGE_SIGNATURE_INVALID");
+  }
+  const recipientIds = [...new Set(
+    (Array.isArray(event?.recipientIds) ? event.recipientIds : [])
+      .map(value => String(value || ""))
+      .filter(value => UUID_RE.test(value) && value !== String(user.id))
+  )].slice(0, 200);
+  if (!recipientIds.length) {
+    throw new KuroPushError(400, "通話通知の送信先がありません。", "CALL_RECIPIENTS_EMPTY");
+  }
+  return recipientIds;
+}
+
+async function resolveEvent(snsDb, user, event, trustedCallRecipients = null) {
   if (!event || typeof event !== "object" || Array.isArray(event)) {
     throw new KuroPushError(400, "通知イベントが正しくありません。", "INVALID_EVENT");
   }
@@ -124,31 +159,10 @@ async function resolveEvent(snsDb, user, event) {
         !["dm", "group"].includes(conversationType)) {
       throw new KuroPushError(400, "通話通知の情報が正しくありません。", "INVALID_CALL_EVENT");
     }
-
-    let recipientIds = [];
-    if (conversationType === "dm") {
-      const conversation = await snsDb.prepare(
-        "SELECT id,user_a,user_b FROM chat_conversations WHERE id=? LIMIT 1"
-      ).bind(conversationId).first();
-      if (!conversation || ![String(conversation.user_a), String(conversation.user_b)].includes(user.id)) {
-        throw new KuroPushError(403, "個別チャットへの参加を確認できません。", "CALL_CONVERSATION_FORBIDDEN");
-      }
-      recipientIds = [String(conversation.user_a), String(conversation.user_b)].filter(id => UUID_RE.test(id) && id !== user.id);
-    } else {
-      const group = await snsDb.prepare(
-        "SELECT id,name FROM group_conversations WHERE id=? LIMIT 1"
-      ).bind(conversationId).first();
-      if (!group) throw new KuroPushError(404, "通話グループが見つかりません。", "CALL_GROUP_NOT_FOUND");
-      const members = await snsDb.prepare(
-        "SELECT user_id FROM group_chat_members WHERE group_id=? LIMIT 200"
-      ).bind(conversationId).all();
-      const memberIds = [...new Set((members?.results || []).map(row => String(row.user_id || "")).filter(id => UUID_RE.test(id)))];
-      if (!memberIds.includes(user.id)) {
-        throw new KuroPushError(403, "グループへの参加を確認できません。", "CALL_GROUP_FORBIDDEN");
-      }
-      recipientIds = memberIds.filter(id => id !== user.id);
+    if (!Array.isArray(trustedCallRecipients) || !trustedCallRecipients.length) {
+      throw new KuroPushError(401, "通話通知は通話サーバーからのみ送信できます。", "CALL_BRIDGE_AUTH_REQUIRED");
     }
-
+    const recipientIds = trustedCallRecipients;
     const fromName = String(event.fromName || "KURO SNSユーザー").trim().slice(0, 60) || "KURO SNSユーザー";
     const tag = "kuro-call-" + callId;
     const url = "/kurosns/?" + new URLSearchParams({
@@ -824,6 +838,10 @@ export async function handleKuroD1Push(request, env) {
     const snsDb = env?.KURO_SNS_DB;
     if (!db || !snsDb) throw new KuroPushError(503, "Cloudflare D1に接続できません。", "D1_UNAVAILABLE");
     const action = String(body?.action || "");
+    let trustedCallRecipients = null;
+    if (body?.event?.type === "call_invite" || body?.event?.type === "call_clear") {
+      trustedCallRecipients = await verifyKuroCallBridge(request, rawBody, env, user, body.event);
+    }
 
     if (action === "upsert") {
       const subscription = normalizeSubscription(body.subscription);
@@ -852,7 +870,7 @@ export async function handleKuroD1Push(request, env) {
 
 
     if (action === "send") {
-      const resolved = await resolveEvent(snsDb, user, body.event);
+      const resolved = await resolveEvent(snsDb, user, body.event, trustedCallRecipients);
       const subscriptions = await getTargetSubscriptions(db, resolved.recipientIds);
       if (!subscriptions.length) {
         return json({
