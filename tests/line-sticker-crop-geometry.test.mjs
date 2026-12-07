@@ -16,7 +16,7 @@ function loadInlineFunction(name, nextName) {
 }
 
 const hitHandle = loadInlineFunction("lineStickerCropHitHandle", "lineStickerCropResizeRect");
-const resizeRect = loadInlineFunction("lineStickerCropResizeRect", "const lineStickerCropCanvas=");
+const resizeRect = loadInlineFunction("lineStickerCropResizeRect", "const lineStickerCropCanvas=");\nconst plain = value => JSON.parse(JSON.stringify(value));
 
 test("left/right touch targets are detected along the side edges", () => {
   const rect = { x: 60, y: 40, w: 100, h: 80 };
@@ -25,7 +25,7 @@ test("left/right touch targets are detected along the side edges", () => {
 });
 
 test("dragging the right edge changes width while keeping the left edge fixed", () => {
-  const result = resizeRect({ x: 60, y: 40, w: 100, h: 80 }, "r", 28, 0, 240, 180);
+  const result = plain(resizeRect({ x: 60, y: 40, w: 100, h: 80 }, "r", 28, 0, 240, 180);
   assert.deepEqual({ x: result.x, w: result.w, y: result.y, h: result.h }, { x: 60, w: 128, y: 40, h: 80 });
 });
 
