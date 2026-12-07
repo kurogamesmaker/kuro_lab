@@ -709,7 +709,7 @@ $("lineStickerCropClose").addEventListener("click",lineStickerCropClose);
 $("lineStickerCropOverlay").addEventListener("click",event=>{if(event.target===$("lineStickerCropOverlay"))lineStickerCropClose()});
 $("lineStickerCropCanvas").addEventListener("pointerdown",event=>{
  if(!lineStickerCropImage||!lineStickerCropRect)return;
- const canvas=event.currentTarget,rect=canvas.getBoundingClientRect(),x=(event.clientX-rect.left)*canvas.width/rect.width,y=(event.clientY-rect.top)*canvas.height/rect.height,r=lineStickerCropRect,hit=18;
+ const canvas=event.currentTarget,rect=canvas.getBoundingClientRect(),x=(event.clientX-rect.left)*canvas.width/rect.width,y=(event.clientY-rect.top)*canvas.height/rect.height,r=lineStickerCropRect,hit=Math.max(34,Math.round(canvas.width/rect.width*30));
  let handle="";
  if(Math.hypot(x-r.x,y-r.y)<hit)handle="tl";
  else if(Math.hypot(x-(r.x+r.w),y-r.y)<hit)handle="tr";
@@ -725,12 +725,14 @@ $("lineStickerCropCanvas").addEventListener("pointermove",event=>{
  if(Math.hypot(dx,dy)>3)p.moved=true;
   if(p.handle==="move")lineStickerCropRect=lineStickerCropClampRect({...base,x:base.x+dx,y:base.y+dy});
  else{
-  const ratio=base.w/base.h;let anchorX,anchorY,w;
-  if(p.handle==="br"){anchorX=base.x;anchorY=base.y;w=Math.max(24,Math.max(dx,dy*ratio)+base.w)}
-  if(p.handle==="tl"){anchorX=base.x+base.w;anchorY=base.y+base.h;w=Math.max(24,Math.max(-dx,-dy*ratio)+base.w)}
-  if(p.handle==="tr"){anchorX=base.x;anchorY=base.y+base.h;w=Math.max(24,Math.max(dx,-dy*ratio)+base.w)}
-  if(p.handle==="bl"){anchorX=base.x+base.w;anchorY=base.y;w=Math.max(24,Math.max(-dx,dy*ratio)+base.w)}
-  const h=w/ratio;
+  const ratio=base.w/base.h;let anchorX,anchorY,signX,signY;
+  if(p.handle==="br"){anchorX=base.x;anchorY=base.y;signX=1;signY=1}
+  if(p.handle==="tl"){anchorX=base.x+base.w;anchorY=base.y+base.h;signX=-1;signY=-1}
+  if(p.handle==="tr"){anchorX=base.x;anchorY=base.y+base.h;signX=1;signY=-1}
+  if(p.handle==="bl"){anchorX=base.x+base.w;anchorY=base.y;signX=-1;signY=1}
+  const projected=(dx*signX+dy*signY/ratio)/(1+1/(ratio*ratio));
+  const maxW=Math.max(24,Math.min(signX>0?canvas.width-anchorX:anchorX,(signY>0?canvas.height-anchorY:anchorY)*ratio));
+  const w=Math.max(24,Math.min(maxW,base.w+projected)),h=w/ratio;
   if(p.handle==="br")lineStickerCropRect={x:anchorX,y:anchorY,w,h};
   if(p.handle==="tl")lineStickerCropRect={x:anchorX-w,y:anchorY-h,w,h};
   if(p.handle==="tr")lineStickerCropRect={x:anchorX,y:anchorY-h,w,h};
