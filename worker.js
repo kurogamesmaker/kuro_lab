@@ -1,5 +1,6 @@
 import { handleKuroEconomyRequest, handleKuroSnsNotificationBridge } from "./kuro-economy-d1.js";
 import { handleKuroSnsApiProxy, KURO_SNS_API_PROXY_PREFIX } from "./kuro-sns-proxy.js";
+import { handleKuroD1Push } from "./kuro-push-d1.js";
 import { findKuroIpBan } from "./kuro-ip-utils.js";
 import { handleKuroD1AdminActivity, handleKuroD1AdminCheck, handleKuroD1SecurityGate } from "./kuro-security-d1.js";
 import { handleKuroD1AdminContent } from "./kuro-admin-content-d1.js";
@@ -5388,6 +5389,10 @@ export default {
       if (ipBanResponse) return ipBanResponse;
     } catch (error) {
       console.error("KURO IP BAN lookup failed", error?.message || error);
+    }
+
+    if (url.pathname === "/api/kuro-d1/push") {
+      return await handleKuroD1Push(request, env);
     }
 
     // KURO SNS API requests are relayed through this Worker to the separate SNS backend account.
