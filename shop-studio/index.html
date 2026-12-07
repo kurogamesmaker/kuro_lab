@@ -130,7 +130,7 @@ footer{padding:24px 0 34px;border-top:1px solid var(--line);color:#8c829f;font-s
  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="lineStickerTitle">
   <div class="dialog-head"><h2 id="lineStickerTitle">LINEスタジオ</h2><button class="close" id="lineStickerClose" type="button" aria-label="閉じる">×</button></div>
   <div style="padding:18px 20px 22px">
-   <p class="hint" style="margin:0 0 14px">KURO SNSで使うオリジナル画像スタンプを作成します。公開したパックだけがチャットのスタンプ一覧に表示されます。</p>
+   <p class="hint" style="margin:0 0 14px">KURO SNSで使うオリジナル画像スタンプを作成します。公開したパックだけがチャットのスタンプ一覧に表示されます。 推奨画像サイズは <strong>370 × 320 px</strong>、形式は <strong>透過背景のPNG</strong> です。JPEG / WebPも従来どおり登録できます。</p>
    <div class="line-sticker-toolbar"><strong style="font-size:12px">スタンプパック</strong><div class="row-actions"><button class="mini" id="lineStickerRefresh" type="button">更新</button><button class="button" id="lineStickerNew" type="button">＋ パックを作成</button></div></div>
    <div class="line-sticker-packs" id="lineStickerPacks"><div class="empty">読み込み中…</div></div>
    <section class="line-sticker-editor" id="lineStickerEditor" hidden>
@@ -138,7 +138,7 @@ footer{padding:24px 0 34px;border-top:1px solid var(--line);color:#8c829f;font-s
      <label>パック名 *<input id="lineStickerName" maxlength="40" placeholder="例：KURO Friends"></label>
      <label>表示順<input id="lineStickerSort" type="number" min="0" max="9999" value="100"></label>
      <label class="wide">説明<textarea id="lineStickerDescription" maxlength="200" placeholder="パックの説明（任意）"></textarea></label>
-     <label class="wide">スタンプ画像（JPEG / PNG / WebP・1画像5MB以下・最大60個）
+     <label class="wide">スタンプ画像（推奨：370 × 320 px・透過PNG／JPEG・WebPも可・1画像5MB以下・最大60個）
       <input id="lineStickerFiles" type="file" accept="image/jpeg,image/png,image/webp" multiple>
      </label>
     </div>
