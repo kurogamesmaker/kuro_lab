@@ -67,6 +67,23 @@ footer{padding:24px 0 34px;border-top:1px solid var(--line);color:#8c829f;font-s
 .design-foot small{color:#9d93ad;font-size:9px}.design-foot-actions{display:flex;gap:7px}
 @media(max-width:1050px){.design-layout{grid-template-columns:250px minmax(0,1fr)}.design-sidebar.right{display:none}}
 @media(max-width:700px){.design-overlay{padding:0}.design-window{max-height:100dvh;border:0;border-radius:0}.design-head{min-height:58px;flex-wrap:wrap;padding:9px 11px;gap:8px}.design-head-copy{min-width:90px}.design-head-copy strong{font-size:12px}.design-head input{flex:1;min-width:120px;width:auto}.design-state{display:none}.design-head-actions .button{min-height:34px;padding:0 9px;font-size:9px}.design-layout{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto}.design-sidebar{order:2;max-height:42dvh;border-top:1px solid #2d273d;border-right:0;padding:12px}.design-stage{order:1;min-height:0;padding:10px}.design-canvas-shell{width:100%;max-height:100%;padding:5px}.design-foot{min-height:48px;padding:7px 9px}.design-foot .button{min-height:34px;padding:0 9px;font-size:9px}#designCanvas{max-height:calc(58dvh - 150px)}#designCanvas.is-square{max-height:calc(58dvh - 150px)}}
+.line-sticker-toolbar{display:flex;justify-content:space-between;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:13px}
+.line-sticker-packs{display:grid;gap:9px;max-height:42vh;overflow:auto;margin:12px 0 18px}
+.line-sticker-pack{display:flex;align-items:center;gap:12px;padding:11px;border:1px solid var(--line);border-radius:12px;background:#100e19}
+.line-sticker-pack-main{flex:1;min-width:0}.line-sticker-pack-main strong{display:block;font-size:12px}.line-sticker-pack-main small{display:block;color:var(--muted);font-size:10px;margin-top:4px}
+.line-sticker-pack-actions{display:flex;gap:6px;flex-wrap:wrap}
+.line-sticker-thumbs{display:flex;gap:4px;flex:none}.line-sticker-thumbs img{width:34px;height:34px;object-fit:contain;border-radius:7px;background:#201a2b}
+.line-sticker-editor{padding:16px;border:1px solid var(--line);border-radius:13px;background:#100e19}
+.line-sticker-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}.line-sticker-fields .wide{grid-column:1/-1}
+.line-sticker-fields label{display:grid;gap:6px;font-size:10px;color:#c6bdd8;font-weight:850}
+.line-sticker-fields input,.line-sticker-fields textarea{width:100%;min-height:39px;padding:9px 11px;border:1px solid #3b344c;border-radius:9px;background:#0f0d18;color:var(--text);font-size:11px}
+.line-sticker-fields textarea{min-height:65px;resize:vertical}
+.line-sticker-draft{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;margin-top:12px}
+.line-sticker-draft-item{position:relative;display:grid;gap:5px;justify-items:center;padding:9px;border:1px solid var(--line);border-radius:9px;background:#171321;min-width:0}
+.line-sticker-draft-item img{width:76px;height:76px;object-fit:contain}.line-sticker-draft-item small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px;color:var(--muted)}
+.line-sticker-draft-item button{position:absolute;top:3px;right:3px;width:23px;height:23px;border:1px solid #75414d;border-radius:50%;background:#311b25;color:#fff;cursor:pointer}
+.line-sticker-note{min-height:20px;margin-top:8px;color:var(--muted);font-size:11px}.line-sticker-note.error{color:#fda4af}.line-sticker-note.success{color:var(--green)}
+@media(max-width:560px){.line-sticker-fields{grid-template-columns:1fr}.line-sticker-fields .wide{grid-column:auto}.line-sticker-pack{align-items:flex-start;flex-wrap:wrap}.line-sticker-pack-actions{width:100%}}
 </style>
 </head>
 <body>
@@ -75,7 +92,7 @@ footer{padding:24px 0 34px;border-top:1px solid var(--line);color:#8c829f;font-s
 <div class="spacer"></div><a class="link" href="/games/store/">ショップを表示 ↗</a>
 </div></header>
 <main class="wrap" id="studioApp" hidden>
-<section class="page-head"><div><div class="eyebrow">KURO GAMES / COMMERCE WORKSPACE</div><h1>Shop Studio</h1><p>KUROGamesのショップ商品を作成・編集します。KURO Adminとは独立した専用ワークスペースです。</p></div><button class="button" id="newItem">＋ 商品を追加</button><button class="button secondary" id="designStudioButton" type="button">✦ デザインスタジオ</button></section>
+<section class="page-head"><div><div class="eyebrow">KURO GAMES / COMMERCE WORKSPACE</div><h1>Shop Studio</h1><p>KUROGamesのショップ商品を作成・編集します。KURO Adminとは独立した専用ワークスペースです。</p></div><button class="button" id="newItem">＋ 商品を追加</button><button class="button secondary" id="designStudioButton" type="button">✦ デザインスタジオ</button><button class="button secondary" id="lineStudioButton" type="button" hidden>☺ LINEスタジオ</button></section>
 <div class="stats" id="statsGrid">
  <article class="stat"><span>登録商品数</span><strong id="statTotal">—</strong><small>全アイテム</small></article>
  <article class="stat"><span>販売中</span><strong id="statActive">—</strong><small>ショップに表示中</small></article>
@@ -108,6 +125,31 @@ footer{padding:24px 0 34px;border-top:1px solid var(--line);color:#8c829f;font-s
 </section>
 <p class="notice" id="studioNotice" role="status" aria-live="polite"></p>
 </main>
+
+<div class="overlay" id="lineStickerOverlay" hidden>
+ <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="lineStickerTitle">
+  <div class="dialog-head"><h2 id="lineStickerTitle">LINEスタジオ</h2><button class="close" id="lineStickerClose" type="button" aria-label="閉じる">×</button></div>
+  <div style="padding:18px 20px 22px">
+   <p class="hint" style="margin:0 0 14px">KURO SNSで使うオリジナル画像スタンプを作成します。公開したパックだけがチャットのスタンプ一覧に表示されます。</p>
+   <div class="line-sticker-toolbar"><strong style="font-size:12px">スタンプパック</strong><div class="row-actions"><button class="mini" id="lineStickerRefresh" type="button">更新</button><button class="button" id="lineStickerNew" type="button">＋ パックを作成</button></div></div>
+   <div class="line-sticker-packs" id="lineStickerPacks"><div class="empty">読み込み中…</div></div>
+   <section class="line-sticker-editor" id="lineStickerEditor" hidden>
+    <div class="line-sticker-fields">
+     <label>パック名 *<input id="lineStickerName" maxlength="40" placeholder="例：KURO Friends"></label>
+     <label>表示順<input id="lineStickerSort" type="number" min="0" max="9999" value="100"></label>
+     <label class="wide">説明<textarea id="lineStickerDescription" maxlength="200" placeholder="パックの説明（任意）"></textarea></label>
+     <label class="wide">スタンプ画像（JPEG / PNG / WebP・1画像5MB以下・最大60個）
+      <input id="lineStickerFiles" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+     </label>
+    </div>
+    <div class="hint" style="margin-top:10px">追加した画像は一覧から個別に削除できます。スタンプ名は画像ファイル名から自動設定します。</div>
+    <div class="line-sticker-draft" id="lineStickerDraft"></div>
+    <div class="line-sticker-note" id="lineStickerNote" role="status" aria-live="polite"></div>
+    <div class="form-actions"><button class="mini" id="lineStickerCancel" type="button">キャンセル</button><button class="button" id="lineStickerSave" type="button">保存</button></div>
+   </section>
+  </div>
+ </section>
+</div>
 <section class="wrap panel access" id="accessPanel" hidden><div class="symbol" id="accessSymbol">🔐</div><h1 id="accessTitle">Shop Studioへのアクセスを確認しています</h1><p id="accessMessage">KUROアカウントの専用権限を確認しています。</p><a class="button" href="/games/?account=1" id="loginButton" hidden>KUROGamesでログイン</a><a class="button secondary" href="/games/store/">ショップへ戻る</a></section>
 <div class="overlay" id="editorOverlay" hidden>
  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="editorTitle">
@@ -367,12 +409,14 @@ function openEditor(item=null){
  showPreview(currentImageUrl,$("itemIcon").value);$("editorOverlay").hidden=false;
 }
 function closeEditor(){ $("editorOverlay").hidden=true;if(previewObjectUrl){URL.revokeObjectURL(previewObjectUrl);previewObjectUrl=null;} }
-async function uploadImage(file){
+async function uploadImage(file,folder="items"){
  const allowed=["image/jpeg","image/png","image/webp"];
  if(!allowed.includes(file.type))throw new Error("JPEG・PNG・WebP画像を選択してください。");
  if(file.size>5*1024*1024)throw new Error("画像は5MB以下にしてください。");
  const ext=({ "image/jpeg":"jpg","image/png":"png","image/webp":"webp" })[file.type];
- const path="items/"+crypto.randomUUID()+"."+ext;
+ const safeFolder=String(folder||"items").replace(/^\\/+|\\/+$/g,"").split("/").filter(part=>/^[a-zA-Z0-9_-]{1,64}$/.test(part)).join("/");
+ if(!safeFolder)throw new Error("画像の保存先が正しくありません。");
+ const path=safeFolder+"/"+crypto.randomUUID()+"."+ext;
  const {data,error}=await db.storage.from("kuro-store-assets").upload(path,file,{upsert:false,contentType:file.type,cacheControl:"31536000"});
  if(error)throw error;
  return db.storage.from("kuro-store-assets").getPublicUrl(data.path).data.publicUrl;
@@ -385,6 +429,7 @@ async function refresh(){
  $("statTotal").textContent=Number(stats.totalItems||0).toLocaleString("ja-JP");
  $("statActive").textContent=Number(stats.activeItems||0).toLocaleString("ja-JP");
  const canViewSales=data.canViewSales===true;
+ $("lineStudioButton").hidden=!canViewSales;
  $("salesCountStat").hidden=!canViewSales;$("salesRevenueStat").hidden=!canViewSales;
  $("recentSalesPanel").hidden=!canViewSales;
  $("statsGrid").classList.toggle("stats-editor",!canViewSales);
@@ -397,6 +442,111 @@ async function refresh(){
  else{$("membersPanel").hidden=true;}
  note("商品カタログを最新の状態に更新しました。","success");
 }
+
+let lineStickerPacks=[],lineStickerEditingId=null,lineStickerDraft=[];
+function lineStickerNotice(message,type=""){
+ const node=$("lineStickerNote");if(!node)return;
+ node.textContent=message;node.className="line-sticker-note"+(type?" "+type:"");
+}
+function lineStickerRenderDraft(){
+ const node=$("lineStickerDraft");
+ node.innerHTML=lineStickerDraft.map(item=>{
+  const image=safeAssetUrl(item.imageUrl)||item.previewUrl||"";
+  return '<div class="line-sticker-draft-item"><img src="'+html(image)+'" alt=""><small>'+html(item.name)+'</small><button type="button" data-line-remove="'+html(item.id)+'" aria-label="削除">×</button></div>';
+ }).join("");
+}
+function lineStickerRenderPacks(){
+ const node=$("lineStickerPacks");
+ if(!lineStickerPacks.length){node.innerHTML='<div class="empty">スタンプパックはまだありません。「パックを作成」から追加できます。</div>';return;}
+ node.innerHTML=lineStickerPacks.map(pack=>{
+  const thumbs=(pack.stickers||[]).slice(0,4).map(item=>'<img src="'+html(safeAssetUrl(item.imageUrl))+'" alt="">').join("");
+  const state=pack.isPublished?"公開中":"非公開";
+  return '<div class="line-sticker-pack"><div class="line-sticker-thumbs">'+thumbs+'</div><div class="line-sticker-pack-main"><strong>'+html(pack.name)+'</strong><small>'+html(state)+' · '+Number((pack.stickers||[]).length)+'個 · '+html(pack.description||"説明なし")+'</small></div><div class="line-sticker-pack-actions"><button class="mini" type="button" data-line-edit="'+html(pack.id)+'">編集</button><button class="mini" type="button" data-line-toggle="'+html(pack.id)+'" data-published="'+(!pack.isPublished)+'">'+(pack.isPublished?"非公開にする":"公開する")+'</button><button class="mini danger" type="button" data-line-delete="'+html(pack.id)+'">削除</button></div></div>';
+ }).join("");
+}
+async function lineStickerLoad(){
+ $("lineStickerPacks").innerHTML='<div class="empty">スタンプパックを読み込んでいます…</div>';
+ const data=await api("line_sticker_list");
+ lineStickerPacks=Array.isArray(data.packs)?data.packs:[];
+ lineStickerRenderPacks();
+}
+function lineStickerOpenEditor(pack=null){
+ lineStickerEditingId=pack?String(pack.id):crypto.randomUUID();
+ lineStickerDraft=pack?(pack.stickers||[]).map(item=>({...item} )):[];
+ $("lineStickerName").value=pack?.name||"";
+ $("lineStickerDescription").value=pack?.description||"";
+ $("lineStickerSort").value=pack?.sortOrder??100;
+ $("lineStickerFiles").value="";
+ $("lineStickerEditor").hidden=false;
+ lineStickerNotice("");
+ lineStickerRenderDraft();
+ $("lineStickerName").focus();
+}
+function lineStickerCloseEditor(){
+ $("lineStickerEditor").hidden=true;lineStickerEditingId=null;lineStickerDraft=[];
+ $("lineStickerFiles").value="";lineStickerRenderDraft();lineStickerNotice("");
+}
+async function lineStickerSave(){
+ const name=$("lineStickerName").value.trim(),description=$("lineStickerDescription").value.trim(),sortOrder=Number($("lineStickerSort").value);
+ if(!name||name.length>40){lineStickerNotice("パック名は1〜40文字で入力してください。","error");return}
+ if(description.length>200||!Number.isSafeInteger(sortOrder)||sortOrder<0||sortOrder>9999){lineStickerNotice("説明または表示順が正しくありません。","error");return}
+ const files=Array.from($("lineStickerFiles").files||[]);
+ if(lineStickerDraft.length+files.length<1||lineStickerDraft.length+files.length>60){lineStickerNotice("スタンプは1〜60個にしてください。","error");return}
+ $("lineStickerSave").disabled=true;
+ try{
+  lineStickerNotice("画像をアップロードしています…");
+  for(const file of files){
+   const imageUrl=await uploadImage(file,"stickers/"+lineStickerEditingId);
+   const ext=file.name.replace(/\\.[^.]+$/,"");
+   lineStickerDraft.push({id:crypto.randomUUID(),name:(ext||"スタンプ").slice(0,30),imageUrl});
+  }
+  const payload={packId:lineStickerEditingId,name,description,sortOrder,stickers:lineStickerDraft.map(({id,name,imageUrl})=>({id,name,imageUrl})),isPublished:(lineStickerPacks.find(pack=>pack.id===lineStickerEditingId)||{}).isPublished===true};
+  await api("line_sticker_save",payload);
+  lineStickerNotice("スタンプパックを保存しました。","success");
+  lineStickerCloseEditor();await lineStickerLoad();
+ }catch(error){lineStickerNotice(error.message||"スタンプパックを保存できませんでした。","error")}
+ finally{$("lineStickerSave").disabled=false}
+}
+$("lineStudioButton").addEventListener("click",async()=>{
+ $("lineStickerOverlay").hidden=false;
+ try{await lineStickerLoad()}catch(error){$("lineStickerPacks").innerHTML='<div class="empty">'+html(error.message||"LINEスタジオを開けませんでした。")+'</div>'}
+});
+$("lineStickerClose").addEventListener("click",()=>{$("lineStickerOverlay").hidden=true;lineStickerCloseEditor()});
+$("lineStickerOverlay").addEventListener("click",event=>{if(event.target===$("lineStickerOverlay")){$("lineStickerOverlay").hidden=true;lineStickerCloseEditor()}});
+$("lineStickerNew").addEventListener("click",()=>lineStickerOpenEditor());
+$("lineStickerRefresh").addEventListener("click",()=>lineStickerLoad().catch(error=>lineStickerNotice(error.message,"error")));
+$("lineStickerCancel").addEventListener("click",lineStickerCloseEditor);
+$("lineStickerSave").addEventListener("click",lineStickerSave);
+$("lineStickerFiles").addEventListener("change",()=>{
+ const files=Array.from($("lineStickerFiles").files||[]);
+ if(lineStickerDraft.length+files.length>60){lineStickerNotice("1パックにつき最大60個です。","error");$("lineStickerFiles").value="";return}
+ lineStickerNotice(files.length?files.length+"個の画像を保存時に追加します。":"");
+});
+$("lineStickerDraft").addEventListener("click",event=>{
+ const button=event.target.closest("[data-line-remove]");if(!button)return;
+ lineStickerDraft=lineStickerDraft.filter(item=>String(item.id)!==String(button.dataset.lineRemove));lineStickerRenderDraft();
+});
+$("lineStickerPacks").addEventListener("click",async event=>{
+ const edit=event.target.closest("[data-line-edit]"),toggle=event.target.closest("[data-line-toggle]"),remove=event.target.closest("[data-line-delete]");
+ if(edit){const pack=lineStickerPacks.find(item=>String(item.id)===String(edit.dataset.lineEdit));if(pack)lineStickerOpenEditor(pack);return}
+ if(toggle){
+  const pack=lineStickerPacks.find(item=>String(item.id)===String(toggle.dataset.lineToggle));if(!pack)return;
+  toggle.disabled=true;
+  try{await api("line_sticker_save",{packId:pack.id,name:pack.name,description:pack.description,sortOrder:pack.sortOrder,stickers:pack.stickers,isPublished:toggle.dataset.published==="true"});await lineStickerLoad()}
+  catch(error){lineStickerNotice(error.message||"公開状態を変更できませんでした。","error")}
+  finally{toggle.disabled=false}
+  return;
+ }
+ if(remove){
+  const pack=lineStickerPacks.find(item=>String(item.id)===String(remove.dataset.lineDelete));if(!pack)return;
+  if(!confirm("「"+pack.name+"」を削除しますか？既に送信されたメッセージの画像はそのまま残ります。"))return;
+  remove.disabled=true;
+  try{await api("line_sticker_delete",{packId:pack.id});await lineStickerLoad()}
+  catch(error){lineStickerNotice(error.message||"パックを削除できませんでした。","error")}
+  finally{remove.disabled=false}
+ }
+});
+
 async function start(){
  $("accessPanel").hidden=false;
  try{
