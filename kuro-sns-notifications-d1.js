@@ -8,7 +8,9 @@ export async function mirrorKuroSnsNotification(env,row) {
  const failed=results.filter(result=>result.status==="rejected").length;
  const inserted=results.some(result=>result.status==="fulfilled"&&Number(result.value?.meta?.changes||0)>0);
  if(failed)console.error("KURO SNS notification mirror replication incomplete",{id:values[0],total:databases.length,failed});
- if(inserted&&["mention","community","community_mention","community_message","community_reply","community_invite","group_invite","invite","system","announcement"].includes(String(row.type||""))){
+ const type=String(row.type||""),groupId=String(row.group_id||"");
+ const autoPushType=["community","community_mention","community_message","community_reply","community_invite","group_invite","invite","system","announcement"].includes(type)||(type==="mention"&&!groupId);
+ if(inserted&&autoPushType){
   try{await sendKuroD1PushForNotification(env,row)}
   catch(error){console.warn("KURO SNS mirrored notification push skipped",{type:row.type,message:String(error?.message||error).slice(0,160)})}
  }
