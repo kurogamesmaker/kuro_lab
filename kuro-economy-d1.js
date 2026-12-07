@@ -1,6 +1,6 @@
 import { handleKuroD1SecurityGate } from "./kuro-security-d1.js";
 import { handleKuroD1StoreStudioAction, KURO_D1_STORE_STUDIO_ACTIONS } from "./kuro-store-studio-d1.js";
-import { sendKuroD1PushForNotification } from "./kuro-push-d1.js";
+import { sendKuroD1PushForNotification, shouldAutoPushKuroSnsNotification } from "./kuro-push-d1.js";
 const SUPABASE_URL = "https://cprvpphlfpmiegjiutjn.supabase.co";
 const SUPABASE_KEY = "sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -763,7 +763,7 @@ export async function handleKuroSnsNotificationBridge(request, env = {}) {
     const result = await db.prepare("INSERT OR IGNORE INTO notifications(id,recipient_id,actor_id,type,created_at,read_at,group_id,message_id,notification_details) VALUES(?,?,?,?,?,NULL,?,?,?)")
       .bind(id, recipientId, actorId, type, date.toISOString(), groupId, messageId, JSON.stringify(details)).run();
     const duplicate = Number(result?.meta?.changes || 0) === 0;
-    const autoPushType = ["community","community_mention","community_message","community_reply","community_invite","group_invite","invite","system","announcement"].includes(type) || (type === "mention" && !groupId);
+    const autoPushType = shouldAutoPushKuroSnsNotification(type, groupId);
     if (!duplicate && autoPushType) {
       try {
         await sendKuroD1PushForNotification(env, {
