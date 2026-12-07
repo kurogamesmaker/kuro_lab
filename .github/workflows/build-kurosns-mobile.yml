@@ -3,6 +3,7 @@ name: Build KURO SNS Mobile APK
 on:
   push:
     branches:
+      - main
       - feature/kurosns-mobile-separation
       - feature/kurosns-background-calling
     paths:
