@@ -123,6 +123,11 @@ test("pointer coordinates scale from the displayed stage bounds", () => {
   assert.match(html, /window\.addEventListener\("pointerup"/);
 });
 
+test("mobile media rules do not override the stage-sized canvas dimensions", () => {
+  assert.doesNotMatch(html, /@media\(max-width:560px\)[^}]*\}[^}]*#lineStickerCropCanvas\{width:auto/);
+  assert.match(html, /\.line-sticker-crop-stage\{max-width:100%\}#lineStickerCropCanvas\{width:100%;height:100%;max-width:none;max-height:none\}/);
+});
+
 test("stage preserves the image aspect ratio and handles have 36px touch targets", () => {
   assert.match(html, /stage\.style\.width=width\+"px";stage\.style\.height=\(width\/ratio\)\+"px"/);
   assert.match(html, /#lineStickerCropCanvas\{[^}]*pointer-events:none/);
