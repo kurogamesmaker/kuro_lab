@@ -5666,8 +5666,15 @@ async function loadMsgs(options={}){
   const pageItems=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
   const chatMessageKey=String(selectedConversationId),newConversation=chatMessageKey!==lastChatMessageKey;
   if(newConversation){chatMessagesCache=[];chatMessageNext=null}
+  const currentUserIds=new Set([ME&&ME.id,ME&&ME.userId,ME&&ME.user_id,ME&&ME.authUserId,ME&&ME.auth_user_id]
+    .filter(value=>value!==undefined&&value!==null&&String(value).trim()!=='')
+    .map(value=>String(value)));
   const mergedMessages=new Map(chatMessagesCache.map(message=>[String(message.id),message]));
-  pageItems.forEach(message=>mergedMessages.set(String(message.id),message));
+  pageItems.forEach(message=>{
+    const senderId=String(message.senderId||message.sender_id||message.senderUserId||message.sender_user_id||message.uid||message.authorId||message.author_id||'');
+    const normalized={...message,mine:message.mine===true||(!!senderId&&currentUserIds.has(senderId))};
+    mergedMessages.set(String(normalized.id),normalized);
+  });
   chatMessagesCache=[...mergedMessages.values()].sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id).localeCompare(String(b.id)));
   if(activeQuery)chatMessageNext=null;
   else if(olderPage||newConversation||!chatMessageNext)chatMessageNext=response&&response.next||null;
