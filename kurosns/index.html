@@ -398,6 +398,13 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .chathead .who2 span{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px}
 .chat-head-action{flex:none;border:1px solid var(--line);border-radius:18px;padding:7px 12px;color:var(--ink);font-size:12px;font-weight:700;background:#fff}
 .chat-head-action[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.chat-head-icon{width:38px;height:38px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center}
+.chat-call-choices{display:flex;align-items:center;gap:6px;max-width:0;opacity:0;overflow:hidden;transform:translateX(8px);transition:max-width .22s ease,opacity .18s ease,transform .22s ease}
+.chat-call-choices:not([hidden]){max-width:230px;opacity:1;transform:translateX(0)}
+.chat-call-choices button{height:38px;display:flex;align-items:center;gap:6px;padding:0 10px;border:1px solid var(--line);border-radius:20px;background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:800;white-space:nowrap}
+.chat-call-choices button .i{width:17px;height:17px}
+.chathead .chat-head-icon[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+@media(max-width:640px){.chat-call-choices button{padding:0 8px;gap:4px}.chat-call-choices button span{font-size:10px}.chathead{gap:5px}}
 .group-settings-section{display:flex;flex-direction:column;gap:10px;padding:18px 20px;background:var(--card);border:1px solid var(--line);border-radius:16px}
 .group-settings-section>.dsec{margin:0;color:var(--muted);font-size:12px;font-weight:800;letter-spacing:.04em}
 .group-settings-members{display:flex;flex-direction:column;gap:2px}
@@ -1384,7 +1391,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
     <div style="flex:1;min-height:0;overflow-y:auto" id="convs"></div>
   </div>
   <div class="chatpane">
-    <header class="chathead"><button class="iconbtn backbtn" id="chback" aria-label="戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg></button><span id="chav"></span><div class="who2"><b id="chname">トークを選んでください</b><span id="chstatus"></span></div><button type="button" class="iconbtn chat-head-action" id="chatcallaudio" title="音声通話" aria-label="音声通話" hidden style="width:38px;height:38px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center"><svg class="i" aria-hidden="true"><use href="#phone"/></svg></button><button type="button" class="chat-head-action" id="chatcallvideo" title="ビデオ通話" aria-label="ビデオ通話" hidden>▣ ビデオ</button><button type="button" class="chat-head-action" id="chatgroupinfo" title="グループチャット設定" aria-label="グループチャット設定" hidden>⚙ 設定</button><button type="button" class="chat-head-action" id="chatsearchtoggle" aria-expanded="false" hidden>検索</button><button type="button" class="chat-head-action" id="chatmutebtn" aria-pressed="false" hidden>ミュート</button></header>
+    <header class="chathead"><button class="iconbtn backbtn" id="chback" aria-label="戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg></button><span id="chav"></span><div class="who2"><b id="chname">トークを選んでください</b><span id="chstatus"></span></div><button type="button" class="iconbtn chat-head-action chat-head-icon" id="chatcallaudio" title="通話方法を選択" aria-label="通話方法を選択" aria-expanded="false" aria-controls="chatcallchoices" hidden><svg class="i" aria-hidden="true"><use href="#phone"/></svg></button><div class="chat-call-choices" id="chatcallchoices" hidden><button type="button" id="chatcallvoice" aria-label="音声通話"><svg class="i" aria-hidden="true"><use href="#phone"/></svg><span>音声通話</span></button><button type="button" id="chatcallvideo" aria-label="ビデオ通話"><svg class="i" aria-hidden="true"><path d="M15 10l5-3v10l-5-3z"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg><span>ビデオ通話</span></button></div><button type="button" class="iconbtn chat-head-action chat-head-icon" id="chatgroupinfo" title="グループチャット設定" aria-label="グループチャット設定" hidden><svg class="i" aria-hidden="true"><use href="#settings"/></svg></button><button type="button" class="iconbtn chat-head-action chat-head-icon" id="chatsearchtoggle" title="トーク内検索" aria-label="トーク内検索" aria-expanded="false" hidden><svg class="i" aria-hidden="true"><use href="#search"/></svg></button><button type="button" class="iconbtn chat-head-action chat-head-icon" id="chatmutebtn" title="このトークの通知をミュート" aria-label="このトークの通知をミュート" aria-pressed="false" hidden></button></header>
     <div class="chat-searchbar" id="chatsearchbar" hidden><input type="search" id="msgsearch" maxlength="80" placeholder="このトーク内を検索"><button type="button" id="msgsearchclear">クリア</button><span id="msgsearchcount"></span></div>
     <div class="chatbody" id="chatbody"><div class="chat-empty"><strong>トークを選んでください</strong><span>左側の一覧から会話を選ぶと、ここにメッセージが表示されます。</span></div></div>
     <div class="chat-reply-preview" id="chatreplypreview" hidden><div><small>返信先</small><span id="chatreplytext"></span></div><button type="button" id="chatreplycancel" aria-label="返信を解除">×</button></div>
@@ -3368,8 +3375,9 @@ function handleKuroCallSignal(event){
   else if(event.signalType==='end')finishKuroCall(false);
  }
 }
-$('#chatcallaudio')?.addEventListener('click',()=>startKuroCall('audio'));
-$('#chatcallvideo')?.addEventListener('click',()=>startKuroCall('video'));
+$('#chatcallaudio')?.addEventListener('click',()=>{const open=$('#chatcallchoices').hidden;$('#chatcallchoices').hidden=!open;$('#chatcallaudio').setAttribute('aria-expanded',String(open))});
+$('#chatcallvoice')?.addEventListener('click',()=>{$('#chatcallchoices').hidden=true;$('#chatcallaudio').setAttribute('aria-expanded','false');startKuroCall('audio')});
+$('#chatcallvideo')?.addEventListener('click',()=>{$('#chatcallchoices').hidden=true;$('#chatcallaudio').setAttribute('aria-expanded','false');startKuroCall('video')});
 async function toggleKuroCallMic(){
  if(!kuroLocalAudio)return;
  try{
@@ -5794,7 +5802,7 @@ function setChatSelectionControls(active){
   if(!active){$('#chatgroupinfo').hidden=true;$('#chatsearchbar').hidden=true;$('#chatsearchtoggle').setAttribute('aria-expanded','false')}
 }
 function clearSelectedConversation(){
-  conv=null;$('#chatcallaudio').hidden=true;$('#chatcallvideo').hidden=true;clearChatReply();setChatSelectionControls(false);
+  conv=null;$('#chatcallaudio').hidden=true;$('#chatcallchoices').hidden=true;$('#chatcallaudio').setAttribute('aria-expanded','false');clearChatReply();setChatSelectionControls(false);
   $('#chname').textContent='トークを選んでください';$('#chav').replaceChildren();$('#chstatus').textContent='';
   $('#chatbody').replaceChildren(chatEmptyState('トークを選んでください','左側の一覧から会話を選ぶと、ここにメッセージが表示されます。'));
 }
@@ -5833,10 +5841,12 @@ function buildGroupMemberPicker(users,selectedIds=new Set(),excludedIds=new Set(
 }
 $('#chatreplycancel').onclick=clearChatReply;
 function syncChatHeader(){
-  $('#chatcallaudio').hidden=!conv;$('#chatcallvideo').hidden=!conv;
-  if(!conv)return;
+  $('#chatcallaudio').hidden=!conv;
+  if(!conv){$('#chatcallchoices').hidden=true;$('#chatcallaudio').setAttribute('aria-expanded','false');return}
   const muted=!!conv.muted;
-  $('#chatmutebtn').textContent=muted?'ミュート中':'ミュート';
+  $('#chatmutebtn').innerHTML=muted?'<svg class="i" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/><path d="m3 3 18 18"/></svg>':'<svg class="i" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>';
+  $('#chatmutebtn').title=muted?'このトークの通知ミュートを解除':'このトークの通知をミュート';
+  $('#chatmutebtn').setAttribute('aria-label',muted?'このトークの通知ミュートを解除':'このトークの通知をミュート');
   $('#chatmutebtn').setAttribute('aria-pressed',String(muted));
   const groupStatus=conv&&conv.group?'グループチャット'+(Array.isArray(conv.participants)&&conv.participants.length?' · '+conv.participants.length+'人':'')+(conv.description?' · '+conv.description.slice(0,60):''):'';
   $('#chstatus').textContent=(muted?'このトークの通知表示をミュートしています':groupStatus);
