@@ -5792,7 +5792,7 @@ export default {
       catch (error) { console.error("KURO SNS notification bridge failed", error?.message || error); return json({ error: "通知を受信できませんでした。" }, Number(error?.status) || 502); }
     }
 
-    if (url.pathname === "/api/kuro-economy/admin" || url.pathname === "/api/kuro-economy/store" || url.pathname === "/api/kuro-economy/notifications" || url.pathname === "/api/kuro-economy/level-activity" || url.pathname === "/api/kuro-economy/public-cosmetics") {
+    if (url.pathname === "/api/kuro-economy/admin" || url.pathname === "/api/kuro-economy/store" || url.pathname === "/api/kuro-economy/notifications" || url.pathname === "/api/kuro-economy/level-activity" || url.pathname === "/api/kuro-economy/public-cosmetics" || url.pathname === "/api/kuro-economy/public-stickers") {
       try {
         return await handleKuroEconomyRequest(request, env);
       } catch (error) {
