@@ -2881,7 +2881,7 @@ async function openKuroStickerPicker(onSelect){
 }
 
 function callHistoryStatusLabel(history){
- const labels={ringing:"呼び出し中",connected:"通話中",completed:"通話終了",missed:"不在着信",declined:"応答なし",busy:"通話中"};
+ const labels={ringing:"呼び出し中",connected:"通話中",completed:"通話終了",missed:"不在着信",declined:"応答なし",busy:"通話中",cancelled:"発信キャンセル"};
  return labels[String(history&&history.status||"")]||"通話履歴";
 }
 function renderCallHistoryMessageNode(message,conversationId){
@@ -2893,7 +2893,7 @@ function renderCallHistoryMessageNode(message,conversationId){
  const title=h("b","call-history-title",video?"ビデオ通話":"音声通話");
  const state=h("span","call-history-status",status);
  head.append(icon,title,state);
- const meta=h("div","call-history-meta",history.status==="completed"?"通話時間 "+Math.floor(Number(history.durationSeconds||0)/60)+"分"+(Number(history.durationSeconds||0)%60)+"秒":history.status==="missed"?"応答がありませんでした":history.status==="declined"?"相手が応答しませんでした":history.status==="connected"?"通話中":"発信履歴");
+ const meta=h("div","call-history-meta",history.status==="completed"?"通話時間 "+Math.floor(Number(history.durationSeconds||0)/60)+"分"+(Number(history.durationSeconds||0)%60)+"秒":history.status==="missed"?"応答がありませんでした":history.status==="declined"?"相手が応答しませんでした":history.status==="cancelled"?"発信をキャンセルしました":history.status==="connected"?"通話中":"発信履歴");
  const actions=h("div","call-history-actions");
  const details=h("button","call-history-detail","詳細");
  details.type="button";
