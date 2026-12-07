@@ -1,3 +1,4 @@
+import { sendKuroD1PushForNotification } from "./kuro-push-d1.js";
 const MIRROR_BINDINGS=["KURO_BACKEND_DB","KURO_ADMIN_DB","KURO_STORE_DB"];
 const SQL="INSERT OR IGNORE INTO notifications (id,recipient_id,actor_id,type,created_at,read_at,group_id,message_id,notification_details) VALUES (?,?,?,?,?,?,?,?,?)";
 export async function mirrorKuroSnsNotification(env,row) {
@@ -5,7 +6,12 @@ export async function mirrorKuroSnsNotification(env,row) {
  const databases=MIRROR_BINDINGS.map(name=>env?.[name]).filter(db=>db&&typeof db.prepare==="function");
  const results=await Promise.allSettled(databases.map(db=>db.prepare(SQL).bind(...values).run()));
  const failed=results.filter(result=>result.status==="rejected").length;
+ const inserted=results.some(result=>result.status==="fulfilled"&&Number(result.value?.meta?.changes||0)>0);
  if(failed)console.error("KURO SNS notification mirror replication incomplete",{id:values[0],total:databases.length,failed});
+ if(inserted&&["mention","community","community_mention","community_message","community_reply","community_invite","group_invite","invite","system","announcement"].includes(String(row.type||""))){
+  try{await sendKuroD1PushForNotification(env,row)}
+  catch(error){console.warn("KURO SNS mirrored notification push skipped",{type:row.type,message:String(error?.message||error).slice(0,160)})}
+ }
  return {mirrored:results.length-failed,total:databases.length,complete:failed===0};
 }
 
