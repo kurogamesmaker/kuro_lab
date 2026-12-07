@@ -2449,7 +2449,8 @@ async function writeMobileMediaCache(url,blob){
   const database=await openMobileChatDatabase();if(!database||!database.objectStoreNames.contains(MOBILE_MEDIA_DB_STORE))return false;
   return new Promise(resolve=>{
     try{
-      const store=database.transaction(MOBILE_MEDIA_DB_STORE,'readwrite').objectStore(MOBILE_MEDIA_DB_STORE);
+      const transaction=database.transaction(MOBILE_MEDIA_DB_STORE,'readwrite');
+      const store=transaction.objectStore(MOBILE_MEDIA_DB_STORE);
       store.put({url:key,blob,mime:blob.type||'',size:blob.size,savedAt:Date.now(),lastUsed:Date.now()});
       const all=store.getAll();
       all.onsuccess=()=>{
@@ -2462,8 +2463,9 @@ async function writeMobileMediaCache(url,blob){
           store.delete(item.url);total-=Number(item.size||0);
         }
       };
-      const tx=store.transaction;
-      resolve(true);
+      transaction.oncomplete=()=>resolve(true);
+      transaction.onerror=()=>resolve(false);
+      transaction.onabort=()=>resolve(false);
     }catch(error){console.warn('Mobile media cache write failed:',error);resolve(false)}
   });
 }
