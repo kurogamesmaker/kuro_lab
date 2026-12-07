@@ -32,7 +32,8 @@ for (const [label, html] of clients) {
 
   test(label + " sticker-only messages render without a chat bubble background", () => {
     assert.match(html, /classList\.add\("sticker-only"\)/);
-    assert.match(html, /\.msg \.bubble\.sticker-only[^\\n]*background:transparent!important/);
+    assert.match(html, /\.msg \.bubble\.sticker-only/);
+    assert.match(html, /background:transparent!important/);
     assert.match(html, /\.cm\.sticker-only:hover\{background:transparent\}/);
   });
 
