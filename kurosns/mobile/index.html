@@ -6078,9 +6078,15 @@ function kuroPushDecodeKey(value){
   return Uint8Array.from(binary,char=>char.charCodeAt(0));
 }
 async function kuroPushPublicKey(){
-  const response=await fetch('/api/kuro-d1/push',{cache:'no-store',credentials:'same-origin'});
-  const data=await response.json().catch(()=>({}));
-  if(!response.ok||!data.publicKey)throw new Error(data.error&&data.error.message||'プッシュ通知の設定を読み込めません。');
+  const endpoint=new URL('/api/kuro-d1/push',window.location.origin).toString();
+  const response=await fetch(endpoint,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'application/json'}});
+  const raw=await response.text();
+  let data={};
+  try{data=raw?JSON.parse(raw):{};}catch(_){}
+  if(!response.ok||!data.publicKey){
+    const detail=data.error&&data.error.message;
+    throw new Error(detail||'通知APIの応答に失敗しました（HTTP '+response.status+'）。ページを再読み込みして再試行してください。');
+  }
   return data.publicKey;
 }
 async function refreshKuroPushStatus(){
