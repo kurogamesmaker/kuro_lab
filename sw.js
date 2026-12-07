@@ -1,4 +1,4 @@
-const KURO_CACHE = 'kuro-shell-v2';
+const KURO_CACHE = 'kuro-shell-v3';
 
 self.addEventListener('install', event => {
   self.skipWaiting();
@@ -16,6 +16,11 @@ self.addEventListener('push', event => {
   let payload = {};
   try { payload = event.data ? event.data.json() : {}; }
   catch (_) { payload = { body: event.data ? event.data.text() : '新しい通知があります' }; }
+  if (payload.closeTag) {
+    event.waitUntil(self.registration.getNotifications({ tag: String(payload.closeTag) })
+      .then(notifications => notifications.forEach(notification => notification.close())));
+    return;
+  }
   const title = payload.title || 'KURO';
   const options = {
     body: payload.body || '新しいメッセージが届いたよ',
@@ -38,6 +43,11 @@ self.addEventListener('notificationclick', event => {
       // Notifications may navigate only within the production KURO SNS origin.
       if (requested.origin === fallback.origin) {
         targetUrl = requested;
+      }
+      // Open the dedicated mobile KURO SNS frontend on phones and tablets.
+      if (/Android|iPhone|iPad|iPod|Mobile/i.test(self.navigator?.userAgent || "") &&
+          targetUrl.pathname === '/kurosns/') {
+        targetUrl.pathname = '/kurosns/mobile/';
       }
     } catch (_) {}
     const target = targetUrl.href;
