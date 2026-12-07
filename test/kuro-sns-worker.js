@@ -266,8 +266,98 @@ async function handleKuroLabReadSync(request,env){if(request.method!=="POST")ret
 async function notify(env,userId,actorId,kind,text,extra={}){const notification={id:id(),user_id:userId,actor_id:actorId,kind,body:text,payload:JSON.stringify(extra),created_at:now()};await run(stmt(env.DB_SOCIAL,"INSERT INTO notifications(id,user_id,actor_id,kind,body,payload,created_at) VALUES(?,?,?,?,?,?,?)",notification.id,userId,actorId,kind,text,notification.payload,notification.created_at));await broadcast(env,userId,{type:"notification",notification:{id:notification.id,kind,text,ts:notification.created_at,...extra}});try{await sendKuroLabNotification(env,notification);}catch(error){console.warn("[kuro-sns-bridge] notification delivery failed",String(error?.message||error).slice(0,160));}}
 async function blocked(env,a,b){return !!await first(stmt(env.DB_SOCIAL,"SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?) LIMIT 1",a,b,b,a));}
 
+
+const AGORA_APP_ID="18a40acb90be4881b4134a71782c7c26";
+const AGORA_TOKEN_TTL=3600;
+const agoraEncoder=new TextEncoder();
+function agoraConcat(parts){
+ const length=parts.reduce((sum,part)=>sum+part.length,0),out=new Uint8Array(length);
+ let offset=0;for(const part of parts){out.set(part,offset);offset+=part.length;}return out;
+}
+function agoraU16(value){const out=new Uint8Array(2);new DataView(out.buffer).setUint16(0,value,true);return out;}
+function agoraU32(value){const out=new Uint8Array(4);new DataView(out.buffer).setUint32(0,value>>>0,true);return out;}
+function agoraPackBytes(value){return agoraConcat([agoraU16(value.length),value]);}
+function agoraPackString(value){return agoraPackBytes(agoraEncoder.encode(String(value)));}
+async function agoraHmac(keyBytes,messageBytes){
+ const key=await crypto.subtle.importKey("raw",keyBytes,{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ return new Uint8Array(await crypto.subtle.sign("HMAC",key,messageBytes));
+}
+function agoraBase64(bytes){
+ let binary="";for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+0x8000,bytes.length)));
+ return btoa(binary);
+}
+async function buildAgoraRtcToken(channel,uid,certificate){
+ const issueTs=Math.floor(Date.now()/1000),ttl=AGORA_TOKEN_TTL;
+ const saltBytes=crypto.getRandomValues(new Uint8Array(4));
+ const salt=(new DataView(saltBytes.buffer).getUint32(0,true)%99999999)+1;
+ let signing=await agoraHmac(agoraEncoder.encode(certificate),agoraU32(issueTs));
+ signing=await agoraHmac(signing,agoraU32(salt));
+ const privilegeMap=agoraConcat([
+  agoraU16(3),agoraU16(1),agoraU32(ttl),agoraU16(2),agoraU32(ttl),agoraU16(3),agoraU32(ttl)
+ ]);
+ const rtcService=agoraConcat([agoraU16(1),privilegeMap,agoraPackString(channel),agoraPackString(String(uid))]);
+ const signingInfo=agoraConcat([
+  agoraPackString(AGORA_APP_ID),agoraU32(issueTs),agoraU32(ttl),agoraU32(salt),agoraU16(1),rtcService
+ ]);
+ const signature=await agoraHmac(signing,signingInfo);
+ const content=agoraConcat([agoraPackBytes(signature),signingInfo]);
+ const compressed=await new Response(new Blob([content]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer();
+ return "007"+agoraBase64(new Uint8Array(compressed));
+}
+async function getCallParticipants(env,kind,conversationId,userId){
+ if(!PROFILE_UUID.test(String(conversationId||"")))throw Object.assign(new Error("会話IDが正しくありません"),{status:400});
+ let rows=[];
+ if(kind==="dm"){
+  if(!env.DB_DM)throw Object.assign(new Error("個別チャットDBに接続できません"),{status:503});
+  rows=await all(stmt(env.DB_DM,"SELECT user_id FROM direct_participants WHERE conversation_id=?",conversationId));
+ }else if(kind==="group"){
+  if(!env.DB_GROUP)throw Object.assign(new Error("グループチャットDBに接続できません"),{status:503});
+  rows=await all(stmt(env.DB_GROUP,"SELECT user_id FROM group_members WHERE group_id=? AND left_at IS NULL",conversationId));
+ }else{
+  throw Object.assign(new Error("通話の種類が正しくありません"),{status:400});
+ }
+ const members=[...new Set(rows.map(row=>String(row.user_id||"")).filter(value=>PROFILE_UUID.test(value)))];
+ if(!members.includes(String(userId)))throw Object.assign(new Error("このトークに参加していないため通話できません"),{status:403});
+ if(members.length<2)throw Object.assign(new Error("通話相手がいません"),{status:409});
+ return members;
+}
+async function handleAgoraCallRoute(request,env,user,kind){
+ const input=await body(request);
+ const conversationType=String(input.conversationType||"");
+ const conversationId=String(input.conversationId||"");
+ const callId=String(input.callId||"");
+ if(!PROFILE_UUID.test(callId))return bad("通話IDが正しくありません",400);
+ const members=await getCallParticipants(env,conversationType,conversationId,user.id);
+ if(kind==="token"){
+  const certificate=String(env.AGORA_APP_CERTIFICATE||"").trim();
+  if(!/^[0-9a-f]{32}$/i.test(certificate))return bad("AgoraのApp CertificateがCloudflare Secretに設定されていません",503);
+  const channel="kuro_"+(await sha256Hex("kuro-agora-call:"+conversationType+":"+conversationId+":"+callId)).slice(0,48);
+  const digest=await sha256Hex("kuro-agora-uid:"+user.id);
+  const uid=(Number.parseInt(digest.slice(0,8),16)>>>0)||1;
+  const token=await buildAgoraRtcToken(channel,uid,certificate);
+  return json({appId:AGORA_APP_ID,channel,uid,token,expiresAt:Date.now()+AGORA_TOKEN_TTL*1000});
+ }
+ const signalType=String(input.signalType||"");
+ const mode=input.mode==="video"?"video":"audio";
+ if(!["invite","accept","reject","end","busy"].includes(signalType))return bad("通話イベントが正しくありません",400);
+ if(!env.REALTIME)return bad("通話通知用Realtimeが利用できません",503);
+ const event={
+  type:"call_signal",signalType,callId,conversationType,conversationId,
+  fromUserId:String(user.id),fromName:String(user.name||user.handle||"ユーザー"),
+  fromHandle:String(user.handle||""),mode,at:Date.now()
+ };
+ const recipients=members.filter(memberId=>memberId!==String(user.id));
+ await Promise.all(recipients.map(async memberId=>{
+  const stub=env.REALTIME.get(env.REALTIME.idFromName("user:"+memberId));
+  await stub.fetch("https://internal/publish",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(event)});
+ }));
+ return json({ok:true,notified:recipients.length});
+}
+
 async function route(request,env,u){
  const url=new URL(request.url),p=url.pathname.replace(/^\/api/,"").replace(/\/$/,"")||"/",m=request.method;
+ if(p==="/calls/token"&&m==="POST")return handleAgoraCallRoute(request,env,u,"token");
+ if(p==="/calls/signal"&&m==="POST")return handleAgoraCallRoute(request,env,u,"signal");
  if(p==="/health")return json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"});
  if(p==="/me"&&m==="GET")return json(profile(u));
  if(p==="/me"&&m==="PATCH"){
