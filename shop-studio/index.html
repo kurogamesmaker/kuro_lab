@@ -87,17 +87,20 @@ footer{padding:24px 0 34px;border-top:1px solid var(--line);color:#8c829f;font-s
 .line-sticker-crop-overlay{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:16px;background:#05040cf2;backdrop-filter:blur(12px)}
 .line-sticker-crop-overlay[hidden]{display:none!important}
 .line-sticker-crop-dialog{width:min(620px,100%);max-height:92dvh;overflow:auto;border:1px solid #51436b;border-radius:18px;background:#151321;box-shadow:0 30px 100px #000a}
-.line-sticker-crop-preview{display:grid;place-items:center;padding:14px;background:repeating-conic-gradient(#272333 0% 25%,#171521 0% 50%) 50%/20px 20px}
-#lineStickerCropCanvas{display:block;width:min(100%,370px);height:auto;max-height:42dvh;object-fit:contain;touch-action:none;border:1px solid #76668f;cursor:grab}
+.line-sticker-crop-preview{display:grid;place-items:center;padding:18px;background:repeating-conic-gradient(#272333 0% 25%,#171521 0% 50%) 50%/20px 20px;min-height:280px}
+#lineStickerCropCanvas{display:block;width:min(100%,460px);height:auto;max-height:54dvh;object-fit:contain;touch-action:none;border:2px solid #a78bfa;border-radius:5px;cursor:grab;box-shadow:0 8px 28px #0008}
 #lineStickerCropCanvas:active{cursor:grabbing}
-.line-sticker-crop-controls{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px 18px}
-.line-sticker-crop-controls label{display:grid;gap:5px;color:#c6bdd8;font-size:10px;font-weight:850}
-.line-sticker-crop-controls input,.line-sticker-crop-controls select{width:100%;min-height:34px;padding:6px 9px;border:1px solid #3b344c;border-radius:8px;background:#0f0d18;color:var(--text);font-size:11px}
+.line-sticker-crop-controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px 18px}
+.line-sticker-crop-controls label{display:grid;gap:7px;color:#d8d0e7;font-size:12px;font-weight:850}
+.line-sticker-crop-controls input,.line-sticker-crop-controls select{width:100%;min-height:42px;padding:8px 11px;border:1px solid #51436b;border-radius:9px;background:#0f0d18;color:var(--text);font-size:14px}
+.line-sticker-crop-controls input[type=range]{padding:0;accent-color:#a78bfa;min-height:32px}
 .line-sticker-crop-controls .wide{grid-column:1/-1}
+.line-sticker-zoom-row{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;gap:10px}
+.line-sticker-zoom-row button{height:40px;border:1px solid #51436b;border-radius:9px;background:#242034;color:#fff;font-size:21px;font-weight:800;cursor:pointer}
 .line-sticker-crop-actions{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:0 18px 16px}
 .line-sticker-crop-actions>div{display:flex;gap:7px}
 .line-sticker-crop-help{padding:0 18px 10px;color:var(--muted);font-size:10px;line-height:1.6}
-@media(max-width:560px){.line-sticker-crop-overlay{padding:0;align-items:flex-end}.line-sticker-crop-dialog{max-height:96dvh;border-radius:18px 18px 0 0}.line-sticker-crop-controls{gap:8px;padding:11px}.line-sticker-crop-actions{padding:0 11px 13px}.line-sticker-crop-help{padding:0 11px 8px}#lineStickerCropCanvas{max-height:35dvh}}
+@media(max-width:560px){.line-sticker-crop-overlay{padding:0;align-items:flex-end}.line-sticker-crop-dialog{max-height:98dvh;border-radius:18px 18px 0 0}.line-sticker-crop-preview{min-height:0;padding:10px}#lineStickerCropCanvas{width:auto;max-width:100%;max-height:44dvh}.line-sticker-crop-controls{gap:9px;padding:12px}.line-sticker-crop-controls label{font-size:11px}.line-sticker-crop-actions{padding:0 11px 13px}.line-sticker-crop-help{padding:0 11px 8px}}
 
 </style>
 </head>
@@ -174,7 +177,7 @@ footer{padding:24px 0 34px;border-top:1px solid var(--line);color:#8c829f;font-s
    <label>出力幅（px）<input id="lineStickerCropWidth" type="number" min="64" max="1024" step="1" value="370"></label>
    <label>出力高さ（px）<input id="lineStickerCropHeight" type="number" min="64" max="1024" step="1" value="320"></label>
    <label class="wide">保存済みの枠サイズ<select id="lineStickerCropPreset"><option value="">プリセットを選択</option></select></label>
-   <label class="wide">拡大率 <input id="lineStickerCropZoom" type="range" min="100" max="400" step="1" value="100"></label>
+   <label class="wide">拡大・縮小 <div class="line-sticker-zoom-row"><button id="lineStickerCropZoomOut" type="button" aria-label="縮小">−</button><input id="lineStickerCropZoom" type="range" min="100" max="400" step="1" value="100"><button id="lineStickerCropZoomIn" type="button" aria-label="拡大">＋</button></div></label>
   </div>
   <div class="line-sticker-crop-actions">
    <div><button class="mini" id="lineStickerCropReset" type="button">位置をリセット</button><button class="mini" id="lineStickerCropSavePreset" type="button">枠サイズを保存</button></div>
@@ -638,6 +641,10 @@ $("lineStickerFiles").addEventListener("change",()=>{
 $("lineStickerCropWidth").addEventListener("change",lineStickerCropDimensions);
 $("lineStickerCropHeight").addEventListener("change",lineStickerCropDimensions);
 $("lineStickerCropZoom").addEventListener("input",()=>{lineStickerCropZoom=Math.max(1,Number($("lineStickerCropZoom").value)/100);lineStickerCropDraw()});
+function lineStickerCropSetZoom(value){lineStickerCropZoom=Math.max(1,Math.min(4,Number(value)||1));$("lineStickerCropZoom").value=Math.round(lineStickerCropZoom*100);lineStickerCropDraw()}
+$("lineStickerCropZoomIn").addEventListener("click",()=>lineStickerCropSetZoom(lineStickerCropZoom+.1));
+$("lineStickerCropZoomOut").addEventListener("click",()=>lineStickerCropSetZoom(lineStickerCropZoom-.1));
+$("lineStickerCropCanvas").addEventListener("wheel",event=>{event.preventDefault();lineStickerCropSetZoom(lineStickerCropZoom+(event.deltaY<0?.1:-.1))},{passive:false});
 $("lineStickerCropPreset").addEventListener("change",()=>{
  const preset=lineStickerCropPresets[Number($("lineStickerCropPreset").value)];if(!preset)return;
  $("lineStickerCropWidth").value=preset.width;$("lineStickerCropHeight").value=preset.height;lineStickerCropDimensions();
