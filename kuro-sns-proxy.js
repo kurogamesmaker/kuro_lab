@@ -155,7 +155,10 @@ export async function handleKuroSnsApiProxy(request, env = {}) {
         "authorization", "origin", "content-type", "accept", "prefer", "range",
         "if-match", "if-none-match", "cache-control", "accept-profile",
         "content-profile", "x-client-info", "x-client-version", "x-upsert",
-        "x-storage-api-version"
+        "x-storage-api-version", "x-supabase-api-version",
+        "x-supabase-client-platform", "x-supabase-client-platform-version",
+        "x-supabase-client-runtime", "x-supabase-client-runtime-version",
+        "x-supabase-client-env", "x-requested-with"
       ];
       for (const name of allowedHeaders) {
         const value = forwardedHeaders.get(name);
@@ -172,7 +175,7 @@ export async function handleKuroSnsApiProxy(request, env = {}) {
         return new Response(null, { status: 204, headers: {
           "Access-Control-Allow-Origin": origin,
           "Access-Control-Allow-Methods": "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS",
-          "Access-Control-Allow-Headers": "authorization, apikey, content-type, prefer, accept-profile, content-profile, x-client-info, x-upsert",
+          "Access-Control-Allow-Headers": "authorization, apikey, content-type, prefer, accept-profile, content-profile, x-client-info, x-client-version, x-upsert, x-storage-api-version, x-supabase-api-version, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version, x-supabase-client-env, x-requested-with",
           "Access-Control-Max-Age": "600",
           "Vary": "Origin"
         }});
