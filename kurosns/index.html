@@ -1357,6 +1357,10 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
         <h2>Kuroの利用方法</h2>
         <div class="settings-entry" data-settings-entry="通知 通知設定 ミュート キーワード お知らせ">
           <button type="button" class="settings-link" id="settings-notifications"><span class="settings-link-icon"><svg class="i"><use href="#bell"/></svg></span><span><b>通知</b><small>受け取る通知やミュートするキーワードを管理</small></span><span class="settings-chevron">›</span></button>
+          <div style="padding:0 12px 12px 58px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <button type="button" class="btn" id="settings-push-enable" style="height:36px;padding:0 14px;font-size:12px">プッシュ通知をオンにする</button>
+            <small id="settings-push-status" style="color:var(--muted);font-size:11px">この端末の通知状態を確認しています…</small>
+          </div>
         </div>
         <div class="settings-entry" data-settings-entry="テーマ ライト ダーク システム 表示 外観">
           <div class="settings-setting-row"><span class="settings-link-icon"><svg class="i"><use href="#sun"/></svg></span><div class="settings-setting-body"><b>テーマ</b><small>ライト・ダーク・端末設定に合わせる</small><div id="settings-theme"></div></div></div>
@@ -6006,23 +6010,25 @@ async function kuroPushPublicKey(){
   return data.publicKey;
 }
 async function refreshKuroPushStatus(){
-  const status=$('#kuro-push-status'),enable=$('#kuro-push-enable'),test=$('#kuro-push-test'),disable=$('#kuro-push-disable');
+  const status=$('#kuro-push-status'),enable=$('#kuro-push-enable'),test=$('#kuro-push-test'),disable=$('#kuro-push-disable'),settingsEnable=$('#settings-push-enable'),settingsStatus=$('#settings-push-status');
   if(!status||!enable||!test||!disable)return;
   const supported=!!(REMOTE&&supabaseAuth&&'serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window);
-  enable.disabled=!supported;
-  if(!supported){status.textContent='この環境ではプッシュ通知を利用できません。';test.disabled=true;disable.disabled=true;return}
-  if(Notification.permission==='denied'){status.textContent='通知がブロックされています。ブラウザのサイト設定から許可してください。';test.disabled=true;disable.disabled=true;return}
+  enable.disabled=!supported;if(settingsEnable)settingsEnable.disabled=!supported;
+  if(!supported){status.textContent='この環境ではプッシュ通知を利用できません。';if(settingsStatus)settingsStatus.textContent='この環境では利用できません。';test.disabled=true;disable.disabled=true;return}
+  if(Notification.permission==='denied'){status.textContent='通知がブロックされています。ブラウザのサイト設定から許可してください。';if(settingsStatus)settingsStatus.textContent='ブラウザのサイト設定で通知を許可してください。';test.disabled=true;disable.disabled=true;return}
   try{
     const registration=await navigator.serviceWorker.getRegistration('/');
     const subscription=registration&&registration.pushManager?await registration.pushManager.getSubscription():null;
     status.textContent=subscription?'この端末のプッシュ通知は有効です':'この端末のプッシュ通知は無効です';
+    if(settingsStatus)settingsStatus.textContent=subscription?'この端末では通知がオンです':'この端末では通知がオフです';
+    if(settingsEnable){settingsEnable.disabled=!!subscription;settingsEnable.textContent=subscription?'プッシュ通知はオンです':'プッシュ通知をオンにする'}
     test.disabled=!subscription;
     disable.disabled=!subscription;
   }catch(error){status.textContent='通知状態を確認できませんでした。';test.disabled=true;disable.disabled=true;console.warn('KURO push status check failed:',error)}
 }
 async function enableKuroPush(){
-  const button=$('#kuro-push-enable'),status=$('#kuro-push-status');
-  if(button)button.disabled=true;
+  const button=$('#kuro-push-enable'),settingsButton=$('#settings-push-enable'),status=$('#kuro-push-status');
+  if(button)button.disabled=true;if(settingsButton)settingsButton.disabled=true;
   try{
     if(!REMOTE||!supabaseAuth)throw new Error('ログイン後に設定してください。');
     if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window))throw new Error('このブラウザはプッシュ通知に対応していません。');
@@ -6046,7 +6052,7 @@ async function enableKuroPush(){
     if(status)status.textContent='この端末のプッシュ通知は有効です';
     toast('プッシュ通知を有効にしました');
   }catch(error){console.error('KURO push enable failed:',error);toast(error.message||'プッシュ通知を有効にできませんでした')}
-  finally{if(button)button.disabled=false;await refreshKuroPushStatus()}
+  finally{if(button)button.disabled=false;if(settingsButton)settingsButton.disabled=false;await refreshKuroPushStatus()}
 }
 async function disableKuroPush(){
   const button=$('#kuro-push-disable');
@@ -6079,6 +6085,7 @@ async function testKuroPush(){
   finally{await refreshKuroPushStatus()}
 }
 $('#kuro-push-enable')?.addEventListener('click',enableKuroPush);
+$('#settings-push-enable')?.addEventListener('click',enableKuroPush);
 $('#kuro-push-disable')?.addEventListener('click',disableKuroPush);
 $('#kuro-push-test')?.addEventListener('click',testKuroPush);
 
