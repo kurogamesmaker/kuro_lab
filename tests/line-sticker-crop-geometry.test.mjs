@@ -49,7 +49,7 @@ test("side dragging respects canvas bounds and minimum crop size", () => {
 });
 
 test("drag tracking is attached to window and uses independent X/Y scales", () => {
-  assert.match(html, /const scaleX=canvas\\.width\\/cssWidth,scaleY=canvas\\.height\\/cssHeight/);
-  assert.match(html, /window\\.addEventListener\\("pointermove"/);
-  assert.match(html, /window\\.addEventListener\\("pointerup"/);
+  assert.ok(html.includes("const scaleX=canvas.width/cssWidth,scaleY=canvas.height/cssHeight"));
+  assert.ok(html.includes('window.addEventListener("pointermove"'));
+  assert.ok(html.includes('window.addEventListener("pointerup"'));
 });
