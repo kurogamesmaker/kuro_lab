@@ -3008,7 +3008,7 @@ async function startKuroCall(mode){
  renderKuroCallUi('outgoing');
  try{
   await R('POST','/calls/signal',{...kuroCallPayload('invite')});
-  await joinKuroAgoraCall();
+  $('#kuroCallStatus').textContent='相手の応答を待っています…';
  }catch(error){await finishKuroCall(false);toast('通話を開始できませんでした：'+(error.message||'接続エラー'))}
 }
 async function answerKuroCall(){
@@ -3034,7 +3034,10 @@ function handleKuroCallSignal(event){
   kuroCall={callId:String(event.callId),conversationType:event.conversationType,conversationId:String(event.conversationId),conversationName:event.fromName||'トーク',fromName:event.fromName||'KURO SNSユーザー',mode:event.mode==='video'?'video':'audio',initiator:false};
   renderKuroCallUi('incoming');
  }else if(kuroCall&&String(kuroCall.callId)===String(event.callId)){
-  if(event.signalType==='accept'&&kuroCall.initiator)$('#kuroCallStatus').textContent='相手が応答しました。接続中…';
+  if(event.signalType==='accept'&&kuroCall.initiator){
+   $('#kuroCallStatus').textContent='相手が応答しました。接続中…';
+   if(!kuroAgoraClient)joinKuroAgoraCall().catch(async error=>{await finishKuroCall(false);toast('通話に接続できませんでした：'+(error.message||'接続エラー'))});
+  }
   else if(event.signalType==='reject')$('#kuroCallStatus').textContent='相手が通話を拒否しました';
   else if(event.signalType==='busy')$('#kuroCallStatus').textContent='相手は別の通話中です';
   else if(event.signalType==='end')finishKuroCall(false);
