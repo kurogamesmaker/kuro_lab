@@ -3530,7 +3530,7 @@ function handleKuroCallSignal(event){
   }
   else if(event.signalType==='reject'||event.signalType==='busy'){
    updateKuroCallStatus(event.signalType==='reject'?'相手が通話を拒否しました':'相手は別の通話中です');
-   stopKuroCallTone();playKuroCallCue('ended');
+   stopKuroCallTone();
    setTimeout(()=>{if(kuroCall&&String(kuroCall.callId)===String(event.callId))finishKuroCall(false)},900);
   }
   else if(event.signalType==='end')finishKuroCall(false);
