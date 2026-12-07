@@ -1481,7 +1481,46 @@ async function route(request,env,u,ctx){
   return json({ok:true});
  }
  x=p.match(/^\/conversations\/([^/]+)\/read$/);
- if(x&&m==="POST"){const ts=now();await run(stmt(env.DB_DM,"UPDATE direct_participants SET last_read_at=? WHERE conversation_id=? AND user_id=?",ts,x[1],u.id));await run(stmt(env.DB_GROUP,"UPDATE group_members SET last_read_at=? WHERE group_id=? AND user_id=?",ts,x[1],u.id));const directMessages=await all(stmt(env.DB_DM,"SELECT id FROM direct_messages WHERE conversation_id=? AND sender_id<>? AND created_at<=?",x[1],u.id,ts));for(const message of directMessages)await run(stmt(env.DB_DM,"INSERT OR IGNORE INTO direct_read_receipts(message_id,user_id,read_at) VALUES(?,?,?)",message.id,u.id,ts));const groupMessages=await all(stmt(env.DB_GROUP,"SELECT id FROM group_messages WHERE group_id=? AND sender_id<>? AND created_at<=?",x[1],u.id,ts));for(const message of groupMessages)await run(stmt(env.DB_GROUP,"INSERT OR IGNORE INTO group_read_receipts(message_id,user_id,read_at) VALUES(?,?,?)",message.id,u.id,ts));return json({ok:true});}
+ if(x&&m==="POST"){
+  const conversationId=String(x[1]||""),ts=now();
+  const direct=env.DB_DM?await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",conversationId,u.id)):null;
+  if(direct){
+   const pending=await all(stmt(env.DB_DM,
+    "SELECT m.id FROM direct_messages m WHERE m.conversation_id=? AND m.sender_id<>? AND m.created_at<=? AND m.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM direct_read_receipts rr WHERE rr.message_id=m.id AND rr.user_id=?) ORDER BY m.created_at ASC,m.id ASC",
+    conversationId,u.id,ts,u.id
+   ));
+   await env.DB_DM.batch([
+    stmt(env.DB_DM,"UPDATE direct_participants SET last_read_at=? WHERE conversation_id=? AND user_id=?",ts,conversationId,u.id),
+    stmt(env.DB_DM,"INSERT OR IGNORE INTO direct_read_receipts(message_id,user_id,read_at) SELECT id,?,? FROM direct_messages WHERE conversation_id=? AND sender_id<>? AND created_at<=? AND deleted_at IS NULL",u.id,ts,conversationId,u.id,ts)
+   ]);
+   const recipients=pending.length?await all(stmt(env.DB_DM,"SELECT user_id FROM direct_participants WHERE conversation_id=? AND user_id<>?",conversationId,u.id)):[];
+   const reader={id:String(u.id),name:String(u.name||"ユーザー"),handle:String(u.handle||""),avatar:String(u.avatar||""),readAt:ts};
+   const messageIds=pending.map(row=>String(row.id));
+   for(let offset=0;offset<messageIds.length;offset+=200){
+    const event={type:"read_receipt",conversationId,group:false,readerId:String(u.id),reader,readAt:ts,messageIds:messageIds.slice(offset,offset+200)};
+    await Promise.all(recipients.map(row=>broadcast(env,String(row.user_id),event)));
+   }
+   return json({ok:true,updated:messageIds.length,readAt:ts});
+  }
+  const groupMember=env.DB_GROUP?await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",conversationId,u.id)):null;
+  if(!groupMember)return bad("会話に参加していません",403);
+  const pending=await all(stmt(env.DB_GROUP,
+   "SELECT m.id FROM group_messages m WHERE m.group_id=? AND m.sender_id<>? AND m.created_at<=? AND m.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM group_read_receipts rr WHERE rr.message_id=m.id AND rr.user_id=?) ORDER BY m.created_at ASC,m.id ASC",
+   conversationId,u.id,ts,u.id
+  ));
+  await env.DB_GROUP.batch([
+   stmt(env.DB_GROUP,"UPDATE group_members SET last_read_at=? WHERE group_id=? AND user_id=? AND left_at IS NULL",ts,conversationId,u.id),
+   stmt(env.DB_GROUP,"INSERT OR IGNORE INTO group_read_receipts(message_id,user_id,read_at) SELECT id,?,? FROM group_messages WHERE group_id=? AND sender_id<>? AND created_at<=? AND deleted_at IS NULL",u.id,ts,conversationId,u.id,ts)
+  ]);
+  const recipients=pending.length?await all(stmt(env.DB_GROUP,"SELECT user_id FROM group_members WHERE group_id=? AND left_at IS NULL AND user_id<>?",conversationId,u.id)):[];
+  const reader={id:String(u.id),name:String(u.name||"ユーザー"),handle:String(u.handle||""),avatar:String(u.avatar||""),readAt:ts};
+  const messageIds=pending.map(row=>String(row.id));
+  for(let offset=0;offset<messageIds.length;offset+=200){
+   const event={type:"read_receipt",conversationId,group:true,readerId:String(u.id),reader,readAt:ts,messageIds:messageIds.slice(offset,offset+200)};
+   await Promise.all(recipients.map(row=>broadcast(env,String(row.user_id),event)));
+  }
+  return json({ok:true,updated:messageIds.length,readAt:ts});
+ }
  x=p.match(/^\/conversations\/([^/]+)\/notifications\/read$/);
  if(x&&m==="POST"){
   const direct=env.DB_DM?await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",x[1],u.id)):null;
