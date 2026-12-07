@@ -94,7 +94,7 @@ footer{padding:24px 0 34px;border-top:1px solid var(--line);color:#8c829f;font-s
 .line-sticker-crop-quick-ratios button:active{background:#49366b;border-color:#a78bfa}
 #lineStickerCropCanvas{display:block;width:min(100%,460px);height:auto;max-height:54dvh;object-fit:contain;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border:2px solid #a78bfa;border-radius:5px;cursor:grab;box-shadow:0 8px 28px #0008}
 #lineStickerCropCanvas:active{cursor:grabbing}
-.line-sticker-crop-controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px 18px}
+.line-sticker-crop-controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px 18px}.line-sticker-crop-controls,.line-sticker-crop-quick-ratios{display:none!important}
 .line-sticker-crop-controls label{display:grid;gap:7px;color:#d8d0e7;font-size:12px;font-weight:850}
 .line-sticker-crop-controls input,.line-sticker-crop-controls select{width:100%;min-height:42px;padding:8px 11px;border:1px solid #51436b;border-radius:9px;background:#0f0d18;color:var(--text);font-size:14px}
 .line-sticker-crop-controls input[type=range]{padding:0;accent-color:#a78bfa;min-height:32px}
@@ -175,7 +175,7 @@ footer{padding:24px 0 34px;border-top:1px solid var(--line);color:#8c829f;font-s
 <div class="line-sticker-crop-overlay" id="lineStickerCropOverlay" hidden>
  <section class="line-sticker-crop-dialog" role="dialog" aria-modal="true" aria-labelledby="lineStickerCropTitle">
   <div class="dialog-head"><h2 id="lineStickerCropTitle">スタンプを切り取る</h2><button class="close" id="lineStickerCropClose" type="button" aria-label="切り取りを中止">×</button></div>
-  <p class="line-sticker-crop-help" id="lineStickerCropProgress">画像上の枠をドラッグして移動、四隅をドラッグして大きさを調整できます。比率は「切り取り比率」から変更できます。</p>
+  <p class="line-sticker-crop-help" id="lineStickerCropProgress">枠の中をドラッグして移動。四隅・上下左右の白いハンドルをドラッグすると、縦横比も自由に変えられます。</p>
   <div class="line-sticker-crop-preview"><canvas id="lineStickerCropCanvas" width="370" height="320"></canvas><div class="line-sticker-crop-quick-ratios" id="lineStickerCropQuickRatios" aria-label="切り取り比率"><button type="button" data-crop-ratio="1">1:1</button><button type="button" data-crop-ratio="1.3333333333">4:3</button><button type="button" data-crop-ratio="0.75">3:4</button><button type="button" data-crop-ratio="1.7777777778">16:9</button><button type="button" data-crop-ratio="0.5625">9:16</button><button type="button" data-crop-ratio="1.15625">370:320</button></div></div>
   <div class="line-sticker-crop-controls">
    <label>出力幅（px）<input id="lineStickerCropWidth" type="number" min="64" max="1024" step="1" value="370"></label>
@@ -543,11 +543,21 @@ function lineStickerCropDraw(){
  ctx.restore();
 }
 function lineStickerCropClampRect(r){
- const canvas=$("lineStickerCropCanvas"),ratio=Math.max(.0625,Number($("lineStickerCropWidth").value)/Math.max(64,Number($("lineStickerCropHeight").value)));
- const maxW=Math.max(1,Math.min(canvas.width,canvas.height*ratio)),minW=Math.min(24,maxW);
- r.w=Math.max(minW,Math.min(maxW,Number(r.w)||minW));r.h=r.w/ratio;
- r.x=Math.max(0,Math.min(canvas.width-r.w,Number(r.x)||0));r.y=Math.max(0,Math.min(canvas.height-r.h,Number(r.y)||0));
+ const canvas=$("lineStickerCropCanvas"),minSize=Math.min(24,canvas.width,canvas.height);
+ r.w=Math.max(minSize,Math.min(canvas.width,Number(r.w)||minSize));
+ r.h=Math.max(minSize,Math.min(canvas.height,Number(r.h)||minSize));
+ r.x=Math.max(0,Math.min(canvas.width-r.w,Number(r.x)||0));
+ r.y=Math.max(0,Math.min(canvas.height-r.h,Number(r.y)||0));
  return r;
+}
+function lineStickerCropSyncOutputSize(){
+ if(!lineStickerCropRect)return;
+ let width=Math.max(64,Math.min(1024,Math.round(Number($("lineStickerCropWidth").value)||370)));
+ let height=Math.max(64,Math.min(1024,Math.round(width*lineStickerCropRect.h/Math.max(1,lineStickerCropRect.w))));
+ if(height>=1024){height=1024;width=Math.max(64,Math.round(height*lineStickerCropRect.w/Math.max(1,lineStickerCropRect.h)))}
+ $("lineStickerCropWidth").value=width;$("lineStickerCropHeight").value=height;
+ $("lineStickerCropAspect").value="custom";
+ lineStickerCropWriteSettings(width,height);
 }
 function lineStickerCropSetZoom(value){
  lineStickerCropZoom=Math.max(1,Math.min(4,Number(value)||1));$("lineStickerCropZoom").value=Math.round(lineStickerCropZoom*100);
@@ -749,36 +759,19 @@ lineStickerCropCanvas.addEventListener("pointerdown",event=>{
 lineStickerCropCanvas.addEventListener("pointermove",event=>{
  const p=lineStickerCropPointer;if(!p||p.id!==event.pointerId)return;
  const point=lineStickerCropPointerPoint(event);if(!point)return;
- const {x,y}=point,dx=x-p.x,dy=y-p.y,base=p.rect,ratio=base.w/Math.max(1,base.h);
- if(!p.moved&&Math.hypot(dx,dy)<=7*p.scale)return;
+ const {x,y}=point,dx=x-p.x,dy=y-p.y,base=p.rect;
+ if(!p.moved&&Math.hypot(dx,dy)<=4*p.scale)return;
  p.moved=true;
  if(p.handle==="move"){
   lineStickerCropRect=lineStickerCropClampRect({...base,x:base.x+dx,y:base.y+dy});
  }else{
-  let signX=null,signY=null,width;
-  if(["br","tr","r"].includes(p.handle))signX=1;
-  if(["bl","tl","l"].includes(p.handle))signX=-1;
-  if(["br","bl","b"].includes(p.handle))signY=1;
-  if(["tr","tl","t"].includes(p.handle))signY=-1;
-  if(p.handle==="r")width=base.w+dx;
-  else if(p.handle==="l")width=base.w-dx;
-  else if(p.handle==="b")width=(base.h+dy)*ratio;
-  else if(p.handle==="t")width=(base.h-dy)*ratio;
-  else{
-   const sx=signX||0,sy=signY||0;
-   const projected=(dx*sx+dy*sy/ratio)/(1+1/(ratio*ratio));
-   width=base.w+projected;
-  }
-  const anchorX=signX===1?base.x:signX===-1?base.x+base.w:base.x+base.w/2;
-  const anchorY=signY===1?base.y:signY===-1?base.y+base.h:base.y+base.h/2;
-  const limitX=signX===1?lineStickerCropCanvas.width-anchorX:signX===-1?anchorX:2*Math.min(anchorX,lineStickerCropCanvas.width-anchorX);
-  const limitY=signY===1?lineStickerCropCanvas.height-anchorY:signY===-1?anchorY:2*Math.min(anchorY,lineStickerCropCanvas.height-anchorY);
-  const maxWidth=Math.max(1,Math.min(limitX,limitY*ratio,lineStickerCropCanvas.width,lineStickerCropCanvas.height*ratio));
-  width=Math.max(Math.min(24,maxWidth),Math.min(maxWidth,width));
-  const height=width/ratio;
-  const nx=signX===1?anchorX:signX===-1?anchorX-width:anchorX-width/2;
-  const ny=signY===1?anchorY:signY===-1?anchorY-height:anchorY-height/2;
-  lineStickerCropRect=lineStickerCropClampRect({x:nx,y:ny,w:width,h:height});
+  let left=base.x,top=base.y,right=base.x+base.w,bottom=base.y+base.h;
+  if(p.handle.includes("l")||p.handle==="l")left=Math.max(0,Math.min(right-24,base.x+dx));
+  if(p.handle.includes("r")||p.handle==="r")right=Math.min(lineStickerCropCanvas.width,Math.max(left+24,base.x+base.w+dx));
+  if(p.handle.includes("t")||p.handle==="t")top=Math.max(0,Math.min(bottom-24,base.y+dy));
+  if(p.handle.includes("b")||p.handle==="b")bottom=Math.min(lineStickerCropCanvas.height,Math.max(top+24,base.y+base.h+dy));
+  lineStickerCropRect={x:left,y:top,w:right-left,h:bottom-top};
+  lineStickerCropSyncOutputSize();
  }
  lineStickerCropDraw();
  event.preventDefault();
