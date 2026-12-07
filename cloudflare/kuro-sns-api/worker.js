@@ -656,14 +656,16 @@ async function persistAgoraCallHistory(env,conversationType,conversationId,callI
  if(!existing)return null;
  let history={};try{history=JSON.parse(existing.payload||"{}").callHistory||{}}catch{}
  if(String(history.callId||"")!==callId)return null;
+ if(["completed","missed","declined","busy","cancelled"].includes(String(history.status||"")))return history;
  if(signalType==="accept"&&history.status==="ringing")history={...history,status:"connected",connectedAt:ts};
  else if(signalType==="reject"&&conversationType==="dm"&&history.status==="ringing")history={...history,status:"declined",endedAt:ts,durationSeconds:0};
+ else if(signalType==="busy"&&conversationType==="dm"&&history.status==="ringing")history={...history,status:"busy",endedAt:ts,durationSeconds:0};
  else if(signalType==="end"){
-  const connectedAt=Number(history.connectedAt||0);
-  history={...history,status:connectedAt?"completed":"missed",endedAt:ts,durationSeconds:connectedAt?Math.max(0,Math.floor((ts-connectedAt)/1000)):0};
+  const connectedAt=Number(history.connectedAt||0),callerEnded=String(actor.id)===String(history.callerId||"");
+  history={...history,status:connectedAt?"completed":callerEnded?"cancelled":"missed",endedAt:ts,durationSeconds:connectedAt?Math.max(0,Math.floor((ts-connectedAt)/1000)):0};
  }
  const duration=Number(history.durationSeconds||0);
- const bodyText=history.status==="completed"?(history.mode==="video"?"ビデオ通話":"音声通話")+"・"+Math.floor(duration/60)+"分"+(duration%60)+"秒":history.status==="missed"?"不在着信":history.status==="declined"?"応答なし":history.mode==="video"?"ビデオ通話":"音声通話";
+ const bodyText=history.status==="completed"?(history.mode==="video"?"ビデオ通話":"音声通話")+"・"+Math.floor(duration/60)+"分"+(duration%60)+"秒":history.status==="missed"?"不在着信":history.status==="declined"?"応答なし":history.status==="busy"?"通話中":history.status==="cancelled"?"発信をキャンセルしました":history.mode==="video"?"ビデオ通話":"音声通話";
  await run(stmt(db,"UPDATE "+table+" SET body=?,payload=? WHERE id=? AND "+keyColumn+"=?",bodyText,JSON.stringify({callHistory:history}),existing.id,conversationId));
  await run(stmt(db,"UPDATE "+conversationTable+" SET updated_at=? WHERE id=?",ts,conversationId));
  const message={id:existing.id,senderId:String(history.callerId||actor.id),text:bodyText,media:[],ts:Number(existing.created_at||ts),callHistory:history,delivery:"sent"};
