@@ -508,3 +508,49 @@ test("non-auth SNS API routes do not forward browser-supplied gateway attestatio
   assert.equal(forwarded.headers.get("x-kuro-client-ip-timestamp"), null);
   assert.equal(forwarded.headers.get("x-kuro-client-ip-signature"), null);
 });
+
+
+test("KURO SNS gateway rewrites custom sticker asset URLs to Kurogamesmaker Storage Relay", async t => {
+  const originalFetch = globalThis.fetch;
+  const rawAssetUrl = "https://cprvpphlfpmiegjiutjn.supabase.co/storage/v1/object/public/kuro-store-assets/stickers/pack/sticker.webp?download=1";
+  let forwarded;
+  globalThis.fetch = async request => {
+    forwarded = request;
+    return new Response(JSON.stringify({
+      packs: [{ id: "pack", stickers: [{ id: "sticker", imageUrl: rawAssetUrl }] }],
+      unrelatedImage: "https://images.example.test/other.webp"
+    }), {
+      status: 200,
+      headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+    });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const response = await handleKuroSnsApiProxy(new Request(
+    "https://kurolab.cc.cd/kurosns-api/api/stickers"
+  ));
+  const result = await response.json();
+  const expected = "https://kurolab.cc.cd/api/kuro-storage-relay?resource=" +
+    encodeURIComponent("/storage/v1/object/public/kuro-store-assets/stickers/pack/sticker.webp?download=1");
+
+  assert.equal(new URL(forwarded.url).href, "https://api.kurosns.cc.cd/api/stickers");
+  assert.equal(result.packs[0].stickers[0].imageUrl, expected);
+  assert.equal(result.unrelatedImage, "https://images.example.test/other.webp");
+  assert.equal(JSON.stringify(result).includes("cprvpphlfpmiegjiutjn.supabase.co/storage/v1/object/public/kuro-store-assets/stickers/"), false);
+});
+
+test("PC and mobile KURO SNS sticker renderers route legacy sticker URLs through Kurogamesmaker", () => {
+  for (const path of ["../kurosns/index.html", "../kurosns/mobile/index.html"]) {
+    const html = fs.readFileSync(new URL(path, import.meta.url), "utf8");
+    assert.match(html, /function kuroStickerImageSource\(value\)/);
+    assert.match(html, /new URL\('\/api\/kuro-storage-relay',gatewayBase\.origin\)/);
+    assert.match(html, /kuro-message-sticker/);
+  }
+});
+
+test("LINE Studio sticker uploads use the Kurogamesmaker Storage Relay", () => {
+  const html = fs.readFileSync(new URL("../shop-studio/index.html", import.meta.url), "utf8");
+  assert.ok(html.includes('const STORAGE_RELAY_URL="https://kurolab.cc.cd/api/kuro-storage-relay"'));
+  assert.match(html, /url\.pathname\.startsWith\("\/storage\/v1\/"\)\?STORAGE_RELAY_URL:RELAY_URL/);
+  assert.match(html, /db\.storage\.from\("kuro-store-assets"\)\.upload/);
+});
