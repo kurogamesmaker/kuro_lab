@@ -3085,7 +3085,7 @@ function renderChatMessageNode(m,conversationId,query=''){
           box.append(count,list,row(bx('閉じる','ghost',close)));
         },true);
         stamp.appendChild(status);
-      }else stamp.appendChild(h('small','msg-stamp-status',(m.edited?'編集済み · ':'')+(read?'既読':'送信済み')));
+      }else if(m.edited)stamp.appendChild(h('small','msg-stamp-status','編集済み'));else if(read)stamp.appendChild(h('small','msg-stamp-status','既読'));
     }
   }
   const bubble=h('div','bubble');
@@ -4406,7 +4406,6 @@ function msgEl(m,ch){
   nm.appendChild(h('span',null,formatMessageDateTime(m.ts)+(m.edited?' (編集済み)':'')));
   if(m.mine&&m.delivery==='sending')nm.appendChild(h('small','msg-stamp-status','送信中…'));
   else if(m.mine&&m.delivery==='failed'){const retry=h('button','msg-stamp-status','送信失敗 · 再送信');retry.type='button';retry.onclick=event=>{event.stopPropagation();retryCommunityMessage(String(m.clientId||m.id))};nm.appendChild(retry)}
-  else if(m.mine&&m.delivery==='sent'&&!(Number(m.readTotal)>0))nm.appendChild(h('small','msg-stamp-status','送信済み'));
   if(m.mine&&m.delivery!=='sending'&&m.delivery!=='failed'&&Number(m.readTotal)>0){
     const readers=Array.isArray(m.readBy)?m.readBy:[];
     const status=h('button','msg-stamp-status','既読 '+Number(m.readCount||0)+'/'+Number(m.readTotal||0));status.type='button';
