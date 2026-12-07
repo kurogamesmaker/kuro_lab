@@ -735,7 +735,6 @@ export async function handleKuroD1Push(request, env) {
       const payload = JSON.stringify({
         title,
         body: message,
-        url: "/kurosns/",
         tag,
         url: resolved.url || "/kurosns/"
       });
