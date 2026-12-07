@@ -1707,6 +1707,21 @@ const formatMessageDateTime=value=>{
 const tm=ts=>new Date(ts).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});
 const ago=ts=>{const m=Math.floor((Date.now()-ts)/6e4);return m<1?'たった今':m<60?m+'分':m<1440?Math.floor(m/60)+'時間':new Date(ts).toLocaleDateString('ja-JP',{month:'numeric',day:'numeric'})};
 const safeImg=u=>/^(https?:\/\/|data:image\/|\/)/.test(u||'')?u:'';
+// LINEスタンプ画像はSupabaseへ直アクセスせず、Kurogamesmaker側のStorage Relayで取得する。
+function kuroStickerImageSource(value){
+  const safe=safeImg(value);
+  if(!safe||!API_BASE)return safe;
+  try{
+    const imageUrl=new URL(safe,window.location.href);
+    if(imageUrl.hostname==='cprvpphlfpmiegjiutjn.supabase.co'&&
+       /^\/storage\/v1\/object\/public\/kuro-store-assets\/stickers\//i.test(imageUrl.pathname)){
+      const gatewayBase=new URL(API_BASE,window.location.href);
+      return new URL('/api/kuro-storage-relay',gatewayBase.origin).href+
+        '?resource='+encodeURIComponent(imageUrl.pathname+imageUrl.search);
+    }
+  }catch(_){}
+  return safe;
+}
 function avatarImageSource(value){
   const safe=safeImg(value);
   if(!safe||!KURO_SUPABASE_URL||!API_BASE)return safe;
@@ -3161,7 +3176,7 @@ function appendGroupInviteContent(bubble,message,conversationId){
 
 function appendKuroStickerContent(target,sticker){
   if(!sticker||sticker.id!=="custom"||!sticker.imageUrl)return;
-  const source=safeImg(sticker.imageUrl);if(!source)return;
+  const source=kuroStickerImageSource(sticker.imageUrl);if(!source)return;
   const image=h("img","kuro-message-sticker");image.src=source;image.alt=String(sticker.name||"スタンプ");image.loading="lazy";image.decoding="async";
   image.addEventListener("click",event=>event.stopPropagation());target.appendChild(image);
 }
@@ -3176,7 +3191,7 @@ async function openKuroStickerPicker(onSelect){
       available.forEach(pack=>{
         list.appendChild(h("div","kuro-sticker-dialog-pack",pack.name||"スタンプ"));
         pack.stickers.forEach(sticker=>{
-          const source=safeImg(sticker.imageUrl);if(!source)return;
+          const source=kuroStickerImageSource(sticker.imageUrl);if(!source)return;
           const button=h("button","kuro-sticker-choice");button.type="button";
           const image=h("img");image.src=source;image.alt=sticker.name||"スタンプ";image.loading="lazy";
           button.append(image,h("small",null,sticker.name||"スタンプ"));
