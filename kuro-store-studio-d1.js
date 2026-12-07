@@ -3,7 +3,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 export const KURO_D1_STORE_STUDIO_ACTIONS = new Set([
   "studio_dashboard", "studio_list_drafts", "studio_save_draft", "studio_delete_draft",
   "studio_save_item", "studio_delete_item", "studio_restore_item", "studio_set_status",
-  "studio_set_member"
+  "studio_set_member", "line_sticker_list", "line_sticker_save", "line_sticker_delete"
 ]);
 
 function fail(status, message) {
@@ -296,6 +296,95 @@ async function setItemStatus(body, db) {
   return { item: mapItem(item), source: "cloudflare-d1" };
 }
 
+
+function parseLineStickerPack(row) {
+  if (!row) return null;
+  let stickers = [];
+  try { stickers = typeof row.stickers_json === "string" ? JSON.parse(row.stickers_json) : (row.stickers_json || []); } catch (_) {}
+  return {
+    id: row.id, name: row.name, description: row.description || "",
+    stickers: Array.isArray(stickers) ? stickers : [],
+    isPublished: !!row.is_published, sortOrder: Number(row.sort_order || 0),
+    createdAt: row.created_at, updatedAt: row.updated_at, publishedAt: row.published_at || null
+  };
+}
+
+const STICKER_ASSET_PREFIX = "https://cprvpphlfpmiegjiutjn.supabase.co/storage/v1/object/public/kuro-store-assets/stickers/";
+
+function validateStickerAssetUrl(value) {
+  const imageUrl = typeof value === "string" ? value.trim() : "";
+  if (!imageUrl || imageUrl.length > 700 || !imageUrl.startsWith(STICKER_ASSET_PREFIX)) {
+    fail(400, "スタンプ画像はLINEスタジオ専用の保存先にアップロードしてください。");
+  }
+  let parsed;
+  try { parsed = new URL(imageUrl); } catch (_) { fail(400, "スタンプ画像URLが正しくありません。"); }
+  if (parsed.protocol !== "https:" || parsed.hostname !== "cprvpphlfpmiegjiutjn.supabase.co" || !parsed.pathname.startsWith("/storage/v1/object/public/kuro-store-assets/stickers/")) {
+    fail(400, "スタンプ画像URLが許可されていません。");
+  }
+  return imageUrl;
+}
+
+async function listLineStickerPacks(db, user) {
+  await requireStudioMember(db, user.id, true);
+  const result = await db.prepare(
+    "SELECT id,name,description,stickers_json,is_published,sort_order,created_at,updated_at,published_at FROM kuro_sns_sticker_packs ORDER BY sort_order ASC,updated_at DESC"
+  ).all();
+  return { packs: (result?.results || []).map(parseLineStickerPack), source: "cloudflare-d1" };
+}
+
+async function saveLineStickerPack(body, db, user) {
+  await requireStudioMember(db, user.id, true);
+  const packId = typeof body.packId === "string" ? body.packId.trim() : "";
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const description = typeof body.description === "string" ? body.description.trim() : "";
+  const sortOrder = Number(body.sortOrder ?? 100);
+  const isPublished = body.isPublished === true;
+  const input = Array.isArray(body.stickers) ? body.stickers : [];
+  if (packId && !isUuid(packId)) fail(400, "スタンプパックIDが正しくありません。");
+  if (name.length < 1 || name.length > 40) fail(400, "パック名は1〜40文字で入力してください。");
+  if (description.length > 200) fail(400, "説明は200文字以内で入力してください。");
+  if (!Number.isSafeInteger(sortOrder) || sortOrder < 0 || sortOrder > 9999) fail(400, "表示順は0〜9999の整数にしてください。");
+  if (input.length < 1 || input.length > 60) fail(400, "1パックにつき1〜60個のスタンプを登録してください。");
+  const seen = new Set();
+  const stickers = input.map((item, index) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) fail(400, "スタンプ情報が正しくありません。");
+    const stickerId = typeof item.id === "string" && isUuid(item.id) ? item.id : uuid();
+    const stickerName = typeof item.name === "string" ? item.name.trim() : "";
+    if (stickerName.length < 1 || stickerName.length > 30) fail(400, "スタンプ名は1〜30文字で入力してください。");
+    if (seen.has(stickerId)) fail(400, "同じスタンプIDが重複しています。");
+    seen.add(stickerId);
+    return { id: stickerId, name: stickerName, imageUrl: validateStickerAssetUrl(item.imageUrl), sortOrder: index };
+  });
+  const serialized = JSON.stringify(stickers);
+  if (new TextEncoder().encode(serialized).byteLength > 30000) fail(413, "スタンプパックのデータが大きすぎます。");
+  const now = nowIso();
+  const id = packId || uuid();
+  if (packId) {
+    const result = await db.prepare(
+      "UPDATE kuro_sns_sticker_packs SET name=?,description=?,stickers_json=?,is_published=?,sort_order=?,updated_at=?,published_at=? WHERE id=?"
+    ).bind(name, description, serialized, isPublished ? 1 : 0, sortOrder, now, isPublished ? now : null, id).run();
+    if (Number(result?.meta?.changes || 0) < 1) fail(404, "スタンプパックが見つかりません。");
+  } else {
+    await db.prepare(
+      "INSERT INTO kuro_sns_sticker_packs (id,name,description,stickers_json,is_published,sort_order,created_by,created_at,updated_at,published_at) VALUES (?,?,?,?,?,?,?,?,?,?)"
+    ).bind(id, name, description, serialized, isPublished ? 1 : 0, sortOrder, user.id, now, now, isPublished ? now : null).run();
+  }
+  const row = await db.prepare(
+    "SELECT id,name,description,stickers_json,is_published,sort_order,created_at,updated_at,published_at FROM kuro_sns_sticker_packs WHERE id=? LIMIT 1"
+  ).bind(id).first();
+  if (!row) fail(503, "スタンプパックの保存結果を確認できませんでした。");
+  return { pack: parseLineStickerPack(row), source: "cloudflare-d1" };
+}
+
+async function deleteLineStickerPack(body, db, user) {
+  await requireStudioMember(db, user.id, true);
+  const packId = typeof body.packId === "string" ? body.packId.trim() : "";
+  if (!isUuid(packId)) fail(400, "スタンプパックIDが正しくありません。");
+  const result = await db.prepare("DELETE FROM kuro_sns_sticker_packs WHERE id=?").bind(packId).run();
+  if (Number(result?.meta?.changes || 0) < 1) fail(404, "スタンプパックが見つかりません。");
+  return { deleted: true, source: "cloudflare-d1" };
+}
+
 export async function handleKuroD1StoreStudioAction(action, body, db, user) {
   if (!KURO_D1_STORE_STUDIO_ACTIONS.has(action)) fail(400, "Shop Studio操作が正しくありません。");
   if (action === "studio_dashboard") return await dashboard(action, db, user);
@@ -316,5 +405,8 @@ export async function handleKuroD1StoreStudioAction(action, body, db, user) {
     return await setItemStatus(body, db);
   }
   if (action === "studio_set_member") return await setMember(body, db, user);
+  if (action === "line_sticker_list") return await listLineStickerPacks(db, user);
+  if (action === "line_sticker_save") return await saveLineStickerPack(body, db, user);
+  if (action === "line_sticker_delete") return await deleteLineStickerPack(body, db, user);
   fail(400, "Shop Studio操作が正しくありません。");
 }
