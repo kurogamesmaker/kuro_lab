@@ -763,7 +763,8 @@ export async function handleKuroSnsNotificationBridge(request, env = {}) {
     const result = await db.prepare("INSERT OR IGNORE INTO notifications(id,recipient_id,actor_id,type,created_at,read_at,group_id,message_id,notification_details) VALUES(?,?,?,?,?,NULL,?,?,?)")
       .bind(id, recipientId, actorId, type, date.toISOString(), groupId, messageId, JSON.stringify(details)).run();
     const duplicate = Number(result?.meta?.changes || 0) === 0;
-    if (!duplicate && ["mention","community","community_mention","community_message","community_reply","community_invite","group_invite","invite","system","announcement"].includes(type)) {
+    const autoPushType = ["community","community_mention","community_message","community_reply","community_invite","group_invite","invite","system","announcement"].includes(type) || (type === "mention" && !groupId);
+    if (!duplicate && autoPushType) {
       try {
         await sendKuroD1PushForNotification(env, {
           id, recipient_id: recipientId, actor_id: actorId, type,
