@@ -2422,6 +2422,130 @@ let mobileChatDatabasePromise=null;
 const MOBILE_CHAT_DB_NAME='kuro-sns-mobile-chat-v1';
 const MOBILE_CHAT_DB_STORE='threads';
 const MOBILE_CHAT_MAX_MESSAGES=600;
+const MOBILE_MEDIA_DB_STORE='media';
+const MOBILE_MEDIA_MAX_IMAGE_BYTES=12*1024*1024;
+const MOBILE_MEDIA_MAX_VIDEO_BYTES=32*1024*1024;
+const MOBILE_MEDIA_MAX_TOTAL_BYTES=100*1024*1024;
+const mobileMediaInflight=new Map();
+const mobileMediaObjectUrls=new Map();
+const mobileMediaObserved=new WeakSet();
+function mobileMediaUrlKey(url){
+  const value=String(url||'').trim();
+  return /^https?:\\/\\//i.test(value)?value:'';
+}
+function readMobileMediaCache(url){
+  const key=mobileMediaUrlKey(url);if(!key)return Promise.resolve(null);
+  return openMobileChatDatabase().then(database=>new Promise(resolve=>{
+    if(!database||!database.objectStoreNames.contains(MOBILE_MEDIA_DB_STORE))return resolve(null);
+    try{
+      const tx=database.transaction(MOBILE_MEDIA_DB_STORE,'readonly'),request=tx.objectStore(MOBILE_MEDIA_DB_STORE).get(key);
+      request.onsuccess=()=>resolve(request.result||null);request.onerror=()=>resolve(null);
+    }catch(_){resolve(null)}
+  }));
+}
+async function writeMobileMediaCache(url,blob){
+  const key=mobileMediaUrlKey(url);
+  if(!key||!blob||!blob.size||blob.size>MOBILE_MEDIA_MAX_VIDEO_BYTES)return false;
+  const database=await openMobileChatDatabase();if(!database||!database.objectStoreNames.contains(MOBILE_MEDIA_DB_STORE))return false;
+  return new Promise(resolve=>{
+    try{
+      const store=database.transaction(MOBILE_MEDIA_DB_STORE,'readwrite').objectStore(MOBILE_MEDIA_DB_STORE);
+      store.put({url:key,blob,mime:blob.type||'',size:blob.size,savedAt:Date.now(),lastUsed:Date.now()});
+      const all=store.getAll();
+      all.onsuccess=()=>{
+        const rows=Array.isArray(all.result)?all.result:[];
+        let total=rows.reduce((sum,item)=>sum+Number(item.size||0),0);
+        rows.sort((a,b)=>Number(a.lastUsed||a.savedAt||0)-Number(b.lastUsed||b.savedAt||0));
+        for(const item of rows){
+          if(total<=MOBILE_MEDIA_MAX_TOTAL_BYTES)break;
+          if(item.url===key)continue;
+          store.delete(item.url);total-=Number(item.size||0);
+        }
+      };
+      const tx=store.transaction;
+      resolve(true);
+    }catch(error){console.warn('Mobile media cache write failed:',error);resolve(false)}
+  });
+}
+async function fetchAndCacheMobileMedia(url,kind='image'){
+  const key=mobileMediaUrlKey(url);if(!key)return null;
+  if(mobileMediaInflight.has(key))return mobileMediaInflight.get(key);
+  const task=(async()=>{
+    try{
+      const response=await fetch(key,{mode:'cors',credentials:'same-origin'});
+      if(!response.ok||response.type==='opaque')return null;
+      const blob=await response.blob();
+      const limit=kind==='video'?MOBILE_MEDIA_MAX_VIDEO_BYTES:MOBILE_MEDIA_MAX_IMAGE_BYTES;
+      if(!blob.size||blob.size>limit)return null;
+      await writeMobileMediaCache(key,blob);
+      return blob;
+    }catch(_){return null}
+    finally{mobileMediaInflight.delete(key)}
+  })();
+  mobileMediaInflight.set(key,task);return task;
+}
+async function mobileMediaObjectUrl(url,kind='image'){
+  const key=mobileMediaUrlKey(url);if(!key)return '';
+  if(mobileMediaObjectUrls.has(key))return mobileMediaObjectUrls.get(key);
+  let record=await readMobileMediaCache(key);
+  if(!record||!record.blob){
+    const blob=await fetchAndCacheMobileMedia(key,kind);
+    if(blob)record={blob};
+  }else{
+    try{
+      const database=await openMobileChatDatabase();
+      if(database){const tx=database.transaction(MOBILE_MEDIA_DB_STORE,'readwrite');const store=tx.objectStore(MOBILE_MEDIA_DB_STORE);record.lastUsed=Date.now();store.put(record)}
+    }catch(_){}
+  }
+  if(!record||!record.blob)return '';
+  const objectUrl=URL.createObjectURL(record.blob);mobileMediaObjectUrls.set(key,objectUrl);return objectUrl;
+}
+function observeMobileMediaElement(element){
+  if(!element||mobileMediaObserved.has(element))return;
+  const isImage=element.tagName==='IMG',isVideo=element.tagName==='VIDEO';
+  if(!isImage&&!isVideo)return;
+  mobileMediaObserved.add(element);
+  const process=async()=>{
+    const source=element.dataset.kuroOriginalMedia||element.currentSrc||element.getAttribute('src')||'';
+    const key=mobileMediaUrlKey(source);if(!key||element.dataset.kuroMediaBusy==='1')return;
+    if(isImage){
+      element.dataset.kuroOriginalMedia=key;element.dataset.kuroMediaBusy='1';
+      const local=await mobileMediaObjectUrl(key,'image');
+      if(local&&element.isConnected){element.dataset.kuroMediaLocal='1';element.src=local}
+      element.dataset.kuroMediaBusy='0';
+    }else{
+      element.dataset.kuroOriginalMedia=key;
+      const record=await readMobileMediaCache(key);
+      if(record&&record.blob&&element.isConnected&&!element.dataset.kuroMediaLocal){
+        let local=mobileMediaObjectUrls.get(key);
+        if(!local){local=URL.createObjectURL(record.blob);mobileMediaObjectUrls.set(key,local)}
+        element.dataset.kuroMediaLocal='1';element.src=local;return;
+      }
+      if(!element.dataset.kuroMediaPlayBound){
+        element.dataset.kuroMediaPlayBound='1';
+        element.addEventListener('play',()=>{const original=element.dataset.kuroOriginalMedia||key;void fetchAndCacheMobileMedia(original,'video')},{once:true});
+      }
+    }
+  };
+  if(isImage)void process();
+  else void process();
+}
+function startMobileMediaCache(){
+  const scan=root=>{
+    if(!root)return;
+    if(root.nodeType===1&&(/^(IMG|VIDEO)$/.test(root.tagName)))observeMobileMediaElement(root);
+    if(root.querySelectorAll)root.querySelectorAll('img,video').forEach(observeMobileMediaElement);
+  };
+  scan(document);
+  const observer=new MutationObserver(records=>{
+    for(const record of records){
+      if(record.type==='attributes'){observeMobileMediaElement(record.target);if(record.target.tagName==='IMG'&&!record.target.dataset.kuroMediaLocal){record.target.dataset.kuroMediaBusy='0';observeMobileMediaElement(record.target)}}
+      for(const node of record.addedNodes||[])scan(node);
+    }
+  });
+  observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});
+}
+
 function mobileChatCacheUserId(){
   const user=ME||{};
   return String(user.id||user.userId||user.user_id||user.handle||'').trim();
@@ -2431,12 +2555,15 @@ function openMobileChatDatabase(){
   if(mobileChatDatabasePromise)return mobileChatDatabasePromise;
   mobileChatDatabasePromise=new Promise(resolve=>{
     let request;
-    try{request=indexedDB.open(MOBILE_CHAT_DB_NAME,1)}
+    try{request=indexedDB.open(MOBILE_CHAT_DB_NAME,2)}
     catch(error){console.warn('Mobile chat cache is unavailable:',error);mobileChatDatabasePromise=null;resolve(null);return}
     request.onupgradeneeded=()=>{
       const database=request.result;
       if(!database.objectStoreNames.contains(MOBILE_CHAT_DB_STORE)){
         database.createObjectStore(MOBILE_CHAT_DB_STORE,{keyPath:'key'});
+      }
+      if(!database.objectStoreNames.contains(MOBILE_MEDIA_DB_STORE)){
+        database.createObjectStore(MOBILE_MEDIA_DB_STORE,{keyPath:'url'});
       }
     };
     request.onsuccess=()=>{
@@ -2509,6 +2636,7 @@ function renderCachedDirectMessages(messages,next,box,conversationId){
   messages.forEach(message=>box.appendChild(renderChatMessageNode(message,conversationId,$('#msgsearch').value.trim())));
   bottom(box);
 }
+startMobileMediaCache();
 function saveMobileProfileSnapshot(){
   if(!ME||!ME.id)return;
   try{
