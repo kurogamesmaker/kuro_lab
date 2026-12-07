@@ -6023,18 +6023,22 @@ async function refreshKuroPushStatus(){
   if(!status||!enable||!test||!disable)return;
   const supported=!!(REMOTE&&supabaseAuth&&'serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window);
   enable.disabled=!supported;if(settingsEnable)settingsEnable.disabled=!supported;
+  const permissionGranted=Notification.permission==='granted';
+  enable.style.setProperty('display',permissionGranted?'none':'','important');
+  if(settingsEnable)settingsEnable.style.setProperty('display',permissionGranted?'none':'','important');
   if(!supported){status.textContent='この環境ではプッシュ通知を利用できません。';if(settingsStatus)settingsStatus.textContent='この環境では利用できません。';test.disabled=true;disable.disabled=true;return}
   if(Notification.permission==='denied'){status.textContent='通知がブロックされています。ブラウザのサイト設定から許可してください。';if(settingsStatus)settingsStatus.textContent='ブラウザのサイト設定で通知を許可してください。';if(settingsEnable){settingsEnable.disabled=true;settingsEnable.textContent='ブラウザ設定で通知を許可してください'}test.disabled=true;disable.disabled=true;return}
   try{
     const registration=await navigator.serviceWorker.getRegistration('/');
     const subscription=registration&&registration.pushManager?await registration.pushManager.getSubscription():null;
     status.textContent=subscription?'この端末のプッシュ通知は有効です':'この端末のプッシュ通知は無効です';
-    enable.hidden=!!subscription;
-    if(settingsStatus)settingsStatus.textContent=subscription?'この端末では通知がオンです':'この端末では通知がオフです';
-    if(settingsEnable){settingsEnable.hidden=!!subscription;settingsEnable.disabled=!!subscription;settingsEnable.textContent=subscription?'プッシュ通知はオンです':'プッシュ通知をオンにする'}
+    const isPushEnabled=!!subscription||Notification.permission==='granted';
+    enable.style.setProperty('display',isPushEnabled?'none':'','important');
+    if(settingsStatus)settingsStatus.textContent=subscription?'この端末では通知がオンです':(permissionGranted?'通知は許可済みです。端末登録を確認してください':'この端末では通知がオフです');
+    if(settingsEnable){settingsEnable.style.setProperty('display',isPushEnabled?'none':'','important');settingsEnable.disabled=!!subscription;settingsEnable.textContent=subscription?'プッシュ通知はオンです':'プッシュ通知をオンにする'}
     test.disabled=!subscription;
     disable.disabled=!subscription;
-  }catch(error){status.textContent='通知状態を確認できませんでした。';if(settingsStatus)settingsStatus.textContent='通知状態を確認できませんでした。';test.disabled=true;disable.disabled=true;console.warn('KURO push status check failed:',error)}
+  }catch(error){const granted=Notification.permission==='granted';enable.style.setProperty('display',granted?'none':'','important');if(settingsEnable)settingsEnable.style.setProperty('display',granted?'none':'','important');status.textContent='通知状態を確認できませんでした。';if(settingsStatus)settingsStatus.textContent=granted?'通知は許可済みです。':'通知状態を確認できませんでした。';test.disabled=true;disable.disabled=true;console.warn('KURO push status check failed:',error)}
 }
 async function enableKuroPush(){
   const button=$('#kuro-push-enable'),settingsButton=$('#settings-push-enable'),status=$('#kuro-push-status');
