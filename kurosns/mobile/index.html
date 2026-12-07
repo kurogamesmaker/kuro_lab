@@ -3427,7 +3427,6 @@ function playKuroCallTone(frequency,duration=.22,volume=.032,shape='sine'){
   gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(Math.max(.0002,volume),now+.018);gain.gain.exponentialRampToValueAtTime(.0001,now+duration);
   osc.connect(filter);harmonic.connect(filter);filter.connect(gain);gain.connect(context.destination);
   for(const node of [osc,harmonic]){kuroCallToneNodes.add(node);node.onended=()=>{kuroCallToneNodes.delete(node);try{node.disconnect()}catch(_){}};node.start(now);node.stop(now+duration+.025)}
-  gain.connect(context.destination);
  }catch(error){console.warn('KURO call tone failed:',error)}
 }
 function clearKuroCallToneTimeouts(){kuroCallToneTimeouts.forEach(id=>clearTimeout(id));kuroCallToneTimeouts=[]}
