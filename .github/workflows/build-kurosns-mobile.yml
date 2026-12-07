@@ -6,6 +6,7 @@ on:
       - main
       - feature/kurosns-mobile-separation
       - feature/kurosns-background-calling
+      - fix/kurosns-background-call-permissions
     paths:
       - "kurosns/mobile/**"
       - ".github/workflows/build-kurosns-mobile.yml"
