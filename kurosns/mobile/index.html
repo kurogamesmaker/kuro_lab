@@ -3321,6 +3321,25 @@ function appendRealtimeCommunityMessage(event){
 }
 
 let kuroCall=null,kuroAgoraClient=null,kuroLocalAudio=null,kuroLocalVideo=null,kuroAgoraSdkPromise=null,kuroMicEnabled=true,kuroCameraEnabled=true,kuroCallMinimized=false,kuroCallUiState='';
+
+async function startKuroCallBackgroundService(){
+ const plugin=window.KuroCallBackground||window.Capacitor?.Plugins?.KuroCallBackground;
+ if(!plugin?.start)return false;
+ try{
+  await plugin.start({title:'KURO SNS 通話中',callId:String(kuroCall?.callId||'')});
+  return true;
+ }catch(error){
+  console.warn('Native background call service could not start:',error);
+  updateKuroCallStatus('バックグラウンド通話の準備に失敗しました。アプリを開いたままご利用ください。');
+  return false;
+ }
+}
+async function stopKuroCallBackgroundService(){
+ const plugin=window.KuroCallBackground||window.Capacitor?.Plugins?.KuroCallBackground;
+ if(!plugin?.stop)return;
+ try{await plugin.stop()}catch(error){console.warn('Native background call service stop failed:',error)}
+}
+
 let kuroCallAudioContext=null,kuroCallToneTimer=null,kuroCallToneTimeouts=[],kuroCallToneNodes=new Set();
 let kuroCallClockTimer=null,kuroCallClockMode='',kuroCallWaitStartedAt=0,kuroCallStartedAt=0;
 function unlockKuroCallAudio(){
@@ -3439,6 +3458,8 @@ async function requestKuroCallToken(){
 }
 async function joinKuroAgoraCall(){
  if(!kuroCall)throw new Error('通話情報がありません');
+ // Start the native audio session/foreground service before requesting the microphone.
+ await startKuroCallBackgroundService();
  const AgoraRTC=await loadKuroAgoraSdk();
  const credentials=await requestKuroCallToken();
  if(!credentials||!credentials.token||!credentials.appId)throw new Error('通話トークンを取得できませんでした');
@@ -3482,6 +3503,7 @@ async function finishKuroCall(notify=true){
  const client=kuroAgoraClient;kuroAgoraClient=null;
  try{if(client)await client.leave()}catch(error){console.warn('Agora leave failed',error)}
  for(const track of [kuroLocalAudio,kuroLocalVideo]){try{track?.stop();track?.close()}catch(_){}}
+ await stopKuroCallBackgroundService();
  kuroLocalAudio=null;kuroLocalVideo=null;kuroCall=null;kuroMicEnabled=true;kuroCameraEnabled=true;kuroCallMinimized=false;kuroCallUiState='';
  if($('#kuroCallOverlay'))$('#kuroCallOverlay').hidden=true;
  if($('#kuroCallMiniBar'))$('#kuroCallMiniBar').hidden=true;
@@ -7879,6 +7901,12 @@ document.addEventListener('keydown',e=>{
 
 
 
+<script type="module">
+import { registerPlugin } from "https://esm.sh/@capacitor/core@7.4.3";
+if (window.Capacitor?.isNativePlatform?.()) {
+  window.KuroCallBackground = registerPlugin("KuroCallBackground");
+}
+</script>
 </body>
 </html>
 <!-- KURO SNS full-page UI deployment refresh: dedicated deploy -->
