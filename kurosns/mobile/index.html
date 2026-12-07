@@ -3665,7 +3665,7 @@ async function toggleKuroCallMic(){
  try{
   kuroMicEnabled=!kuroMicEnabled;await kuroLocalAudio.setEnabled(kuroMicEnabled);
   $('#kuroCallMic').textContent=kuroMicEnabled?'マイクをOFF':'マイクをON';
-  syncKuroCallMiniBar();
+  syncKuroCallMiniBar();playKuroCallCue(kuroMicEnabled?'micOn':'micOff');
  }catch(error){toast('マイクを切り替えられませんでした：'+(error.message||'エラー'))}
 }
 async function toggleKuroCallCamera(){
