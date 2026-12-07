@@ -3964,22 +3964,27 @@ function updateCommunityComposer(channel=cur()&&C.chs.find(x=>String(x.id)===Str
 }
 async function loadComms(){
   const requestId=++communityListRequestId,selectedId=C.cid;
-  let response;
+  let response,offline=false;
   try{response=await API.communities()}
   catch(error){
-    if(requestId!==communityListRequestId)return;
-    console.error('Community list load failed:',error);
-    $('#cname').textContent='コミュニティを読み込めません';
-    $('#chlist').replaceChildren();
-    $('#chlist').appendChild(h('div','hint','サーバー認証または通信に失敗しました。ログイン状態を確認して再読み込みしてください。'));
-    const retry=h('button','ch','コミュニティを再読み込み');retry.type='button';retry.onclick=()=>loadComms().catch(e=>toast(e.message||'再読み込みに失敗しました'));
-    $('#chlist').appendChild(retry);
-    toast(error.message||'コミュニティを読み込めませんでした');
-    return;
+    const cached=await readMobileChatCache('communities','list');
+    if(cached&&Array.isArray(cached.items)){response=cached.items;offline=true}
+    else{
+      if(requestId!==communityListRequestId)return;
+      console.error('Community list load failed:',error);
+      $('#cname').textContent='コミュニティを読み込めません';
+      $('#chlist').replaceChildren();
+      $('#chlist').appendChild(h('div','hint','コミュニティを読み込めません。通信が戻ったら再読み込みしてください。'));
+      const retry=h('button','ch','コミュニティを再読み込み');retry.type='button';retry.onclick=()=>loadComms().catch(e=>toast(e.message||'再読み込みに失敗しました'));
+      $('#chlist').appendChild(retry);
+      toast(error.message||'コミュニティを読み込めませんでした');
+      return;
+    }
   }
   if(requestId!==communityListRequestId)return;
   C.list=Array.isArray(response)?response:(Array.isArray(response&&response.items)?response.items:[]);
   C.available=Array.isArray(response&&response.available)?response.available:[];
+  if(!offline)void writeMobileChatCache('communities','list',C.list,null);
   const selected=C.list.find(item=>String(item.id)===String(selectedId)),next=selected||C.list[0]||null;
   if(!next||String(next.id)!==String(selectedId))C.chid=null;
   C.cid=next?next.id:null;renderRail();await loadChs();
@@ -4017,15 +4022,20 @@ async function loadChs(){
     $('#cmsgs').replaceChildren(h('div','community-empty','コミュニティを選択してください'));updateCommunityComposer(null);return;
   }
   list.appendChild(h('div','hint','チャンネルを読み込み中…'));
-  let channels=[];
+  let channels=[],offlineChannels=false;
   try{channels=await API.channels(communityId)}catch(error){
-    if(requestId!==channelListRequestId||String(C.cid)!==String(communityId))return;
-    C.chs=[];C.chid=null;list.innerHTML='';list.appendChild(h('div','hint','チャンネルを読み込めませんでした。'));
-    const retry=h('button','ch','再読み込み');retry.type='button';retry.onclick=()=>loadChs().catch(e=>toast(e.message||'再読み込みに失敗しました'));list.appendChild(retry);
-    updateCommunityComposer(null);toast(error.message||'チャンネルを読み込めませんでした');return;
+    const cached=await readMobileChatCache('channels',communityId);
+    if(cached&&Array.isArray(cached.items)){channels=cached.items;offlineChannels=true}
+    else{
+      if(requestId!==channelListRequestId||String(C.cid)!==String(communityId))return;
+      C.chs=[];C.chid=null;list.innerHTML='';list.appendChild(h('div','hint','チャンネルを読み込めませんでした。'));
+      const retry=h('button','ch','再読み込み');retry.type='button';retry.onclick=()=>loadChs().catch(e=>toast(e.message||'再読み込みに失敗しました'));list.appendChild(retry);
+      updateCommunityComposer(null);toast(error.message||'チャンネルを読み込めませんでした');return;
+    }
   }
   if(requestId!==channelListRequestId||String(C.cid)!==String(communityId))return;
   C.chs=Array.isArray(channels)?channels:[];
+  if(!offlineChannels)void writeMobileChatCache('channels',communityId,C.chs,null);
   if(!C.chs.some(x=>String(x.id)===String(C.chid)))C.chid=C.chs[0]?C.chs[0].id:null;
   const channelMuteButton=$('#comm-notif-mute'),pinsButton=$('#comm-pins'),selectedChannel=C.chs.find(item=>String(item.id)===String(C.chid));
   updateCommunityNotificationButton(channelMuteButton,selectedChannel);
@@ -5465,15 +5475,10 @@ async function selectConv(c){
 }
 $('#chback').onclick=()=>$('#view-chat').classList.remove('convopen');
 let conversationListRequestId=0;
-async function loadConvs(options={}){
-  const preserveScroll=options.preserveScroll===true,box=$('#convs'),oldScrollTop=box.scrollTop;
-  const requestId=++conversationListRequestId,query=$('#convq').value.trim().toLowerCase();
-  try{
-    const list=await API.convs();
-    if(requestId!==conversationListRequestId||query!==$('#convq').value.trim().toLowerCase())return;
-    if(!query){badgeConversationCache=list.map(item=>({...item}));badgeDataReady=true;updateLocalBadges()}
-    box.innerHTML='';
-    list.filter(c=>!query||c.name.toLowerCase().includes(query)||(c.handle||'').toLowerCase().includes(query)||(c.last||'').toLowerCase().includes(query)).forEach(c=>{
+function renderConversationList(list,query,preserveScroll,oldScrollTop){
+  const box=$('#convs');
+  box.innerHTML='';
+  list.filter(c=>!query||c.name.toLowerCase().includes(query)||(c.handle||'').toLowerCase().includes(query)||(c.last||'').toLowerCase().includes(query)).forEach(c=>{
     const b=h('button','conv'+(conv&&conv.id===c.id?' sel':''));b.dataset.conversationId=String(c.id);
     const t=h('div','t'),r=h('div','r',c.ts?tm(c.ts):'');
     const title=h('b');title.textContent=c.name;
@@ -5486,9 +5491,33 @@ async function loadConvs(options={}){
     b.setAttribute('aria-label',c.name+(c.unread?'、未読 '+c.unread+' 件':'')+(c.group?'、グループチャット':''));b.onclick=()=>selectConv(c);
     box.appendChild(b);
   });
-    if(!box.children.length)box.appendChild(h('div','hint',list.length?'検索結果がありません':'トークはまだありません。右上の＋から始めましょう'));
-    if(preserveScroll)box.scrollTop=oldScrollTop;
-  }catch(error){if(requestId===conversationListRequestId){console.warn('会話一覧の読み込みに失敗しました',error);$('#convs').replaceChildren(h('div','hint','会話一覧を読み込めませんでした。再度お試しください'))}}
+  if(!box.children.length)box.appendChild(h('div','hint',list.length?'検索結果がありません':'トークはまだありません。右上の＋から始めましょう'));
+  if(preserveScroll)box.scrollTop=oldScrollTop;
+}
+async function loadConvs(options={}){
+  const preserveScroll=options.preserveScroll===true,box=$('#convs'),oldScrollTop=box.scrollTop;
+  const requestId=++conversationListRequestId,query=$('#convq').value.trim().toLowerCase();
+  let list,offline=false;
+  try{list=await API.convs()}
+  catch(error){
+    const cached=!query?await readMobileChatCache('conversations','list'):null;
+    if(cached&&Array.isArray(cached.items)){list=cached.items;offline=true}
+    else if(requestId===conversationListRequestId){
+      console.warn('会話一覧の読み込みに失敗しました',error);
+      box.replaceChildren(h('div','hint','会話一覧を読み込めませんでした。通信が戻ったら再読み込みしてください'));
+      return;
+    }
+  }
+  if(requestId!==conversationListRequestId||query!==$('#convq').value.trim().toLowerCase())return;
+  if(!query){
+    badgeConversationCache=list.map(item=>({...item}));badgeDataReady=true;updateLocalBadges();
+    if(!offline)void writeMobileChatCache('conversations','list',list,null);
+  }
+  renderConversationList(list,query,preserveScroll,oldScrollTop);
+  if(offline){
+    const note=h('div','hint','オフライン表示：保存済みの会話一覧です');
+    box.prepend(note);
+  }
 }
 function appendChatText(target,text,query){
   const value=String(text||'');
