@@ -134,7 +134,8 @@ const ADMIN_WRITE_ACTIONS = new Set([
 const STORE_WRITE_ACTIONS = new Set(["claim_free", "purchase", "discard_item", "equip"]);
 const STORE_STUDIO_WRITE_ACTIONS = new Set([
   "studio_save_draft", "studio_delete_draft", "studio_save_item",
-  "studio_delete_item", "studio_restore_item", "studio_set_status", "studio_set_member"
+  "studio_delete_item", "studio_restore_item", "studio_set_status", "studio_set_member",
+  "line_sticker_save", "line_sticker_delete"
 ]);
 
 async function requireD1WriteAuthority(db) {
