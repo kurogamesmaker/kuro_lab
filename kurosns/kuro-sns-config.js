@@ -1,7 +1,7 @@
 // KURO SNS production backend connection settings.
-// Supabase SDK URLs point to the Cloudflare Worker proxy; no Supabase host/key is exposed in the browser.
+// All KURO SNS API, realtime, and Supabase proxy traffic passes through the Kurogamesmaker gateway.
 window.KURO_SNS_CONFIG = Object.freeze({
-  apiBase: window.location.origin + "/kurosns-api/api",
-  supabaseUrl: window.location.origin + "/kurosns-api",
+  apiBase: "https://sns-api.kurolab.cc.cd/api",
+  supabaseUrl: "https://sns-api.kurolab.cc.cd/api/supabase-proxy",
   supabaseAnonKey: "kuro-sns-cloudflare-proxy"
 });
