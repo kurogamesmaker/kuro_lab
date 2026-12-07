@@ -1143,6 +1143,27 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
  .kuro-call-controls{padding-bottom:env(safe-area-inset-bottom)}
  .kuro-call-controls button,.kuro-call-incoming button{min-height:46px;padding:0 13px}
 }
+
+/* 通話中のミニウィンドウ。表示状態だけを切り替え、Agoraの接続やトラックは維持する。 */
+.kuro-call-head-actions{display:flex;align-items:center;gap:8px}
+.kuro-call-head-actions button{min-height:38px;padding:0 13px;border:1px solid var(--line);border-radius:20px;background:var(--bg);color:var(--ink);font:inherit;font-size:12px;font-weight:800}
+.kuro-call-mini{position:fixed;z-index:5100;right:22px;bottom:22px;width:min(340px,calc(100vw - 32px));display:flex;flex-direction:column;gap:9px;padding:12px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);box-shadow:0 16px 48px rgba(0,0,0,.28)}
+.kuro-call-mini[hidden]{display:none}
+.kuro-call-mini-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;cursor:grab;touch-action:none;user-select:none}
+.kuro-call-mini-head:active{cursor:grabbing}
+.kuro-call-mini-copy{display:flex;flex-direction:column;gap:3px;min-width:0}
+.kuro-call-mini-copy b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:900}
+.kuro-call-mini-copy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:11px}
+.kuro-call-mini-controls{display:flex;align-items:center;gap:7px}
+.kuro-call-mini-controls button{flex:1;min-width:0;min-height:39px;padding:0 10px;border:1px solid var(--line);border-radius:20px;background:var(--bg);color:var(--ink);font:inherit;font-size:11px;font-weight:850;text-align:center}
+.kuro-call-mini-controls button:disabled{opacity:.5;cursor:not-allowed}
+.kuro-call-mini-controls button.restore{border-color:var(--accent);background:var(--accent);color:#fff}
+.kuro-call-mini-controls button.end{border-color:#c83e4c;background:#d94857;color:#fff}
+@media(max-width:640px){
+ .kuro-call-mini{left:12px;right:12px;bottom:calc(68px + env(safe-area-inset-bottom) + var(--kuro-call-keyboard-offset,0px));width:auto;padding:10px 11px;border-radius:14px}
+ .kuro-call-mini-head{cursor:default;touch-action:auto}
+ .kuro-call-mini-controls button{min-height:38px;padding:0 7px;font-size:11px}
+}
 </style>
 </head>
 <body>
@@ -1485,11 +1506,24 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 
 <div class="kuro-call-overlay" id="kuroCallOverlay" role="dialog" aria-modal="true" aria-labelledby="kuroCallTitle" hidden>
  <section class="kuro-call-panel">
-  <header class="kuro-call-head"><div><b id="kuroCallTitle">KURO SNS 通話</b><small id="kuroCallStatus">準備しています…</small></div></header>
+  <header class="kuro-call-head">
+   <div><b id="kuroCallTitle">KURO SNS 通話</b><small id="kuroCallStatus">準備しています…</small></div>
+   <div class="kuro-call-head-actions"><button type="button" id="kuroCallMinimize" aria-label="通話画面を小さくする">小さくする</button></div>
+  </header>
   <div class="kuro-call-videos" id="kuroCallVideos"><div class="kuro-call-empty">通話の準備ができると、ここに参加者が表示されます。</div></div>
   <div class="kuro-call-incoming" id="kuroCallIncoming" hidden><b>着信しています</b><div><button type="button" id="kuroCallAccept">応答する</button><button type="button" id="kuroCallReject">拒否する</button></div></div>
   <div class="kuro-call-controls" id="kuroCallControls"><button type="button" id="kuroCallMic">マイクをOFF</button><button type="button" id="kuroCallCamera" hidden>カメラをOFF</button><button type="button" class="end" id="kuroCallEnd">通話を終了</button></div>
  </section>
+</div>
+<div class="kuro-call-mini" id="kuroCallMiniBar" role="region" aria-label="通話中のミニウィンドウ" hidden>
+ <div class="kuro-call-mini-head" id="kuroCallMiniHead">
+  <div class="kuro-call-mini-copy"><b id="kuroCallMiniTitle">KURO SNS 通話</b><small id="kuroCallMiniStatus">通話中</small></div>
+ </div>
+ <div class="kuro-call-mini-controls">
+  <button type="button" id="kuroCallMiniMic" disabled>マイク準備中</button>
+  <button type="button" class="restore" id="kuroCallMiniRestore">通話画面に戻る</button>
+  <button type="button" class="end" id="kuroCallMiniEnd">終了</button>
+ </div>
 </div>
 <script>
 /* =====================================================================
@@ -2958,7 +2992,7 @@ function appendRealtimeCommunityMessage(event){
   if(wasAtBottom)bottom(box);else box.scrollTop=oldTop+(box.scrollHeight-oldHeight);
 }
 
-let kuroCall=null,kuroAgoraClient=null,kuroLocalAudio=null,kuroLocalVideo=null,kuroAgoraSdkPromise=null,kuroMicEnabled=true,kuroCameraEnabled=true;
+let kuroCall=null,kuroAgoraClient=null,kuroLocalAudio=null,kuroLocalVideo=null,kuroAgoraSdkPromise=null,kuroMicEnabled=true,kuroCameraEnabled=true,kuroCallMinimized=false,kuroCallUiState='';
 function loadKuroAgoraSdk(){
  if(window.AgoraRTC)return Promise.resolve(window.AgoraRTC);
  if(kuroAgoraSdkPromise)return kuroAgoraSdkPromise;
@@ -2974,8 +3008,37 @@ function loadKuroAgoraSdk(){
 function kuroCallPayload(signalType){
  return {signalType,conversationType:kuroCall.conversationType,conversationId:kuroCall.conversationId,callId:kuroCall.callId,mode:kuroCall.mode};
 }
+function syncKuroCallMiniBar(){
+ const overlay=$('#kuroCallOverlay'),mini=$('#kuroCallMiniBar');
+ if(!overlay||!mini)return;
+ const active=!!kuroCall,incoming=kuroCallUiState==='incoming';
+ const title=active?(incoming?'着信：'+(kuroCall.fromName||'KURO SNSユーザー'):'通話：'+(kuroCall.conversationName||'トーク')):'KURO SNS 通話';
+ const status=$('#kuroCallStatus')?.textContent||'通話中';
+ $('#kuroCallMiniTitle').textContent=title;
+ $('#kuroCallMiniStatus').textContent=status;
+ const mic=$('#kuroCallMiniMic');
+ mic.disabled=!kuroLocalAudio||incoming;
+ mic.textContent=!kuroLocalAudio?'マイク準備中':kuroMicEnabled?'マイクをOFF':'マイクをON';
+ $('#kuroCallMiniRestore').disabled=!active;
+ $('#kuroCallMinimize').hidden=incoming||!active;
+ mini.hidden=!active||!kuroCallMinimized;
+ overlay.hidden=!active||kuroCallMinimized;
+ overlay.setAttribute('aria-modal',String(active&&!kuroCallMinimized));
+}
+function setKuroCallMinimized(minimized){
+ if(!kuroCall)return;
+ if(minimized&&kuroCallUiState==='incoming')return;
+ kuroCallMinimized=!!minimized;
+ syncKuroCallMiniBar();
+}
+function updateKuroCallStatus(message){
+ const status=$('#kuroCallStatus');
+ if(status)status.textContent=message;
+ syncKuroCallMiniBar();
+}
 function renderKuroCallUi(state){
  const overlay=$('#kuroCallOverlay');if(!overlay)return;
+ kuroCallUiState=state;kuroCallMinimized=false;
  overlay.hidden=false;
  $('#kuroCallTitle').textContent=state==='incoming'?'着信：'+(kuroCall.fromName||'KURO SNSユーザー'):'通話：'+(kuroCall.conversationName||'トーク');
  $('#kuroCallStatus').textContent=state==='incoming'?(kuroCall.mode==='video'?'ビデオ通話の着信があります':'音声通話の着信があります'):state==='outgoing'?'相手を呼び出しています…':state==='connecting'?'通話に接続しています…':'通話中';
@@ -2985,6 +3048,7 @@ function renderKuroCallUi(state){
  $('#kuroCallCamera').hidden=state==='incoming'||kuroCall.mode!=='video';
  $('#kuroCallVideos').replaceChildren();
  if(state==='incoming')$('#kuroCallVideos').textContent='相手から'+(kuroCall.mode==='video'?'ビデオ':'音声')+'通話が届いています。';
+ syncKuroCallMiniBar();
 }
 function addKuroCallTile(uid,label,videoTrack=null){
  const box=h('div','kuro-call-tile');box.dataset.uid=String(uid);
@@ -3028,7 +3092,7 @@ async function joinKuroAgoraCall(){
  await client.publish(tracks);
  $('#kuroCallVideos').replaceChildren();
  addKuroCallTile(credentials.uid,'あなた',kuroLocalVideo);
- $('#kuroCallStatus').textContent='通話に接続しました';
+ updateKuroCallStatus('通話に接続しました');
  $('#kuroCallMic').textContent='マイクをOFF';$('#kuroCallCamera').textContent='カメラをOFF';
  $('#kuroCallCamera').hidden=kuroCall.mode!=='video';
 }
@@ -3038,9 +3102,11 @@ async function finishKuroCall(notify=true){
  const client=kuroAgoraClient;kuroAgoraClient=null;
  try{if(client)await client.leave()}catch(error){console.warn('Agora leave failed',error)}
  for(const track of [kuroLocalAudio,kuroLocalVideo]){try{track?.stop();track?.close()}catch(_){}}
- kuroLocalAudio=null;kuroLocalVideo=null;kuroCall=null;kuroMicEnabled=true;kuroCameraEnabled=true;
+ kuroLocalAudio=null;kuroLocalVideo=null;kuroCall=null;kuroMicEnabled=true;kuroCameraEnabled=true;kuroCallMinimized=false;kuroCallUiState='';
  if($('#kuroCallOverlay'))$('#kuroCallOverlay').hidden=true;
+ if($('#kuroCallMiniBar'))$('#kuroCallMiniBar').hidden=true;
  if($('#kuroCallVideos'))$('#kuroCallVideos').replaceChildren();
+ syncKuroCallMiniBar();
 }
 async function startKuroCall(mode){
  if(!conv||!ME)return toast('先にトークを選択してください');
@@ -3050,7 +3116,7 @@ async function startKuroCall(mode){
  renderKuroCallUi('outgoing');
  try{
   await R('POST','/calls/signal',{...kuroCallPayload('invite')});
-  $('#kuroCallStatus').textContent='相手の応答を待っています…';
+  updateKuroCallStatus('相手の応答を待っています…');
  }catch(error){await finishKuroCall(false);toast('通話を開始できませんでした：'+(error.message||'接続エラー'))}
 }
 async function answerKuroCall(){
@@ -3077,29 +3143,74 @@ function handleKuroCallSignal(event){
   renderKuroCallUi('incoming');
  }else if(kuroCall&&String(kuroCall.callId)===String(event.callId)){
   if(event.signalType==='accept'&&kuroCall.initiator){
-   $('#kuroCallStatus').textContent='相手が応答しました。接続中…';
+   updateKuroCallStatus('相手が応答しました。接続中…');
    if(!kuroAgoraClient)joinKuroAgoraCall().catch(async error=>{await finishKuroCall(false);toast('通話に接続できませんでした：'+(error.message||'接続エラー'))});
   }
-  else if(event.signalType==='reject')$('#kuroCallStatus').textContent='相手が通話を拒否しました';
-  else if(event.signalType==='busy')$('#kuroCallStatus').textContent='相手は別の通話中です';
+  else if(event.signalType==='reject')updateKuroCallStatus('相手が通話を拒否しました');
+  else if(event.signalType==='busy')updateKuroCallStatus('相手は別の通話中です');
   else if(event.signalType==='end')finishKuroCall(false);
  }
 }
 $('#chatcallaudio')?.addEventListener('click',()=>startKuroCall('audio'));
 $('#chatcallvideo')?.addEventListener('click',()=>startKuroCall('video'));
+async function toggleKuroCallMic(){
+ if(!kuroLocalAudio)return;
+ try{
+  kuroMicEnabled=!kuroMicEnabled;await kuroLocalAudio.setEnabled(kuroMicEnabled);
+  $('#kuroCallMic').textContent=kuroMicEnabled?'マイクをOFF':'マイクをON';
+  syncKuroCallMiniBar();
+ }catch(error){toast('マイクを切り替えられませんでした：'+(error.message||'エラー'))}
+}
+async function toggleKuroCallCamera(){
+ if(!kuroLocalVideo)return;
+ try{
+  kuroCameraEnabled=!kuroCameraEnabled;await kuroLocalVideo.setEnabled(kuroCameraEnabled);
+  $('#kuroCallCamera').textContent=kuroCameraEnabled?'カメラをOFF':'カメラをON';
+ }catch(error){toast('カメラを切り替えられませんでした：'+(error.message||'エラー'))}
+}
+$('#kuroCallMinimize')?.addEventListener('click',()=>setKuroCallMinimized(true));
+$('#kuroCallMiniRestore')?.addEventListener('click',()=>setKuroCallMinimized(false));
+$('#kuroCallMiniMic')?.addEventListener('click',()=>toggleKuroCallMic());
+$('#kuroCallMiniEnd')?.addEventListener('click',()=>finishKuroCall(true));
 $('#kuroCallAccept')?.addEventListener('click',()=>answerKuroCall());
 $('#kuroCallReject')?.addEventListener('click',()=>rejectKuroCall());
 $('#kuroCallEnd')?.addEventListener('click',()=>finishKuroCall(true));
-$('#kuroCallMic')?.addEventListener('click',async()=>{
- if(!kuroLocalAudio)return;
- kuroMicEnabled=!kuroMicEnabled;await kuroLocalAudio.setEnabled(kuroMicEnabled);
- $('#kuroCallMic').textContent=kuroMicEnabled?'マイクをOFF':'マイクをON';
-});
-$('#kuroCallCamera')?.addEventListener('click',async()=>{
- if(!kuroLocalVideo)return;
- kuroCameraEnabled=!kuroCameraEnabled;await kuroLocalVideo.setEnabled(kuroCameraEnabled);
- $('#kuroCallCamera').textContent=kuroCameraEnabled?'カメラをOFF':'カメラをON';
-});
+$('#kuroCallMic')?.addEventListener('click',()=>toggleKuroCallMic());
+$('#kuroCallCamera')?.addEventListener('click',()=>toggleKuroCallCamera());
+
+(function enableKuroCallMiniDragging(){
+ const bar=$('#kuroCallMiniBar'),handle=$('#kuroCallMiniHead');
+ if(!bar||!handle||!window.matchMedia('(pointer:fine)').matches)return;
+ let drag=null;
+ handle.addEventListener('pointerdown',event=>{
+  if(event.button!==0||event.target.closest('button'))return;
+  const rect=bar.getBoundingClientRect();
+  drag={x:event.clientX,y:event.clientY,left:rect.left,top:rect.top};
+  try{handle.setPointerCapture(event.pointerId)}catch(_){}
+  event.preventDefault();
+ });
+ handle.addEventListener('pointermove',event=>{
+  if(!drag)return;
+  const maxLeft=Math.max(8,window.innerWidth-bar.offsetWidth-8);
+  const maxTop=Math.max(8,window.innerHeight-bar.offsetHeight-8);
+  const left=Math.min(maxLeft,Math.max(8,drag.left+event.clientX-drag.x));
+  const top=Math.min(maxTop,Math.max(8,drag.top+event.clientY-drag.y));
+  bar.style.left=left+'px';bar.style.top=top+'px';bar.style.right='auto';bar.style.bottom='auto';
+ });
+ const stop=()=>{drag=null};
+ handle.addEventListener('pointerup',stop);handle.addEventListener('pointercancel',stop);
+})();
+function syncKuroCallKeyboardOffset(){
+ const viewport=window.visualViewport;
+ const offset=viewport?Math.max(0,Math.round(window.innerHeight-viewport.height-viewport.offsetTop)):0;
+ document.documentElement.style.setProperty('--kuro-call-keyboard-offset',offset+'px');
+}
+if(window.visualViewport){
+ window.visualViewport.addEventListener('resize',syncKuroCallKeyboardOffset);
+ window.visualViewport.addEventListener('scroll',syncKuroCallKeyboardOffset);
+}
+window.addEventListener('resize',syncKuroCallKeyboardOffset);
+syncKuroCallKeyboardOffset();
 
 function handleRealtimeEvent(raw){
   let event;try{event=JSON.parse(raw.data)}catch(error){console.warn('Realtime event parse failed',error);return}
