@@ -3417,15 +3417,40 @@ function unlockKuroCallAudio(){
  const AudioContextClass=window.AudioContext||window.webkitAudioContext;if(!AudioContextClass)return null;
  try{if(!kuroCallAudioContext)kuroCallAudioContext=new AudioContextClass();if(kuroCallAudioContext.state==='suspended')kuroCallAudioContext.resume().catch(()=>{});return kuroCallAudioContext}catch(error){console.warn('KURO call audio unavailable:',error);return null}
 }
-function playKuroCallTone(frequency,duration=.22,volume=.045){
+function playKuroCallTone(frequency,duration=.22,volume=.032,shape='sine'){
  const context=unlockKuroCallAudio();if(!context||context.state!=='running')return;
- try{const oscillator=context.createOscillator(),gain=context.createGain(),now=context.currentTime;oscillator.type='sine';oscillator.frequency.setValueAtTime(frequency,now);gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(Math.max(.0002,volume),now+.025);gain.gain.setValueAtTime(Math.max(.0002,volume),now+Math.max(.03,duration-.06));gain.gain.exponentialRampToValueAtTime(.0001,now+duration);oscillator.connect(gain);gain.connect(context.destination);kuroCallToneNodes.add(oscillator);oscillator.onended=()=>{kuroCallToneNodes.delete(oscillator);try{oscillator.disconnect();gain.disconnect()}catch(_){}};oscillator.start(now);oscillator.stop(now+duration+.02)}catch(error){console.warn('KURO call tone failed:',error)}
+ try{
+  const now=context.currentTime,osc=context.createOscillator(),harmonic=context.createOscillator(),filter=context.createBiquadFilter(),gain=context.createGain();
+  osc.type=shape;osc.frequency.setValueAtTime(frequency*1.035,now);osc.frequency.exponentialRampToValueAtTime(frequency,now+Math.min(.16,duration*.65));
+  harmonic.type='sine';harmonic.frequency.setValueAtTime(frequency*2.01,now);
+  filter.type='lowpass';filter.frequency.setValueAtTime(3600,now);filter.frequency.exponentialRampToValueAtTime(1500,now+duration);
+  gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(Math.max(.0002,volume),now+.018);gain.gain.exponentialRampToValueAtTime(.0001,now+duration);
+  osc.connect(filter);harmonic.connect(filter);filter.connect(gain);gain.connect(context.destination);
+  for(const node of [osc,harmonic]){kuroCallToneNodes.add(node);node.onended=()=>{kuroCallToneNodes.delete(node);try{node.disconnect()}catch(_){}};node.start(now);node.stop(now+duration+.025)}
+  gain.connect(context.destination);
+ }catch(error){console.warn('KURO call tone failed:',error)}
 }
 function clearKuroCallToneTimeouts(){kuroCallToneTimeouts.forEach(id=>clearTimeout(id));kuroCallToneTimeouts=[]}
 function stopKuroCallTone(){if(kuroCallToneTimer){clearInterval(kuroCallToneTimer);kuroCallToneTimer=null}clearKuroCallToneTimeouts();for(const node of kuroCallToneNodes){try{node.stop()}catch(_){}}kuroCallToneNodes.clear()}
-function playKuroCallTonePattern(kind){if(kind==='incoming'){playKuroCallTone(440,.42,.055);kuroCallToneTimeouts.push(setTimeout(()=>playKuroCallTone(480,.42,.055),520))}else{playKuroCallTone(440,.78,.035);kuroCallToneTimeouts.push(setTimeout(()=>playKuroCallTone(480,.78,.035),980))}}
-function startKuroCallTone(kind){stopKuroCallTone();const context=unlockKuroCallAudio();const run=()=>{if(kuroCall)playKuroCallTonePattern(kind)};if(context?.state==='running')run();else if(context)context.resume().then(run).catch(()=>{});kuroCallToneTimer=setInterval(run,kind==='incoming'?2600:4200)}
-function playKuroCallCue(kind){stopKuroCallTone();const context=unlockKuroCallAudio();const run=()=>{if(kind==='connected'){playKuroCallTone(784,.13,.05);kuroCallToneTimeouts.push(setTimeout(()=>playKuroCallTone(1046,.18,.05),170))}else if(kind==='ended'){playKuroCallTone(587,.16,.045);kuroCallToneTimeouts.push(setTimeout(()=>playKuroCallTone(392,.24,.045),210))}};if(context?.state==='running')run();else if(context)context.resume().then(run).catch(()=>{})}
+function scheduleKuroCallNotes(notes){notes.forEach(([frequency,delay,duration,volume,shape])=>kuroCallToneTimeouts.push(setTimeout(()=>playKuroCallTone(frequency,duration,volume,shape),delay)))}
+function playKuroCallTonePattern(kind){
+ if(kind==='incoming')scheduleKuroCallNotes([[660,0,.18,.025,'triangle'],[990,115,.22,.026,'sine'],[1320,255,.32,.024,'triangle']]);
+ else scheduleKuroCallNotes([[440,0,.26,.021,'sine'],[660,190,.26,.022,'triangle'],[880,380,.38,.021,'sine']]);
+}
+function startKuroCallTone(kind){stopKuroCallTone();const context=unlockKuroCallAudio();const run=()=>{if(kuroCall)playKuroCallTonePattern(kind)};if(context?.state==='running')run();else if(context)context.resume().then(run).catch(()=>{});kuroCallToneTimer=setInterval(run,kind==='incoming'?3000:4600)}
+function playKuroCallCue(kind){
+ stopKuroCallTone();const context=unlockKuroCallAudio();
+ const patterns={
+  connected:[[784,0,.12,.032,'triangle'],[1175,105,.15,.03,'sine'],[1568,230,.2,.026,'triangle']],
+  ended:[[1046,0,.12,.026,'sine'],[784,125,.16,.024,'triangle'],[523,285,.22,.022,'sine']],
+  joined:[[880,0,.1,.02,'triangle'],[1320,100,.14,.022,'sine']],
+  left:[[740,0,.11,.019,'sine'],[494,120,.16,.018,'triangle']],
+  micOn:[[1046,0,.08,.018,'triangle'],[1397,75,.1,.02,'sine']],
+  micOff:[[880,0,.08,.018,'sine'],[659,75,.1,.018,'triangle']]
+ };
+ const run=()=>scheduleKuroCallNotes(patterns[kind]||[]);
+ if(context?.state==='running')run();else if(context)context.resume().then(run).catch(()=>{});
+}
 function formatKuroCallTime(milliseconds){const seconds=Math.max(0,Math.floor(milliseconds/1000));return String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0')}
 function updateKuroCallClock(){const clock=$('#kuroCallClock'),miniClock=$('#kuroCallMiniClock');let label='';if(kuroCallClockMode==='waiting')label=(kuroCallUiState==='incoming'?'着信中 ':'応答待ち ')+formatKuroCallTime(Date.now()-(kuroCallWaitStartedAt||Date.now()));else if(kuroCallClockMode==='connecting')label='接続中…';else if(kuroCallClockMode==='connected')label='通話時間 '+formatKuroCallTime(Date.now()-(kuroCallStartedAt||Date.now()));if(clock)clock.textContent=label;if(miniClock)miniClock.textContent=label}
 function startKuroCallClock(mode){if(kuroCallClockTimer){clearInterval(kuroCallClockTimer);kuroCallClockTimer=null}kuroCallClockMode=mode;if(mode==='waiting')kuroCallWaitStartedAt=Date.now();if(mode==='connected')kuroCallStartedAt=Date.now();updateKuroCallClock();if(mode==='waiting'||mode==='connected')kuroCallClockTimer=setInterval(updateKuroCallClock,1000)}
@@ -3550,7 +3575,8 @@ async function joinKuroAgoraCall(){
  client.on('user-unpublished',(user,mediaType)=>{
   if(mediaType==='video'){const tile=$('#kuroCallVideos').querySelector('[data-uid="'+String(user.uid)+'"]');if(tile)tile.textContent='カメラOFF'}
  });
- client.on('user-left',user=>$('#kuroCallVideos').querySelector('[data-uid="'+String(user.uid)+'"]')?.remove());
+ client.on('user-joined',user=>playKuroCallCue('joined'));
+  client.on('user-left',user=>{playKuroCallCue('left');$('#kuroCallVideos').querySelector('[data-uid="'+String(user.uid)+'"]')?.remove()});
  client.on('token-privilege-will-expire',async()=>{
   try{const fresh=await requestKuroCallToken();await client.renewToken(fresh.token)}catch(error){console.warn('Agora token renewal failed',error);updateKuroCallStatus('接続の更新に失敗しました。通話を終了して再接続してください。')}
  });
