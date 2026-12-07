@@ -171,7 +171,7 @@ footer{padding:24px 0 34px;border-top:1px solid var(--line);color:#8c829f;font-s
 <div class="line-sticker-crop-overlay" id="lineStickerCropOverlay" hidden>
  <section class="line-sticker-crop-dialog" role="dialog" aria-modal="true" aria-labelledby="lineStickerCropTitle">
   <div class="dialog-head"><h2 id="lineStickerCropTitle">スタンプを切り取る</h2><button class="close" id="lineStickerCropClose" type="button" aria-label="切り取りを中止">×</button></div>
-  <p class="line-sticker-crop-help" id="lineStickerCropProgress">画像をドラッグして切り取り位置を調整できます。拡大率で拡大できます。</p>
+  <p class="line-sticker-crop-help" id="lineStickerCropProgress">画像上の枠をドラッグして移動、四隅をドラッグして大きさを調整できます。</p>
   <div class="line-sticker-crop-preview"><canvas id="lineStickerCropCanvas" width="370" height="320"></canvas></div>
   <div class="line-sticker-crop-controls">
    <label>出力幅（px）<input id="lineStickerCropWidth" type="number" min="64" max="1024" step="1" value="370"></label>
@@ -480,7 +480,7 @@ async function refresh(){
 
 let lineStickerPacks=[],lineStickerEditingId=null,lineStickerDraft=[];
 const LINE_STICKER_CROP_SETTINGS_KEY="kuro-line-sticker-crop-settings-v1";
-let lineStickerCropQueue=[],lineStickerCropCurrent=null,lineStickerCropImage=null,lineStickerCropObjectUrl="",lineStickerCropZoom=1,lineStickerCropOffsetX=0,lineStickerCropOffsetY=0,lineStickerCropPointer=null,lineStickerCropPresets=[];
+let lineStickerCropQueue=[],lineStickerCropCurrent=null,lineStickerCropImage=null,lineStickerCropObjectUrl="",lineStickerCropZoom=1,lineStickerCropPointer=null,lineStickerCropPresets=[],lineStickerCropRect=null,lineStickerCropBaseRect=null;
 function lineStickerCropReadSettings(){
  try{const saved=JSON.parse(localStorage.getItem(LINE_STICKER_CROP_SETTINGS_KEY)||"{}");lineStickerCropPresets=Array.isArray(saved.presets)?saved.presets.filter(p=>Number(p.width)>=64&&Number(p.height)>=64):[];return {width:Math.max(64,Math.min(1024,Number(saved.width)||370)),height:Math.max(64,Math.min(1024,Number(saved.height)||320))}}catch(_){lineStickerCropPresets=[];return {width:370,height:320}}
 }
@@ -492,29 +492,56 @@ function lineStickerCropRenderPresets(){
  select.innerHTML='<option value="">プリセットを選択</option>'+lineStickerCropPresets.map((p,i)=>'<option value="'+i+'">'+html(p.name||("枠 "+p.width+"×"+p.height))+'（'+p.width+'×'+p.height+'）</option>').join("");
  if(current&&lineStickerCropPresets[Number(current)])select.value=current;
 }
+function lineStickerCropCanvasSize(){
+ const img=lineStickerCropImage,canvas=$("lineStickerCropCanvas");if(!img)return;
+ const ratio=Math.min(640/img.naturalWidth,480/img.naturalHeight,1);
+ canvas.width=Math.max(1,Math.round(img.naturalWidth*ratio));canvas.height=Math.max(1,Math.round(img.naturalHeight*ratio));
+}
+function lineStickerCropFitRect(){
+ const canvas=$("lineStickerCropCanvas"),ratio=Math.max(.0625,Number($("lineStickerCropWidth").value)/Math.max(64,Number($("lineStickerCropHeight").value)));
+ let w=canvas.width*.78,h=w/ratio;if(h>canvas.height*.78){h=canvas.height*.78;w=h*ratio}
+ w=Math.max(24,w);h=Math.max(24,h);
+ return {x:(canvas.width-w)/2,y:(canvas.height-h)/2,w,h};
+}
 function lineStickerCropDimensions(){
  const width=Math.max(64,Math.min(1024,Math.round(Number($("lineStickerCropWidth").value)||370)));
  const height=Math.max(64,Math.min(1024,Math.round(Number($("lineStickerCropHeight").value)||320)));
  $("lineStickerCropWidth").value=width;$("lineStickerCropHeight").value=height;
- if(lineStickerCropImage){const canvas=$("lineStickerCropCanvas");canvas.width=width;canvas.height=height;lineStickerCropDraw()}
+ if(lineStickerCropImage){lineStickerCropRect=lineStickerCropFitRect();lineStickerCropBaseRect={...lineStickerCropRect};lineStickerCropZoom=1;$("lineStickerCropZoom").value=100;lineStickerCropDraw()}
  lineStickerCropWriteSettings(width,height);
 }
 function lineStickerCropDraw(){
  if(!lineStickerCropImage)return;
- const canvas=$("lineStickerCropCanvas"),ctx=canvas.getContext("2d"),w=canvas.width,h=canvas.height,img=lineStickerCropImage;
- ctx.clearRect(0,0,w,h);
- const base=Math.max(w/img.naturalWidth,h/img.naturalHeight),scale=base*lineStickerCropZoom;
- const dw=img.naturalWidth*scale,dh=img.naturalHeight*scale;
- const minX=Math.min(0,w-dw),minY=Math.min(0,h-dh);
- lineStickerCropOffsetX=Math.max(minX,Math.min(0,lineStickerCropOffsetX));
- lineStickerCropOffsetY=Math.max(minY,Math.min(0,lineStickerCropOffsetY));
- ctx.drawImage(img,(w-dw)/2+lineStickerCropOffsetX,(h-dh)/2+lineStickerCropOffsetY,dw,dh);
+ const canvas=$("lineStickerCropCanvas"),ctx=canvas.getContext("2d"),w=canvas.width,h=canvas.height;
+ ctx.clearRect(0,0,w,h);ctx.drawImage(lineStickerCropImage,0,0,w,h);
+ if(!lineStickerCropRect)lineStickerCropRect=lineStickerCropFitRect();
+ const r=lineStickerCropRect;
+ ctx.save();ctx.fillStyle="rgba(5,4,12,.58)";
+ ctx.fillRect(0,0,w,r.y);ctx.fillRect(0,r.y,r.x,r.h);ctx.fillRect(r.x+r.w,r.y,w-r.x-r.w,r.h);ctx.fillRect(0,r.y+r.h,w,h-r.y-r.h);
+ ctx.strokeStyle="#c4b5fd";ctx.lineWidth=Math.max(2,w/320);ctx.setLineDash([]);ctx.strokeRect(r.x,r.y,r.w,r.h);
+ ctx.strokeStyle="rgba(255,255,255,.55)";ctx.lineWidth=1;ctx.beginPath();
+ for(let n=1;n<3;n++){ctx.moveTo(r.x+r.w*n/3,r.y);ctx.lineTo(r.x+r.w*n/3,r.y+r.h);ctx.moveTo(r.x,r.y+r.h*n/3);ctx.lineTo(r.x+r.w,r.y+r.h*n/3)}ctx.stroke();
+ const hs=Math.max(9,Math.min(15,w/28));ctx.fillStyle="#fff";ctx.strokeStyle="#7c3aed";ctx.lineWidth=2;
+ [[r.x,r.y],[r.x+r.w,r.y],[r.x,r.y+r.h],[r.x+r.w,r.y+r.h]].forEach(([x,y])=>{ctx.beginPath();ctx.roundRect(x-hs/2,y-hs/2,hs,hs,3);ctx.fill();ctx.stroke()});
+ ctx.restore();
+}
+function lineStickerCropClampRect(r){
+ const canvas=$("lineStickerCropCanvas"),ratio=Math.max(.0625,Number($("lineStickerCropWidth").value)/Math.max(64,Number($("lineStickerCropHeight").value)));
+ r.w=Math.max(24,Math.min(canvas.width,r.w));r.h=r.w/ratio;
+ if(r.h>canvas.height){r.h=canvas.height;r.w=r.h*ratio}
+ r.x=Math.max(0,Math.min(canvas.width-r.w,r.x));r.y=Math.max(0,Math.min(canvas.height-r.h,r.y));
+ return r;
+}
+function lineStickerCropSetZoom(value){
+ lineStickerCropZoom=Math.max(1,Math.min(4,Number(value)||1));$("lineStickerCropZoom").value=Math.round(lineStickerCropZoom*100);
+ if(lineStickerCropBaseRect){const b=lineStickerCropBaseRect,cx=b.x+b.w/2,cy=b.y+b.h/2,w=b.w/lineStickerCropZoom,h=b.h/lineStickerCropZoom;lineStickerCropRect=lineStickerCropClampRect({x:cx-w/2,y:cy-h/2,w,h});lineStickerCropDraw()}
 }
 function lineStickerCropReset(){
- lineStickerCropZoom=1;lineStickerCropOffsetX=0;lineStickerCropOffsetY=0;$("lineStickerCropZoom").value=100;lineStickerCropDraw();
+ if(!lineStickerCropImage)return;
+ lineStickerCropRect=lineStickerCropFitRect();lineStickerCropBaseRect={...lineStickerCropRect};lineStickerCropZoom=1;$("lineStickerCropZoom").value=100;lineStickerCropDraw();
 }
 function lineStickerCropClose(){
- $("lineStickerCropOverlay").hidden=true;lineStickerCropQueue=[];lineStickerCropCurrent=null;lineStickerCropImage=null;lineStickerCropPointer=null;
+ $("lineStickerCropOverlay").hidden=true;lineStickerCropQueue=[];lineStickerCropCurrent=null;lineStickerCropImage=null;lineStickerCropPointer=null;lineStickerCropRect=null;lineStickerCropBaseRect=null;
  if(lineStickerCropObjectUrl){URL.revokeObjectURL(lineStickerCropObjectUrl);lineStickerCropObjectUrl=""}
  $("lineStickerFiles").value="";
 }
@@ -531,9 +558,8 @@ function lineStickerCropNext(){
  image.onload=()=>{
   lineStickerCropImage=image;const settings=lineStickerCropReadSettings();
   $("lineStickerCropWidth").value=settings.width;$("lineStickerCropHeight").value=settings.height;
-  $("lineStickerCropCanvas").width=settings.width;$("lineStickerCropCanvas").height=settings.height;
-  lineStickerCropReset();lineStickerCropRenderPresets();
-  $("lineStickerCropProgress").textContent=(lineStickerDraft.length+1)+"個目の画像："+file.name+"。ドラッグして位置を調整してください。";
+  lineStickerCropCanvasSize();lineStickerCropReset();lineStickerCropRenderPresets();
+  $("lineStickerCropProgress").textContent=(lineStickerDraft.length+1)+"個目："+file.name+"。画像上の枠をドラッグして移動、四隅をドラッグして大きさを調整できます。";
  };
  image.onerror=()=>{lineStickerNotice(file.name+"を画像として読み込めませんでした。","error");lineStickerCropNext()};
  image.src=lineStickerCropObjectUrl;$("lineStickerCropOverlay").hidden=false;
@@ -543,10 +569,14 @@ function lineStickerCropStart(files){
  lineStickerCropReadSettings();lineStickerCropNext();
 }
 async function lineStickerCropApply(){
- if(!lineStickerCropImage||!lineStickerCropCurrent)return;
+ if(!lineStickerCropImage||!lineStickerCropCurrent||!lineStickerCropRect)return;
  const button=$("lineStickerCropApply");button.disabled=true;
  try{
-  const blob=await new Promise((resolve,reject)=>$("lineStickerCropCanvas").toBlob(value=>value?resolve(value):reject(new Error("画像を書き出せませんでした。")),"image/png"));
+  const source=$("lineStickerCropCanvas"),r=lineStickerCropRect,out=document.createElement("canvas");
+  out.width=Math.max(64,Math.min(1024,Math.round(Number($("lineStickerCropWidth").value)||370)));
+  out.height=Math.max(64,Math.min(1024,Math.round(Number($("lineStickerCropHeight").value)||320)));
+  const ctx=out.getContext("2d");ctx.drawImage(lineStickerCropImage,r.x/source.width*lineStickerCropImage.naturalWidth,r.y/source.height*lineStickerCropImage.naturalHeight,r.w/source.width*lineStickerCropImage.naturalWidth,r.h/source.height*lineStickerCropImage.naturalHeight,0,0,out.width,out.height);
+  const blob=await new Promise((resolve,reject)=>out.toBlob(value=>value?resolve(value):reject(new Error("画像を書き出せませんでした。")),"image/png"));
   const name=(lineStickerCropCurrent.name.replace(/\.[^.]+$/,"")||"スタンプ").slice(0,30);
   lineStickerDraft.push({id:crypto.randomUUID(),name,imageUrl:"",previewUrl:URL.createObjectURL(blob),cropBlob:blob});
   if(lineStickerCropObjectUrl){URL.revokeObjectURL(lineStickerCropObjectUrl);lineStickerCropObjectUrl=""}
@@ -640,11 +670,9 @@ $("lineStickerFiles").addEventListener("change",()=>{
 });
 $("lineStickerCropWidth").addEventListener("change",lineStickerCropDimensions);
 $("lineStickerCropHeight").addEventListener("change",lineStickerCropDimensions);
-$("lineStickerCropZoom").addEventListener("input",()=>{lineStickerCropZoom=Math.max(1,Number($("lineStickerCropZoom").value)/100);lineStickerCropDraw()});
-function lineStickerCropSetZoom(value){lineStickerCropZoom=Math.max(1,Math.min(4,Number(value)||1));$("lineStickerCropZoom").value=Math.round(lineStickerCropZoom*100);lineStickerCropDraw()}
+$("lineStickerCropZoom").addEventListener("input",()=>lineStickerCropSetZoom(Number($("lineStickerCropZoom").value)/100));
 $("lineStickerCropZoomIn").addEventListener("click",()=>lineStickerCropSetZoom(lineStickerCropZoom+.1));
 $("lineStickerCropZoomOut").addEventListener("click",()=>lineStickerCropSetZoom(lineStickerCropZoom-.1));
-$("lineStickerCropCanvas").addEventListener("wheel",event=>{event.preventDefault();lineStickerCropSetZoom(lineStickerCropZoom+(event.deltaY<0?.1:-.1))},{passive:false});
 $("lineStickerCropPreset").addEventListener("change",()=>{
  const preset=lineStickerCropPresets[Number($("lineStickerCropPreset").value)];if(!preset)return;
  $("lineStickerCropWidth").value=preset.width;$("lineStickerCropHeight").value=preset.height;lineStickerCropDimensions();
@@ -663,16 +691,35 @@ $("lineStickerCropCancel").addEventListener("click",lineStickerCropClose);
 $("lineStickerCropClose").addEventListener("click",lineStickerCropClose);
 $("lineStickerCropOverlay").addEventListener("click",event=>{if(event.target===$("lineStickerCropOverlay"))lineStickerCropClose()});
 $("lineStickerCropCanvas").addEventListener("pointerdown",event=>{
- if(!lineStickerCropImage)return;
- lineStickerCropPointer={id:event.pointerId,x:event.clientX,y:event.clientY};
- event.currentTarget.setPointerCapture(event.pointerId);
+ if(!lineStickerCropImage||!lineStickerCropRect)return;
+ const canvas=event.currentTarget,rect=canvas.getBoundingClientRect(),x=(event.clientX-rect.left)*canvas.width/rect.width,y=(event.clientY-rect.top)*canvas.height/rect.height,r=lineStickerCropRect,hit=18;
+ let handle="";
+ if(Math.hypot(x-r.x,y-r.y)<hit)handle="tl";
+ else if(Math.hypot(x-(r.x+r.w),y-r.y)<hit)handle="tr";
+ else if(Math.hypot(x-r.x,y-(r.y+r.h))<hit)handle="bl";
+ else if(Math.hypot(x-(r.x+r.w),y-(r.y+r.h))<hit)handle="br";
+ else if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)handle="move";
+ else return;
+ lineStickerCropPointer={id:event.pointerId,x,y,handle,rect:{...r}};canvas.setPointerCapture(event.pointerId);
 });
 $("lineStickerCropCanvas").addEventListener("pointermove",event=>{
- if(!lineStickerCropPointer||lineStickerCropPointer.id!==event.pointerId)return;
- const rect=event.currentTarget.getBoundingClientRect();
- lineStickerCropOffsetX+=(event.clientX-lineStickerCropPointer.x)*(event.currentTarget.width/rect.width);
- lineStickerCropOffsetY+=(event.clientY-lineStickerCropPointer.y)*(event.currentTarget.height/rect.height);
- lineStickerCropPointer.x=event.clientX;lineStickerCropPointer.y=event.clientY;lineStickerCropDraw();
+ const p=lineStickerCropPointer;if(!p||p.id!==event.pointerId)return;
+ const canvas=event.currentTarget,box=canvas.getBoundingClientRect(),x=(event.clientX-box.left)*canvas.width/box.width,y=(event.clientY-box.top)*canvas.height/box.height,dx=x-p.x,dy=y-p.y,base=p.rect;
+ if(p.handle==="move")lineStickerCropRect=lineStickerCropClampRect({...base,x:base.x+dx,y:base.y+dy});
+ else{
+  const ratio=base.w/base.h;let anchorX,anchorY,w;
+  if(p.handle==="br"){anchorX=base.x;anchorY=base.y;w=Math.max(24,Math.max(dx,dy*ratio)+base.w)}
+  if(p.handle==="tl"){anchorX=base.x+base.w;anchorY=base.y+base.h;w=Math.max(24,Math.max(-dx,-dy*ratio)+base.w)}
+  if(p.handle==="tr"){anchorX=base.x;anchorY=base.y+base.h;w=Math.max(24,Math.max(dx,-dy*ratio)+base.w)}
+  if(p.handle==="bl"){anchorX=base.x+base.w;anchorY=base.y;w=Math.max(24,Math.max(-dx,dy*ratio)+base.w)}
+  const h=w/ratio;
+  if(p.handle==="br")lineStickerCropRect={x:anchorX,y:anchorY,w,h};
+  if(p.handle==="tl")lineStickerCropRect={x:anchorX-w,y:anchorY-h,w,h};
+  if(p.handle==="tr")lineStickerCropRect={x:anchorX,y:anchorY-h,w,h};
+  if(p.handle==="bl")lineStickerCropRect={x:anchorX-w,y:anchorY,w,h};
+  lineStickerCropRect=lineStickerCropClampRect(lineStickerCropRect);
+ }
+ lineStickerCropDraw();
 });
 $("lineStickerCropCanvas").addEventListener("pointerup",()=>{lineStickerCropPointer=null});
 $("lineStickerCropCanvas").addEventListener("pointercancel",()=>{lineStickerCropPointer=null});
