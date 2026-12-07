@@ -2443,7 +2443,7 @@ function openMobileChatDatabase(){
       const database=request.result;
       database.onversionchange=()=>{database.close();mobileChatDatabasePromise=null};
       if(navigator.storage&&typeof navigator.storage.persist==='function'){
-        navigator.storage.persist().catch(()=>false);
+        try{Promise.resolve(navigator.storage.persist()).catch(()=>false)}catch(_){}
       }
       resolve(database);
     };
@@ -2508,6 +2508,23 @@ function renderCachedDirectMessages(messages,next,box,conversationId){
   }
   messages.forEach(message=>box.appendChild(renderChatMessageNode(message,conversationId,$('#msgsearch').value.trim())));
   bottom(box);
+}
+function saveMobileProfileSnapshot(){
+  if(!ME||!ME.id)return;
+  try{
+    localStorage.setItem('kuro-sns-mobile-last-user',String(ME.id));
+    localStorage.setItem('kuro-sns-mobile-profile:'+String(ME.id),JSON.stringify(ME));
+  }catch(error){console.warn('Mobile profile snapshot could not be saved:',error)}
+}
+function restoreMobileProfileSnapshot(){
+  try{
+    const userId=localStorage.getItem('kuro-sns-mobile-last-user');
+    if(!userId)return null;
+    const raw=localStorage.getItem('kuro-sns-mobile-profile:'+userId);
+    if(!raw)return null;
+    const profile=JSON.parse(raw);
+    return profile&&String(profile.id)===String(userId)?profile:null;
+  }catch(error){console.warn('Mobile profile snapshot could not be restored:',error);return null}
 }
 
 const pick=()=>new Promise(res=>{const f=$('#file');f.value='';f.onchange=()=>res(f.files[0]||null);f.click()});
@@ -7146,6 +7163,7 @@ async function saveProfileEdit(){
   const buttons=[$('#esave-top'),$('#esave-bottom')];buttons.forEach(button=>{button.disabled=true;button.textContent='保存中…'});
   try{
     ME=await API.updateMe(values);
+    saveMobileProfileSnapshot();
     profileEditSnapshot=null;
     toast('プロフィールを保存しました');
     go('profile',true);
@@ -7173,7 +7191,7 @@ $('#esave-top').onclick=saveProfileEdit;
 sub('#eform',saveProfileEdit);
 window.addEventListener('beforeunload',event=>{if(profileEditHasChanges()){event.preventDefault();event.returnValue=''}});
 
-$('#logoutbtn').onclick=async()=>{stopEvents();await API.logout();ME=null;showAuthMode('login');$('#login').hidden=false};
+$('#logoutbtn').onclick=async()=>{stopEvents();await API.logout();try{localStorage.removeItem('kuro-sns-mobile-last-user')}catch(_){}ME=null;showAuthMode('login');$('#login').hidden=false};
 
 /* ---------- ログイン / 新規登録 / OAuth / 起動 ---------- */
 let authMode='login';
@@ -7256,7 +7274,7 @@ if(oauthLoginRoot){
   }
 }
 
-function enter(){$('#login').hidden=true;paintMe();upd();startEvents();startLiveSync();window.dispatchEvent(new Event('kuro-sns-ready'));go('home');void refreshKuroPushStatus()}
+function enter(){saveMobileProfileSnapshot();$('#login').hidden=true;paintMe();upd();startEvents();startLiveSync();window.dispatchEvent(new Event('kuro-sns-ready'));go('home');void refreshKuroPushStatus()}
 let themeMode='s';
 try{const savedTheme=localStorage.getItem('kuro-theme');if(['l','d','s'].includes(savedTheme))themeMode=savedTheme}catch(e){}
 const applyTheme=()=>{const dark=themeMode==='d'||(themeMode==='s'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.classList.toggle('dark',dark)};
@@ -7294,7 +7312,8 @@ document.addEventListener('keydown',e=>{
   }
   const authError=new URLSearchParams(window.location.search).get('error_description')||new URLSearchParams(window.location.hash.replace(/^#/,'')).get('error_description');
   if(authError)toast('認証に失敗しました: '+authError);
-  ME=await API.me();
+  try{ME=await API.me();if(ME)saveMobileProfileSnapshot()}
+  catch(error){ME=restoreMobileProfileSnapshot();if(!ME)throw error;console.warn('KURO SNS is using the saved mobile profile while offline:',error)}
   if(ME){
     enter();
     const pendingExternalVerification=new URLSearchParams(window.location.search).get('external-account-verify');
