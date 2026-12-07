@@ -309,6 +309,15 @@ async function resolveEvent(snsDb, user, event) {
   };
 }
 
+export function shouldAutoPushKuroSnsNotification(type, groupId = null) {
+  const value = String(type || "").toLowerCase();
+  return [
+    "follow", "follow_back", "like", "reply", "message", "mention",
+    "community", "community_mention", "community_message", "community_reply",
+    "community_invite", "group_invite", "invite", "system", "announcement"
+  ].includes(value) && (value !== "mention" || !groupId);
+}
+
 async function getTargetSubscriptions(db, recipientIds) {
   const ids = [...new Set((recipientIds || []).map(String).filter(id => UUID_RE.test(id)))].slice(0, 200);
   if (!ids.length) return [];
