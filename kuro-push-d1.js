@@ -116,6 +116,60 @@ async function resolveEvent(snsDb, user, event) {
     throw new KuroPushError(400, "通知イベントが正しくありません。", "INVALID_EVENT");
   }
 
+  if (event.type === "call_invite" || event.type === "call_clear") {
+    const callId = String(event.callId || "");
+    const conversationId = String(event.conversationId || "");
+    const conversationType = String(event.conversationType || "");
+    if (!UUID_RE.test(callId) || !UUID_RE.test(conversationId) ||
+        !["dm", "group"].includes(conversationType)) {
+      throw new KuroPushError(400, "通話通知の情報が正しくありません。", "INVALID_CALL_EVENT");
+    }
+
+    let recipientIds = [];
+    if (conversationType === "dm") {
+      const conversation = await snsDb.prepare(
+        "SELECT id,user_a,user_b FROM chat_conversations WHERE id=? LIMIT 1"
+      ).bind(conversationId).first();
+      if (!conversation || ![String(conversation.user_a), String(conversation.user_b)].includes(user.id)) {
+        throw new KuroPushError(403, "個別チャットへの参加を確認できません。", "CALL_CONVERSATION_FORBIDDEN");
+      }
+      recipientIds = [String(conversation.user_a), String(conversation.user_b)].filter(id => UUID_RE.test(id) && id !== user.id);
+    } else {
+      const group = await snsDb.prepare(
+        "SELECT id,name FROM group_conversations WHERE id=? LIMIT 1"
+      ).bind(conversationId).first();
+      if (!group) throw new KuroPushError(404, "通話グループが見つかりません。", "CALL_GROUP_NOT_FOUND");
+      const members = await snsDb.prepare(
+        "SELECT user_id FROM group_chat_members WHERE group_id=? LIMIT 200"
+      ).bind(conversationId).all();
+      const memberIds = [...new Set((members?.results || []).map(row => String(row.user_id || "")).filter(id => UUID_RE.test(id)))];
+      if (!memberIds.includes(user.id)) {
+        throw new KuroPushError(403, "グループへの参加を確認できません。", "CALL_GROUP_FORBIDDEN");
+      }
+      recipientIds = memberIds.filter(id => id !== user.id);
+    }
+
+    const fromName = String(event.fromName || "KURO SNSユーザー").trim().slice(0, 60) || "KURO SNSユーザー";
+    const tag = "kuro-call-" + callId;
+    const url = "/kurosns/?" + new URLSearchParams({
+      call: callId,
+      conversationType,
+      conversationId,
+      fromName,
+      mode: event.mode === "video" ? "video" : "audio"
+    }).toString();
+    if (event.type === "call_clear") {
+      return { recipientIds, title: "KURO", message: "", tag: "kuro-call-clear-" + callId, closeTag: tag, url: "/kurosns/" };
+    }
+    return {
+      recipientIds,
+      title: fromName + "さんから着信",
+      message: event.mode === "video" ? "ビデオ通話の着信があります" : "音声通話の着信があります",
+      tag,
+      url
+    };
+  }
+
   if (event.type === "test") {
     return {
       recipientIds: [user.id],
@@ -821,7 +875,8 @@ export async function handleKuroD1Push(request, env) {
         title,
         body: message,
         tag,
-        url: resolved.url || "/kurosns/"
+        url: resolved.url || "/kurosns/",
+        ...(resolved.closeTag ? { closeTag: String(resolved.closeTag).slice(0, 120) } : {})
       });
       const results = await mapWithConcurrency(subscriptions, 20, async (row) => {
         try {
@@ -885,6 +940,7 @@ export async function handleKuroD1Push(request, env) {
           message: resolved.message,
           tag: resolved.tag,
           url: resolved.url || "/kurosns/",
+          closeTag: resolved.closeTag || null,
           source: "cloudflare-d1"
         }, 200, origin);
       }
