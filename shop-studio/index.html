@@ -84,6 +84,21 @@ footer{padding:24px 0 34px;border-top:1px solid var(--line);color:#8c829f;font-s
 .line-sticker-draft-item button{position:absolute;top:3px;right:3px;width:23px;height:23px;border:1px solid #75414d;border-radius:50%;background:#311b25;color:#fff;cursor:pointer}
 .line-sticker-note{min-height:20px;margin-top:8px;color:var(--muted);font-size:11px}.line-sticker-note.error{color:#fda4af}.line-sticker-note.success{color:var(--green)}
 @media(max-width:560px){.line-sticker-fields{grid-template-columns:1fr}.line-sticker-fields .wide{grid-column:auto}.line-sticker-pack{align-items:flex-start;flex-wrap:wrap}.line-sticker-pack-actions{width:100%}}
+.line-sticker-crop-overlay{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:16px;background:#05040cf2;backdrop-filter:blur(12px)}
+.line-sticker-crop-overlay[hidden]{display:none!important}
+.line-sticker-crop-dialog{width:min(620px,100%);max-height:92dvh;overflow:auto;border:1px solid #51436b;border-radius:18px;background:#151321;box-shadow:0 30px 100px #000a}
+.line-sticker-crop-preview{display:grid;place-items:center;padding:14px;background:repeating-conic-gradient(#272333 0% 25%,#171521 0% 50%) 50%/20px 20px}
+#lineStickerCropCanvas{display:block;width:min(100%,370px);height:auto;max-height:42dvh;object-fit:contain;touch-action:none;border:1px solid #76668f;cursor:grab}
+#lineStickerCropCanvas:active{cursor:grabbing}
+.line-sticker-crop-controls{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px 18px}
+.line-sticker-crop-controls label{display:grid;gap:5px;color:#c6bdd8;font-size:10px;font-weight:850}
+.line-sticker-crop-controls input,.line-sticker-crop-controls select{width:100%;min-height:34px;padding:6px 9px;border:1px solid #3b344c;border-radius:8px;background:#0f0d18;color:var(--text);font-size:11px}
+.line-sticker-crop-controls .wide{grid-column:1/-1}
+.line-sticker-crop-actions{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:0 18px 16px}
+.line-sticker-crop-actions>div{display:flex;gap:7px}
+.line-sticker-crop-help{padding:0 18px 10px;color:var(--muted);font-size:10px;line-height:1.6}
+@media(max-width:560px){.line-sticker-crop-overlay{padding:0;align-items:flex-end}.line-sticker-crop-dialog{max-height:96dvh;border-radius:18px 18px 0 0}.line-sticker-crop-controls{gap:8px;padding:11px}.line-sticker-crop-actions{padding:0 11px 13px}.line-sticker-crop-help{padding:0 11px 8px}#lineStickerCropCanvas{max-height:35dvh}}
+
 </style>
 </head>
 <body>
@@ -147,6 +162,23 @@ footer{padding:24px 0 34px;border-top:1px solid var(--line);color:#8c829f;font-s
     <div class="line-sticker-note" id="lineStickerNote" role="status" aria-live="polite"></div>
     <div class="form-actions"><button class="mini" id="lineStickerCancel" type="button">キャンセル</button><button class="button" id="lineStickerSave" type="button">保存</button></div>
    </section>
+  </div>
+ </section>
+</div>
+<div class="line-sticker-crop-overlay" id="lineStickerCropOverlay" hidden>
+ <section class="line-sticker-crop-dialog" role="dialog" aria-modal="true" aria-labelledby="lineStickerCropTitle">
+  <div class="dialog-head"><h2 id="lineStickerCropTitle">スタンプを切り取る</h2><button class="close" id="lineStickerCropClose" type="button" aria-label="切り取りを中止">×</button></div>
+  <p class="line-sticker-crop-help" id="lineStickerCropProgress">画像をドラッグして切り取り位置を調整できます。拡大率で拡大できます。</p>
+  <div class="line-sticker-crop-preview"><canvas id="lineStickerCropCanvas" width="370" height="320"></canvas></div>
+  <div class="line-sticker-crop-controls">
+   <label>出力幅（px）<input id="lineStickerCropWidth" type="number" min="64" max="1024" step="1" value="370"></label>
+   <label>出力高さ（px）<input id="lineStickerCropHeight" type="number" min="64" max="1024" step="1" value="320"></label>
+   <label class="wide">保存済みの枠サイズ<select id="lineStickerCropPreset"><option value="">プリセットを選択</option></select></label>
+   <label class="wide">拡大率 <input id="lineStickerCropZoom" type="range" min="100" max="400" step="1" value="100"></label>
+  </div>
+  <div class="line-sticker-crop-actions">
+   <div><button class="mini" id="lineStickerCropReset" type="button">位置をリセット</button><button class="mini" id="lineStickerCropSavePreset" type="button">枠サイズを保存</button></div>
+   <div><button class="mini" id="lineStickerCropCancel" type="button">中止</button><button class="button" id="lineStickerCropApply" type="button">切り取りを適用</button></div>
   </div>
  </section>
 </div>
@@ -444,6 +476,81 @@ async function refresh(){
 }
 
 let lineStickerPacks=[],lineStickerEditingId=null,lineStickerDraft=[];
+const LINE_STICKER_CROP_SETTINGS_KEY="kuro-line-sticker-crop-settings-v1";
+let lineStickerCropQueue=[],lineStickerCropCurrent=null,lineStickerCropImage=null,lineStickerCropObjectUrl="",lineStickerCropZoom=1,lineStickerCropOffsetX=0,lineStickerCropOffsetY=0,lineStickerCropPointer=null,lineStickerCropPresets=[];
+function lineStickerCropReadSettings(){
+ try{const saved=JSON.parse(localStorage.getItem(LINE_STICKER_CROP_SETTINGS_KEY)||"{}");lineStickerCropPresets=Array.isArray(saved.presets)?saved.presets.filter(p=>Number(p.width)>=64&&Number(p.height)>=64):[];return {width:Math.max(64,Math.min(1024,Number(saved.width)||370)),height:Math.max(64,Math.min(1024,Number(saved.height)||320))}}catch(_){lineStickerCropPresets=[];return {width:370,height:320}}
+}
+function lineStickerCropWriteSettings(width,height){
+ try{localStorage.setItem(LINE_STICKER_CROP_SETTINGS_KEY,JSON.stringify({width,height,presets:lineStickerCropPresets}))}catch(_){}
+}
+function lineStickerCropRenderPresets(){
+ const select=$("lineStickerCropPreset"),current=select.value;
+ select.innerHTML='<option value="">プリセットを選択</option>'+lineStickerCropPresets.map((p,i)=>'<option value="'+i+'">'+html(p.name||("枠 "+p.width+"×"+p.height))+'（'+p.width+'×'+p.height+'）</option>').join("");
+ if(current&&lineStickerCropPresets[Number(current)])select.value=current;
+}
+function lineStickerCropDimensions(){
+ const width=Math.max(64,Math.min(1024,Math.round(Number($("lineStickerCropWidth").value)||370)));
+ const height=Math.max(64,Math.min(1024,Math.round(Number($("lineStickerCropHeight").value)||320)));
+ $("lineStickerCropWidth").value=width;$("lineStickerCropHeight").value=height;
+ if(lineStickerCropImage){const canvas=$("lineStickerCropCanvas");canvas.width=width;canvas.height=height;lineStickerCropDraw()}
+ lineStickerCropWriteSettings(width,height);
+}
+function lineStickerCropDraw(){
+ if(!lineStickerCropImage)return;
+ const canvas=$("lineStickerCropCanvas"),ctx=canvas.getContext("2d"),w=canvas.width,h=canvas.height,img=lineStickerCropImage;
+ ctx.clearRect(0,0,w,h);
+ const base=Math.max(w/img.naturalWidth,h/img.naturalHeight),scale=base*lineStickerCropZoom;
+ const dw=img.naturalWidth*scale,dh=img.naturalHeight*scale;
+ const minX=Math.min(0,w-dw),minY=Math.min(0,h-dh);
+ lineStickerCropOffsetX=Math.max(minX,Math.min(0,lineStickerCropOffsetX));
+ lineStickerCropOffsetY=Math.max(minY,Math.min(0,lineStickerCropOffsetY));
+ ctx.drawImage(img,(w-dw)/2+lineStickerCropOffsetX,(h-dh)/2+lineStickerCropOffsetY,dw,dh);
+}
+function lineStickerCropReset(){
+ lineStickerCropZoom=1;lineStickerCropOffsetX=0;lineStickerCropOffsetY=0;$("lineStickerCropZoom").value=100;lineStickerCropDraw();
+}
+function lineStickerCropClose(){
+ $("lineStickerCropOverlay").hidden=true;lineStickerCropQueue=[];lineStickerCropCurrent=null;lineStickerCropImage=null;lineStickerCropPointer=null;
+ if(lineStickerCropObjectUrl){URL.revokeObjectURL(lineStickerCropObjectUrl);lineStickerCropObjectUrl=""}
+}
+function lineStickerCropNext(){
+ if(!lineStickerCropQueue.length){
+  lineStickerCropClose();$("lineStickerFiles").value="";lineStickerRenderDraft();lineStickerNotice("切り取り画像を追加しました。保存するとスタンプパックに反映されます。","success");return;
+ }
+ const file=lineStickerCropQueue.shift();
+ if(!["image/jpeg","image/png","image/webp"].includes(file.type)){lineStickerNotice(file.name+"：JPEG・PNG・WebPを選択してください。","error");lineStickerCropNext();return}
+ if(file.size>5*1024*1024){lineStickerNotice(file.name+"：画像は5MB以下にしてください。","error");lineStickerCropNext();return}
+ if(lineStickerCropObjectUrl)URL.revokeObjectURL(lineStickerCropObjectUrl);
+ lineStickerCropObjectUrl=URL.createObjectURL(file);lineStickerCropCurrent=file;
+ const image=new Image();
+ image.onload=()=>{
+  lineStickerCropImage=image;const settings=lineStickerCropReadSettings();
+  $("lineStickerCropWidth").value=settings.width;$("lineStickerCropHeight").value=settings.height;
+  $("lineStickerCropCanvas").width=settings.width;$("lineStickerCropCanvas").height=settings.height;
+  lineStickerCropReset();lineStickerCropRenderPresets();
+  $("lineStickerCropProgress").textContent=(lineStickerDraft.length+1)+"個目の画像："+file.name+"。ドラッグして位置を調整してください。";
+ };
+ image.onerror=()=>{lineStickerNotice(file.name+"を画像として読み込めませんでした。","error");lineStickerCropNext()};
+ image.src=lineStickerCropObjectUrl;$("lineStickerCropOverlay").hidden=false;
+}
+function lineStickerCropStart(files){
+ lineStickerCropQueue=Array.from(files||[]);if(!lineStickerCropQueue.length)return;
+ lineStickerCropReadSettings();lineStickerCropNext();
+}
+async function lineStickerCropApply(){
+ if(!lineStickerCropImage||!lineStickerCropCurrent)return;
+ const button=$("lineStickerCropApply");button.disabled=true;
+ try{
+  const blob=await new Promise((resolve,reject)=>$("lineStickerCropCanvas").toBlob(value=>value?resolve(value):reject(new Error("画像を書き出せませんでした。")),"image/png"));
+  const name=(lineStickerCropCurrent.name.replace(/\.[^.]+$/,"")||"スタンプ").slice(0,30);
+  lineStickerDraft.push({id:crypto.randomUUID(),name,imageUrl:"",previewUrl:URL.createObjectURL(blob),cropBlob:blob});
+  if(lineStickerCropObjectUrl){URL.revokeObjectURL(lineStickerCropObjectUrl);lineStickerCropObjectUrl=""}
+  lineStickerCropImage=null;lineStickerCropCurrent=null;lineStickerCropNext();
+ }catch(error){lineStickerNotice(error.message||"切り取りに失敗しました。","error")}
+ finally{button.disabled=false}
+}
+
 function lineStickerNotice(message,type=""){
  const node=$("lineStickerNote");if(!node)return;
  node.textContent=message;node.className="line-sticker-note"+(type?" "+type:"");
