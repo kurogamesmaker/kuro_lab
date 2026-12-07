@@ -6000,7 +6000,7 @@ function sendChat(payload){
   if(!conv)return false;
   const target=chatReplyTarget?{...chatReplyTarget}:null,conversationId=String(conv.id),clientId=createClientMessageId();
   const requestPayload={...payload,clientId};
-  if(target&&!REMOTE)requestPayload.replyTo=target;
+  if(target)requestPayload.replyTo=target;
   const message={
     ...requestPayload,id:clientId,clientId,uid:ME&&ME.id||'',name:ME&&ME.name||'あなた',
     handle:ME&&ME.handle||'',avatar:ME&&ME.avatar||'',mine:true,ts:Date.now(),delivery:'sending'
