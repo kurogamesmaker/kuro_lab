@@ -92,8 +92,22 @@ footer{padding:24px 0 34px;border-top:1px solid var(--line);color:#8c829f;font-s
 .line-sticker-crop-quick-ratios.visible{display:flex}
 .line-sticker-crop-quick-ratios button{min-height:34px;padding:0 10px;border:1px solid #51436b;border-radius:8px;background:#242034;color:#e9e1f6;font-size:11px;font-weight:850;cursor:pointer}
 .line-sticker-crop-quick-ratios button:active{background:#49366b;border-color:#a78bfa}
-#lineStickerCropCanvas{display:block;width:min(100%,460px);height:auto;max-height:54dvh;object-fit:contain;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border:2px solid #a78bfa;border-radius:5px;cursor:grab;box-shadow:0 8px 28px #0008}
-#lineStickerCropCanvas:active{cursor:grabbing}
+.line-sticker-crop-stage{position:relative;flex:0 0 auto;touch-action:none;user-select:none;-webkit-user-select:none}
+#lineStickerCropCanvas{display:block;width:100%;height:100%;object-fit:fill;pointer-events:none;touch-action:none;outline:2px solid #a78bfa;outline-offset:-2px;border-radius:5px;-webkit-user-drag:none}
+.line-sticker-crop-selection{position:absolute;z-index:2;box-sizing:border-box;border:2px solid #c4b5fd;box-shadow:0 0 0 9999px rgba(5,4,12,.58);touch-action:none;user-select:none;-webkit-user-select:none;cursor:move}
+.line-sticker-crop-selection[hidden]{display:none!important}
+.line-sticker-crop-grid{position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(to right,transparent 33.05%,rgba(255,255,255,.55) 33.33%,transparent 33.6%,transparent 66.4%,rgba(255,255,255,.55) 66.67%,transparent 66.95%),linear-gradient(to bottom,transparent 33.05%,rgba(255,255,255,.55) 33.33%,transparent 33.6%,transparent 66.4%,rgba(255,255,255,.55) 66.67%,transparent 66.95%)}
+.line-sticker-crop-handle{position:absolute;z-index:3;display:block;padding:0;border:2px solid #7c3aed;background:#fff;box-shadow:0 1px 5px #0008;touch-action:none;pointer-events:auto}
+.line-sticker-crop-handle.corner{width:32px;height:32px;border-radius:50%}
+.line-sticker-crop-handle.edge{width:36px;height:36px;border-radius:8px}
+.line-sticker-crop-handle[data-crop-handle="tl"]{left:0;top:0;transform:translate(-50%,-50%);cursor:nwse-resize}
+.line-sticker-crop-handle[data-crop-handle="tr"]{right:0;top:0;transform:translate(50%,-50%);cursor:nesw-resize}
+.line-sticker-crop-handle[data-crop-handle="bl"]{left:0;bottom:0;transform:translate(-50%,50%);cursor:nesw-resize}
+.line-sticker-crop-handle[data-crop-handle="br"]{right:0;bottom:0;transform:translate(50%,50%);cursor:nwse-resize}
+.line-sticker-crop-handle[data-crop-handle="t"]{left:50%;top:0;transform:translate(-50%,-50%);cursor:ns-resize}
+.line-sticker-crop-handle[data-crop-handle="b"]{left:50%;bottom:0;transform:translate(-50%,50%);cursor:ns-resize}
+.line-sticker-crop-handle[data-crop-handle="l"]{left:0;top:50%;transform:translate(-50%,-50%);cursor:ew-resize}
+.line-sticker-crop-handle[data-crop-handle="r"]{right:0;top:50%;transform:translate(50%,-50%);cursor:ew-resize}
 .line-sticker-crop-controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px 18px}.line-sticker-crop-controls,.line-sticker-crop-quick-ratios{display:none!important}
 .line-sticker-crop-controls label{display:grid;gap:7px;color:#d8d0e7;font-size:12px;font-weight:850}
 .line-sticker-crop-controls input,.line-sticker-crop-controls select{width:100%;min-height:42px;padding:8px 11px;border:1px solid #51436b;border-radius:9px;background:#0f0d18;color:var(--text);font-size:14px}
@@ -176,7 +190,7 @@ footer{padding:24px 0 34px;border-top:1px solid var(--line);color:#8c829f;font-s
  <section class="line-sticker-crop-dialog" role="dialog" aria-modal="true" aria-labelledby="lineStickerCropTitle">
   <div class="dialog-head"><h2 id="lineStickerCropTitle">スタンプを切り取る</h2><button class="close" id="lineStickerCropClose" type="button" aria-label="切り取りを中止">×</button></div>
   <p class="line-sticker-crop-help" id="lineStickerCropProgress">枠の中をドラッグして移動。四隅・上下左右の白いハンドルをドラッグすると、縦横比も自由に変えられます。</p>
-  <div class="line-sticker-crop-preview"><canvas id="lineStickerCropCanvas" width="370" height="320"></canvas><div class="line-sticker-crop-quick-ratios" id="lineStickerCropQuickRatios" aria-label="切り取り比率"><button type="button" data-crop-ratio="1">1:1</button><button type="button" data-crop-ratio="1.3333333333">4:3</button><button type="button" data-crop-ratio="0.75">3:4</button><button type="button" data-crop-ratio="1.7777777778">16:9</button><button type="button" data-crop-ratio="0.5625">9:16</button><button type="button" data-crop-ratio="1.15625">370:320</button></div></div>
+  <div class="line-sticker-crop-preview"><div class="line-sticker-crop-stage" id="lineStickerCropStage"><canvas id="lineStickerCropCanvas" width="370" height="320"></canvas><div class="line-sticker-crop-selection" id="lineStickerCropSelection" hidden aria-label="切り取り枠"><div class="line-sticker-crop-grid"></div><span class="line-sticker-crop-handle corner" data-crop-handle="tl" aria-hidden="true"></span><span class="line-sticker-crop-handle corner" data-crop-handle="tr" aria-hidden="true"></span><span class="line-sticker-crop-handle corner" data-crop-handle="bl" aria-hidden="true"></span><span class="line-sticker-crop-handle corner" data-crop-handle="br" aria-hidden="true"></span><span class="line-sticker-crop-handle edge" data-crop-handle="t" aria-hidden="true"></span><span class="line-sticker-crop-handle edge" data-crop-handle="b" aria-hidden="true"></span><span class="line-sticker-crop-handle edge" data-crop-handle="l" aria-hidden="true"></span><span class="line-sticker-crop-handle edge" data-crop-handle="r" aria-hidden="true"></span></div></div><div class="line-sticker-crop-quick-ratios" id="lineStickerCropQuickRatios" aria-label="切り取り比率"><button type="button" data-crop-ratio="1">1:1</button><button type="button" data-crop-ratio="1.3333333333">4:3</button><button type="button" data-crop-ratio="0.75">3:4</button><button type="button" data-crop-ratio="1.7777777778">16:9</button><button type="button" data-crop-ratio="0.5625">9:16</button><button type="button" data-crop-ratio="1.15625">370:320</button></div></div>
   <div class="line-sticker-crop-controls">
    <label>出力幅（px）<input id="lineStickerCropWidth" type="number" min="64" max="1024" step="1" value="370"></label>
    <label>出力高さ（px）<input id="lineStickerCropHeight" type="number" min="64" max="1024" step="1" value="320"></label>
@@ -497,10 +511,22 @@ function lineStickerCropRenderPresets(){
  select.innerHTML='<option value="">プリセットを選択</option>'+lineStickerCropPresets.map((p,i)=>'<option value="'+i+'">'+html(p.name||("枠 "+p.width+"×"+p.height))+'（'+p.width+'×'+p.height+'）</option>').join("");
  if(current&&lineStickerCropPresets[Number(current)])select.value=current;
 }
+function lineStickerCropStageSize(){
+ const canvas=$("lineStickerCropCanvas"),stage=$("lineStickerCropStage"),preview=stage?.parentElement;
+ if(!canvas||!stage||!preview||!canvas.width||!canvas.height)return;
+ const style=getComputedStyle(preview);
+ const availableWidth=Math.max(1,preview.clientWidth-(parseFloat(style.paddingLeft)||0)-(parseFloat(style.paddingRight)||0));
+ const mobile=window.matchMedia?.("(max-width:560px)")?.matches||false;
+ const maxHeight=Math.max(120,window.innerHeight*(mobile?.44:.54));
+ const ratio=canvas.width/canvas.height;
+ const width=Math.max(1,Math.min(460,availableWidth,maxHeight*ratio));
+ stage.style.width=width+"px";stage.style.height=(width/ratio)+"px";
+}
 function lineStickerCropCanvasSize(){
  const img=lineStickerCropImage,canvas=$("lineStickerCropCanvas");if(!img)return;
  const ratio=Math.min(640/img.naturalWidth,480/img.naturalHeight,1);
  canvas.width=Math.max(1,Math.round(img.naturalWidth*ratio));canvas.height=Math.max(1,Math.round(img.naturalHeight*ratio));
+ lineStickerCropStageSize();
 }
 function lineStickerCropFitRect(){
  const canvas=$("lineStickerCropCanvas");
@@ -525,22 +551,21 @@ function lineStickerCropDimensions(){
  }
  lineStickerCropWriteSettings(width,height);
 }
+function lineStickerCropSyncSelection(){
+ const canvas=$("lineStickerCropCanvas"),selection=$("lineStickerCropSelection"),r=lineStickerCropRect;
+ if(!canvas||!selection||!r||!canvas.width||!canvas.height)return;
+ selection.style.left=(r.x/canvas.width*100)+"%";
+ selection.style.top=(r.y/canvas.height*100)+"%";
+ selection.style.width=(r.w/canvas.width*100)+"%";
+ selection.style.height=(r.h/canvas.height*100)+"%";
+ selection.hidden=false;
+}
 function lineStickerCropDraw(){
  if(!lineStickerCropImage)return;
  const canvas=$("lineStickerCropCanvas"),ctx=canvas.getContext("2d"),w=canvas.width,h=canvas.height;
  ctx.clearRect(0,0,w,h);ctx.drawImage(lineStickerCropImage,0,0,w,h);
  if(!lineStickerCropRect)lineStickerCropRect=lineStickerCropFitRect();
- const r=lineStickerCropRect;
- ctx.save();ctx.fillStyle="rgba(5,4,12,.58)";
- ctx.fillRect(0,0,w,r.y);ctx.fillRect(0,r.y,r.x,r.h);ctx.fillRect(r.x+r.w,r.y,w-r.x-r.w,r.h);ctx.fillRect(0,r.y+r.h,w,h-r.y-r.h);
- ctx.strokeStyle="#c4b5fd";ctx.lineWidth=Math.max(2,w/320);ctx.setLineDash([]);ctx.strokeRect(r.x,r.y,r.w,r.h);
- ctx.strokeStyle="rgba(255,255,255,.55)";ctx.lineWidth=1;ctx.beginPath();
- for(let n=1;n<3;n++){ctx.moveTo(r.x+r.w*n/3,r.y);ctx.lineTo(r.x+r.w*n/3,r.y+r.h);ctx.moveTo(r.x,r.y+r.h*n/3);ctx.lineTo(r.x+r.w,r.y+r.h*n/3)}ctx.stroke();
- const box=canvas.getBoundingClientRect(),scale=w/Math.max(1,box.width),hs=Math.max(10,Math.min(30,16*scale));
- ctx.fillStyle="#fff";ctx.strokeStyle="#7c3aed";ctx.lineWidth=Math.max(2,2*scale);
- [[r.x,r.y],[r.x+r.w,r.y],[r.x,r.y+r.h],[r.x+r.w,r.y+r.h]].forEach(([x,y])=>{ctx.beginPath();ctx.arc(x,y,hs*.55,0,Math.PI*2);ctx.fill();ctx.stroke()});
- [[r.x+r.w/2,r.y],[r.x+r.w/2,r.y+r.h],[r.x,r.y+r.h/2],[r.x+r.w,r.y+r.h/2]].forEach(([x,y])=>{ctx.fillRect(x-hs*.55,y-hs*.42,hs*1.1,hs*.84);ctx.strokeRect(x-hs*.55,y-hs*.42,hs*1.1,hs*.84)});
- ctx.restore();
+ lineStickerCropSyncSelection();
 }
 function lineStickerCropClampRect(r){
  const canvas=$("lineStickerCropCanvas"),minSize=Math.min(24,canvas.width,canvas.height);
@@ -568,7 +593,8 @@ function lineStickerCropReset(){
  lineStickerCropRect=lineStickerCropFitRect();lineStickerCropBaseRect={...lineStickerCropRect};lineStickerCropZoom=1;$("lineStickerCropZoom").value=100;lineStickerCropDraw();
 }
 function lineStickerCropClose(){
- $("lineStickerCropOverlay").hidden=true;lineStickerCropQueue=[];lineStickerCropCurrent=null;lineStickerCropImage=null;lineStickerCropPointer=null;lineStickerCropRect=null;lineStickerCropBaseRect=null;
+ $("lineStickerCropOverlay").hidden=true;$("lineStickerCropSelection").hidden=true;
+ lineStickerCropQueue=[];lineStickerCropCurrent=null;lineStickerCropImage=null;lineStickerCropPointer=null;lineStickerCropRect=null;lineStickerCropBaseRect=null;
  if(lineStickerCropObjectUrl){URL.revokeObjectURL(lineStickerCropObjectUrl);lineStickerCropObjectUrl=""}
  $("lineStickerFiles").value="";
 }
@@ -730,29 +756,10 @@ $("lineStickerCropCancel").addEventListener("click",lineStickerCropClose);
 $("lineStickerCropClose").addEventListener("click",lineStickerCropClose);
 $("lineStickerCropOverlay").addEventListener("click",event=>{if(event.target===$("lineStickerCropOverlay"))lineStickerCropClose()});
 function lineStickerCropPointerPoint(event){
- const canvas=$("lineStickerCropCanvas"),box=canvas.getBoundingClientRect();
- const cssWidth=canvas.clientWidth||box.width,cssHeight=canvas.clientHeight||box.height;
- if(!cssWidth||!cssHeight)return null;
- const left=box.left+canvas.clientLeft,top=box.top+canvas.clientTop;
- const scaleX=canvas.width/cssWidth,scaleY=canvas.height/cssHeight;
- return {x:(event.clientX-left)*scaleX,y:(event.clientY-top)*scaleY,scaleX,scaleY};
-}
-function lineStickerCropHitHandle(x,y,r,scaleX,scaleY){
- // Keep touch targets large and independent of the canvas's displayed aspect ratio.
- const hitX=30*scaleX,hitY=30*scaleY;
- const nearX=value=>Math.abs(x-value)<=hitX,nearY=value=>Math.abs(y-value)<=hitY;
- const inY=y>=r.y-hitY&&y<=r.y+r.h+hitY,inX=x>=r.x-hitX&&x<=r.x+r.w+hitX;
- const close=(px,py)=>Math.hypot((x-px)/scaleX,(y-py)/scaleY)<=34;
- if(close(r.x,r.y))return "tl";
- if(close(r.x+r.w,r.y))return "tr";
- if(close(r.x,r.y+r.h))return "bl";
- if(close(r.x+r.w,r.y+r.h))return "br";
- if(inY&&nearX(r.x))return "l";
- if(inY&&nearX(r.x+r.w))return "r";
- if(inX&&nearY(r.y))return "t";
- if(inX&&nearY(r.y+r.h))return "b";
- if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)return "move";
- return "";
+ const stage=$("lineStickerCropStage"),canvas=$("lineStickerCropCanvas"),box=stage.getBoundingClientRect();
+ if(!box.width||!box.height)return null;
+ const scaleX=canvas.width/box.width,scaleY=canvas.height/box.height;
+ return {x:(event.clientX-box.left)*scaleX,y:(event.clientY-box.top)*scaleY,scaleX,scaleY};
 }
 function lineStickerCropResizeRect(base,handle,dx,dy,canvasWidth,canvasHeight,minSize=24){
  let left=base.x,top=base.y,right=base.x+base.w,bottom=base.y+base.h;
@@ -764,24 +771,22 @@ function lineStickerCropResizeRect(base,handle,dx,dy,canvasWidth,canvasHeight,mi
  if(moveBottom)bottom=Math.min(canvasHeight,Math.max(top+minSize,base.y+base.h+dy));
  return {x:left,y:top,w:right-left,h:bottom-top};
 }
-const lineStickerCropCanvas=$("lineStickerCropCanvas");
-lineStickerCropCanvas.addEventListener("pointerdown",event=>{
+const lineStickerCropStage=$("lineStickerCropStage"),lineStickerCropSelection=$("lineStickerCropSelection");
+lineStickerCropSelection.addEventListener("pointerdown",event=>{
  if(!lineStickerCropImage||!lineStickerCropRect)return;
  if(event.button!==undefined&&event.button!==0)return;
  const point=lineStickerCropPointerPoint(event);if(!point)return;
- const {x,y,scaleX,scaleY}=point,r=lineStickerCropRect;
- const handle=lineStickerCropHitHandle(x,y,r,scaleX,scaleY);
- if(!handle)return;
- lineStickerCropPointer={id:event.pointerId,x,y,scaleX,scaleY,handle,moved:false,rect:{...r}};
- try{lineStickerCropCanvas.setPointerCapture(event.pointerId)}catch(_){}
+ const handleNode=event.target.closest?.("[data-crop-handle]");
+ const handle=handleNode?.getAttribute("data-crop-handle")||"move";
+ const {x,y,scaleX,scaleY}=point;
+ lineStickerCropPointer={id:event.pointerId,x,y,scaleX,scaleY,handle,moved:false,rect:{...lineStickerCropRect}};
+ try{lineStickerCropStage.setPointerCapture(event.pointerId)}catch(_){}
  event.preventDefault();
 });
-// Track the pointer at window level so resizing continues even after the pointer
-// leaves the canvas or a browser does not reliably maintain pointer capture.
 window.addEventListener("pointermove",event=>{
  const p=lineStickerCropPointer;if(!p||p.id!==event.pointerId)return;
  const point=lineStickerCropPointerPoint(event);if(!point)return;
- const {x,y}=point,dx=x-p.x,dy=y-p.y,base=p.rect;
+ const dx=point.x-p.x,dy=point.y-p.y,base=p.rect;
  if(!p.moved&&Math.hypot(dx/p.scaleX,dy/p.scaleY)<=2)return;
  p.moved=true;
  if(p.handle==="move"){
@@ -796,15 +801,18 @@ window.addEventListener("pointermove",event=>{
 window.addEventListener("pointerup",event=>{
  const p=lineStickerCropPointer;if(!p||p.id!==event.pointerId)return;
  lineStickerCropPointer=null;
- if(!p.moved)$("lineStickerCropQuickRatios").classList.add("visible");
 });
 window.addEventListener("pointercancel",event=>{
  if(lineStickerCropPointer&&lineStickerCropPointer.id===event.pointerId)lineStickerCropPointer=null;
 });
-lineStickerCropCanvas.addEventListener("lostpointercapture",event=>{
+lineStickerCropStage.addEventListener("lostpointercapture",event=>{
  if(lineStickerCropPointer&&lineStickerCropPointer.id===event.pointerId)lineStickerCropPointer=null;
 });
- $("lineStickerDraft").addEventListener("click",event=>{
+window.addEventListener("resize",()=>{
+ if(!lineStickerCropImage)return;
+ lineStickerCropStageSize();lineStickerCropDraw();
+});
+$("lineStickerDraft").addEventListener("click",event=>{
  const button=event.target.closest("[data-line-remove]");if(!button)return;
  const removed=lineStickerDraft.find(item=>String(item.id)===String(button.dataset.lineRemove));if(removed?.previewUrl)URL.revokeObjectURL(removed.previewUrl);
  lineStickerDraft=lineStickerDraft.filter(item=>String(item.id)!==String(button.dataset.lineRemove));lineStickerRenderDraft();
