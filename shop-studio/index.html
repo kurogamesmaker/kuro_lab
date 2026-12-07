@@ -87,12 +87,12 @@ footer{padding:24px 0 34px;border-top:1px solid var(--line);color:#8c829f;font-s
 .line-sticker-crop-overlay{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:16px;background:#05040cf2;backdrop-filter:blur(12px)}
 .line-sticker-crop-overlay[hidden]{display:none!important}
 .line-sticker-crop-dialog{width:min(620px,100%);max-height:92dvh;overflow:auto;border:1px solid #51436b;border-radius:18px;background:#151321;box-shadow:0 30px 100px #000a}
-.line-sticker-crop-preview{position:relative;display:grid;place-items:center;padding:18px 18px 58px;background:repeating-conic-gradient(#272333 0% 25%,#171521 0% 50%) 50%/20px 20px;min-height:280px}
-.line-sticker-crop-quick-ratios{position:absolute;left:10px;right:10px;bottom:10px;display:none;justify-content:center;gap:6px;flex-wrap:wrap;padding:7px;border:1px solid #51436b;border-radius:12px;background:#100e19ee;backdrop-filter:blur(8px)}
+.line-sticker-crop-preview{position:relative;display:flex;flex-direction:column;align-items:center;gap:12px;padding:18px;background:repeating-conic-gradient(#272333 0% 25%,#171521 0% 50%) 50%/20px 20px;min-height:280px}
+.line-sticker-crop-quick-ratios{position:static;display:flex;width:100%;justify-content:center;gap:6px;flex-wrap:wrap;padding:7px;border:1px solid #51436b;border-radius:12px;background:#100e19ee;backdrop-filter:blur(8px)}
 .line-sticker-crop-quick-ratios.visible{display:flex}
 .line-sticker-crop-quick-ratios button{min-height:34px;padding:0 10px;border:1px solid #51436b;border-radius:8px;background:#242034;color:#e9e1f6;font-size:11px;font-weight:850;cursor:pointer}
 .line-sticker-crop-quick-ratios button:active{background:#49366b;border-color:#a78bfa}
-#lineStickerCropCanvas{display:block;width:min(100%,460px);height:auto;max-height:54dvh;object-fit:contain;touch-action:none;border:2px solid #a78bfa;border-radius:5px;cursor:grab;box-shadow:0 8px 28px #0008}
+#lineStickerCropCanvas{display:block;width:min(100%,460px);height:auto;max-height:54dvh;object-fit:contain;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border:2px solid #a78bfa;border-radius:5px;cursor:grab;box-shadow:0 8px 28px #0008}
 #lineStickerCropCanvas:active{cursor:grabbing}
 .line-sticker-crop-controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px 18px}
 .line-sticker-crop-controls label{display:grid;gap:7px;color:#d8d0e7;font-size:12px;font-weight:850}
@@ -503,16 +503,26 @@ function lineStickerCropCanvasSize(){
  canvas.width=Math.max(1,Math.round(img.naturalWidth*ratio));canvas.height=Math.max(1,Math.round(img.naturalHeight*ratio));
 }
 function lineStickerCropFitRect(){
- const canvas=$("lineStickerCropCanvas"),ratio=Math.max(.0625,Number($("lineStickerCropWidth").value)/Math.max(64,Number($("lineStickerCropHeight").value)));
- let w=canvas.width*.78,h=w/ratio;if(h>canvas.height*.78){h=canvas.height*.78;w=h*ratio}
- w=Math.max(24,w);h=Math.max(24,h);
+ const canvas=$("lineStickerCropCanvas");
+ const ratio=Math.max(.0625,Number($("lineStickerCropWidth").value)/Math.max(64,Number($("lineStickerCropHeight").value)));
+ const maxW=Math.max(1,Math.min(canvas.width*.84,canvas.height*.84*ratio));
+ const w=maxW,h=w/ratio;
  return {x:(canvas.width-w)/2,y:(canvas.height-h)/2,w,h};
 }
 function lineStickerCropDimensions(){
  const width=Math.max(64,Math.min(1024,Math.round(Number($("lineStickerCropWidth").value)||370)));
  const height=Math.max(64,Math.min(1024,Math.round(Number($("lineStickerCropHeight").value)||320)));
  $("lineStickerCropWidth").value=width;$("lineStickerCropHeight").value=height;
- if(lineStickerCropImage){lineStickerCropRect=lineStickerCropFitRect();lineStickerCropBaseRect={...lineStickerCropRect};lineStickerCropZoom=1;$("lineStickerCropZoom").value=100;lineStickerCropDraw()}
+ if(lineStickerCropImage){
+  const canvas=$("lineStickerCropCanvas"),previous=lineStickerCropRect?{...lineStickerCropRect}:null,fitted=lineStickerCropFitRect();
+  if(previous){
+   const ratio=width/height,cx=previous.x+previous.w/2,cy=previous.y+previous.h/2;
+   let w=Math.min(fitted.w,previous.w),h=w/ratio;
+   if(h>fitted.h){h=fitted.h;w=h*ratio}
+   lineStickerCropRect=lineStickerCropClampRect({x:cx-w/2,y:cy-h/2,w,h});
+  }else lineStickerCropRect=fitted;
+  lineStickerCropBaseRect={...lineStickerCropRect};lineStickerCropZoom=1;$("lineStickerCropZoom").value=100;lineStickerCropDraw();
+ }
  lineStickerCropWriteSettings(width,height);
 }
 function lineStickerCropDraw(){
@@ -526,16 +536,17 @@ function lineStickerCropDraw(){
  ctx.strokeStyle="#c4b5fd";ctx.lineWidth=Math.max(2,w/320);ctx.setLineDash([]);ctx.strokeRect(r.x,r.y,r.w,r.h);
  ctx.strokeStyle="rgba(255,255,255,.55)";ctx.lineWidth=1;ctx.beginPath();
  for(let n=1;n<3;n++){ctx.moveTo(r.x+r.w*n/3,r.y);ctx.lineTo(r.x+r.w*n/3,r.y+r.h);ctx.moveTo(r.x,r.y+r.h*n/3);ctx.lineTo(r.x+r.w,r.y+r.h*n/3)}ctx.stroke();
- const displayScale=w/Math.max(1,canvas.getBoundingClientRect().width),hs=Math.max(12,Math.min(42,20*displayScale));ctx.fillStyle="#fff";ctx.strokeStyle="#7c3aed";ctx.lineWidth=Math.max(2,2*displayScale);
- [[r.x,r.y],[r.x+r.w,r.y],[r.x,r.y+r.h],[r.x+r.w,r.y+r.h]].forEach(([x,y])=>{ctx.beginPath();ctx.arc(x,y,hs/2,0,Math.PI*2);ctx.fill();ctx.stroke()});
- [[r.x+r.w/2,r.y],[r.x+r.w/2,r.y+r.h],[r.x,r.y+r.h/2],[r.x+r.w,r.y+r.h/2]].forEach(([x,y],i)=>{ctx.beginPath();ctx.roundRect(x-hs*.7,y-hs*.35,hs*1.4,hs*.7,hs*.3);ctx.fill();ctx.stroke()});
+ const box=canvas.getBoundingClientRect(),scale=w/Math.max(1,box.width),hs=Math.max(10,Math.min(30,16*scale));
+ ctx.fillStyle="#fff";ctx.strokeStyle="#7c3aed";ctx.lineWidth=Math.max(2,2*scale);
+ [[r.x,r.y],[r.x+r.w,r.y],[r.x,r.y+r.h],[r.x+r.w,r.y+r.h]].forEach(([x,y])=>{ctx.beginPath();ctx.arc(x,y,hs*.55,0,Math.PI*2);ctx.fill();ctx.stroke()});
+ [[r.x+r.w/2,r.y],[r.x+r.w/2,r.y+r.h],[r.x,r.y+r.h/2],[r.x+r.w,r.y+r.h/2]].forEach(([x,y])=>{ctx.fillRect(x-hs*.55,y-hs*.42,hs*1.1,hs*.84);ctx.strokeRect(x-hs*.55,y-hs*.42,hs*1.1,hs*.84)});
  ctx.restore();
 }
 function lineStickerCropClampRect(r){
  const canvas=$("lineStickerCropCanvas"),ratio=Math.max(.0625,Number($("lineStickerCropWidth").value)/Math.max(64,Number($("lineStickerCropHeight").value)));
- r.w=Math.max(24,Math.min(canvas.width,r.w));r.h=r.w/ratio;
- if(r.h>canvas.height){r.h=canvas.height;r.w=r.h*ratio}
- r.x=Math.max(0,Math.min(canvas.width-r.w,r.x));r.y=Math.max(0,Math.min(canvas.height-r.h,r.y));
+ const maxW=Math.max(1,Math.min(canvas.width,canvas.height*ratio)),minW=Math.min(24,maxW);
+ r.w=Math.max(minW,Math.min(maxW,Number(r.w)||minW));r.h=r.w/ratio;
+ r.x=Math.max(0,Math.min(canvas.width-r.w,Number(r.x)||0));r.y=Math.max(0,Math.min(canvas.height-r.h,Number(r.y)||0));
  return r;
 }
 function lineStickerCropSetZoom(value){
@@ -708,62 +719,82 @@ $("lineStickerCropApply").addEventListener("click",lineStickerCropApply);
 $("lineStickerCropCancel").addEventListener("click",lineStickerCropClose);
 $("lineStickerCropClose").addEventListener("click",lineStickerCropClose);
 $("lineStickerCropOverlay").addEventListener("click",event=>{if(event.target===$("lineStickerCropOverlay"))lineStickerCropClose()});
-$("lineStickerCropCanvas").addEventListener("pointerdown",event=>{
+function lineStickerCropPointerPoint(event){
+ const canvas=$("lineStickerCropCanvas"),box=canvas.getBoundingClientRect();
+ if(!box.width||!box.height)return null;
+ return {x:(event.clientX-box.left)*canvas.width/box.width,y:(event.clientY-box.top)*canvas.height/box.height,scale:canvas.width/box.width};
+}
+const lineStickerCropCanvas=$("lineStickerCropCanvas");
+lineStickerCropCanvas.addEventListener("pointerdown",event=>{
  if(!lineStickerCropImage||!lineStickerCropRect)return;
- const canvas=event.currentTarget,rect=canvas.getBoundingClientRect(),x=(event.clientX-rect.left)*canvas.width/rect.width,y=(event.clientY-rect.top)*canvas.height/rect.height,r=lineStickerCropRect,hit=Math.max(36,Math.round(canvas.width/rect.width*28)),near=(a,b)=>Math.abs(a-b)<=hit;
+ if(event.button!==undefined&&event.button!==0)return;
+ const point=lineStickerCropPointerPoint(event);if(!point)return;
+ const {x,y,scale}=point,r=lineStickerCropRect,hit=16*scale;
+ const near=(a,b)=>Math.abs(a-b)<=hit;
  let handle="";
- if(Math.hypot(x-r.x,y-r.y)<hit)handle="tl";
- else if(Math.hypot(x-(r.x+r.w),y-r.y)<hit)handle="tr";
- else if(Math.hypot(x-r.x,y-(r.y+r.h))<hit)handle="bl";
- else if(Math.hypot(x-(r.x+r.w),y-(r.y+r.h))<hit)handle="br";
+ if(Math.hypot(x-r.x,y-r.y)<=hit*1.35)handle="tl";
+ else if(Math.hypot(x-(r.x+r.w),y-r.y)<=hit*1.35)handle="tr";
+ else if(Math.hypot(x-r.x,y-(r.y+r.h))<=hit*1.35)handle="bl";
+ else if(Math.hypot(x-(r.x+r.w),y-(r.y+r.h))<=hit*1.35)handle="br";
  else if(y>=r.y-hit&&y<=r.y+r.h+hit&&near(x,r.x))handle="l";
  else if(y>=r.y-hit&&y<=r.y+r.h+hit&&near(x,r.x+r.w))handle="r";
  else if(x>=r.x-hit&&x<=r.x+r.w+hit&&near(y,r.y))handle="t";
  else if(x>=r.x-hit&&x<=r.x+r.w+hit&&near(y,r.y+r.h))handle="b";
  else if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)handle="move";
  else return;
- lineStickerCropPointer={id:event.pointerId,x,y,handle,moved:false,rect:{...r}};canvas.setPointerCapture(event.pointerId);event.preventDefault();
+ lineStickerCropPointer={id:event.pointerId,x,y,scale,handle,moved:false,rect:{...r}};
+ try{lineStickerCropCanvas.setPointerCapture(event.pointerId)}catch(_){}
+ event.preventDefault();
 });
-$("lineStickerCropCanvas").addEventListener("pointermove",event=>{
+lineStickerCropCanvas.addEventListener("pointermove",event=>{
  const p=lineStickerCropPointer;if(!p||p.id!==event.pointerId)return;
- const canvas=event.currentTarget,box=canvas.getBoundingClientRect(),x=(event.clientX-box.left)*canvas.width/box.width,y=(event.clientY-box.top)*canvas.height/box.height,dx=x-p.x,dy=y-p.y,base=p.rect,ratio=base.w/base.h;
- if(Math.hypot(dx,dy)>3)p.moved=true;
- if(p.handle==="move")lineStickerCropRect=lineStickerCropClampRect({...base,x:base.x+dx,y:base.y+dy});
- else{
-  let anchorX,anchorY,signX,signY,w;
-  if(["br","tr","r"].includes(p.handle)){anchorX=base.x;signX=1}
-  if(["bl","tl","l"].includes(p.handle)){anchorX=base.x+base.w;signX=-1}
-  if(["br","bl","b"].includes(p.handle)){anchorY=base.y;signY=1}
-  if(["tr","tl","t"].includes(p.handle)){anchorY=base.y+base.h;signY=-1}
-  if(p.handle==="r")w=base.w+dx;
-  else if(p.handle==="l")w=base.w-dx;
-  else if(p.handle==="b")w=(base.h+dy)*ratio;
-  else if(p.handle==="t")w=(base.h-dy)*ratio;
+ const point=lineStickerCropPointerPoint(event);if(!point)return;
+ const {x,y}=point,dx=x-p.x,dy=y-p.y,base=p.rect,ratio=base.w/Math.max(1,base.h);
+ if(!p.moved&&Math.hypot(dx,dy)<=7*p.scale)return;
+ p.moved=true;
+ if(p.handle==="move"){
+  lineStickerCropRect=lineStickerCropClampRect({...base,x:base.x+dx,y:base.y+dy});
+ }else{
+  let signX=null,signY=null,width;
+  if(["br","tr","r"].includes(p.handle))signX=1;
+  if(["bl","tl","l"].includes(p.handle))signX=-1;
+  if(["br","bl","b"].includes(p.handle))signY=1;
+  if(["tr","tl","t"].includes(p.handle))signY=-1;
+  if(p.handle==="r")width=base.w+dx;
+  else if(p.handle==="l")width=base.w-dx;
+  else if(p.handle==="b")width=(base.h+dy)*ratio;
+  else if(p.handle==="t")width=(base.h-dy)*ratio;
   else{
-   const projected=(dx*signX+dy*signY/ratio)/(1+1/(ratio*ratio));
-   w=base.w+projected;
+   const sx=signX||0,sy=signY||0;
+   const projected=(dx*sx+dy*sy/ratio)/(1+1/(ratio*ratio));
+   width=base.w+projected;
   }
-  const fixedX=signX===1?base.x:signX===-1?base.x+base.w:base.x+base.w/2;
-  const fixedY=signY===1?base.y:signY===-1?base.y+base.h:base.y+base.h/2;
-  const maxW=Math.max(24,Math.min(signX===1?canvas.width-fixedX:signX===-1?fixedX:2*Math.min(fixedX,canvas.width-fixedX),(signY===1?canvas.height-fixedY:signY===-1?fixedY:2*Math.min(fixedY,canvas.height-fixedY))*ratio));
-  w=Math.max(24,Math.min(maxW,w));const h=w/ratio;
-  const nx=signX===1?fixedX:signX===-1?fixedX-w:fixedX-w/2;
-  const ny=signY===1?fixedY:signY===-1?fixedY-h:fixedY-h/2;
-  lineStickerCropRect=lineStickerCropClampRect({x:nx,y:ny,w,h});
+  const anchorX=signX===1?base.x:signX===-1?base.x+base.w:base.x+base.w/2;
+  const anchorY=signY===1?base.y:signY===-1?base.y+base.h:base.y+base.h/2;
+  const limitX=signX===1?lineStickerCropCanvas.width-anchorX:signX===-1?anchorX:2*Math.min(anchorX,lineStickerCropCanvas.width-anchorX);
+  const limitY=signY===1?lineStickerCropCanvas.height-anchorY:signY===-1?anchorY:2*Math.min(anchorY,lineStickerCropCanvas.height-anchorY);
+  const maxWidth=Math.max(1,Math.min(limitX,limitY*ratio,lineStickerCropCanvas.width,lineStickerCropCanvas.height*ratio));
+  width=Math.max(Math.min(24,maxWidth),Math.min(maxWidth,width));
+  const height=width/ratio;
+  const nx=signX===1?anchorX:signX===-1?anchorX-width:anchorX-width/2;
+  const ny=signY===1?anchorY:signY===-1?anchorY-height:anchorY-height/2;
+  lineStickerCropRect=lineStickerCropClampRect({x:nx,y:ny,w:width,h:height});
  }
  lineStickerCropDraw();
+ event.preventDefault();
 });
-$("lineStickerCropCanvas").addEventListener("pointerup",()=>{
-  const p=lineStickerCropPointer;lineStickerCropPointer=null;
-  if(p&&!p.moved&&p.handle==="move")$("lineStickerCropQuickRatios").classList.toggle("visible");
- });
- $("lineStickerCropCanvas").addEventListener("pointercancel",()=>{lineStickerCropPointer=null});
- $("lineStickerCropQuickRatios").addEventListener("click",event=>{
-  const button=event.target.closest("[data-crop-ratio]");if(!button)return;
-  $("lineStickerCropAspect").value=button.dataset.cropRatio;lineStickerCropApplyAspect();
-  $("lineStickerCropQuickRatios").classList.remove("visible");
- });
-
+lineStickerCropCanvas.addEventListener("pointerup",event=>{
+ const p=lineStickerCropPointer;if(!p||p.id!==event.pointerId)return;
+ lineStickerCropPointer=null;
+ if(!p.moved)$("lineStickerCropQuickRatios").classList.add("visible");
+});
+lineStickerCropCanvas.addEventListener("pointercancel",()=>{lineStickerCropPointer=null});
+lineStickerCropCanvas.addEventListener("lostpointercapture",()=>{lineStickerCropPointer=null});
+$("lineStickerCropQuickRatios").addEventListener("click",event=>{
+ const button=event.target.closest("[data-crop-ratio]");if(!button)return;
+ $("lineStickerCropAspect").value=button.dataset.cropRatio;lineStickerCropApplyAspect();
+ $("lineStickerCropQuickRatios").classList.add("visible");
+});
 $("lineStickerDraft").addEventListener("click",event=>{
  const button=event.target.closest("[data-line-remove]");if(!button)return;
  const removed=lineStickerDraft.find(item=>String(item.id)===String(button.dataset.lineRemove));if(removed?.previewUrl)URL.revokeObjectURL(removed.previewUrl);
