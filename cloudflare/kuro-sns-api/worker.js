@@ -1,0 +1,2075 @@
+const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
+const now=()=>Date.now(), id=()=>crypto.randomUUID();
+const KURO_STICKER_IDS=new Set(["joy","love","sad","surprise","angry","sleep","ok","clap","heart","sorry","fire","party"]);
+async function normalizeSticker(value){
+ const stickerId=typeof value==="string"?value:(value&&typeof value==="object"?String(value.id||""):"");
+ if(KURO_STICKER_IDS.has(stickerId))return{id:stickerId};
+ if(!value||typeof value!=="object"||stickerId!=="custom")return null;
+ const packId=String(value.packId||""),customStickerId=String(value.stickerId||"");
+ const uuidPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+ if(!uuidPattern.test(packId)||!uuidPattern.test(customStickerId))return null;
+ const response=await fetch("https://kurolab.cc.cd/api/kuro-economy/public-stickers",{headers:{accept:"application/json"}});
+ if(!response.ok)throw new Error("公開スタンプを確認できませんでした。");
+ const data=await response.json().catch(()=>({})),packs=Array.isArray(data?.packs)?data.packs:[];
+ const pack=packs.find(item=>String(item.id)===packId);
+ const sticker=pack&&Array.isArray(pack.stickers)?pack.stickers.find(item=>String(item.id)===customStickerId):null;
+ if(!sticker||typeof sticker.imageUrl!=="string"||!sticker.imageUrl.startsWith("https://cprvpphlfpmiegjiutjn.supabase.co/storage/v1/object/public/kuro-store-assets/stickers/"))return null;
+ return{id:"custom",packId,stickerId:customStickerId,name:String(sticker.name||"スタンプ").slice(0,30),imageUrl:sticker.imageUrl};
+}
+
+const clientMessageId=value=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value||""))?String(value):id();
+const parse=async r=>{try{return await r.json()}catch{return{}}};
+function normalizeHashtag(value){
+ const raw=String(value||"").trim().replace(/^#/,"").normalize("NFC");
+ if(!raw||raw.length>64||/[\s#@]/u.test(raw))return "";
+ return raw.toLowerCase();
+}
+function extractHashtags(value){
+ const tags=new Set();
+ for(const match of String(value||"").normalize("NFC").matchAll(/#([^\s#@]+)/gu)){
+  const tag=normalizeHashtag(match[1]);
+  if(tag)tags.add(tag);
+ }
+ return [...tags];
+}
+const payload=row=>({...row,...(row.payload?JSON.parse(row.payload):{})});
+const MAX_POST_MEDIA_ITEMS=4;
+const VIDEO_POST_MIME_TYPES=new Set(["video/mp4","video/webm","video/quicktime"]);
+function normalizePostMedia(value){
+ const rows=Array.isArray(value)?value:[];
+ if(rows.length>MAX_POST_MEDIA_ITEMS)throw new Error("投稿に添付できるメディアは最大4件です");
+ return rows.map(item=>{
+  const source=typeof item==="string"?{url:item,type:"image"}:(item&&typeof item==="object"&&!Array.isArray(item)?item:null);
+  if(!source)throw new Error("添付メディアの形式が正しくありません");
+  const url=String(source.url||"").trim();
+  if(!url||url.length>2000)throw new Error("添付メディアのURLが正しくありません");
+  let parsed;
+  try{parsed=new URL(url)}catch{throw new Error("添付メディアのURLが正しくありません")}
+  if(parsed.protocol!=="https:"||parsed.username||parsed.password)throw new Error("添付メディアにはHTTPSのURLを指定してください");
+  const hint=String(source.type||source.resourceType||source.resource_type||"").toLowerCase();
+  const mime=String(source.mime||source.content_type||"").toLowerCase();
+  if(hint&&!["image","video"].includes(hint))throw new Error("投稿には画像または動画のみ添付できます");
+  const video=hint==="video"||mime.startsWith("video/")||/\.(mp4|webm|mov)$/i.test(parsed.pathname);
+  if(video&&mime&&!VIDEO_POST_MIME_TYPES.has(mime))throw new Error("対応していない動画形式です");
+  return{url,type:video?"video":"image"};
+ });
+}
+function readPostMedia(value){
+ let rows=value;
+ if(typeof rows==="string"){try{rows=JSON.parse(rows)}catch{return[]}}
+ if(!Array.isArray(rows))return[];
+ try{return normalizePostMedia(rows)}catch{return[]}
+}
+function normalizeChatMedia(body){
+ const values=Array.isArray(body?.media)?body.media:(body?.img?[{url:body.img,type:"image"}]:[]);
+ return values.slice(0,6).map(item=>{
+  const source=typeof item==="string"?{url:item,type:"image"}:(item&&typeof item==="object"?item:{});
+  const url=String(source.url||"").trim().slice(0,2000);
+  try{const parsed=new URL(url);if(!["https:","http:"].includes(parsed.protocol))return null;}catch{return null;}
+  const candidate=String(source.type||"").toLowerCase();
+  const type=["image","video","audio","file"].includes(candidate)?candidate:"image";
+  return{url,type,name:String(source.name||"").replace(/[\r\n]/g," ").slice(0,120),mime:String(source.mime||"").slice(0,120)};
+ }).filter(Boolean);
+}
+function mediaUrl(item){return typeof item==="string"?item:String(item?.url||"");}
+function mediaPreview(media){
+ const items=Array.isArray(media)?media.filter(Boolean):[];
+ if(!items.length)return "";
+ const types=items.map(item=>String(item&&typeof item==="object"?item.type||"image":"image").toLowerCase());
+ const labels={image:"写真",video:"動画",audio:"音声",file:"ファイル"};
+ if(types.every(type=>type===types[0])){
+  const label=labels[types[0]]||"添付ファイル";
+  return items.length>1?`${label}（${items.length}件）`:label;
+ }
+ return `添付ファイル（${items.length}件）`;
+}
+async function appendGroupSystemEvent(env,groupId,actorId,event){
+ const ts=now(),messageId=id(),systemEvent={
+  type:String(event.type||"group_update").slice(0,40),
+  actorId:String(actorId),
+  actorName:String(event.actorName||"ユーザー").slice(0,60)
+ };
+ if(event.targetId)systemEvent.targetId=String(event.targetId);
+ if(event.targetName)systemEvent.targetName=String(event.targetName).slice(0,60);
+ if(event.oldName!==undefined)systemEvent.oldName=String(event.oldName).slice(0,40);
+ if(event.newName!==undefined)systemEvent.newName=String(event.newName).slice(0,40);
+ const messageText=String(event.text||"グループ情報が更新されました").slice(0,500);
+ await run(stmt(env.DB_GROUP,"INSERT INTO group_messages(id,group_id,sender_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",messageId,groupId,actorId,messageText,"[]",null,JSON.stringify({systemEvent}),ts));
+ await run(stmt(env.DB_GROUP,"UPDATE group_conversations SET updated_at=? WHERE id=?",ts,groupId));
+ const recipients=await all(stmt(env.DB_GROUP,"SELECT user_id FROM group_members WHERE group_id=? AND left_at IS NULL",groupId));
+ const message={id:messageId,text:messageText,ts,senderId:actorId,systemEvent};
+ for(const recipientId of [...new Set(recipients.map(row=>String(row.user_id))) ]){
+  await broadcast(env,recipientId,{type:"message",conversationId:groupId,group:true,message});
+  await broadcast(env,recipientId,{type:"group_membership",groupId});
+ }
+ return message;
+}
+async function appendCommunitySystemEvent(env,communityId,actorId,event){
+ const channel=event.channelId
+  ?await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_channels WHERE id=? AND community_id=?",event.channelId,communityId))
+  :await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_channels WHERE community_id=? ORDER BY position ASC,created_at ASC LIMIT 1",communityId));
+ if(!channel)return null;
+ const ts=now(),messageId=id(),systemEvent={
+  type:String(event.type||"community_update").slice(0,40),
+  actorId:String(actorId),
+  actorName:String(event.actorName||"ユーザー").slice(0,60)
+ };
+ if(event.targetId)systemEvent.targetId=String(event.targetId);
+ if(event.targetName)systemEvent.targetName=String(event.targetName).slice(0,60);
+ if(event.oldName!==undefined)systemEvent.oldName=String(event.oldName).slice(0,60);
+ if(event.newName!==undefined)systemEvent.newName=String(event.newName).slice(0,60);
+ const messageText=String(event.text||"コミュニティ情報が更新されました").slice(0,500);
+ await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_messages(id,channel_id,author_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",messageId,channel.id,actorId,messageText,"[]",null,JSON.stringify({systemEvent}),ts));
+ const recipients=await all(stmt(env.DB_COMMUNITY,"SELECT user_id FROM community_members WHERE community_id=?",communityId));
+ const message={id:messageId,text:messageText,ts,senderId:actorId,systemEvent};
+ for(const recipientId of [...new Set(recipients.map(row=>String(row.user_id)))])
+  await broadcast(env,recipientId,{type:"community_message",communityId,channelId:channel.id,message});
+ return message;
+}
+async function appendCommunityWelcomeMessage(env,communityId,joinedUserId){
+ const community=await first(stmt(env.DB_COMMUNITY,"SELECT owner_id,settings_json FROM communities WHERE id=?",communityId));
+ let settings={};try{settings=JSON.parse(community?.settings_json||"{}")}catch{}
+ const welcome=String(settings.welcomeMessage||"").trim().slice(0,500);
+ if(!welcome)return null;
+ return appendCommunitySystemEvent(env,communityId,community?.owner_id||joinedUserId,{type:"welcome_message",actorName:"コミュニティからのお知らせ",targetId:joinedUserId,text:welcome});
+}
+const CORS_METHODS="GET,POST,PATCH,PUT,DELETE,OPTIONS";
+const CORS_HEADERS="authorization,content-type,apikey,x-client-info,x-supabase-api-version,accept-profile,content-profile,prefer,range";
+function normalizeOrigin(value){
+ try{
+  const parsed=new URL(String(value||""));
+  if(!["https:","http:"].includes(parsed.protocol)||parsed.username||parsed.password)return "";
+  return parsed.origin.toLowerCase();
+ }catch{return "";}
+}
+function corsHeaders(request,env){
+ const origin=normalizeOrigin(request.headers.get("Origin"));
+ const headers=new Headers({
+  "access-control-allow-methods":CORS_METHODS,
+  "access-control-allow-headers":CORS_HEADERS,
+  "access-control-max-age":"86400",
+  "access-control-expose-headers":"cf-ray",
+  "vary":"Origin"
+ });
+ if(origin&&allowedOrigins(env).has(origin))headers.set("access-control-allow-origin",origin);
+ return headers;
+}
+function cors(response,request,env){
+ const headers=new Headers(response.headers);
+ for(const [name,value] of corsHeaders(request,env))headers.set(name,value);
+ return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+}
+function corsPreflight(request,env){
+ const origin=normalizeOrigin(request.headers.get("Origin"));
+ if(!origin||!allowedOrigins(env).has(origin))return new Response("Origin not allowed",{status:403});
+ return new Response(null,{status:204,headers:corsHeaders(request,env)});
+}
+function allowedOrigins(env){
+ return new Set([...String(env.ALLOWED_ORIGIN||"").split(","),"https://kurosns.cc.cd","https://www.kurosns.cc.cd","https://kurolab.cc.cd"].map(normalizeOrigin).filter(Boolean));
+}
+const PROFILE_COLUMNS="id,username,display_name,bio,avatar_url,website,social_links,kuro_id,updated_at";
+const PROFILE_UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+function profileFromRow(row){
+ const socials=row&&row.social_links&&typeof row.social_links==="object"&&!Array.isArray(row.social_links)?row.social_links:{};
+ return{id:String(row.id),name:String(row.display_name||row.username||"ユーザー"),handle:String(row.username||""),avatar:String(row.avatar_url||""),bio:String(row.bio||""),link:String(row.website||""),socials,kuroId:String(row.kuro_id||"")};
+}
+function cleanPublicUrl(value,fallback=""){
+ const raw=String(value===undefined?fallback:value||"").trim().slice(0,2048);
+ if(!raw)return "";
+ try{const parsed=new URL(raw);return ["https:","http:"].includes(parsed.protocol)?raw:"";}catch{return "";}
+}
+function cleanSocialLinks(value,fallback={}){
+ const source=value&&typeof value==="object"&&!Array.isArray(value)?value:fallback;
+ const result={};
+ for(const key of ["x","instagram","discord","line"]){
+  const item=cleanPublicUrl(source[key]).slice(0,500);
+  if(item)result[key]=item;
+ }
+ return result;
+}
+const COMMUNITY_ROLE_PERMISSION_KEYS=["manageChannels","manageMembers","manageInvites","moderateMessages","sendMessages","attachFiles"];
+function normalizeCommunityRolePermissions(value){const source=value&&typeof value==="object"&&!Array.isArray(value)?value:{};const result={};for(const key of COMMUNITY_ROLE_PERMISSION_KEYS)if(typeof source[key]==="boolean")result[key]=source[key];return result;}
+function parseCommunitySettings(value){try{const settings=JSON.parse(value||"{}");return settings&&typeof settings==="object"&&!Array.isArray(settings)?settings:{}}catch{return{}}}
+function communityRoleAllows(role,permission){
+ const permissions=parseCommunitySettings(role?.permissions_json);
+ return permissions.all===true||permissions[permission]===true;
+}
+async function supabaseRest(env,token,resource,options={}){
+ if(!env.SUPABASE_URL||!env.SUPABASE_ANON_KEY)throw Object.assign(new Error("Supabase環境変数が未設定です"),{status:503});
+ const headers={apikey:env.SUPABASE_ANON_KEY,authorization:"Bearer "+token,accept:"application/json"};
+ const init={method:options.method||"GET",headers};
+ if(options.body!==undefined){headers["content-type"]="application/json";init.body=JSON.stringify(options.body);}
+ if(options.prefer)headers.Prefer=options.prefer;
+ const response=await fetch(env.SUPABASE_URL.replace(/\/$/,"")+"/rest/v1/"+resource,init);
+ if(!response.ok)throw Object.assign(new Error("Supabaseプロフィールの読み書きに失敗しました"),{status:response.status===401?401:response.status===403?403:502});
+ if(response.status===204)return null;
+ return await parse(response);
+}
+async function getSupabaseProfile(env,token,userId){
+ if(!PROFILE_UUID.test(String(userId||"")))return null;
+ const query=new URLSearchParams({select:PROFILE_COLUMNS,id:"eq."+userId,limit:"1"});
+ const rows=await supabaseRest(env,token,"profiles?"+query.toString());
+ return Array.isArray(rows)?rows[0]||null:null;
+}
+async function getSupabaseProfiles(env,token,userIds){
+ const ids=[...new Set((userIds||[]).map(String).filter(value=>PROFILE_UUID.test(value)))];
+ const profiles=new Map();
+ for(let index=0;index<ids.length;index+=100){
+  const chunk=ids.slice(index,index+100);
+  const query=new URLSearchParams({select:PROFILE_COLUMNS,id:"in.("+chunk.join(",")+")"});
+  const rows=await supabaseRest(env,token,"profiles?"+query.toString());
+  for(const row of Array.isArray(rows)?rows:[])profiles.set(String(row.id),row);
+ }
+ return profiles;
+}
+async function getSupabaseProfileByUsername(env,token,username){
+ const value=String(username||"").trim();
+ if(!/^[A-Za-z0-9_]{3,24}$/.test(value))return null;
+ const query=new URLSearchParams({select:PROFILE_COLUMNS,username:"ilike."+value,limit:"1"});
+ const rows=await supabaseRest(env,token,"profiles?"+query.toString());
+ return Array.isArray(rows)?rows[0]||null:null;
+}
+async function getSupabaseFollowingIds(env,token,userId){
+ const query=new URLSearchParams({select:"following_id",follower_id:"eq."+String(userId||"")});
+ const rows=await supabaseRest(env,token,"follows?"+query.toString());
+ return new Set((Array.isArray(rows)?rows:[]).map(row=>String(row.following_id||"")).filter(value=>PROFILE_UUID.test(value)));
+}
+async function auth(request,env){
+ const authorization=request.headers.get("authorization")||"";
+ const protocolToken=(request.headers.get("sec-websocket-protocol")||"").split(",").map(v=>v.trim()).find(v=>v.startsWith("bearer."));
+ const token=authorization.replace(/^Bearer\s+/i,"")||(protocolToken?protocolToken.slice(7):"");
+ if(!token)throw Object.assign(new Error("認証が必要です"),{status:401});
+ if(!env.SUPABASE_URL||!env.SUPABASE_ANON_KEY)throw Object.assign(new Error("Supabase環境変数が未設定です"),{status:503});
+ const response=await fetch(env.SUPABASE_URL.replace(/\/$/,"")+"/auth/v1/user",{headers:{apikey:env.SUPABASE_ANON_KEY,authorization:"Bearer "+token}});
+ if(!response.ok)throw Object.assign(new Error("Supabase認証に失敗しました"),{status:401});
+ const authUser=await response.json();
+ if(!authUser.id)throw Object.assign(new Error("ユーザー情報を確認できません"),{status:401});
+ const userId=String(authUser.id),row=await getSupabaseProfile(env,token,userId);
+ if(!row)throw Object.assign(new Error("Supabaseプロフィールが見つかりません"),{status:404});
+ return{id:userId,_accessToken:token,email:authUser.email||"",...profileFromRow(row)};
+}
+const stmt=(db,sql,...args)=>{if(!db||typeof db.prepare!=="function")throw new Error("D1 binding is unavailable for query: "+String(sql||"").slice(0,120));return db.prepare(sql).bind(...args)};
+const all=async s=>(await s.all()).results||[];
+const first=async s=>await s.first();
+const run=async s=>await s.run();
+const bad=(m,s=400)=>json({error:m},s);
+const body=async r=>{const b=await parse(r);return b&&typeof b==="object"?b:{}};
+const KURO_ID_PATTERN=/^KURO-[A-Z0-9]{16}$/i;
+async function createKuroIdGateIdentity(value){
+ const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("kuro-auth-kuro-id:"+String(value).toUpperCase()));
+ const hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+ return "kuroid_"+hash.slice(0,16);
+}
+async function sha256Hex(value){
+ const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(String(value)));
+ return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+function randomHex(bytes=24){
+ return Array.from(crypto.getRandomValues(new Uint8Array(bytes)),byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+async function handleSupabaseProxy(request,env){
+ const url=new URL(request.url);
+ const path=url.pathname.replace(/^\/api\/supabase-proxy(?=\/)/,"");
+ const method=request.method.toUpperCase();
+ const origin=normalizeOrigin(request.headers.get("origin"));
+ const hasOriginHeader=Boolean(request.headers.get("origin"));
+ const avatarUuid="[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
+ const avatarUploadFilename="avatar-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.(?:jpg|jpeg|png|webp)";
+ const avatarUploadRoute=new RegExp("^/storage/v1/object/avatars/"+avatarUuid+"/"+avatarUploadFilename+"$","i").test(path)&&method==="POST";
+ const avatarPublicReadRoute=new RegExp("^/storage/v1/object/public/avatars/"+avatarUuid+"/[A-Za-z0-9_-]{1,120}\\.(?:jpg|jpeg|png|webp)$","i").test(path)&&method==="GET";
+ if((!origin||!allowedOrigins(env).has(origin))&&!(avatarPublicReadRoute&&!hasOriginHeader))return bad("Origin not allowed",403);
+ if(!env.SUPABASE_URL||!env.SUPABASE_ANON_KEY)return bad("Supabase環境変数が未設定です",503);
+ const authRoute=/^\/auth\/v1\/[A-Za-z0-9/_-]+$/.test(path);
+ const profileRoute=path==="/rest/v1/profiles"&&["GET","POST","PATCH"].includes(method);
+ const usernameAuthRoute=path==="/functions/v1/username-auth"&&method==="POST";
+ if(!(authRoute&&["GET","POST","PUT","PATCH","DELETE"].includes(method))&&!profileRoute&&!usernameAuthRoute&&!avatarUploadRoute&&!avatarPublicReadRoute)return bad("Supabase proxy route is not allowed",404);
+ const headers=new Headers();
+ for(const name of ["accept","content-type","prefer","range","x-client-info","x-supabase-api-version","accept-profile","content-profile","cache-control","x-upsert","x-file-size","x-metadata"]){
+  const value=request.headers.get(name);if(value)headers.set(name,value);
+ }
+ // The Worker validates this origin before proxying; forward it so Supabase Edge Functions
+ // can apply their own clientApp-specific origin policy. Public avatar GETs may be no-CORS
+ // image requests, so they do not require or synthesize an Origin header.
+ if(origin)headers.set("origin",origin);
+ const authorization=request.headers.get("authorization");
+ if(authorization&&!/^Bearer\s+kuro-sns-cloudflare-proxy$/i.test(authorization))headers.set("authorization",authorization);
+ headers.set("apikey",env.SUPABASE_ANON_KEY);
+ let requestBody;
+ if(!["GET","HEAD"].includes(method)){
+  const maxBodyBytes=avatarUploadRoute?5*1024*1024:1024*1024;
+  const declared=Number(request.headers.get("content-length")||0);
+  if(declared>maxBodyBytes)return bad("Request body is too large",413);
+  requestBody=await request.arrayBuffer();
+  if(requestBody.byteLength>maxBodyBytes)return bad("Request body is too large",413);
+ }
+ const target=env.SUPABASE_URL.replace(/\/$/,"")+path+url.search;
+ const upstream=await fetch(target,{method,headers,body:requestBody,redirect:"manual"});
+ const responseHeaders=new Headers();
+ for(const name of ["content-type","cache-control","content-range","content-length","etag","last-modified","accept-ranges","content-disposition","preference-applied","content-location","location","retry-after","x-total-count"]){
+  const value=upstream.headers.get(name);if(value)responseHeaders.set(name,value);
+ }
+ return new Response(upstream.body,{status:upstream.status,statusText:upstream.statusText,headers:responseHeaders});
+}
+async function handleAuthGate(request,env){
+ if(request.method!=="POST")return bad("Method not allowed",405);
+ const b=await body(request),operation=String(b.operation||""),authAction=String(b.authAction||"");
+ const identity=String(b.identity||b.username||"").trim();
+ if(authAction!=="login"||!identity||identity.length>254)return bad("不正な認証リクエストです",400);
+ let gateIdentity=identity.toLowerCase();
+ if(KURO_ID_PATTERN.test(identity))gateIdentity=await createKuroIdGateIdentity(identity);
+ const identityHash=await sha256Hex("kuro-auth-identity:"+gateIdentity);
+ if(operation==="issue"){
+  const origin=normalizeOrigin(request.headers.get("origin"));
+  if(!origin||!allowedOrigins(env).has(origin))return bad("Origin not allowed",403);
+  const validUsername=/^[A-Za-z0-9_]{3,24}$/.test(identity);
+  const validEmail=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(identity)&&identity.length<=254;
+  if(!(validUsername||validEmail||KURO_ID_PATTERN.test(identity)))return bad("ログインIDを確認してください",400);
+  const ip=String(request.headers.get("CF-Connecting-IP")||"").trim();
+  if(!ip||ip.length>64)return bad("認証保護サービスを利用できません",503);
+  const ipHash=await sha256Hex("kuro-auth-ip:"+ip),shard=ipHash.slice(0,16);
+  const token=shard+randomHex(24);
+  const stub=env.REALTIME.get(env.REALTIME.idFromName("auth-gate:"+shard));
+  const response=await stub.fetch("https://auth-gate.internal/issue",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({identityHash,authAction,token})
+  });
+  return json(await parse(response),response.status);
+ }
+ if(operation==="consume"){
+  const token=String(b.token||"").toLowerCase();
+  if(!/^[a-f0-9]{64}$/.test(token))return bad("認証情報の有効期限が切れたか無効です",403);
+  const shard=token.slice(0,16);
+  const stub=env.REALTIME.get(env.REALTIME.idFromName("auth-gate:"+shard));
+  const response=await stub.fetch("https://auth-gate.internal/consume",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({identityHash,authAction,token})
+  });
+  return json(await parse(response),response.status);
+ }
+ return bad("Unsupported auth gate operation",400);
+}
+function profile(u){return{id:u.id,name:u.name,handle:u.handle,avatar:u.avatar,bio:u.bio,link:u.link,socials:u.socials||{},kuroId:u.kuroId||""};}
+function realtimeSenderFields(user){
+ return{senderId:user.id,senderName:user.name||"ユーザー",senderHandle:user.handle||"",senderAvatar:user.avatar||"",name:user.name||"ユーザー",handle:user.handle||"",avatar:user.avatar||""};
+}
+async function resolveUserId(env,value,token){
+ const raw=String(value||"").trim();
+ if(PROFILE_UUID.test(raw)){const row=await getSupabaseProfile(env,token,raw);return row?String(row.id):null;}
+ const row=await getSupabaseProfileByUsername(env,token,raw);
+ return row?String(row.id):null;
+}
+async function broadcast(env,userId,event){
+ if(!env.REALTIME)return;
+ try{
+  const stub=env.REALTIME.get(env.REALTIME.idFromName("user:"+userId));
+  await stub.fetch("https://realtime.internal/publish",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(event)});
+ }catch(error){console.warn("[kuro-sns-worker] realtime publish failed",{userId,error:String(error&&error.message||error)});}
+}
+async function blocked(env,a,b){
+ if(!a||!b||a===b)return false;
+ return !!await first(stmt(env.DB_SOCIAL,"SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?) LIMIT 1",a,b,b,a));
+}
+const DEFAULT_NOTIFICATION_PREFS=Object.freeze({follow:true,mention:true,reply:true,like:true,quote:true,dm:true,community:true});
+function cleanNotificationSettings(preferences,mutedWords){
+ const source=preferences&&typeof preferences==="object"&&!Array.isArray(preferences)?preferences:{};
+ const notificationPrefs={...DEFAULT_NOTIFICATION_PREFS};
+ for(const key of Object.keys(DEFAULT_NOTIFICATION_PREFS))if(typeof source[key]==="boolean")notificationPrefs[key]=source[key];
+ const words=[...new Set((Array.isArray(mutedWords)?mutedWords:[]).map(value=>String(value||"").trim().toLowerCase().slice(0,100)).filter(Boolean))].slice(0,50);
+ return{notificationPrefs,mutedWords:words};
+}
+async function getNotificationSettings(env,userId){
+ const row=await first(stmt(env.DB_SOCIAL,"SELECT preferences_json,muted_words_json FROM notification_preferences WHERE user_id=? LIMIT 1",userId));
+ let preferences={},mutedWords=[];
+ try{preferences=JSON.parse(row&&row.preferences_json||"{}")}catch{}
+ try{mutedWords=JSON.parse(row&&row.muted_words_json||"[]")}catch{}
+ return cleanNotificationSettings(preferences,mutedWords);
+}
+async function notificationAllowed(env,userId,kind,text,extra={}){
+ const settings=await getNotificationSettings(env,userId);
+ if(settings.notificationPrefs[kind]===false)return false;
+ const normalized=(String(text||"")+" "+String(extra.snippet||"")).toLowerCase();
+ return !settings.mutedWords.some(word=>normalized.includes(word));
+}
+async function saveNotificationSettings(env,userId,value){
+ const settings=cleanNotificationSettings(value&&value.notificationPrefs,value&&value.mutedWords);
+ await run(stmt(env.DB_SOCIAL,"INSERT INTO notification_preferences(user_id,preferences_json,muted_words_json,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET preferences_json=excluded.preferences_json,muted_words_json=excluded.muted_words_json,updated_at=excluded.updated_at",userId,JSON.stringify(settings.notificationPrefs),JSON.stringify(settings.mutedWords),now()));
+ return settings;
+}
+const KURO_LAB_NOTIFICATION_URL="https://kurolab.cc.cd/api/kuro-sns-notifications";
+async function hmacSha256Hex(secret,value){
+ const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ const signature=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(value)));
+ return Array.from(signature,byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+function safeHexEqual(left,right){
+ if(typeof left!=="string"||typeof right!=="string"||left.length!==right.length)return false;
+ let diff=0;for(let i=0;i<left.length;i++)diff|=left.charCodeAt(i)^right.charCodeAt(i);
+ return diff===0;
+}
+async function syncNotificationToKuroLab(env,notification,extra={}){
+ const secret=String(env.KURO_SNS_NOTIFICATION_SECRET||"");
+ if(!secret){console.warn("[kuro-sns-worker] KURO LAB notification bridge secret is not configured");return false;}
+ const type=notification.kind==="dm"?"message":notification.kind;
+ if(!["follow","like","reply","quote","message","mention","community"].includes(type))return false;
+ const details={};
+ const fields={post_id:extra.postId||extra.post_id,comment_id:extra.commentId||extra.comment_id,parent_reply_id:extra.parentReplyId||extra.parent_reply_id,conversation_id:extra.conversationId||extra.conversation_id,story_id:extra.storyId||extra.story_id,channel_id:extra.channelId||extra.channel_id,community_id:extra.communityId||extra.community_id};
+ for(const [key,value] of Object.entries(fields))if(PROFILE_UUID.test(String(value||"")))details[key]=String(value);
+ const conversationId=PROFILE_UUID.test(String(extra.conversationId||""))?String(extra.conversationId):"";
+ const groupId=PROFILE_UUID.test(String(extra.groupId||""))?String(extra.groupId):(extra.group&&conversationId?conversationId:null);
+ const messageId=PROFILE_UUID.test(String(extra.messageId||""))?String(extra.messageId):null;
+ const payload={action:"notification",notification:{id:notification.id,recipient_id:notification.user_id,actor_id:notification.actor_id,type,created_at:new Date(notification.created_at||Date.now()).toISOString(),group_id:groupId,message_id:messageId,notification_details:details}};
+ const raw=JSON.stringify(payload),timestamp=String(Date.now());
+ let lastError=null;
+ for(let attempt=0;attempt<2;attempt++){
+  try{
+   const signature=await hmacSha256Hex(secret,timestamp+"."+raw);
+   const response=await fetch(KURO_LAB_NOTIFICATION_URL,{method:"POST",headers:{"content-type":"application/json","x-kuro-sns-timestamp":timestamp,"x-kuro-sns-signature":signature},body:raw,signal:AbortSignal.timeout(3500)});
+   if(response.ok)return true;
+   lastError=new Error("HTTP "+response.status);
+   if(response.status>=400&&response.status<500)break;
+  }catch(error){lastError=error;}
+ }
+ console.warn("[kuro-sns-worker] KURO LAB notification bridge failed",{notificationId:notification.id,error:String(lastError&&lastError.message||lastError)});
+ return false;
+}
+async function syncKuroLabNotificationReads(env,userId,notificationIds=[]){
+ const secret=String(env.KURO_SNS_NOTIFICATION_SECRET||"");
+ if(!secret)return false;
+ const ids=[...new Set((notificationIds||[]).map(value=>String(value||"")).filter(value=>PROFILE_UUID.test(value)))];
+ if(!PROFILE_UUID.test(String(userId||""))||!ids.length)return true;
+ let complete=true;
+ for(let offset=0;offset<ids.length;offset+=200){
+  const batch=ids.slice(offset,offset+200),raw=JSON.stringify({action:"read",user_id:String(userId),ids:batch}),timestamp=String(Date.now());
+  let synced=false,lastError=null;
+  for(let attempt=0;attempt<2&&!synced;attempt++){
+   try{
+    const signature=await hmacSha256Hex(secret,timestamp+"."+raw);
+    const response=await fetch(KURO_LAB_NOTIFICATION_URL,{method:"POST",headers:{"content-type":"application/json","x-kuro-sns-timestamp":timestamp,"x-kuro-sns-signature":signature},body:raw,signal:AbortSignal.timeout(3500)});
+    if(response.ok){synced=true;break;}
+    lastError=new Error("HTTP "+response.status);
+    if(response.status>=400&&response.status<500)break;
+   }catch(error){lastError=error;}
+  }
+  if(!synced){
+   complete=false;
+   console.warn("[kuro-sns-worker] KURO LAB notification read sync failed",{userId,notificationCount:batch.length,error:String(lastError&&lastError.message||lastError)});
+  }
+ }
+ return complete;
+}
+async function handleKuroLabReadSync(request,env){
+ if(request.method!=="POST")return bad("POST required",405);
+ const secret=String(env.KURO_SNS_NOTIFICATION_SECRET||"");
+ if(!secret)return bad("Notification bridge is not configured",503);
+ const raw=await request.text();
+ if(new TextEncoder().encode(raw).byteLength>16384)return bad("Request too large",413);
+ const timestamp=String(request.headers.get("x-kuro-sns-timestamp")||"");
+ const signature=String(request.headers.get("x-kuro-sns-signature")||"").toLowerCase();
+ const timestampNumber=Number(timestamp);
+ if(!/^[0-9]{10,16}$/.test(timestamp)||!Number.isFinite(timestampNumber)||Math.abs(Date.now()-timestampNumber)>300000)return bad("Invalid bridge timestamp",401);
+ const expected=await hmacSha256Hex(secret,timestamp+"."+raw);
+ if(!/^[a-f0-9]{64}$/.test(signature)||!safeHexEqual(signature,expected))return bad("Invalid bridge signature",401);
+ let input;
+ try{input=raw?JSON.parse(raw):{};}catch{return bad("Invalid JSON body",400);}
+ if(!input||typeof input!=="object"||Array.isArray(input))return bad("Invalid JSON body",400);
+ const db=env.DB_SOCIAL;
+ if(!db||typeof db.prepare!=="function")return bad("Notification database unavailable",503);
+ const userId=String(input.user_id||"");
+ if(!PROFILE_UUID.test(userId))return bad("Invalid notification user",400);
+ const action=String(input.action||"");
+ if(action==="read"){
+  const ids=Array.isArray(input.ids)?[...new Set(input.ids.filter(value=>PROFILE_UUID.test(String(value||""))).map(String))]:[];
+  if(!ids.length||ids.length>200)return bad("Invalid notification IDs",400);
+  const placeholders=ids.map(()=>"?").join(",");
+  await run(stmt(db,"UPDATE notifications SET read_at=? WHERE user_id=? AND id IN ("+placeholders+") AND read_at IS NULL",now(),userId,...ids));
+  return json({ok:true});
+ }
+ if(action==="read_all"){
+  await run(stmt(db,"UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL",now(),userId));
+  return json({ok:true});
+ }
+ return bad("Unsupported bridge action",400);
+}
+async function notify(env,userId,actorId,kind,text,extra={}){
+ if(!userId||!actorId||userId===actorId)return null;
+ if(await blocked(env,actorId,userId))return null;
+ if(!await notificationAllowed(env,userId,kind,text,extra))return null;
+ const notification={id:id(),user_id:userId,actor_id:actorId,kind,body:text,payload:JSON.stringify(extra),created_at:now()};
+ await run(stmt(env.DB_SOCIAL,"INSERT INTO notifications(id,user_id,actor_id,kind,body,payload,created_at) VALUES(?,?,?,?,?,?,?)",notification.id,userId,actorId,kind,text,notification.payload,notification.created_at));
+ await broadcast(env,userId,{type:"notification",notification:{id:notification.id,kind,text,ts:notification.created_at,...extra}});
+ await syncNotificationToKuroLab(env,notification,extra);
+ return notification;
+}
+async function notifyMentions(env,actor,text,extra={},skipIds=[],allowIds=null){
+ const value=String(text||"");
+ const matches=value.matchAll(/@([A-Za-z0-9_]{3,24})/g);
+ const handles=[...new Set([...matches].map(match=>match[1].toLowerCase()))];
+ const skipped=new Set([String(actor.id),...(skipIds||[]).map(String)]);
+ const allowed=allowIds===null?null:new Set((allowIds||[]).map(String));
+ if(/(^|\s)@everyone(?=\s|$)/i.test(value)&&allowed){
+  for(const targetId of allowed){
+   if(skipped.has(String(targetId)))continue;
+   await notify(env,targetId,actor.id,"mention",String(actor.name||"ユーザー")+"さんが全員にメンションしました",{...extra,all:true,handle:actor.handle||"",snippet:value.slice(0,180)});
+  }
+ }
+ for(const handle of handles){
+  if(handle==="everyone"||handle===String(actor.handle||"").toLowerCase())continue;
+  const target=await resolveUserId(env,handle,actor._accessToken);
+  if(!target||skipped.has(String(target))||(allowed&&!allowed.has(String(target))))continue;
+  await notify(env,target,actor.id,"mention",String(actor.name||"ユーザー")+"さんがあなたをメンションしました",{...extra,handle:actor.handle||"",snippet:value.slice(0,180)});
+ }
+}
+
+const OFFICIAL_COMMUNITY_ID="kuro-sns-official-v1";
+const OFFICIAL_COMMUNITY_ADMIN_HANDLE="kuro_admin";
+const OFFICIAL_COMMUNITY_MEMBER_ROLE_ID="kuro-sns-official-member-role";
+const OFFICIAL_COMMUNITY_ADMIN_ROLE_ID="kuro-sns-official-admin-role";
+const OFFICIAL_COMMUNITY_CHANNEL_ID="kuro-sns-official-general";
+async function resolveOfficialCommunityAdminId(env,token){
+ const query=new URLSearchParams({select:"id,username",username:"eq."+OFFICIAL_COMMUNITY_ADMIN_HANDLE,limit:"1"});
+ const rows=await supabaseRest(env,token,"profiles?"+query.toString());
+ const admin=Array.isArray(rows)?rows.find(row=>String(row.username||"").toLowerCase()===OFFICIAL_COMMUNITY_ADMIN_HANDLE):null;
+ const adminId=String(admin&&admin.id||"");
+ if(!PROFILE_UUID.test(adminId))throw Object.assign(new Error("公式コミュニティ管理者 kuro_admin のプロフィールを確認できません"),{status:503});
+ return adminId;
+}
+async function ensureOfficialCommunity(env,token,userId){
+ const db=env.DB_COMMUNITY;
+ if(!db)throw Object.assign(new Error("コミュニティデータベースに接続できません"),{status:503});
+ const adminId=await resolveOfficialCommunityAdminId(env,token);
+ const ts=now();
+ await run(stmt(db,"INSERT OR IGNORE INTO communities(id,name,description,owner_id,invite_code,settings_json,created_at,updated_at) VALUES(?,?,?,?,NULL,?,?,?)",
+  OFFICIAL_COMMUNITY_ID,"KURO SNS 公式コミュニティ","KURO SNSの公式コミュニティです。お知らせや交流に利用できます。",adminId,JSON.stringify({official:true}),ts,ts));
+ await run(stmt(db,"UPDATE communities SET owner_id=?,updated_at=? WHERE id=?",adminId,ts,OFFICIAL_COMMUNITY_ID));
+ await run(stmt(db,"INSERT OR IGNORE INTO community_roles(id,community_id,name,color,permissions_json,position,is_default) VALUES(?,?,?,?,?,?,?)",
+  OFFICIAL_COMMUNITY_ADMIN_ROLE_ID,OFFICIAL_COMMUNITY_ID,"admin","#635BFF",JSON.stringify({all:true}),100,0));
+ await run(stmt(db,"INSERT OR IGNORE INTO community_roles(id,community_id,name,color,permissions_json,position,is_default) VALUES(?,?,?,?,?,?,?)",
+  OFFICIAL_COMMUNITY_MEMBER_ROLE_ID,OFFICIAL_COMMUNITY_ID,"member","#777777",JSON.stringify({sendMessages:true,attachFiles:true}),0,1));
+ await run(stmt(db,"INSERT OR IGNORE INTO community_channels(id,community_id,name,topic,channel_type,position,created_at) VALUES(?,?,?,?,?,?,?)",
+  OFFICIAL_COMMUNITY_CHANNEL_ID,OFFICIAL_COMMUNITY_ID,"雑談","KURO SNSの利用者同士で交流しましょう。","text",0,ts));
+ const bootstrapped=await first(stmt(db,"SELECT 1 FROM community_system_state WHERE key=?","official_community_members_v1"));
+ if(!bootstrapped){
+  let offset=0,complete=false;
+  try{
+   while(offset<50000){
+    const query=new URLSearchParams({select:"id",order:"id.asc",limit:"1000",offset:String(offset)});
+    const rows=await supabaseRest(env,token,"profiles?"+query.toString());
+    if(!Array.isArray(rows))throw new Error("プロフィール一覧を取得できません");
+    for(const row of rows){
+     const memberId=String(row&&row.id||"");
+     if(!PROFILE_UUID.test(memberId))continue;
+     const roleId=memberId===adminId?OFFICIAL_COMMUNITY_ADMIN_ROLE_ID:OFFICIAL_COMMUNITY_MEMBER_ROLE_ID;
+     await run(stmt(db,"INSERT OR IGNORE INTO community_members(community_id,user_id,role_id,joined_at) SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM community_opt_outs WHERE community_id=? AND user_id=?)",
+      OFFICIAL_COMMUNITY_ID,memberId,roleId,ts,OFFICIAL_COMMUNITY_ID,memberId));
+    }
+    if(rows.length<1000){complete=true;break;}
+    offset+=rows.length;
+   }
+   if(complete)await run(stmt(db,"INSERT OR REPLACE INTO community_system_state(key,value,updated_at) VALUES(?,?,?)","official_community_members_v1","profiles_backfilled",now()));
+  }catch(error){
+   console.warn("[kuro-sns-worker] official community profile backfill will retry",String(error&&error.message||error));
+  }
+ }
+ const currentRole=String(userId)===adminId?OFFICIAL_COMMUNITY_ADMIN_ROLE_ID:OFFICIAL_COMMUNITY_MEMBER_ROLE_ID;
+ await run(stmt(db,"INSERT OR IGNORE INTO community_members(community_id,user_id,role_id,joined_at) SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM community_opt_outs WHERE community_id=? AND user_id=?)",
+  OFFICIAL_COMMUNITY_ID,String(userId),currentRole,now(),OFFICIAL_COMMUNITY_ID,String(userId)));
+ await run(stmt(db,"UPDATE community_members SET role_id=? WHERE community_id=? AND role_id=? AND user_id<>?",OFFICIAL_COMMUNITY_MEMBER_ROLE_ID,OFFICIAL_COMMUNITY_ID,OFFICIAL_COMMUNITY_ADMIN_ROLE_ID,adminId));
+ await run(stmt(db,"DELETE FROM community_opt_outs WHERE community_id=? AND user_id=?",OFFICIAL_COMMUNITY_ID,adminId));
+ await run(stmt(db,"INSERT OR IGNORE INTO community_members(community_id,user_id,role_id,joined_at) SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM community_opt_outs WHERE community_id=? AND user_id=?)",OFFICIAL_COMMUNITY_ID,adminId,OFFICIAL_COMMUNITY_ADMIN_ROLE_ID,ts,OFFICIAL_COMMUNITY_ID,adminId));
+ await run(stmt(db,"UPDATE community_members SET role_id=? WHERE community_id=? AND user_id=?",OFFICIAL_COMMUNITY_ADMIN_ROLE_ID,OFFICIAL_COMMUNITY_ID,adminId));
+ return adminId;
+}
+
+async function route(request,env,u){
+ const url=new URL(request.url),p=url.pathname.replace(/^\/api/,"").replace(/\/$/,"")||"/",m=request.method;
+ if(p==="/health")return json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"});
+ if(p==="/stickers"&&m==="GET"){
+  const response=await fetch("https://kurolab.cc.cd/api/kuro-economy/public-stickers",{headers:{accept:"application/json"}});
+  if(!response.ok)return bad("公開スタンプを読み込めませんでした",502);
+  const data=await response.json().catch(()=>({}));
+  return json({packs:Array.isArray(data?.packs)?data.packs:[]});
+ }
+ if(p==="/me"&&m==="GET"){await ensureOfficialCommunity(env,u._accessToken,u.id);return json(profile(u));}
+ if(p==="/me"&&m==="PATCH"){
+  const b=await body(request);
+  const values={
+   display_name:String(b.name!==undefined?b.name:u.name).trim().slice(0,60)||u.name,
+   bio:String(b.bio!==undefined?b.bio:u.bio).slice(0,160),
+   website:cleanPublicUrl(b.link,u.link).slice(0,500),
+   avatar_url:cleanPublicUrl(b.avatar,u.avatar)||null,
+   social_links:cleanSocialLinks(b.socials,u.socials),
+   updated_at:new Date().toISOString()
+  };
+  const query=new URLSearchParams({id:"eq."+u.id,select:PROFILE_COLUMNS});
+  const rows=await supabaseRest(env,u._accessToken,"profiles?"+query.toString(),{method:"PATCH",body:values,prefer:"return=representation"});
+  if(!Array.isArray(rows)||!rows[0])return bad("Supabaseプロフィールが見つからないか、更新権限がありません",404);
+  Object.assign(u,profileFromRow(rows[0]));
+  return json(profile(u));
+ }
+ if(p==="/posts"&&m==="GET"){
+  const limit=Math.min(50,Math.max(1,Number(url.searchParams.get("limit")||20))),cursor=Math.max(0,Number(url.searchParams.get("cursor")||0)),author=url.searchParams.get("author"),q=String(url.searchParams.get("q")||"").trim(),rawTag=String(url.searchParams.get("tag")||"").trim(),tag=rawTag?normalizeHashtag(rawTag):"";
+  if(rawTag&&!tag)return bad("ハッシュタグの形式が正しくありません",400);
+  let visibleRows=[],next=null;
+  if(tag){
+   const batchSize=200;let scanOffset=cursor,exhausted=false;const matches=[];
+   while(matches.length<=limit&&!exhausted){
+    const candidates=await all(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE parent_id IS NULL AND (?='' OR author_id=?) AND body LIKE ? ORDER BY created_at DESC LIMIT ? OFFSET ?",author||"",author||"","%#"+tag+"%",batchSize,scanOffset));
+    for(let i=0;i<candidates.length;i++){
+     const row=candidates[i];
+     if(!extractHashtags(row.body).includes(tag))continue;
+     if(q&&!String(row.body||"").toLowerCase().includes(q.toLowerCase()))continue;
+     if(await blocked(env,u.id,row.author_id))continue;
+     if(matches.length===limit){next=String(scanOffset+i);break;}
+     matches.push(row);
+    }
+    if(next!==null)break;
+    scanOffset+=candidates.length;
+    if(candidates.length<batchSize)exhausted=true;
+   }
+   visibleRows=matches;
+  }else{
+   const rows=await all(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE parent_id IS NULL AND (?='' OR author_id=?) AND (?='' OR body LIKE ?) ORDER BY created_at DESC LIMIT ? OFFSET ?",author||"",author||"",q,"%"+q+"%",limit+1,cursor));
+   next=rows.length>limit?String(cursor+limit):null;
+   for(const row of rows.slice(0,limit))if(!await blocked(env,u.id,row.author_id))visibleRows.push(row);
+  }
+  const quoteIds=[...new Set(visibleRows.map(row=>String(row.quote_post_id||"")).filter(Boolean))];
+  const quoteRows=quoteIds.length?await all(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE id IN ("+quoteIds.map(()=>"?").join(",")+")",...quoteIds)):[];
+  const visibleQuoteRows=[];
+  for(const quoteRow of quoteRows)if(!await blocked(env,u.id,quoteRow.author_id))visibleQuoteRows.push(quoteRow);
+  const quoteById=new Map(visibleQuoteRows.map(row=>[String(row.id),row]));
+  const profileIds=[...visibleRows.map(row=>row.author_id),...visibleQuoteRows.map(row=>row.author_id)];
+  const profiles=await getSupabaseProfiles(env,u._accessToken,[...new Set(profileIds.map(String))]);
+  const quoteCountIds=[...new Set([...visibleRows.map(row=>String(row.id)),...quoteIds])];
+  const quoteCounts=quoteCountIds.length?await all(stmt(env.DB_POSTS,"SELECT quote_post_id,COUNT(*) AS n FROM posts WHERE quote_post_id IN ("+quoteCountIds.map(()=>"?").join(",")+") GROUP BY quote_post_id",...quoteCountIds)):[];
+  const quoteCountById=new Map(quoteCounts.map(row=>[String(row.quote_post_id),Number(row.n||0)]));
+  const items=[];
+  for(const row of visibleRows){
+   const person=profiles.get(String(row.author_id)),authorProfile=person?profileFromRow(person):null;
+   const quotedRow=quoteById.get(String(row.quote_post_id||""))||null;
+   const quotedPerson=quotedRow&&profiles.get(String(quotedRow.author_id)),quotedProfile=quotedPerson?profileFromRow(quotedPerson):null;
+    const quotedMedia=quotedRow?readPostMedia(quotedRow.media_json):[];
+    const quotedPost=quotedRow?{id:quotedRow.id,uid:quotedRow.author_id,name:quotedProfile?.name||(quotedRow.author_id===u.id?u.name:"ユーザー"),handle:quotedProfile?.handle||"",avatar:quotedProfile?.avatar||"",text:quotedRow.body,media:quotedMedia,img:quotedMedia[0]?.url||"",ts:quotedRow.created_at}:null;
+   const reactions=await first(stmt(env.DB_LIKES,"SELECT COUNT(*) AS n FROM post_reactions WHERE post_id=? AND reaction='like'",row.id));
+   const saved=!!await first(stmt(env.DB_POSTS,"SELECT 1 FROM post_bookmarks WHERE user_id=? AND post_id=?",u.id,row.id));
+   const replyCount=await first(stmt(env.DB_POSTS,"SELECT COUNT(*) AS n FROM posts WHERE parent_id=?",row.id));
+    const media=readPostMedia(row.media_json);
+    items.push({id:row.id,uid:row.author_id,name:authorProfile?.name||(row.author_id===u.id?u.name:"ユーザー"),handle:authorProfile?.handle||"",avatar:authorProfile?.avatar||"",bio:authorProfile?.bio||"",text:row.body,media,img:media[0]?.url||"",ts:row.created_at,likes:reactions?.n||0,reposts:0,liked:!!await first(stmt(env.DB_LIKES,"SELECT 1 FROM post_reactions WHERE user_id=? AND post_id=? AND reaction='like'",u.id,row.id)),reposted:!!await first(stmt(env.DB_POSTS,"SELECT 1 FROM post_reposts WHERE user_id=? AND post_id=?",u.id,row.id)),saved,mine:row.author_id===u.id,replies:Number(replyCount?.n||0),quoteCount:quoteCountById.get(String(row.id))||0,quotedPost,quoteUnavailable:!!row.quote_post_id&&!quotedPost});
+  }
+  return json({items,next});
+ }
+ if(p==="/posts"&&m==="POST"){
+  const b=await body(request),postId=id(),ts=now(),text=String(b.text||"").slice(0,10000),quotePostId=String(b.quotePostId||"").trim().slice(0,128);
+  const submittedMedia=Array.isArray(b.media)?b.media.slice():[];
+  if(!submittedMedia.length&&b.img)submittedMedia.push(b.img);
+  let media=[];
+  try{media=normalizePostMedia(submittedMedia)}catch(error){return bad(error.message||"添付メディアが正しくありません",400)}
+  let quotedRow=null;
+  if(quotePostId){
+   quotedRow=await first(stmt(env.DB_POSTS,"SELECT id,author_id,parent_id,body,media_json,created_at FROM posts WHERE id=?",quotePostId));
+   if(!quotedRow)return bad("引用元の投稿が見つかりません",404);
+   if(await blocked(env,u.id,quotedRow.author_id))return bad("この投稿は引用できません",404);
+  }
+  if(!text&&!media.length&&!quotePostId)return bad("文章またはメディアを追加してください");
+  await run(stmt(env.DB_POSTS,"INSERT INTO posts(id,author_id,parent_id,quote_post_id,body,media_json,payload,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",postId,u.id,b.parent||null,quotePostId||null,text,JSON.stringify(media),"{}",ts,ts));
+  if(b.parent){
+   const parentPost=await first(stmt(env.DB_POSTS,"SELECT author_id FROM posts WHERE id=?",String(b.parent)));
+   if(parentPost)await notify(env,parentPost.author_id,u.id,"reply",u.name+"さんがあなたの投稿に返信しました",{postId:String(b.parent),replyPostId:postId,handle:u.handle,snippet:text.slice(0,180)});
+  }
+  await notifyMentions(env,u,text,{postId});
+  let quotedPost=null;
+  if(quotedRow){
+   const quotedProfiles=await getSupabaseProfiles(env,u._accessToken,[quotedRow.author_id]),quotedPerson=quotedProfiles.get(String(quotedRow.author_id)),quotedProfile=quotedPerson?profileFromRow(quotedPerson):null;
+    const quotedMedia=readPostMedia(quotedRow.media_json);
+    quotedPost={id:quotedRow.id,uid:quotedRow.author_id,name:quotedProfile?.name||(quotedRow.author_id===u.id?u.name:"ユーザー"),handle:quotedProfile?.handle||"",avatar:quotedProfile?.avatar||"",text:quotedRow.body,media:quotedMedia,img:quotedMedia[0]?.url||"",ts:quotedRow.created_at};
+   await notify(env,quotedRow.author_id,u.id,"quote",u.name+"さんがあなたの投稿を引用しました",{postId,quotedPostId:quotePostId,handle:u.handle});
+  }
+  return json({id:postId,uid:u.id,name:u.name,handle:u.handle,avatar:u.avatar,text,media,img:media[0]?.url||"",ts,likes:0,reposts:0,liked:false,reposted:false,mine:true,quotePostId:quotePostId||null,quoteCount:0,quotedPost},201);
+ }
+ let x=p.match(/^\/posts\/([^/]+)$/);
+ if(x&&m==="GET"){
+  const row=await first(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE id=?",x[1]));
+  if(!row)return bad("投稿が見つかりません",404);
+  const quotedRow=row.quote_post_id?await first(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE id=?",String(row.quote_post_id))):null;
+  const quoteVisible=!!(quotedRow&&!await blocked(env,u.id,quotedRow.author_id));
+  // Replies are stored as posts with parent_id; include legacy comments during migration.
+  const childPosts=await all(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE parent_id=? ORDER BY created_at ASC LIMIT 100",x[1]));
+  const legacyComments=await all(stmt(env.DB_COMMENTS,"SELECT * FROM comments WHERE post_id=? ORDER BY created_at ASC LIMIT 100",x[1]));
+  const profileIds=[row.author_id,...childPosts.map(item=>item.author_id),...legacyComments.map(item=>item.author_id),...(quoteVisible?[quotedRow.author_id]:[])];
+  const profiles=await getSupabaseProfiles(env,u._accessToken,[...new Set(profileIds.map(String))]);
+  const author=profiles.get(String(row.author_id)),authorProfile=author?profileFromRow(author):null;
+  const quotedPerson=quoteVisible&&profiles.get(String(quotedRow.author_id)),quotedProfile=quotedPerson?profileFromRow(quotedPerson):null;
+  const quotedMedia=quoteVisible?readPostMedia(quotedRow.media_json):[];
+  const quotedPost=quoteVisible?{id:quotedRow.id,uid:quotedRow.author_id,name:quotedProfile?.name||(quotedRow.author_id===u.id?u.name:"ユーザー"),handle:quotedProfile?.handle||"",avatar:quotedProfile?.avatar||"",text:quotedRow.body,media:quotedMedia,img:quotedMedia[0]?.url||"",ts:quotedRow.created_at}:null;
+  const quoteCount=await first(stmt(env.DB_POSTS,"SELECT COUNT(*) AS n FROM posts WHERE quote_post_id=?",row.id));
+  const mapReply=item=>{const person=profiles.get(String(item.author_id));const authorData=person?profileFromRow(person):null;const media=readPostMedia(item.media_json);return{id:item.id,postId:item.parent_id||item.post_id,parent:item.parent_id||null,uid:item.author_id,name:authorData?.name||(item.author_id===u.id?u.name:"ユーザー"),handle:authorData?.handle||"",avatar:authorData?.avatar||"",bio:authorData?.bio||"",text:item.body,media,img:media[0]?.url||"",ts:item.created_at,mine:item.author_id===u.id,replies:0};};
+  const replies=[...childPosts.map(mapReply),...legacyComments.map(mapReply)].sort((a,b)=>String(a.ts).localeCompare(String(b.ts))).slice(0,100);
+  return json({
+   post:{id:row.id,uid:row.author_id,name:authorProfile?.name||(row.author_id===u.id?u.name:"ユーザー"),handle:authorProfile?.handle||"",avatar:authorProfile?.avatar||"",bio:authorProfile?.bio||"",text:row.body,media:readPostMedia(row.media_json),img:readPostMedia(row.media_json)[0]?.url||"",ts:row.created_at,mine:row.author_id===u.id,quoteCount:Number(quoteCount?.n||0),quotedPost,quoteUnavailable:!!row.quote_post_id&&!quotedPost},
+   replies
+  });
+ }
+ if(x&&m==="DELETE"){const r=await first(stmt(env.DB_POSTS,"SELECT author_id FROM posts WHERE id=?",x[1]));if(!r)return bad("投稿が見つかりません",404);if(r.author_id!==u.id)return bad("削除権限がありません",403);await run(stmt(env.DB_POSTS,"DELETE FROM posts WHERE id=?",x[1]));await run(stmt(env.DB_COMMENTS,"DELETE FROM comments WHERE post_id=?",x[1]));return json({ok:true});}
+ if(x&&m==="PATCH"){const b=await body(request),r=await first(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE id=?",x[1]));if(!r)return bad("投稿が見つかりません",404);if(r.author_id!==u.id)return bad("編集権限がありません",403);await run(stmt(env.DB_POSTS,"INSERT INTO post_edits(id,post_id,editor_id,body,edited_at) VALUES(?,?,?,?,?)",id(),x[1],u.id,r.body,now()));await run(stmt(env.DB_POSTS,"UPDATE posts SET body=?,updated_at=? WHERE id=?",String(b.text||"").slice(0,10000),now(),x[1]));return json({ok:true});}
+ x=p.match(/^\/posts\/([^/]+)\/(like|repost|save)$/);
+ if(x&&(m==="PUT"||m==="DELETE")){
+  const [postId,kind]=x.slice(1);
+  if(kind==="like"){
+   const post=await first(stmt(env.DB_POSTS,"SELECT author_id FROM posts WHERE id=?",postId));
+   if(!post)return bad("投稿が見つかりません",404);
+   if(m==="PUT"){
+    const inserted=await first(stmt(env.DB_LIKES,"INSERT OR IGNORE INTO post_reactions(user_id,post_id,reaction,created_at) VALUES(?,?,?,?) RETURNING user_id",u.id,postId,"like",now()));
+    if(inserted)await notify(env,post.author_id,u.id,"like",u.name+"さんがあなたの投稿にいいねしました",{postId,handle:u.handle});
+   }else await run(stmt(env.DB_LIKES,"DELETE FROM post_reactions WHERE user_id=? AND post_id=? AND reaction='like'",u.id,postId));
+  }else if(kind==="repost"){
+   if(m==="PUT")await run(stmt(env.DB_POSTS,"INSERT OR IGNORE INTO post_reposts(user_id,post_id,created_at) VALUES(?,?,?)",u.id,postId,now()));
+   else await run(stmt(env.DB_POSTS,"DELETE FROM post_reposts WHERE user_id=? AND post_id=?",u.id,postId));
+  }else{
+   if(m==="PUT")await run(stmt(env.DB_POSTS,"INSERT OR IGNORE INTO post_bookmarks(user_id,post_id,created_at) VALUES(?,?,?)",u.id,postId,now()));
+   else await run(stmt(env.DB_POSTS,"DELETE FROM post_bookmarks WHERE user_id=? AND post_id=?",u.id,postId));
+  }
+  return json({ok:true});
+ }
+ x=p.match(/^\/posts\/([^/]+)\/comments$/);
+ if(x&&m==="GET"){
+  const rows=await all(stmt(env.DB_COMMENTS,"SELECT * FROM comments WHERE post_id=? ORDER BY created_at ASC LIMIT 100",x[1]));
+  const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.author_id));
+  return json({items:rows.map(row=>{const person=profiles.get(String(row.author_id));const author=person?profileFromRow(person):null;return{id:row.id,postId:row.post_id,parent:row.parent_id,uid:row.author_id,name:author?.name||(row.author_id===u.id?u.name:"ユーザー"),handle:author?.handle||"",avatar:author?.avatar||"",bio:author?.bio||"",text:row.body,ts:row.created_at,mine:row.author_id===u.id};})});
+ }
+ if(x&&m==="POST"){
+  const b=await body(request),cid=id(),ts=now(),commentText=String(b.text||"").slice(0,5000);
+  const post=await first(stmt(env.DB_POSTS,"SELECT author_id FROM posts WHERE id=?",x[1]));
+  if(!post)return bad("投稿が見つかりません",404);
+  await run(stmt(env.DB_COMMENTS,"INSERT INTO comments(id,post_id,parent_id,author_id,body,payload,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",cid,x[1],b.parent||null,u.id,commentText,"{}",ts,ts));
+  const recipients=new Set([String(post.author_id)]);
+  if(b.parent){
+   const parentComment=await first(stmt(env.DB_COMMENTS,"SELECT author_id FROM comments WHERE id=? AND post_id=?",String(b.parent),x[1]));
+   if(parentComment)recipients.add(String(parentComment.author_id));
+  }
+  for(const recipientId of recipients)await notify(env,recipientId,u.id,"reply",u.name+"さんがあなたの投稿に返信しました",{postId:x[1],commentId:cid,handle:u.handle,snippet:commentText.slice(0,180)});
+  await notifyMentions(env,u,commentText,{postId:x[1],commentId:cid});
+  return json({id:cid,postId:x[1],uid:u.id,text:commentText,ts,mine:true},201);
+ }
+ x=p.match(/^\/comments\/([^/]+)$/);
+ if(x&&m==="DELETE"){const c=await first(stmt(env.DB_COMMENTS,"SELECT author_id FROM comments WHERE id=?",x[1]));if(!c)return bad("コメントが見つかりません",404);if(c.author_id!==u.id)return bad("削除権限がありません",403);await run(stmt(env.DB_COMMENTS,"DELETE FROM comments WHERE id=?",x[1]));return json({ok:true});}
+ x=p.match(/^\/comments\/([^/]+)\/like$/);
+ if(x&&(m==="PUT"||m==="DELETE")){
+  const comment=await first(stmt(env.DB_COMMENTS,"SELECT author_id,post_id FROM comments WHERE id=?",x[1]));
+  if(!comment)return bad("コメントが見つかりません",404);
+  if(m==="PUT"){
+   const inserted=await first(stmt(env.DB_LIKES,"INSERT OR IGNORE INTO comment_reactions(user_id,comment_id,reaction,created_at) VALUES(?,?,?,?) RETURNING user_id",u.id,x[1],"like",now()));
+   if(inserted)await notify(env,comment.author_id,u.id,"like",u.name+"さんがあなたの返信にいいねしました",{postId:comment.post_id,commentId:x[1],handle:u.handle});
+  }else await run(stmt(env.DB_LIKES,"DELETE FROM comment_reactions WHERE user_id=? AND comment_id=? AND reaction='like'",u.id,x[1]));
+  return json({ok:true});
+ }
+ if(p==="/stories"&&m==="GET"){
+  const rows=await all(stmt(env.DB_SOCIAL,"SELECT * FROM stories WHERE expires_at>? ORDER BY created_at DESC LIMIT 100",now()));
+  const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.author_id));
+  const storyIds=rows.map(row=>String(row.id)).filter(Boolean);
+  const reactionRows=storyIds.length
+   ? await all(stmt(env.DB_LIKES,"SELECT story_id,user_id,reaction FROM story_reactions WHERE story_id IN ("+storyIds.map(()=>"?").join(",")+")",...storyIds))
+   : [];
+  const reactionsByStory=new Map();
+  for(const reaction of reactionRows){
+   const storyId=String(reaction.story_id),emoji=String(reaction.reaction||"❤️");
+   if(!reactionsByStory.has(storyId))reactionsByStory.set(storyId,{});
+   const grouped=reactionsByStory.get(storyId);
+   if(!Array.isArray(grouped[emoji]))grouped[emoji]=[];
+   grouped[emoji].push(String(reaction.user_id));
+  }
+  return json({items:rows.map(row=>{
+   const extra=JSON.parse(row.payload||"{}"),person=profiles.get(String(row.author_id)),author=person?profileFromRow(person):null;
+   return{...extra,id:row.id,uid:row.author_id,name:author?.name||(row.author_id===u.id?u.name:"ユーザー"),handle:author?.handle||(row.author_id===u.id?u.handle:""),avatar:author?.avatar||(row.author_id===u.id?u.avatar:""),bio:author?.bio||"",text:row.body,img:JSON.parse(row.media_json||"[]")[0]||"",ts:Number(row.created_at)||0,expiresAt:Number(row.expires_at)||0,mine:row.author_id===u.id,reactions:reactionsByStory.get(String(row.id))||{}};
+  })});
+ }
+ if(p==="/stories"&&m==="POST"){const b=await body(request),sid=id(),ts=now();await run(stmt(env.DB_SOCIAL,"INSERT INTO stories(id,author_id,body,media_json,expires_at,created_at,payload) VALUES(?,?,?,?,?,?,?)",sid,u.id,String(b.text||"").slice(0,2000),JSON.stringify(b.img?[b.img]:[]),ts+86400000,ts,"{}"));return json({id:sid,uid:u.id,text:b.text||"",img:b.img||"",ts,expiresAt:ts+86400000,mine:true},201);}
+ x=p.match(/^\/stories\/([^/]+)$/);
+ if(x&&m==="DELETE"){
+  const story=await first(stmt(env.DB_SOCIAL,"SELECT author_id FROM stories WHERE id=?",x[1]));
+  if(!story)return bad("ストーリーが見つかりません",404);
+  if(story.author_id!==u.id)return bad("削除権限がありません",403);
+  await run(stmt(env.DB_LIKES,"DELETE FROM story_reactions WHERE story_id=?",x[1]));
+  await run(stmt(env.DB_SOCIAL,"DELETE FROM stories WHERE id=?",x[1]));
+  return json({ok:true});
+ }
+ x=p.match(/^\/stories\/([^/]+)\/react$/);
+ if(x&&m==="PUT"){
+  const b=await body(request),emoji=String(b.emoji||"❤️");
+  const choices=new Set(["❤️","😂","😮","🔥","👏"]);
+  if(!choices.has(emoji))return bad("このリアクションは利用できません",400);
+  const story=await first(stmt(env.DB_SOCIAL,"SELECT author_id FROM stories WHERE id=? AND expires_at>?",x[1],now()));
+  if(!story)return bad("ストーリーが見つかりません",404);
+  if(String(story.author_id)===String(u.id))return bad("自分のストーリーにはリアクションできません",403);
+  const existing=await first(stmt(env.DB_LIKES,"SELECT reaction FROM story_reactions WHERE user_id=? AND story_id=?",u.id,x[1]));
+  if(existing&&String(existing.reaction)===emoji){
+   await run(stmt(env.DB_LIKES,"DELETE FROM story_reactions WHERE user_id=? AND story_id=?",u.id,x[1]));
+  }else{
+   await run(stmt(env.DB_LIKES,"INSERT INTO story_reactions(user_id,story_id,reaction,created_at) VALUES(?,?,?,?) ON CONFLICT(user_id,story_id) DO UPDATE SET reaction=excluded.reaction,created_at=excluded.created_at",u.id,x[1],emoji,now()));
+   if(!existing)await notify(env,story.author_id,u.id,"like",u.name+"さんがあなたのストーリーにリアクションしました",{storyId:x[1],handle:u.handle});
+  }
+  const rows=await all(stmt(env.DB_LIKES,"SELECT user_id,reaction FROM story_reactions WHERE story_id=?",x[1]));
+  const reactions={};
+  for(const row of rows){
+   const key=String(row.reaction||"❤️");
+   if(!Array.isArray(reactions[key]))reactions[key]=[];
+   reactions[key].push(String(row.user_id));
+  }
+  return json({ok:true,reactions});
+ }
+ if(p==="/conversations"&&m==="GET"){
+  const direct=await all(stmt(env.DB_DM,"SELECT c.*, (SELECT dm.body FROM direct_messages dm WHERE dm.conversation_id=c.id AND dm.deleted_at IS NULL ORDER BY dm.created_at DESC,dm.id DESC LIMIT 1) AS last_message_body, (SELECT dm.media_json FROM direct_messages dm WHERE dm.conversation_id=c.id AND dm.deleted_at IS NULL ORDER BY dm.created_at DESC,dm.id DESC LIMIT 1) AS last_message_media_json, (SELECT COUNT(*) FROM direct_messages dm WHERE dm.conversation_id=c.id AND dm.sender_id<>? AND dm.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM direct_read_receipts rr WHERE rr.message_id=dm.id AND rr.user_id=p.user_id)) AS unread_count,p.last_read_at AS last_read_at FROM direct_conversations c JOIN direct_participants p ON p.conversation_id=c.id WHERE p.user_id=? ORDER BY c.updated_at DESC,c.id DESC",u.id,u.id));
+  const groups=await all(stmt(env.DB_GROUP,"SELECT g.*,(SELECT gm.body FROM group_messages gm WHERE gm.group_id=g.id AND gm.deleted_at IS NULL ORDER BY gm.created_at DESC,gm.id DESC LIMIT 1) AS last_message_body,(SELECT gm.media_json FROM group_messages gm WHERE gm.group_id=g.id AND gm.deleted_at IS NULL ORDER BY gm.created_at DESC,gm.id DESC LIMIT 1) AS last_message_media_json,(SELECT COUNT(*) FROM group_messages gm WHERE gm.group_id=g.id AND gm.sender_id<>? AND gm.deleted_at IS NULL AND json_extract(gm.payload,'$.systemEvent') IS NULL AND NOT EXISTS(SELECT 1 FROM group_read_receipts rr WHERE rr.message_id=gm.id AND rr.user_id=m.user_id)) AS unread_count,m.last_read_at AS last_read_at,COALESCE((SELECT muted FROM group_member_settings ms WHERE ms.group_id=g.id AND ms.user_id=m.user_id),0) AS muted FROM group_conversations g JOIN group_members m ON m.group_id=g.id WHERE m.user_id=? AND m.left_at IS NULL ORDER BY g.updated_at DESC",u.id,u.id));
+  let peers=[];
+  if(direct.length){
+   const marks=direct.map(()=>"?").join(",");
+   peers=await all(stmt(env.DB_DM,"SELECT conversation_id,user_id FROM direct_participants WHERE conversation_id IN ("+marks+") AND user_id<>?",...direct.map(row=>row.id),u.id));
+  }
+  const peerByConversation=new Map(peers.map(row=>[String(row.conversation_id),String(row.user_id)]));
+  const profiles=await getSupabaseProfiles(env,u._accessToken,peers.map(row=>row.user_id));
+  const directItems=direct.map(row=>{
+   const peerId=peerByConversation.get(String(row.id)),profileRow=peerId?profiles.get(peerId):null,person=profileRow?profileFromRow(profileRow):null;
+   let media=[];try{media=JSON.parse(row.last_message_media_json||"[]")}catch{}
+   const last=String(row.last_message_body||"").trim()||mediaPreview(media);
+   return{id:row.id,name:person?.name||"チャット",handle:person?.handle||"",avatar:person?.avatar||"",bio:person?.bio||"",last,unread:Number(row.unread_count||0),lastReadAt:Number(row.last_read_at||0),group:false,ts:row.updated_at};
+  });
+  const groupItems=groups.map(row=>{
+   let media=[],settings={};try{media=JSON.parse(row.last_message_media_json||"[]")}catch{}try{settings=JSON.parse(row.settings_json||"{}")}catch{}
+   const last=String(row.last_message_body||"").trim()||mediaPreview(media);
+   return{id:row.id,name:row.title,group:true,avatar:row.avatar_url||"",description:String(settings.description||""),last,unread:Number(row.unread_count||0),lastReadAt:Number(row.last_read_at||0),muted:Number(row.muted)===1,ts:row.updated_at};
+  });
+  return json([...directItems,...groupItems].sort((a,b)=>(b.ts||0)-(a.ts||0)));
+ }
+ x=p.match(/^\/groups\/([^/]+)$/);
+ if(x&&m==="GET"){
+  const group=await first(stmt(env.DB_GROUP,"SELECT g.*,m.role AS viewer_role,COALESCE(ms.muted,0) AS muted FROM group_conversations g JOIN group_members m ON m.group_id=g.id LEFT JOIN group_member_settings ms ON ms.group_id=g.id AND ms.user_id=m.user_id WHERE g.id=? AND m.user_id=? AND m.left_at IS NULL",x[1],u.id));
+  if(!group)return bad("グループに参加していません",403);
+  const members=await all(stmt(env.DB_GROUP,"SELECT user_id,role,joined_at FROM group_members WHERE group_id=? AND left_at IS NULL ORDER BY joined_at ASC,user_id ASC",x[1]));
+  const profiles=await getSupabaseProfiles(env,u._accessToken,members.map(row=>row.user_id));
+  let settings={};try{settings=JSON.parse(group.settings_json||"{}")}catch{}
+  return json({id:group.id,name:group.title,description:String(settings.description||""),avatar:group.avatar_url||"",muted:Number(group.muted)===1,group:true,createdBy:group.created_by,role:String(group.viewer_role||"member"),participants:members.map(row=>row.user_id),members:members.map(row=>{const profile=profiles.get(String(row.user_id)),person=profile?profileFromRow(profile):null;return{id:row.user_id,name:person?.name||"ユーザー",handle:person?.handle||"",avatar:person?.avatar||"",role:String(row.role||"member"),joinedAt:row.joined_at||null};})});
+ }
+ if(p==="/conversations/group"&&m==="POST"){
+  const b=await body(request),handles=Array.isArray(b.handles)?b.handles:[],memberIds=[];
+  for(const handle of handles){const resolved=await resolveUserId(env,handle,u._accessToken);if(resolved&&resolved!==u.id&&!memberIds.includes(resolved))memberIds.push(resolved);}
+  if(!memberIds.length)return bad("グループに追加するメンバーを選んでください");
+  const avatar=String(b.avatarUrl||"").trim().slice(0,1000);
+  if(avatar){try{if(new URL(avatar).protocol!=="https:")return bad("グループ画像はHTTPS URLを指定してください");}catch{return bad("グループ画像URLが正しくありません");}}
+  const gid=id(),ts=now(),title=String(b.name||"グループ").trim().slice(0,40)||"グループ";
+  await run(stmt(env.DB_GROUP,"INSERT INTO group_conversations(id,title,created_by,avatar_url,created_at,updated_at) VALUES(?,?,?,?,?,?)",gid,title,u.id,avatar,ts,ts));
+  await run(stmt(env.DB_GROUP,"INSERT INTO group_members(group_id,user_id,role,joined_at) VALUES(?,?,?,?)",gid,u.id,"member",ts));
+  for(const member of memberIds)await run(stmt(env.DB_GROUP,"INSERT OR IGNORE INTO group_members(group_id,user_id,role,joined_at) VALUES(?,?,?,?)",gid,member,"member",ts));
+  await appendGroupSystemEvent(env,gid,u.id,{type:"group_created",actorName:u.name,text:u.name+"さんがグループを作成しました"});
+  const profiles=await getSupabaseProfiles(env,u._accessToken,memberIds);
+  for(const member of memberIds){const row=profiles.get(String(member)),person=row?profileFromRow(row):null,name=person?.name||"ユーザー";await appendGroupSystemEvent(env,gid,member,{type:"member_joined",actorName:name,targetId:member,targetName:name,text:name+"さんがグループに参加しました"});}
+  return json({id:gid,name:title,avatar,group:true,participants:[u.id,...memberIds]},201);
+ }
+ x=p.match(/^\/groups\/([^/]+)\/members$/);
+ if(x&&m==="POST"){
+  const groupId=x[1];
+  const actor=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",groupId,u.id));
+  if(!actor)return bad("グループに参加していません",403);
+  const b=await body(request),handles=Array.isArray(b.handles)?b.handles.slice(0,50):[],memberIds=[];
+  for(const handle of handles){
+   const target=await resolveUserId(env,handle,u._accessToken);
+   if(!target||target===u.id||memberIds.includes(target))continue;
+   if(env.DB_SOCIAL&&(await blocked(env,u.id,target)||await blocked(env,target,u.id)))continue;
+   memberIds.push(target);
+  }
+  if(!memberIds.length)return bad("追加できるユーザーを選んでください");
+  const added=[];
+  for(const target of memberIds){
+   const active=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",groupId,target));
+   if(active)continue;
+   await run(stmt(env.DB_GROUP,"INSERT INTO group_members(group_id,user_id,role,joined_at,left_at) VALUES(?,?,?,?,NULL) ON CONFLICT(group_id,user_id) DO UPDATE SET role='member',joined_at=excluded.joined_at,left_at=NULL",groupId,target,"member",now()));
+   added.push(target);
+  }
+  const profiles=await getSupabaseProfiles(env,u._accessToken,added);
+  for(const target of added){
+   const row=profiles.get(String(target)),person=row?profileFromRow(row):null,name=person?.name||"ユーザー";
+   await appendGroupSystemEvent(env,groupId,u.id,{
+    type:"member_added",actorName:u.name,targetId:target,targetName:name,
+    text:u.name+"さんが"+name+"さんをグループに追加しました"
+   });
+  }
+  if(!added.length){const recipients=await all(stmt(env.DB_GROUP,"SELECT user_id FROM group_members WHERE group_id=? AND left_at IS NULL",groupId));for(const row of recipients)await broadcast(env,row.user_id,{type:"group_membership",groupId});}
+  return json({ok:true,added,alreadyMember:memberIds.filter(target=>!added.includes(target))},201);
+ }
+ x=p.match(/^\/groups\/([^/]+)\/members\/([^/]+)$/);
+ if(x&&m==="DELETE"){
+  const groupId=x[1],targetId=decodeURIComponent(x[2]);
+  if(targetId===u.id)return bad("自分が退出する場合はグループから退出を選んでください",400);
+  const actor=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",groupId,u.id));
+  if(!actor)return bad("グループに参加していません",403);
+  const target=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",groupId,targetId));
+  if(!target)return bad("このユーザーはグループに参加していません",404);
+  const targetProfiles=await getSupabaseProfiles(env,u._accessToken,[targetId]),targetRow=targetProfiles.get(String(targetId)),targetProfile=targetRow?profileFromRow(targetRow):null,targetName=targetProfile?.name||"ユーザー";
+  await run(stmt(env.DB_GROUP,"UPDATE group_members SET left_at=? WHERE group_id=? AND user_id=? AND left_at IS NULL",now(),groupId,targetId));
+  await appendGroupSystemEvent(env,groupId,u.id,{type:"member_removed",actorName:u.name,targetId,targetName,text:u.name+"さんが"+targetName+"さんをグループから削除しました"});
+  await broadcast(env,targetId,{type:"group_removed",groupId,removedBy:u.id});
+  return json({ok:true,removed:targetId});
+ }
+ x=p.match(/^\/groups\/([^/]+)\/settings$/);
+ if(x&&m==="PATCH"){
+  const member=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",x[1],u.id));
+  if(!member)return bad("グループに参加していません",403);
+  const b=await body(request),muted=b.muted===true||b.muted===1;
+  await run(stmt(env.DB_GROUP,"INSERT INTO group_member_settings(group_id,user_id,muted,updated_at) VALUES(?,?,?,?) ON CONFLICT(group_id,user_id) DO UPDATE SET muted=excluded.muted,updated_at=excluded.updated_at",x[1],u.id,muted?1:0,now()));
+  return json({ok:true,muted});
+ }
+ x=p.match(/^\/groups\/([^/]+)\/pins$/);
+ if(x&&m==="GET"){
+  const member=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",x[1],u.id));
+  if(!member)return bad("グループに参加していません",403);
+  const rows=await all(stmt(env.DB_GROUP,"SELECT p.message_id,p.pinned_by,p.created_at,m.sender_id,m.body,m.media_json,m.created_at AS message_created_at FROM group_pins p JOIN group_messages m ON m.id=p.message_id WHERE p.group_id=? AND m.deleted_at IS NULL ORDER BY p.created_at DESC LIMIT 50",x[1]));
+  const ids=[...new Set(rows.flatMap(row=>[row.sender_id,row.pinned_by]))];
+  const profiles=await getSupabaseProfiles(env,u._accessToken,ids);
+  return json({items:rows.map(row=>{const sender=profiles.get(String(row.sender_id)),person=sender?profileFromRow(sender):null;let media=[];try{media=JSON.parse(row.media_json||"[]")}catch{}return{id:row.message_id,text:row.body,media,img:mediaUrl(media[0])||"",senderId:row.sender_id,name:person?.name||"ユーザー",handle:person?.handle||"",avatar:person?.avatar||"",pinnedBy:row.pinned_by,createdAt:row.created_at,messageCreatedAt:row.message_created_at};})});
+ }
+ if(x&&m==="POST"){
+  const member=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",x[1],u.id));
+  if(!member)return bad("グループに参加していません",403);
+  const b=await body(request),messageId=String(b.messageId||"");
+  if(!messageId)return bad("固定するメッセージを指定してください");
+  const message=await first(stmt(env.DB_GROUP,"SELECT id FROM group_messages WHERE id=? AND group_id=? AND deleted_at IS NULL",messageId,x[1]));
+  if(!message)return bad("メッセージが見つかりません",404);
+  await run(stmt(env.DB_GROUP,"INSERT INTO group_pins(group_id,message_id,pinned_by,created_at) VALUES(?,?,?,?) ON CONFLICT(group_id,message_id) DO NOTHING",x[1],messageId,u.id,now()));
+  const recipients=await all(stmt(env.DB_GROUP,"SELECT user_id FROM group_members WHERE group_id=? AND left_at IS NULL",x[1]));
+  for(const row of recipients)await broadcast(env,row.user_id,{type:"group_pins",groupId:x[1]});
+  return json({ok:true});
+ }
+ x=p.match(/^\/groups\/([^/]+)\/pins\/([^/]+)$/);
+ if(x&&m==="DELETE"){
+  const member=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",x[1],u.id));
+  if(!member)return bad("グループに参加していません",403);
+  await run(stmt(env.DB_GROUP,"DELETE FROM group_pins WHERE group_id=? AND message_id=?",x[1],x[2]));
+  return json({ok:true});
+ }
+ x=p.match(/^\/groups\/([^/]+)\/search$/);
+ if(x&&m==="GET"){
+  const member=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",x[1],u.id));
+  if(!member)return bad("グループに参加していません",403);
+  const query=String(url.searchParams.get("q")||"").trim().slice(0,100);
+  if(!query)return bad("検索語を入力してください");
+  const rows=await all(stmt(env.DB_GROUP,"SELECT m.*,(SELECT MAX(rr.read_at) FROM group_read_receipts rr WHERE rr.message_id=m.id AND rr.user_id<>?) AS read_at,EXISTS(SELECT 1 FROM group_pins gp WHERE gp.group_id=m.group_id AND gp.message_id=m.id) AS pinned FROM group_messages m WHERE m.group_id=? AND m.deleted_at IS NULL AND m.body LIKE ? ORDER BY m.created_at DESC,m.id DESC LIMIT 50",u.id,x[1],"%"+query+"%"));
+  const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.sender_id));
+  const items=rows.reverse().map(row=>{const profile=profiles.get(String(row.sender_id)),person=profile?profileFromRow(profile):null;let media=[];try{media=JSON.parse(row.media_json||"[]")}catch{}return{id:row.id,uid:row.sender_id,mine:row.sender_id===u.id,name:person?.name||(row.sender_id===u.id?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",text:row.body,media,img:mediaUrl(media[0])||"",ts:row.created_at,edited:!!row.edited_at,readAt:row.read_at||null,pinned:!!row.pinned};});
+  return json({items,next:null});
+ }
+ x=p.match(/^\/groups\/([^/]+)\/invites$/);
+ if(x&&m==="POST"){
+  const groupId=x[1];
+  if(!env.DB_GROUP||!env.DB_DM||!env.DB_SOCIAL)return bad("グループ招待サービスに接続できません。",503);
+  const actor=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",groupId,u.id));
+  if(!actor)return bad("グループに参加していません",403);
+  const b=await body(request),handles=Array.isArray(b.handles)?b.handles.slice(0,50):[],targets=[];
+  const note=String(b.message||"").trim().slice(0,300)||"一緒に話しませんか？グループに招待します。";
+  for(const handle of handles){const target=await resolveUserId(env,handle,u._accessToken);if(target&&target!==u.id&&!targets.includes(target)&&!(await blocked(env,u.id,target)||await blocked(env,target,u.id)))targets.push(target);}
+  if(!targets.length)return bad("招待するユーザーを選んでください");
+  const group=await first(stmt(env.DB_GROUP,"SELECT title,avatar_url FROM group_conversations WHERE id=?",groupId));
+  if(!group)return bad("グループが見つかりません",404);
+  const invited=[],alreadyMember=[],alreadyInvited=[],notFollowing=[];
+  const followingIds=await getSupabaseFollowingIds(env,u._accessToken,u.id);
+  for(const target of targets){
+   if(!followingIds.has(String(target))){notFollowing.push(target);continue;}
+   const active=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",groupId,target));
+   if(active){alreadyMember.push(target);continue;}
+
+   // Reuse an earlier pending record when delivery was interrupted after the invite row was saved.
+   let pending=await first(stmt(env.DB_GROUP,"SELECT id,created_at,conversation_id,message_id FROM group_invites WHERE group_id=? AND invitee_id=? AND status='pending' LIMIT 1",groupId,target));
+   let inviteId=String(pending?.id||id()),conversationId=String(pending?.conversation_id||""),messageId="";
+   if(pending?.message_id&&pending?.conversation_id){
+    const delivered=await first(stmt(env.DB_DM,"SELECT id FROM direct_messages WHERE id=? AND conversation_id=?",pending.message_id,pending.conversation_id));
+    if(delivered){alreadyInvited.push(target);continue;}
+   }
+   let stage="invite_record";
+   try{
+    if(!pending){
+     const inserted=await first(stmt(env.DB_GROUP,"INSERT INTO group_invites(id,group_id,inviter_id,invitee_id,status,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(group_id,invitee_id) WHERE status='pending' DO NOTHING RETURNING id",inviteId,groupId,u.id,target,"pending",now()));
+     if(inserted){
+      pending={id:inserted.id,created_at:now(),conversation_id:null,message_id:null};
+      inviteId=String(inserted.id);
+     }else{
+      pending=await first(stmt(env.DB_GROUP,"SELECT id,created_at,conversation_id,message_id FROM group_invites WHERE group_id=? AND invitee_id=? AND status='pending' LIMIT 1",groupId,target));
+      if(!pending)throw new Error("招待レコードを確認できませんでした");
+      inviteId=String(pending.id);
+      if(pending.message_id&&pending.conversation_id){
+       const delivered=await first(stmt(env.DB_DM,"SELECT id FROM direct_messages WHERE id=? AND conversation_id=?",pending.message_id,pending.conversation_id));
+       if(delivered){alreadyInvited.push(target);continue;}
+      }
+      conversationId=String(pending.conversation_id||"");
+     }
+    }
+
+    stage="conversation_lookup";
+    if(conversationId){
+     const valid=await first(stmt(env.DB_DM,"SELECT c.id FROM direct_conversations c JOIN direct_participants me ON me.conversation_id=c.id JOIN direct_participants peer ON peer.conversation_id=c.id WHERE c.id=? AND me.user_id=? AND peer.user_id=? AND c.kind='direct' LIMIT 1",conversationId,u.id,target));
+     if(!valid)conversationId="";
+    }
+    if(!conversationId){
+     const existing=await first(stmt(env.DB_DM,"SELECT c.id FROM direct_conversations c JOIN direct_participants me ON me.conversation_id=c.id JOIN direct_participants peer ON peer.conversation_id=c.id WHERE me.user_id=? AND peer.user_id=? AND c.kind='direct' ORDER BY c.updated_at DESC,c.created_at DESC LIMIT 1",u.id,target));
+     conversationId=String(existing?.id||"");
+    }
+    if(!conversationId){
+     conversationId=id();
+     await run(stmt(env.DB_DM,"INSERT INTO direct_conversations(id,kind,title,created_by,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",conversationId,"direct",null,u.id,now(),now(),"{}"));
+    }
+
+    stage="participants";
+    await run(stmt(env.DB_DM,"INSERT OR IGNORE INTO direct_participants(conversation_id,user_id,joined_at) VALUES(?,?,?)",conversationId,u.id,now()));
+    await run(stmt(env.DB_DM,"INSERT OR IGNORE INTO direct_participants(conversation_id,user_id,joined_at) VALUES(?,?,?)",conversationId,target,now()));
+
+    stage="message";
+    messageId=id();
+    const createdAt=now();
+    const groupInvite={id:inviteId,groupId,groupName:String(group.title||"グループ"),groupAvatar:String(group.avatar_url||""),inviterId:u.id,inviterName:u.name,inviterHandle:u.handle,inviterAvatar:u.avatar||"",message:note,status:"pending",createdAt};
+    await run(stmt(env.DB_DM,"INSERT INTO direct_messages(id,conversation_id,sender_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",messageId,conversationId,u.id,note,"[]",null,JSON.stringify({groupInvite}),createdAt));
+
+    stage="conversation_update";
+    await run(stmt(env.DB_DM,"UPDATE direct_conversations SET updated_at=? WHERE id=?",createdAt,conversationId));
+    stage="invite_link";
+    const linked=await run(stmt(env.DB_GROUP,"UPDATE group_invites SET conversation_id=?,message_id=? WHERE id=? AND status='pending'",conversationId,messageId,inviteId));
+    if(linked?.meta&&Number(linked.meta.changes)===0)throw new Error("招待DMを招待レコードに紐付けできませんでした");
+   }catch(error){
+    console.error("[group-invite] DM delivery failed",{stage,groupId,inviteId,error:String(error?.message||error)});
+    return bad("招待DMを保存できませんでした。未配達の招待は再送できます。",503);
+   }
+
+   invited.push(target);
+   try{
+    await notify(env,target,u.id,"dm",u.name+"さんから「"+String(group.title||"グループ")+"」への招待がDMで届きました",{conversationId,group:true,groupId,groupInviteId:inviteId,handle:u.handle});
+   }catch(error){
+    console.error("[group-invite] notification failed after DM delivery",{groupId,inviteId,error:String(error?.message||error)});
+   }
+   try{
+    await broadcast(env,target,{type:"message",conversationId,message:{id:messageId,text:note,ts:now(),senderId:u.id,name:u.name,handle:u.handle,avatar:u.avatar||"",groupInvite:{id:inviteId,groupId,groupName:String(group.title||"グループ"),groupAvatar:String(group.avatar_url||""),inviterId:u.id,inviterName:u.name,message:note,status:"pending"}}});
+    await broadcast(env,target,{type:"group_invite",inviteId,groupId,conversationId});
+   }catch(error){
+    console.error("[group-invite] realtime broadcast failed after DM delivery",{groupId,inviteId,error:String(error?.message||error)});
+   }
+  }
+  return json({ok:true,invited,alreadyMember,alreadyInvited,notFollowing},201);
+ }
+ if(p==="/group-invites"&&m==="GET"){
+  const rows=await all(stmt(env.DB_GROUP,"SELECT i.id,i.group_id,i.inviter_id,i.created_at,g.title AS group_name,g.avatar_url FROM group_invites i JOIN group_conversations g ON g.id=i.group_id WHERE i.invitee_id=? AND i.status='pending' ORDER BY i.created_at DESC LIMIT 50",u.id));
+  const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.inviter_id));
+  return json({items:rows.map(row=>{const profile=profiles.get(String(row.inviter_id)),person=profile?profileFromRow(profile):null;return{id:row.id,groupId:row.group_id,groupName:row.group_name,groupAvatar:row.avatar_url||"",inviterId:row.inviter_id,inviterName:person?.name||"ユーザー",inviterHandle:person?.handle||"",inviterAvatar:person?.avatar||"",createdAt:row.created_at};})});
+ }
+ x=p.match(/^\/group-invites\/([^/]+)$/);
+ if(x&&m==="POST"){
+  const invite=env.DB_DM
+   ?await first(stmt(env.DB_GROUP,"SELECT i.id,i.group_id,i.inviter_id,i.invitee_id,i.status,i.conversation_id,g.title AS group_name FROM group_invites i JOIN group_conversations g ON g.id=i.group_id WHERE i.id=? AND i.invitee_id=?",x[1],u.id))
+   :await first(stmt(env.DB_GROUP,"SELECT id,group_id,status FROM group_invites WHERE id=? AND invitee_id=?",x[1],u.id));
+  if(!invite||invite.status!=="pending")return bad("この招待は見つからないか、すでに処理されています",404);
+  const b=await body(request),action=String(b.action||"");
+  if(!["accept","decline"].includes(action))return bad("招待への操作が正しくありません");
+  const ts=now(),nextStatus=action==="accept"?"accepted":"declined";
+  if(env.DB_DM){
+   const changed=await first(stmt(env.DB_GROUP,"UPDATE group_invites SET status=?,responded_at=? WHERE id=? AND invitee_id=? AND status='pending' RETURNING id",nextStatus,ts,x[1],u.id));
+   if(!changed)return bad("この招待はすでに処理されています",409);
+  }else{
+   await run(stmt(env.DB_GROUP,"UPDATE group_invites SET status=?,responded_at=? WHERE id=? AND invitee_id=? AND status='pending'",nextStatus,ts,x[1],u.id));
+  }
+  if(action==="accept"){
+   await run(stmt(env.DB_GROUP,"INSERT INTO group_members(group_id,user_id,role,joined_at,left_at) VALUES(?,?, 'member',?,NULL) ON CONFLICT(group_id,user_id) DO UPDATE SET role='member',joined_at=excluded.joined_at,left_at=NULL",invite.group_id,u.id,ts));
+   await appendGroupSystemEvent(env,invite.group_id,u.id,{type:"member_joined",actorName:u.name,targetId:u.id,targetName:u.name,text:u.name+"さんがグループに参加しました"});
+  }else{
+   const recipients=await all(stmt(env.DB_GROUP,"SELECT user_id FROM group_members WHERE group_id=? AND left_at IS NULL",invite.group_id));
+   for(const row of recipients)await broadcast(env,row.user_id,{type:"group_membership",groupId:invite.group_id});
+  }
+  if(env.DB_DM&&invite.conversation_id){
+   const responseId=id(),responseText=action==="accept"?"「"+String(invite.group_name||"グループ")+"」への招待を承認しました。":"「"+String(invite.group_name||"グループ")+"」への招待を辞退しました。";
+   const groupInviteResponse={id:invite.id,groupId:invite.group_id,groupName:String(invite.group_name||"グループ"),action,status:nextStatus};
+   await run(stmt(env.DB_DM,"INSERT INTO direct_messages(id,conversation_id,sender_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",responseId,invite.conversation_id,u.id,responseText,"[]",null,JSON.stringify({groupInviteResponse}),ts));
+   await run(stmt(env.DB_DM,"UPDATE direct_conversations SET updated_at=? WHERE id=?",ts,invite.conversation_id));
+   await notify(env,invite.inviter_id,u.id,"dm",u.name+"さんが「"+String(invite.group_name||"グループ")+"」への招待を"+(action==="accept"?"承認しました":"辞退しました"),{conversationId:invite.conversation_id,group:true,groupId:invite.group_id,groupInviteId:invite.id,handle:u.handle});
+   await broadcast(env,invite.inviter_id,{type:"message",conversationId:invite.conversation_id,message:{id:responseId,text:responseText,ts,senderId:u.id,name:u.name,handle:u.handle,avatar:u.avatar||"",groupInviteResponse}});
+  }
+  return json({ok:true,accepted:action==="accept",status:nextStatus,groupId:invite.group_id});
+ }
+ x=p.match(/^\/community-invites\/([^/]+)$/);
+ if(x&&m==="POST"){
+  const invite=await first(stmt(env.DB_COMMUNITY,"SELECT i.id,i.community_id,i.inviter_id,i.invitee_id,i.status,i.conversation_id,c.name AS community_name FROM community_member_invites i JOIN communities c ON c.id=i.community_id WHERE i.id=? AND i.invitee_id=?",x[1],u.id));
+  if(!invite||invite.status!=="pending")return bad("この招待は見つからないか、すでに処理されています",404);
+  const b=await body(request),action=String(b.action||"");
+  if(!["accept","decline"].includes(action))return bad("招待への操作が正しくありません");
+  const ts=now();
+  if(action==="accept"){
+   if(await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_bans WHERE community_id=? AND user_id=?",invite.community_id,u.id)))return bad("このコミュニティには参加できません",403);
+   const currentMember=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",invite.community_id,u.id));
+   const defaultRole=await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_roles WHERE community_id=? AND is_default=1",invite.community_id));
+   const changed=await first(stmt(env.DB_COMMUNITY,"UPDATE community_member_invites SET status='accepted',responded_at=? WHERE id=? AND invitee_id=? AND status='pending' RETURNING id",ts,x[1],u.id));
+   if(!changed)return bad("この招待はすでに処理されています",409);
+   if(!currentMember){
+    await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_members(community_id,user_id,role_id,joined_at) VALUES(?,?,?,?)",invite.community_id,u.id,defaultRole?.id||null,ts));
+    await appendCommunitySystemEvent(env,invite.community_id,u.id,{type:"member_joined",actorName:u.name,targetId:u.id,targetName:u.name,text:u.name+"さんがコミュニティに参加しました"});
+    await appendCommunityWelcomeMessage(env,invite.community_id,u.id);
+   }
+  }else{
+   const changed=await first(stmt(env.DB_COMMUNITY,"UPDATE community_member_invites SET status='declined',responded_at=? WHERE id=? AND invitee_id=? AND status='pending' RETURNING id",ts,x[1],u.id));
+   if(!changed)return bad("この招待はすでに処理されています",409);
+  }
+  const nextStatus=action==="accept"?"accepted":"declined",responseId=id(),responseText=action==="accept"?"「"+String(invite.community_name||"コミュニティ")+"」への招待を承認しました。":"「"+String(invite.community_name||"コミュニティ")+"」への招待を辞退しました。";
+  if(env.DB_DM&&invite.conversation_id){
+   const communityInviteResponse={id:invite.id,communityId:invite.community_id,communityName:String(invite.community_name||"コミュニティ"),action,status:nextStatus};
+   await run(stmt(env.DB_DM,"INSERT INTO direct_messages(id,conversation_id,sender_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",responseId,invite.conversation_id,u.id,responseText,"[]",null,JSON.stringify({communityInviteResponse}),ts));
+   await run(stmt(env.DB_DM,"UPDATE direct_conversations SET updated_at=? WHERE id=?",ts,invite.conversation_id));
+   await notify(env,invite.inviter_id,u.id,"dm",u.name+"さんが「"+String(invite.community_name||"コミュニティ")+"」への招待を"+(action==="accept"?"承認しました":"辞退しました"),{conversationId:invite.conversation_id,community:true,communityId:invite.community_id,communityInviteId:invite.id,handle:u.handle});
+   await broadcast(env,invite.inviter_id,{type:"message",conversationId:invite.conversation_id,message:{id:responseId,text:responseText,ts,senderId:u.id,name:u.name,handle:u.handle,avatar:u.avatar||"",communityInviteResponse}});
+  }
+  return json({ok:true,accepted:action==="accept",status:nextStatus,communityId:invite.community_id});
+ }
+ x=p.match(/^\/groups\/([^/]+)$/);
+ if(x&&m==="PATCH"){
+  const b=await body(request),member=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",x[1],u.id));
+  if(!member)return bad("グループに参加していません",403);
+  const current=await first(stmt(env.DB_GROUP,"SELECT title,avatar_url,settings_json FROM group_conversations WHERE id=?",x[1]));
+  if(!current)return bad("グループが見つかりません",404);
+  const title=b.name!==undefined?String(b.name||"").trim().slice(0,40):current.title;
+  if(!title)return bad("グループ名を入力してください");
+  let avatar=current.avatar_url||"";
+  if(b.avatarUrl!==undefined){
+   const value=String(b.avatarUrl||"").trim().slice(0,1000);
+   if(value){try{const parsed=new URL(value);if(parsed.protocol!=="https:")return bad("グループ画像はHTTPS URLを指定してください");}catch{return bad("グループ画像URLが正しくありません");}}
+   avatar=value;
+  }
+  let settings={};try{settings=JSON.parse(current.settings_json||"{}")}catch{}
+  if(b.description!==undefined)settings.description=String(b.description||"").trim().slice(0,160);
+  const oldTitle=String(current.title||""),oldAvatar=String(current.avatar_url||"");
+  await run(stmt(env.DB_GROUP,"UPDATE group_conversations SET title=?,avatar_url=?,settings_json=?,updated_at=? WHERE id=?",title,avatar,JSON.stringify(settings),now(),x[1]));
+  if(title!==oldTitle)await appendGroupSystemEvent(env,x[1],u.id,{type:"group_renamed",actorName:u.name,oldName:oldTitle,newName:title,text:u.name+"さんがグループ名を「"+oldTitle+"」から「"+title+"」に変更しました"});
+  if(avatar!==oldAvatar)await appendGroupSystemEvent(env,x[1],u.id,{type:"group_avatar_changed",actorName:u.name,text:u.name+"さんがグループ画像を変更しました"});
+  if(title===oldTitle&&avatar===oldAvatar){const recipients=await all(stmt(env.DB_GROUP,"SELECT user_id FROM group_members WHERE group_id=? AND left_at IS NULL",x[1]));for(const row of recipients)await broadcast(env,row.user_id,{type:"group_membership",groupId:x[1]});}
+  return json({ok:true,id:x[1],name:title,avatar,description:String(settings.description||"")});
+ }
+ if(x&&m==="DELETE"){
+  const groupId=x[1],member=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",groupId,u.id));
+  if(!member)return bad("グループに参加していません",403);
+  await run(stmt(env.DB_GROUP,"UPDATE group_members SET left_at=? WHERE group_id=? AND user_id=? AND left_at IS NULL",now(),groupId,u.id));
+  await appendGroupSystemEvent(env,groupId,u.id,{type:"member_left",actorName:u.name,targetId:u.id,targetName:u.name,text:u.name+"さんがグループから退出しました"});
+  await broadcast(env,u.id,{type:"group_membership",groupId});
+  return json({ok:true});
+ }
+ if(p==="/conversations"&&m==="POST"){
+  const b=await body(request),other=await resolveUserId(env,b.userId||b.handle||"",u._accessToken);
+  if(!other)return bad("相手ユーザーが見つかりません");
+  if(other===u.id)return bad("自分自身とのDMは作成できません");
+  const otherProfileRow=await getSupabaseProfile(env,u._accessToken,other);
+  if(!otherProfileRow)return bad("相手ユーザーのプロフィールが見つかりません",404);
+  const otherProfile=profileFromRow(otherProfileRow);
+  const existing=await first(stmt(env.DB_DM,"SELECT c.id FROM direct_conversations c JOIN direct_participants me ON me.conversation_id=c.id JOIN direct_participants peer ON peer.conversation_id=c.id WHERE me.user_id=? AND peer.user_id=? AND c.kind='direct' ORDER BY c.updated_at DESC,c.created_at DESC LIMIT 1",u.id,other));
+  if(existing)return json({id:existing.id,name:otherProfile.name,handle:otherProfile.handle,avatar:otherProfile.avatar,group:false,existing:true},200);
+  const cid=id(),ts=now();
+  await run(stmt(env.DB_DM,"INSERT INTO direct_conversations(id,kind,title,created_by,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",cid,"direct",null,u.id,ts,ts,"{}"));
+  await run(stmt(env.DB_DM,"INSERT INTO direct_participants(conversation_id,user_id,joined_at) VALUES(?,?,?),(?,?,?)",cid,u.id,ts,cid,other,ts));
+  return json({id:cid,name:otherProfile.name,handle:otherProfile.handle,avatar:otherProfile.avatar,group:false},201);
+ }
+ x=p.match(/^\/conversations\/([^/]+)\/messages$/);
+ if(x&&m==="GET"){
+  const direct=await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",x[1],u.id));
+  const limit=Math.min(60,Math.max(1,Number(url.searchParams.get("limit")||40)));
+  const before=String(url.searchParams.get("before")||"");
+  const beforeId=String(url.searchParams.get("beforeId")||"");
+  const after=String(url.searchParams.get("after")||"");
+  const afterId=String(url.searchParams.get("afterId")||"");
+  let rows,db,table,receiptTable;
+  if(direct){db=env.DB_DM;table="direct_messages";receiptTable="direct_read_receipts";}
+  else{
+   const group=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",x[1],u.id));
+   if(!group)return bad("会話に参加していません",403);
+   db=env.DB_GROUP;table="group_messages";receiptTable="group_read_receipts";
+  }
+  const pinnedSelect=direct?"0 AS pinned":"EXISTS(SELECT 1 FROM group_pins gp WHERE gp.group_id=m.group_id AND gp.message_id=m.id) AS pinned";
+  const cursorFilter=after?"AND (m.created_at>? OR (m.created_at=? AND m.id>?)) ":before?"AND (m.created_at<? OR (m.created_at=? AND m.id<?)) ":"";
+  const direction=after?"ASC":"DESC";
+  const sql="SELECT m.*, "+pinnedSelect+",(SELECT MAX(rr.read_at) FROM "+receiptTable+" rr WHERE rr.message_id=m.id AND rr.user_id<>?) AS read_at FROM "+table+" m WHERE m."+(direct?"conversation_id":"group_id")+"=? AND m.deleted_at IS NULL "+cursorFilter+"ORDER BY m.created_at "+direction+",m.id "+direction+" LIMIT ?";
+  rows=after?await all(stmt(db,sql,u.id,x[1],after,after,afterId,limit+1)):before?await all(stmt(db,sql,u.id,x[1],before,before,beforeId,limit+1)):await all(stmt(db,sql,u.id,x[1],limit+1));
+  const hasMore=rows.length>limit,page=rows.slice(0,limit),last=page[page.length-1];
+  const next=hasMore&&last?(after?{after:last.created_at,afterId:last.id}:before?{before:last.created_at,beforeId:last.id}:null):null;
+  if(!after)page.reverse();
+  const profiles=await getSupabaseProfiles(env,u._accessToken,page.map(row=>row.sender_id));
+  let readByMap=new Map(),readTotalMembers=[];
+  if(!direct&&page.length){
+   readTotalMembers=await all(stmt(env.DB_GROUP,"SELECT user_id FROM group_members WHERE group_id=? AND left_at IS NULL",x[1]));
+   const marks=page.map(()=>"?").join(",");
+   const receipts=await all(stmt(env.DB_GROUP,"SELECT rr.message_id,rr.user_id,rr.read_at FROM group_read_receipts rr JOIN group_members gm ON gm.group_id=? AND gm.user_id=rr.user_id AND gm.left_at IS NULL WHERE rr.message_id IN ("+marks+")",x[1],...page.map(row=>row.id)));
+   const readerProfiles=await getSupabaseProfiles(env,u._accessToken,receipts.map(row=>row.user_id));
+   for(const receipt of receipts){
+    const profile=readerProfiles.get(String(receipt.user_id)),person=profile?profileFromRow(profile):null;
+    if(!readByMap.has(String(receipt.message_id)))readByMap.set(String(receipt.message_id),[]);
+    readByMap.get(String(receipt.message_id)).push({id:receipt.user_id,name:person?.name||"ユーザー",handle:person?.handle||"",avatar:person?.avatar||"",readAt:receipt.read_at});
+   }
+  }
+  const inviteIds=[...new Set(page.flatMap(row=>{try{const inviteId=JSON.parse(row.payload||"{}").groupInvite?.id;return inviteId?[String(inviteId)]:[]}catch{return[]}}))];
+  const inviteStatuses=new Map();
+  if(inviteIds.length){
+   const marks=inviteIds.map(()=>"?").join(",");
+   const statuses=await all(stmt(env.DB_GROUP,"SELECT id,status FROM group_invites WHERE id IN ("+marks+")",...inviteIds));
+   for(const status of statuses)inviteStatuses.set(String(status.id),String(status.status||"pending"));
+  }
+  const communityInviteIds=[...new Set(page.flatMap(row=>{try{const inviteId=JSON.parse(row.payload||"{}").communityInvite?.id;return inviteId?[String(inviteId)]:[]}catch{return[]}}))];
+  const communityInviteStatuses=new Map();
+  if(communityInviteIds.length){
+   const marks=communityInviteIds.map(()=>"?").join(",");
+   const statuses=await all(stmt(env.DB_COMMUNITY,"SELECT id,status FROM community_member_invites WHERE id IN ("+marks+")",...communityInviteIds));
+   for(const status of statuses)communityInviteStatuses.set(String(status.id),String(status.status||"pending"));
+  }
+  const items=page.map(row=>{
+   const extras=JSON.parse(row.payload||"{}");
+   if(extras.groupInvite&&inviteStatuses.has(String(extras.groupInvite.id)))extras.groupInvite={...extras.groupInvite,status:inviteStatuses.get(String(extras.groupInvite.id))};
+   if(extras.communityInvite&&communityInviteStatuses.has(String(extras.communityInvite.id)))extras.communityInvite={...extras.communityInvite,status:communityInviteStatuses.get(String(extras.communityInvite.id))};
+   const profileRow=profiles.get(String(row.sender_id)),person=profileRow?profileFromRow(profileRow):null;
+   const readBy=readByMap.get(String(row.id))||[];
+   const readTotal=direct?0:Math.max(0,readTotalMembers.filter(member=>String(member.user_id)!==String(row.sender_id)).length);
+   const media=JSON.parse(row.media_json||"[]");return{...extras,id:row.id,uid:row.sender_id,mine:row.sender_id===u.id,name:person?.name||(row.sender_id===u.id?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",bio:person?.bio||"",text:row.body,media,img:mediaUrl(media[0])||"",ts:row.created_at,edited:!!row.edited_at,readAt:row.read_at||null,readBy,readCount:readBy.length,readTotal,pinned:!!row.pinned,replyTo:row.reply_to||extras.replyTo||null};
+  });
+  return json({items,next});
+ }
+ if(x&&m==="POST"){
+  const b=await body(request),mid=clientMessageId(b.clientId),ts=now(),messageText=String(b.text||"").slice(0,5000),media=normalizeChatMedia(b),sticker=await normalizeSticker(b.sticker);
+  if(!messageText&&!media.length&&!sticker)return bad("文章、メディア、またはスタンプを追加してください",400);
+  const direct=await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",x[1],u.id));
+  if(direct){
+   const existing=await first(stmt(env.DB_DM,"SELECT id,sender_id,body,media_json,payload,created_at FROM direct_messages WHERE id=? AND conversation_id=?",mid,x[1]));
+   if(existing){if(String(existing.sender_id)!==String(u.id))return bad("メッセージIDが既に使用されています",409);let prior={},priorMedia=[];try{prior=JSON.parse(existing.payload||"{}")}catch{}try{priorMedia=JSON.parse(existing.media_json||"[]")}catch{}return json({id:existing.id,mine:true,name:u.name,text:existing.body||"",img:mediaUrl(priorMedia[0])||"",media:priorMedia,ts:existing.created_at,replyTo:prior.replyTo||null,storyReply:prior.storyReply||null,forwardedFrom:prior.forwardedFrom||null,sticker:prior.sticker||null});}
+   await run(stmt(env.DB_DM,"INSERT INTO direct_messages(id,conversation_id,sender_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",mid,x[1],u.id,messageText,JSON.stringify(media),b.replyTo?.id||null,JSON.stringify({replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker:sticker}),ts));
+   await run(stmt(env.DB_DM,"UPDATE direct_conversations SET updated_at=? WHERE id=?",ts,x[1]));
+   const recipients=await all(stmt(env.DB_DM,"SELECT user_id FROM direct_participants WHERE conversation_id=? AND user_id<>?",x[1],u.id));
+   for(const recipient of recipients){
+    await notify(env,recipient.user_id,u.id,"dm",u.name+"さんからメッセージが届きました",{conversationId:x[1],handle:u.handle});
+    await broadcast(env,recipient.user_id,{type:"message",conversationId:x[1],message:{id:mid,text:messageText,img:mediaUrl(media[0])||"",media,ts,...realtimeSenderFields(u),replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker:sticker}});
+   }
+  }else{
+   const group=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",x[1],u.id));
+   if(!group)return bad("会話に参加していません",403);
+   const existing=await first(stmt(env.DB_GROUP,"SELECT id,sender_id,body,media_json,payload,created_at FROM group_messages WHERE id=? AND group_id=?",mid,x[1]));
+   if(existing){if(String(existing.sender_id)!==String(u.id))return bad("メッセージIDが既に使用されています",409);let prior={},priorMedia=[];try{prior=JSON.parse(existing.payload||"{}")}catch{}try{priorMedia=JSON.parse(existing.media_json||"[]")}catch{}return json({id:existing.id,mine:true,name:u.name,text:existing.body||"",img:mediaUrl(priorMedia[0])||"",media:priorMedia,ts:existing.created_at,replyTo:prior.replyTo||null,storyReply:prior.storyReply||null,forwardedFrom:prior.forwardedFrom||null,sticker:prior.sticker||null});}
+   await run(stmt(env.DB_GROUP,"INSERT INTO group_messages(id,group_id,sender_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",mid,x[1],u.id,messageText,JSON.stringify(media),b.replyTo?.id||null,JSON.stringify({replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker:sticker}),ts));
+   await run(stmt(env.DB_GROUP,"UPDATE group_conversations SET updated_at=? WHERE id=?",ts,x[1]));
+   const recipients=await all(stmt(env.DB_GROUP,"SELECT user_id FROM group_members WHERE group_id=? AND user_id<>? AND left_at IS NULL",x[1],u.id));
+   const notificationRecipientIds=[];
+   for(const recipient of recipients){
+    const mute=await first(stmt(env.DB_GROUP,"SELECT muted FROM group_member_settings WHERE group_id=? AND user_id=?",x[1],recipient.user_id));
+    if(Number(mute?.muted)!==1){notificationRecipientIds.push(String(recipient.user_id));await notify(env,recipient.user_id,u.id,"dm",u.name+"さんからグループメッセージが届きました",{conversationId:x[1],group:true,handle:u.handle})}
+    await broadcast(env,recipient.user_id,{type:"message",conversationId:x[1],group:true,message:{id:mid,text:messageText,img:mediaUrl(media[0])||"",media,ts,...realtimeSenderFields(u),replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker:sticker}});
+   }
+   if(b.replyTo&&b.replyTo.id){
+    const parent=await first(stmt(env.DB_GROUP,"SELECT sender_id,body FROM group_messages WHERE id=? AND group_id=? AND deleted_at IS NULL",String(b.replyTo.id),x[1]));
+    if(parent&&notificationRecipientIds.includes(String(parent.sender_id)))await notify(env,parent.sender_id,u.id,"reply",u.name+"さんがあなたのメッセージに返信しました",{conversationId:x[1],group:true,messageId:mid,replyTo:String(b.replyTo.id),snippet:messageText.slice(0,180)});
+   }
+   await notifyMentions(env,u,messageText,{conversationId:x[1],group:true,messageId:mid},[],notificationRecipientIds);
+  }
+  return json({id:mid,mine:true,name:u.name,text:messageText,img:mediaUrl(media[0])||"",media,ts,replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker},201);
+ }
+ x=p.match(/^\/conversations\/([^/]+)\/messages\/([^/]+)$/);
+ if(x&&m==="PATCH"){const b=await body(request),direct=await first(stmt(env.DB_DM,"SELECT sender_id FROM direct_messages WHERE id=? AND conversation_id=?",x[2],x[1]));if(direct){if(direct.sender_id!==u.id)return bad("自分のメッセージだけ編集できます",403);await run(stmt(env.DB_DM,"UPDATE direct_messages SET body=?,edited_at=? WHERE id=?",String(b.text||"").slice(0,5000),now(),x[2]));return json({ok:true});}const group=await first(stmt(env.DB_GROUP,"SELECT sender_id FROM group_messages WHERE id=? AND group_id=?",x[2],x[1]));if(!group)return bad("メッセージが見つかりません",404);if(group.sender_id!==u.id)return bad("自分のメッセージだけ編集できます",403);await run(stmt(env.DB_GROUP,"UPDATE group_messages SET body=?,edited_at=? WHERE id=?",String(b.text||"").slice(0,5000),now(),x[2]));return json({ok:true});}
+ if(x&&m==="DELETE"){const direct=await first(stmt(env.DB_DM,"SELECT sender_id FROM direct_messages WHERE id=? AND conversation_id=?",x[2],x[1]));if(direct){if(direct.sender_id!==u.id)return bad("自分のメッセージだけ削除できます",403);await run(stmt(env.DB_DM,"UPDATE direct_messages SET deleted_at=? WHERE id=?",now(),x[2]));return json({ok:true});}const group=await first(stmt(env.DB_GROUP,"SELECT sender_id FROM group_messages WHERE id=? AND group_id=?",x[2],x[1]));if(!group)return bad("メッセージが見つかりません",404);if(group.sender_id!==u.id)return bad("自分のメッセージだけ削除できます",403);await run(stmt(env.DB_GROUP,"UPDATE group_messages SET deleted_at=? WHERE id=?",now(),x[2]));return json({ok:true});}
+ x=p.match(/^\/conversations\/([^/]+)\/messages\/([^/]+)\/reactions$/);
+ if(x&&m==="PUT"){
+  const b=await body(request),emoji=String(b.emoji||"❤️");
+  const direct=await first(stmt(env.DB_DM,"SELECT sender_id FROM direct_messages WHERE id=? AND conversation_id=?",x[2],x[1]));
+  if(direct){
+   const existing=await first(stmt(env.DB_DM,"SELECT 1 FROM direct_reactions WHERE message_id=? AND user_id=? AND reaction=?",x[2],u.id,emoji));
+   await run(stmt(env.DB_DM,"INSERT INTO direct_reactions(message_id,user_id,reaction,created_at) VALUES(?,?,?,?) ON CONFLICT(message_id,user_id,reaction) DO NOTHING",x[2],u.id,emoji,now()));
+   if(!existing&&direct.sender_id!==u.id)await notify(env,direct.sender_id,u.id,"like",u.name+"さんがあなたのメッセージにリアクションしました",{conversationId:x[1],messageId:x[2],emoji});
+   return json({ok:true});
+  }
+  const group=await first(stmt(env.DB_GROUP,"SELECT sender_id FROM group_messages WHERE id=? AND group_id=?",x[2],x[1]));
+  if(!group)return bad("メッセージが見つかりません",404);
+  const existing=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_reactions WHERE message_id=? AND user_id=? AND reaction=?",x[2],u.id,emoji));
+  await run(stmt(env.DB_GROUP,"INSERT INTO group_reactions(message_id,user_id,reaction,created_at) VALUES(?,?,?,?) ON CONFLICT(message_id,user_id,reaction) DO NOTHING",x[2],u.id,emoji,now()));
+  if(!existing&&group.sender_id!==u.id){
+   const setting=await first(stmt(env.DB_GROUP,"SELECT muted FROM group_member_settings WHERE group_id=? AND user_id=?",x[1],group.sender_id));
+   if(Number(setting?.muted)!==1)await notify(env,group.sender_id,u.id,"like",u.name+"さんがあなたのメッセージにリアクションしました",{conversationId:x[1],group:true,messageId:x[2],emoji});
+  }
+  return json({ok:true});
+ }
+ x=p.match(/^\/conversations\/([^/]+)\/read$/);
+ if(x&&m==="POST"){const ts=now();await run(stmt(env.DB_DM,"UPDATE direct_participants SET last_read_at=? WHERE conversation_id=? AND user_id=?",ts,x[1],u.id));await run(stmt(env.DB_GROUP,"UPDATE group_members SET last_read_at=? WHERE group_id=? AND user_id=?",ts,x[1],u.id));const directMessages=await all(stmt(env.DB_DM,"SELECT id FROM direct_messages WHERE conversation_id=? AND sender_id<>? AND created_at<=?",x[1],u.id,ts));for(const message of directMessages)await run(stmt(env.DB_DM,"INSERT OR IGNORE INTO direct_read_receipts(message_id,user_id,read_at) VALUES(?,?,?)",message.id,u.id,ts));const groupMessages=await all(stmt(env.DB_GROUP,"SELECT id FROM group_messages WHERE group_id=? AND sender_id<>? AND created_at<=?",x[1],u.id,ts));for(const message of groupMessages)await run(stmt(env.DB_GROUP,"INSERT OR IGNORE INTO group_read_receipts(message_id,user_id,read_at) VALUES(?,?,?)",message.id,u.id,ts));return json({ok:true});}
+ x=p.match(/^\/conversations\/([^/]+)\/notifications\/read$/);
+ if(x&&m==="POST"){
+  const direct=env.DB_DM?await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",x[1],u.id)):null;
+  const group=env.DB_GROUP?await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",x[1],u.id)):null;
+  if(!direct&&!group)return bad("会話に参加していません",403);
+  if(!env.DB_SOCIAL)return bad("通知データベースに接続できません",503);
+  const updatedNotifications=await all(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE user_id=? AND kind='dm' AND read_at IS NULL AND json_valid(payload)=1 AND json_extract(payload,'$.conversationId')=? RETURNING id",now(),u.id,x[1]));
+  await syncKuroLabNotificationReads(env,u.id,updatedNotifications.map(row=>row.id));
+  return json({ok:true,updated:updatedNotifications.length});
+ }
+ if(p==="/groups"&&m==="POST"){
+  const b=await body(request),gid=id(),ts=now(),title=String(b.name||"グループ").trim().slice(0,40)||"グループ",avatar=String(b.avatarUrl||"").trim().slice(0,1000);
+  if(avatar){try{if(new URL(avatar).protocol!=="https:")return bad("グループ画像はHTTPS URLを指定してください");}catch{return bad("グループ画像URLが正しくありません");}}
+  await run(stmt(env.DB_GROUP,"INSERT INTO group_conversations(id,title,created_by,avatar_url,created_at,updated_at) VALUES(?,?,?,?,?,?)",gid,title,u.id,avatar,ts,ts));
+  await run(stmt(env.DB_GROUP,"INSERT INTO group_members(group_id,user_id,role,joined_at) VALUES(?,?,?,?)",gid,u.id,"member",ts));
+  for(const member of (b.userIds||[]).map(String).filter(v=>v!==u.id).slice(0,99))await run(stmt(env.DB_GROUP,"INSERT OR IGNORE INTO group_members(group_id,user_id,role,joined_at) VALUES(?,?,?,?)",gid,member,"member",ts));
+  await appendGroupSystemEvent(env,gid,u.id,{type:"group_created",actorName:u.name,text:u.name+"さんがグループを作成しました"});
+  return json({id:gid,name:title,avatar,group:true},201);
+ }
+ if(p==="/communities"&&m==="GET"){
+  await ensureOfficialCommunity(env,u._accessToken,u.id);
+  const rows=await all(stmt(env.DB_COMMUNITY,"SELECT c.*,m.role_id AS role_id,r.name AS role,r.permissions_json AS role_permissions_json,(SELECT COUNT(*) FROM community_members cm2 WHERE cm2.community_id=c.id) AS member_count FROM communities c JOIN community_members m ON m.community_id=c.id LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.user_id=? ORDER BY c.created_at DESC",u.id));
+  const optedOut=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_opt_outs WHERE community_id=? AND user_id=?",OFFICIAL_COMMUNITY_ID,u.id));
+  const items=rows.map(r=>{let permissions={};try{permissions=JSON.parse(r.role_permissions_json||"{}")}catch{}const settings=parseCommunitySettings(r.settings_json);return{id:r.id,name:r.name,desc:r.description,invite:r.invite_code,role:r.role||"member",roleId:r.role_id||null,permissions:permissions&&typeof permissions==="object"&&!Array.isArray(permissions)?permissions:{},iconImage:cleanPublicUrl(settings.iconImage),members:Number(r.member_count||0),official:String(r.id)===OFFICIAL_COMMUNITY_ID,icon:String(r.id)===OFFICIAL_COMMUNITY_ID?"K":undefined,joinApproval:settings.joinApproval===true,welcomeMessage:String(settings.welcomeMessage||"")}});
+  const available=optedOut?[{id:OFFICIAL_COMMUNITY_ID,name:"KURO SNS 公式コミュニティ",desc:"KURO SNSの公式コミュニティです。お知らせや交流に利用できます。",official:true}]:[];
+  return json({items,available});
+ }
+ if(p==="/communities"&&m==="POST"){
+  const b=await body(request),cid=id(),ts=now(),invite="KURO-"+crypto.randomUUID().slice(0,8).toUpperCase(),chid=id(),roleIds={};
+  await run(stmt(env.DB_COMMUNITY,"INSERT INTO communities(id,name,description,owner_id,invite_code,settings_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",cid,String(b.name||"新しいコミュニティ").slice(0,60),String(b.desc||"").slice(0,500),u.id,invite,"{}",ts,ts));
+  const roles=[{name:"owner",color:"#635BFF",permissions:{all:true},position:100,isDefault:0},{name:"admin",color:"#EF4444",permissions:{all:true,manageChannels:true,manageMembers:true,manageInvites:true,moderateMessages:true,sendMessages:true,attachFiles:true},position:80,isDefault:0},{name:"moderator",color:"#3B82F6",permissions:{manageChannels:true,manageMembers:true,moderateMessages:true,sendMessages:true,attachFiles:true},position:40,isDefault:0},{name:"member",color:"#777777",permissions:{sendMessages:true,attachFiles:true},position:0,isDefault:1}];
+  for(const role of roles){const roleId=id();roleIds[role.name]=roleId;await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_roles(id,community_id,name,color,permissions_json,position,is_default) VALUES(?,?,?,?,?,?,?)",roleId,cid,role.name,role.color,JSON.stringify(role.permissions),role.position,role.isDefault));}
+  await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_members(community_id,user_id,role_id,joined_at) VALUES(?,?,?,?)",cid,u.id,roleIds.owner,ts));
+  await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_channels(id,community_id,name,position,created_at) VALUES(?,?,?,?,?)",chid,cid,"雑談",0,ts));
+  await appendCommunitySystemEvent(env,cid,u.id,{type:"community_created",actorName:u.name,text:u.name+"さんがコミュニティを作成しました"});
+  return json({id:cid,name:b.name,desc:b.desc||"",role:"owner",roleId:roleIds.owner,members:1,invite,iconImage:""},201);
+ }
+ if(p==="/communities/official/join"&&m==="POST"){
+  const adminId=await ensureOfficialCommunity(env,u._accessToken,u.id);
+  if(await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_bans WHERE community_id=? AND user_id=?",OFFICIAL_COMMUNITY_ID,u.id)))return bad("このコミュニティには参加できません",403);
+  await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_opt_outs WHERE community_id=? AND user_id=?",OFFICIAL_COMMUNITY_ID,u.id));
+  const alreadyMember=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",OFFICIAL_COMMUNITY_ID,u.id));
+  const roleId=String(u.id)===adminId?OFFICIAL_COMMUNITY_ADMIN_ROLE_ID:OFFICIAL_COMMUNITY_MEMBER_ROLE_ID;
+  await run(stmt(env.DB_COMMUNITY,"INSERT OR IGNORE INTO community_members(community_id,user_id,role_id,joined_at) VALUES(?,?,?,?)",OFFICIAL_COMMUNITY_ID,u.id,roleId,now()));
+  if(String(u.id)===adminId)await run(stmt(env.DB_COMMUNITY,"UPDATE community_members SET role_id=? WHERE community_id=? AND user_id=?",OFFICIAL_COMMUNITY_ADMIN_ROLE_ID,OFFICIAL_COMMUNITY_ID,u.id));
+  if(!alreadyMember)await appendCommunitySystemEvent(env,OFFICIAL_COMMUNITY_ID,u.id,{type:"member_joined",actorName:u.name,targetId:u.id,targetName:u.name,text:u.name+"さんがコミュニティに参加しました"});
+  return json({id:OFFICIAL_COMMUNITY_ID,name:"KURO SNS 公式コミュニティ",desc:"KURO SNSの公式コミュニティです。お知らせや交流に利用できます。",role:String(u.id)===adminId?"admin":"member",official:true},201);
+ }
+ if(p==="/communities/join"&&m==="POST"){
+  const b=await body(request),code=String(b.code||"").trim().toUpperCase(),community=await first(stmt(env.DB_COMMUNITY,"SELECT * FROM communities WHERE invite_code=?",code));
+  if(!community)return bad("招待コードが見つかりません",404);
+  if(await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_bans WHERE community_id=? AND user_id=?",community.id,u.id)))return bad("このコミュニティには参加できません",403);
+  const exists=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",community.id,u.id));
+  if(exists)return bad("すでに参加しています",409);
+  let communitySettings={};try{communitySettings=JSON.parse(community.settings_json||"{}")}catch{}
+  if(communitySettings.joinApproval===true&&String(community.id)!==OFFICIAL_COMMUNITY_ID){
+   const pending=await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_join_requests WHERE community_id=? AND user_id=? AND status='pending'",community.id,u.id));
+   if(pending)return json({pendingApproval:true,requestId:pending.id,communityId:community.id,name:community.name},202);
+   const requestId=id(),ts=now();
+   await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_join_requests(id,community_id,user_id,status,created_at) VALUES(?,?,?,'pending',?)",requestId,community.id,u.id,ts));
+   const administrators=await all(stmt(env.DB_COMMUNITY,"SELECT m.user_id FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND (m.user_id=? OR r.name IN ('owner','admin'))",community.id,community.owner_id));
+   for(const administrator of administrators){
+    if(String(administrator.user_id)===String(u.id))continue;
+    await notify(env,administrator.user_id,u.id,"community",u.name+"さんから「"+community.name+"」への参加申請が届きました",{communityId:community.id,joinRequestId:requestId});
+   }
+   return json({pendingApproval:true,requestId,communityId:community.id,name:community.name},202);
+  }
+  const adminId=String(community.id)===OFFICIAL_COMMUNITY_ID?await resolveOfficialCommunityAdminId(env,u._accessToken):"";
+  const role=String(community.id)===OFFICIAL_COMMUNITY_ID
+   ?{id:String(u.id)===adminId?OFFICIAL_COMMUNITY_ADMIN_ROLE_ID:OFFICIAL_COMMUNITY_MEMBER_ROLE_ID}
+   :await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_roles WHERE community_id=? AND is_default=1",community.id));
+  if(String(community.id)===OFFICIAL_COMMUNITY_ID)await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_opt_outs WHERE community_id=? AND user_id=?",OFFICIAL_COMMUNITY_ID,u.id));
+  await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_members(community_id,user_id,role_id,joined_at) VALUES(?,?,?,?)",community.id,u.id,role?.id||null,now()));
+  await appendCommunitySystemEvent(env,community.id,u.id,{type:"member_joined",actorName:u.name,targetId:u.id,targetName:u.name,text:u.name+"さんがコミュニティに参加しました"});
+  await appendCommunityWelcomeMessage(env,community.id,u.id);
+  return json({id:community.id,name:community.name,desc:community.description,role:String(community.id)===OFFICIAL_COMMUNITY_ID&&String(u.id)===adminId?"admin":"member",official:String(community.id)===OFFICIAL_COMMUNITY_ID},201);
+ }
+ x=p.match(/^\/communities\/([^/]+)\/join-requests$/);
+ if(x&&m==="GET"){
+  const actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name AS role FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));
+  if(!actor||!["owner","admin"].includes(actor.role))return bad("参加申請を確認する権限がありません",403);
+  const rows=await all(stmt(env.DB_COMMUNITY,"SELECT id,user_id,created_at FROM community_join_requests WHERE community_id=? AND status='pending' ORDER BY created_at ASC",x[1]));
+  const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.user_id));
+  return json(rows.map(row=>{const profile=profiles.get(String(row.user_id)),person=profile?profileFromRow(profile):null;return{id:row.id,userId:row.user_id,name:person?.name||"ユーザー",handle:person?.handle||"",avatar:person?.avatar||"",createdAt:row.created_at}}));
+ }
+ x=p.match(/^\/communities\/([^/]+)\/join-requests\/([^/]+)$/);
+ if(x&&m==="POST"){
+  const actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name AS role FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));
+  if(!actor||!["owner","admin"].includes(actor.role))return bad("参加申請を処理する権限がありません",403);
+  const b=await body(request),action=String(b.action||"");
+  if(!["approve","reject"].includes(action))return bad("操作が正しくありません");
+  const requestRow=await first(stmt(env.DB_COMMUNITY,"SELECT * FROM community_join_requests WHERE id=? AND community_id=? AND status='pending'",x[2],x[1]));
+  if(!requestRow)return bad("参加申請が見つからないか、処理済みです",404);
+  if(action==="approve"&&await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_bans WHERE community_id=? AND user_id=?",x[1],requestRow.user_id)))return bad("このユーザーは参加できません",403);
+  const ts=now();
+  await run(stmt(env.DB_COMMUNITY,"UPDATE community_join_requests SET status=?,responded_at=?,reviewed_by=? WHERE id=?",action==="approve"?"approved":"rejected",ts,u.id,x[2]));
+  if(action==="approve"){
+   const role=await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_roles WHERE community_id=? AND is_default=1",x[1]));
+   await run(stmt(env.DB_COMMUNITY,"INSERT OR IGNORE INTO community_members(community_id,user_id,role_id,joined_at) VALUES(?,?,?,?)",x[1],requestRow.user_id,role?.id||null,ts));
+   await appendCommunitySystemEvent(env,x[1],u.id,{type:"member_joined",actorName:u.name,targetId:requestRow.user_id,targetName:"新しいメンバー",text:"新しいメンバーがコミュニティに参加しました"});
+   await appendCommunityWelcomeMessage(env,x[1],requestRow.user_id);
+  }
+  await notify(env,requestRow.user_id,u.id,"community",action==="approve"?"コミュニティへの参加申請が承認されました":"コミュニティへの参加申請が却下されました",{communityId:x[1],joinRequestId:x[2],status:action});
+  return json({ok:true,status:action==="approve"?"approved":"rejected"});
+ }
+ x=p.match(/^\/communities\/([^/]+)$/);
+ if(x&&m==="PATCH"){
+  const b=await body(request),member=await first(stmt(env.DB_COMMUNITY,"SELECT r.name FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));
+  if(!member||!["owner","admin"].includes(member.name))return bad("コミュニティ編集権限がありません",403);
+  const current=await first(stmt(env.DB_COMMUNITY,"SELECT name,description,settings_json FROM communities WHERE id=?",x[1]));
+  if(!current)return bad("コミュニティが見つかりません",404);
+  const nextName=b.name?String(b.name).trim().slice(0,60):String(current.name||""),description=b.desc!=null?String(b.desc).slice(0,500):String(current.description||"");
+  const settings=parseCommunitySettings(current.settings_json);
+  if(Object.prototype.hasOwnProperty.call(b,"iconImage")){const raw=String(b.iconImage||"").trim(),icon=raw?cleanPublicUrl(raw):"";if(raw&&!icon)return bad("コミュニティアイコンのURLが正しくありません",400);settings.iconImage=icon;}
+  if(b.joinApproval!==undefined)settings.joinApproval=b.joinApproval===true;
+  if(b.welcomeMessage!==undefined)settings.welcomeMessage=String(b.welcomeMessage||"").trim().slice(0,500);
+  await run(stmt(env.DB_COMMUNITY,"UPDATE communities SET name=?,description=?,settings_json=?,updated_at=? WHERE id=?",nextName,description,JSON.stringify(settings),now(),x[1]));
+  if(nextName!==String(current.name||""))await appendCommunitySystemEvent(env,x[1],u.id,{type:"community_renamed",actorName:u.name,oldName:current.name,newName:nextName,text:u.name+"さんがコミュニティ名を「"+current.name+"」から「"+nextName+"」に変更しました"});
+  return json({ok:true,iconImage:settings.iconImage||"",joinApproval:settings.joinApproval===true,welcomeMessage:String(settings.welcomeMessage||"")});
+ }
+  if(x&&m==="DELETE"){if(String(x[1])===OFFICIAL_COMMUNITY_ID)return bad("公式コミュニティは削除できません",403);const community=await first(stmt(env.DB_COMMUNITY,"SELECT owner_id FROM communities WHERE id=?",x[1]));if(!community)return bad("コミュニティが見つかりません",404);if(community.owner_id!==u.id)return bad("削除できるのはオーナーだけです",403);const channels=await all(stmt(env.DB_COMMUNITY,"SELECT id FROM community_channels WHERE community_id=?",x[1]));for(const channel of channels)await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_messages WHERE channel_id=?",channel.id));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_channels WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_members WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_roles WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_invites WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_member_invites WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_bans WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM communities WHERE id=?",x[1]));return json({ok:true});}
+ x=p.match(/^\/communities\/([^/]+)\/leave$/);
+ if(x&&m==="POST"){
+  const communityId=x[1],member=await first(stmt(env.DB_COMMUNITY,"SELECT r.name AS role FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",communityId,u.id));
+  if(!member)return bad("参加していません",404);
+  if(String(communityId)===OFFICIAL_COMMUNITY_ID){
+   const adminId=await resolveOfficialCommunityAdminId(env,u._accessToken);
+   if(String(u.id)===adminId)return bad("公式管理者は退出できません",403);
+   await appendCommunitySystemEvent(env,communityId,u.id,{type:"member_left",actorName:u.name,targetId:u.id,targetName:u.name,text:u.name+"さんがコミュニティから退出しました"});
+   await run(stmt(env.DB_COMMUNITY,"INSERT OR REPLACE INTO community_opt_outs(community_id,user_id,left_at) VALUES(?,?,?)",OFFICIAL_COMMUNITY_ID,u.id,now()));
+   await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_members WHERE community_id=? AND user_id=?",OFFICIAL_COMMUNITY_ID,u.id));
+   return json({ok:true,left:true});
+  }
+  if(member.role==="owner"){
+   const next=await first(stmt(env.DB_COMMUNITY,"SELECT user_id FROM community_members WHERE community_id=? AND user_id<>? ORDER BY joined_at LIMIT 1",communityId,u.id));
+   if(next){
+    const ownerRole=await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_roles WHERE community_id=? AND name='owner'",communityId));
+    await run(stmt(env.DB_COMMUNITY,"UPDATE community_members SET role_id=? WHERE community_id=? AND user_id=?",ownerRole?.id||null,communityId,next.user_id));
+    await run(stmt(env.DB_COMMUNITY,"UPDATE communities SET owner_id=? WHERE id=?",next.user_id,communityId));
+   }else{
+    await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_channels WHERE community_id=?",communityId));
+    await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_roles WHERE community_id=?",communityId));
+    await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_member_invites WHERE community_id=?",communityId));
+    await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_members WHERE community_id=?",communityId));
+    await run(stmt(env.DB_COMMUNITY,"DELETE FROM communities WHERE id=?",communityId));
+    return json({ok:true});
+   }
+  }
+  await appendCommunitySystemEvent(env,communityId,u.id,{type:"member_left",actorName:u.name,targetId:u.id,targetName:u.name,text:u.name+"さんがコミュニティから退出しました"});
+  await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_members WHERE community_id=? AND user_id=?",communityId,u.id));
+  return json({ok:true});
+ }
+ x=p.match(/^\/communities\/([^/]+)\/invite$/);
+ if(x&&m==="POST"){
+  const member=await first(stmt(env.DB_COMMUNITY,"SELECT r.name,r.permissions_json FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));
+  if(!member||(!["owner","admin"].includes(member.name)&&!communityRoleAllows(member,"manageInvites")))return bad("招待コードの管理権限がありません",403);
+  const code="KURO-"+crypto.randomUUID().slice(0,8).toUpperCase();
+  await run(stmt(env.DB_COMMUNITY,"UPDATE communities SET invite_code=?,updated_at=? WHERE id=?",code,now(),x[1]));
+  await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_invites(code,community_id,created_by,created_at) VALUES(?,?,?,?)",code,x[1],u.id,now()));
+  return json({invite:code});
+ }
+ x=p.match(/^\/communities\/([^/]+)\/member-invites$/);
+ if(x&&m==="POST"){
+  const communityId=x[1],actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name,r.permissions_json FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",communityId,u.id));
+  let permissions={};try{permissions=JSON.parse(actor?.permissions_json||"{}")}catch{}
+  if(!actor||!(["owner","admin"].includes(actor.name)||permissions.all===true||permissions.manageInvites===true))return bad("メンバーを招待する権限がありません",403);
+  if(!env.DB_DM)return bad("DMデータベースに接続できません",503);
+  const community=await first(stmt(env.DB_COMMUNITY,"SELECT id,name FROM communities WHERE id=?",communityId));
+  if(!community)return bad("コミュニティが見つかりません",404);
+  const b=await body(request),handles=Array.isArray(b.handles)?b.handles.slice(0,50):[],targets=[];
+  const note=String(b.message||"").trim().slice(0,300)||"一緒に参加しませんか？コミュニティに招待します。";
+  for(const handle of handles){
+   const target=await resolveUserId(env,handle,u._accessToken);
+   if(target&&target!==u.id&&!targets.includes(target)&&!(env.DB_SOCIAL&&(await blocked(env,u.id,target)||await blocked(env,target,u.id))))targets.push(target);
+  }
+  if(!targets.length)return bad("招待するユーザーを選んでください");
+  const invited=[],alreadyMember=[],alreadyInvited=[],notFollowing=[];
+  for(const target of targets){
+   const follows=env.DB_SOCIAL?await first(stmt(env.DB_SOCIAL,"SELECT 1 FROM follows WHERE follower_id=? AND followed_id=?",u.id,target)):true;
+   if(!follows){notFollowing.push(target);continue}
+   const active=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",communityId,target));
+   if(active){alreadyMember.push(target);continue}
+   const inviteId=id(),ts=now();
+   const inserted=await first(stmt(env.DB_COMMUNITY,"INSERT INTO community_member_invites(id,community_id,inviter_id,invitee_id,status,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(community_id,invitee_id) WHERE status='pending' DO NOTHING RETURNING id",inviteId,communityId,u.id,target,"pending",ts));
+   if(!inserted){alreadyInvited.push(target);continue}
+   const conversation=await first(stmt(env.DB_DM,"SELECT c.id FROM direct_conversations c JOIN direct_participants me ON me.conversation_id=c.id JOIN direct_participants peer ON peer.conversation_id=c.id WHERE me.user_id=? AND peer.user_id=? AND c.kind='direct' ORDER BY c.updated_at DESC,c.created_at DESC LIMIT 1",u.id,target));
+   let conversationId=conversation?.id||"";
+   if(!conversationId){
+    conversationId=id();
+    await run(stmt(env.DB_DM,"INSERT INTO direct_conversations(id,kind,title,created_by,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",conversationId,"direct",null,u.id,ts,ts,"{}"));
+    await run(stmt(env.DB_DM,"INSERT INTO direct_participants(conversation_id,user_id,joined_at) VALUES(?,?,?),(?,?,?)",conversationId,u.id,ts,conversationId,target,ts));
+   }
+   const messageId=id(),communityInvite={id:inviteId,communityId,communityName:String(community.name||"コミュニティ"),inviterId:u.id,inviterName:u.name,inviterHandle:u.handle,inviterAvatar:u.avatar||"",message:note,status:"pending",createdAt:ts};
+   await run(stmt(env.DB_DM,"INSERT INTO direct_messages(id,conversation_id,sender_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",messageId,conversationId,u.id,note,"[]",null,JSON.stringify({communityInvite}),ts));
+   await run(stmt(env.DB_DM,"UPDATE direct_conversations SET updated_at=? WHERE id=?",ts,conversationId));
+   await run(stmt(env.DB_COMMUNITY,"UPDATE community_member_invites SET conversation_id=?,message_id=? WHERE id=?",conversationId,messageId,inviteId));
+   invited.push(target);
+   await notify(env,target,u.id,"dm",u.name+"さんから「"+String(community.name||"コミュニティ")+"」への招待がDMで届きました",{conversationId,community:true,communityId,communityInviteId:inviteId,handle:u.handle});
+   await broadcast(env,target,{type:"message",conversationId,message:{id:messageId,text:note,ts,senderId:u.id,name:u.name,handle:u.handle,avatar:u.avatar||"",communityInvite}});
+   await broadcast(env,target,{type:"community_invite",inviteId,communityId,conversationId});
+  }
+  return json({ok:true,invited,alreadyMember,alreadyInvited,notFollowing},201);
+ }
+ x=p.match(/^\/communities\/([^/]+)\/members\/([^/]+)$/);
+ if(x&&m==="PUT"){
+  const adminId=String(x[1])===OFFICIAL_COMMUNITY_ID?await resolveOfficialCommunityAdminId(env,u._accessToken):"",b=await body(request),actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));
+  if(!actor||!["owner","admin"].includes(actor.name))return bad("ロールを変更する権限がありません",403);
+  const target=await first(stmt(env.DB_COMMUNITY,"SELECT r.name FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],x[2]));
+  if(!target)return bad("メンバーが見つかりません",404);
+  const requestedRoleId=String(b.roleId||""),requestedRole=String(b.role||"member");
+  const roleById=requestedRoleId?await first(stmt(env.DB_COMMUNITY,"SELECT id,name FROM community_roles WHERE community_id=? AND id=?",x[1],requestedRoleId)):null;
+  const role=roleById||await first(stmt(env.DB_COMMUNITY,"SELECT id,name FROM community_roles WHERE community_id=? AND name=?",x[1],requestedRole));
+  if(!role)return bad("ロールが見つかりません",404);
+  if(target.name==="owner"||role.name==="owner")return bad("オーナーの役割はこの操作では変更できません",403);
+  if(actor.name!=="owner"&&(target.name==="admin"||role.name==="admin"))return bad("管理者ロールの変更はオーナーのみ可能です",403);
+  if(String(x[1])===OFFICIAL_COMMUNITY_ID){if(String(x[2])===adminId&&role.name!=="admin")return bad("公式管理者の権限は変更できません",403);if(role.name==="admin"&&String(x[2])!==adminId)return bad("公式管理者は指定されたアカウントに限定されています",403);}
+  await run(stmt(env.DB_COMMUNITY,"UPDATE community_members SET role_id=? WHERE community_id=? AND user_id=?",role.id,x[1],x[2]));
+  await appendCommunitySystemEvent(env,x[1],u.id,{type:"member_role_changed",actorName:u.name,targetId:x[2],text:u.name+"さんがメンバーの役職を変更しました"});
+  return json({ok:true,role:role.name,roleId:role.id});
+ }
+ if(x&&m==="DELETE"){const actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name,r.permissions_json FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id)),target=await first(stmt(env.DB_COMMUNITY,"SELECT r.name FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],x[2]));if(!actor||!target||x[2]===u.id||(!["owner","admin","moderator"].includes(actor.name)&&!communityRoleAllows(actor,"manageMembers")))return bad("メンバーを退出させる権限がありません",403);if(actor.name!=="owner"&&target.name!=="member")return bad("同等以上のロールは退出させられません",403);await appendCommunitySystemEvent(env,x[1],u.id,{type:url.searchParams.get("ban")==="1"?"member_banned":"member_removed",actorName:u.name,targetId:x[2],text:u.name+"さんがコミュニティのメンバーを"+(url.searchParams.get("ban")==="1"?"BANしました":"削除しました")});await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_members WHERE community_id=? AND user_id=?",x[1],x[2]));if(url.searchParams.get("ban")==="1")await run(stmt(env.DB_COMMUNITY,"INSERT OR REPLACE INTO community_bans(community_id,user_id,actor_id,created_at) VALUES(?,?,?,?)",x[1],x[2],u.id,now()));return json({ok:true});}
+ x=p.match(/^\/communities\/([^/]+)\/bans$/);
+ if(x&&m==="GET"){
+  const actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name,r.permissions_json FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));
+  if(!actor||(!["owner","admin","moderator"].includes(actor.name)&&!communityRoleAllows(actor,"manageMembers")))return bad("BAN一覧を表示する権限がありません",403);
+  const rows=await all(stmt(env.DB_COMMUNITY,"SELECT user_id FROM community_bans WHERE community_id=? ORDER BY created_at DESC",x[1]));
+  const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.user_id));
+  return json(rows.map(row=>{const profileRow=profiles.get(String(row.user_id)),person=profileRow?profileFromRow(profileRow):null;return{id:row.user_id,name:person?.name||(row.user_id===u.id?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",bio:person?.bio||""};}));
+ }
+ x=p.match(/^\/communities\/([^/]+)\/bans\/([^/]+)$/);
+ if(x&&m==="DELETE"){const actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name,r.permissions_json FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));if(!actor||(!["owner","admin","moderator"].includes(actor.name)&&!communityRoleAllows(actor,"manageMembers")))return bad("BAN解除権限がありません",403);await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_bans WHERE community_id=? AND user_id=?",x[1],x[2]));return json({ok:true});}
+ x=p.match(/^\/communities\/([^/]+)\/channels$/);
+ if(x&&m==="GET"){
+  const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",x[1],u.id));
+  if(!member)return bad("コミュニティに参加していません",403);
+  const rows=await all(stmt(env.DB_COMMUNITY,"SELECT * FROM community_channels WHERE community_id=? ORDER BY position",x[1]));
+  const items=[];
+  for(const channel of rows){
+   const setting=await first(stmt(env.DB_COMMUNITY,"SELECT muted,last_read_at FROM community_channel_settings WHERE channel_id=? AND user_id=?",channel.id,u.id));
+   const unread=await first(stmt(env.DB_COMMUNITY,"SELECT COUNT(*) AS count FROM community_messages WHERE channel_id=? AND author_id<>? AND deleted_at IS NULL AND created_at>?",channel.id,u.id,Number(setting?.last_read_at||0)));
+   items.push({id:channel.id,name:channel.name,topic:channel.topic,unread:Number(unread?.count||0),lastReadAt:Number(setting?.last_read_at||0),muted:Number(setting?.muted)===1});
+  }
+  return json(items);
+ }
+ if(x&&m==="POST"){const b=await body(request),member=await first(stmt(env.DB_COMMUNITY,"SELECT r.name AS role,r.permissions_json FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));if(!member||(!["owner","admin"].includes(member.role)&&!communityRoleAllows(member,"manageChannels")))return bad("チャンネルを管理できる権限がありません",403);const chid=id(),ts=now();await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_channels(id,community_id,name,position,created_at) VALUES(?,?,?,?,?)",chid,x[1],String(b.name||"新しいチャンネル").slice(0,50),Date.now(),ts));return json({id:chid,name:b.name,topic:""},201);}
+ x=p.match(/^\/communities\/([^/]+)\/roles$/);
+ if(x&&m==="GET"){
+  const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",x[1],u.id));
+  if(!member)return bad("コミュニティに参加していません",403);
+  const rows=await all(stmt(env.DB_COMMUNITY,"SELECT id,name,display_name,color,permissions_json,position,is_default FROM community_roles WHERE community_id=? ORDER BY position DESC,name ASC",x[1]));
+  return json(rows.map(role=>{let permissions={};try{permissions=JSON.parse(role.permissions_json||"{}")}catch{}return{id:role.id,name:role.name,displayName:role.display_name||null,color:role.color||"#777777",permissions:permissions&&typeof permissions==="object"&&!Array.isArray(permissions)?permissions:{},position:Number(role.position||0),isDefault:Number(role.is_default)===1,isBuiltIn:["owner","admin","moderator","member"].includes(String(role.name))}}));
+ }
+ if(x&&m==="POST"){
+  const actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));
+  if(!actor||!["owner","admin"].includes(actor.name))return bad("ロールを管理できるのはオーナーまたは管理者だけです",403);
+  const b=await body(request),name=String(b.name||"").trim().slice(0,24),color=String(b.color||"#64748b");
+  if(!name)return bad("ロール名を入力してください",400);
+  if(["owner","admin","moderator","member"].includes(name.toLowerCase()))return bad("この名前は標準ロールに使用されています",409);
+  if(!/^#[0-9a-f]{6}$/i.test(color))return bad("ロールカラーが正しくありません",400);
+  const count=await first(stmt(env.DB_COMMUNITY,"SELECT COUNT(*) AS count FROM community_roles WHERE community_id=? AND name NOT IN ('owner','admin','moderator','member')",x[1]));
+  if(Number(count?.count||0)>=50)return bad("作成できるカスタムロールは50個までです",409);
+  const duplicate=await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_roles WHERE community_id=? AND lower(name)=lower(?)",x[1],name));
+  if(duplicate)return bad("同じ名前のロールがあります",409);
+  const position=await first(stmt(env.DB_COMMUNITY,"SELECT COALESCE(MAX(position),0)+10 AS position FROM community_roles WHERE community_id=?",x[1]));
+  const roleId=id(),permissions=normalizeCommunityRolePermissions(b.permissions),sortPosition=Number(position?.position||10);
+  await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_roles(id,community_id,name,color,permissions_json,position,is_default) VALUES(?,?,?,?,?,?,0)",roleId,x[1],name,color,JSON.stringify(permissions),sortPosition));
+  await appendCommunitySystemEvent(env,x[1],u.id,{type:"role_created",actorName:u.name,text:u.name+"さんがロール「"+name+"」を作成しました"});
+  return json({id:roleId,name,color,permissions,position:sortPosition,isDefault:false,isBuiltIn:false},201);
+ }
+ x=p.match(/^\/communities\/([^/]+)\/roles\/([^/]+)$/);
+ if(x&&m==="PATCH"){
+  const actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));
+  if(!actor||!["owner","admin"].includes(actor.name))return bad("ロールを管理できるのはオーナーまたは管理者だけです",403);
+  const current=await first(stmt(env.DB_COMMUNITY,"SELECT id,name,display_name,color,permissions_json,position,is_default FROM community_roles WHERE community_id=? AND id=?",x[1],x[2]));
+  if(!current)return bad("ロールが見つかりません",404);
+  const b=await body(request),builtIn=["owner","admin","moderator","member"].includes(String(current.name));
+  // Built-in role keys must stay stable because authorization checks depend on them.
+  // Owners can rename their visible labels without changing those internal keys.
+  const nextName=builtIn?current.name:String(b.name!==undefined?b.name:current.name).trim().slice(0,24);
+  const displayNameWasSent=Object.prototype.hasOwnProperty.call(b,"displayName");
+  const rawDisplayName=displayNameWasSent?b.displayName:(builtIn?(current.display_name||null):nextName);
+  const displayName=rawDisplayName==null||String(rawDisplayName).trim()===""?null:String(rawDisplayName).trim().slice(0,24);
+  if(!nextName)return bad("ロール名を入力してください",400);
+  if(!builtIn&&["owner","admin","moderator","member"].includes(nextName.toLowerCase()))return bad("この名前は標準ロールに使用されています",409);
+  if(displayNameWasSent&&!displayName)return bad("ロール名を入力してください",400);
+  if(!builtIn&&!displayName)return bad("ロール名を入力してください",400);
+  const color=current.name==="owner"?String(current.color||"#64748b"):String(b.color!==undefined?b.color:current.color||"#64748b");
+  if(!/^#[0-9a-f]{6}$/i.test(color))return bad("ロールカラーが正しくありません",400);
+  if(!builtIn){
+   const duplicate=await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_roles WHERE community_id=? AND lower(name)=lower(?) AND id<>?",x[1],nextName,x[2]));
+   if(duplicate)return bad("同じ名前のロールがあります",409);
+  }
+  if(displayName){
+   const duplicateLabel=await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_roles WHERE community_id=? AND lower(COALESCE(NULLIF(display_name,''),name))=lower(?) AND id<>?",x[1],displayName,x[2]));
+   if(duplicateLabel)return bad("同じ名前のロールがあります",409);
+  }
+  const previousPermissions=parseCommunitySettings(current.permissions_json);
+  const permissions=current.name==="owner"||b.permissions===undefined?previousPermissions:normalizeCommunityRolePermissions(b.permissions);
+  await run(stmt(env.DB_COMMUNITY,"UPDATE community_roles SET name=?,display_name=?,color=?,permissions_json=? WHERE community_id=? AND id=?",nextName,displayName,color,JSON.stringify(permissions),x[1],x[2]));
+  const eventRoleLabel=displayName||current.display_name||nextName;
+  await appendCommunitySystemEvent(env,x[1],u.id,{type:"role_updated",actorName:u.name,text:u.name+"さんがロール「"+eventRoleLabel+"」を更新しました"});
+  return json({id:current.id,name:nextName,displayName:displayName||null,color,permissions,position:Number(current.position||0),isDefault:Number(current.is_default)===1,isBuiltIn:builtIn});
+ }
+ if(x&&m==="DELETE"){
+  const actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));
+  if(!actor||!["owner","admin"].includes(actor.name))return bad("ロールを管理できるのはオーナーまたは管理者だけです",403);
+  const role=await first(stmt(env.DB_COMMUNITY,"SELECT id,name,is_default FROM community_roles WHERE community_id=? AND id=?",x[1],x[2]));
+  if(!role)return bad("ロールが見つかりません",404);
+  if(Number(role.is_default)===1||["owner","admin","moderator","member"].includes(String(role.name)))return bad("標準ロールは削除できません",403);
+  const defaultRole=await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_roles WHERE community_id=? AND is_default=1",x[1]));
+  await run(stmt(env.DB_COMMUNITY,"UPDATE community_members SET role_id=? WHERE community_id=? AND role_id=?",defaultRole?.id||null,x[1],x[2]));
+  await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_roles WHERE community_id=? AND id=?",x[1],x[2]));
+  await appendCommunitySystemEvent(env,x[1],u.id,{type:"role_deleted",actorName:u.name,text:u.name+"さんがロール「"+role.name+"」を削除しました"});
+  return json({ok:true});
+ }
+ x=p.match(/^\/communities\/([^/]+)\/members$/);
+ if(x&&m==="GET"){
+  const rows=await all(stmt(env.DB_COMMUNITY,"SELECT m.user_id,m.role_id AS role_id,r.name AS role FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=?",x[1]));
+  const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.user_id));
+  return json(rows.map(row=>{const person=profiles.get(String(row.user_id));const data=person?profileFromRow(person):null;return{id:row.user_id,name:data?.name||(row.user_id===u.id?u.name:"ユーザー"),handle:data?.handle||"",avatar:data?.avatar||"",bio:data?.bio||"",role:row.role||"member",roleId:row.role_id||null,online:row.user_id===u.id};}));
+ }
+  x=p.match(/^\/communities\/([^/]+)\/messages$/);
+ if(x&&m==="GET"){
+  const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",x[1],u.id));
+  if(!member)return bad("権限がありません",403);
+  const rows=await all(stmt(env.DB_COMMUNITY,"SELECT * FROM community_messages WHERE channel_id=? AND deleted_at IS NULL ORDER BY created_at ASC LIMIT 200",url.searchParams.get("channel")||""));
+  const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.author_id));
+  return json(rows.map(row=>{const profileRow=profiles.get(String(row.author_id)),person=profileRow?profileFromRow(profileRow):null;return{id:row.id,uid:row.author_id,name:person?.name||(row.author_id===u.id?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",bio:person?.bio||"",text:row.body,ts:row.created_at,mine:row.author_id===u.id};}));
+ }
+  x=p.match(/^\/channels\/([^/]+)\/settings$/);
+ if(x&&m==="PATCH"){
+  const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_channels c JOIN community_members m ON m.community_id=c.community_id WHERE c.id=? AND m.user_id=?",x[1],u.id));
+  if(!member)return bad("チャンネルに参加していません",403);
+  const b=await body(request),muted=b.muted===true||b.muted===1,ts=now();
+  await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_channel_settings(channel_id,user_id,muted,updated_at) VALUES(?,?,?,?) ON CONFLICT(channel_id,user_id) DO UPDATE SET muted=excluded.muted,updated_at=excluded.updated_at",x[1],u.id,muted?1:0,ts));
+  return json({ok:true,muted});
+ }
+ x=p.match(/^\/channels\/([^/]+)\/read$/);
+ if(x&&m==="POST"){
+  const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_channels c JOIN community_members m ON m.community_id=c.community_id WHERE c.id=? AND m.user_id=?",x[1],u.id));
+  if(!member)return bad("チャンネルに参加していません",403);
+  const ts=now();
+  await run(stmt(env.DB_COMMUNITY,"INSERT OR IGNORE INTO community_message_reads(message_id,user_id,read_at) SELECT id,?,? FROM community_messages WHERE channel_id=? AND author_id<>? AND deleted_at IS NULL AND created_at<=?",u.id,ts,x[1],u.id,ts));
+  await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_channel_settings(channel_id,user_id,muted,last_read_at,updated_at) VALUES(?,?,0,?,?) ON CONFLICT(channel_id,user_id) DO UPDATE SET last_read_at=excluded.last_read_at,updated_at=excluded.updated_at",x[1],u.id,ts,ts));
+  return json({ok:true,lastReadAt:ts});
+ }
+ x=p.match(/^\/channels\/([^/]+)\/pins$/);
+ if(x&&m==="GET"){
+  const member=await first(stmt(env.DB_COMMUNITY,"SELECT c.community_id FROM community_channels c JOIN community_members m ON m.community_id=c.community_id WHERE c.id=? AND m.user_id=?",x[1],u.id));
+  if(!member)return bad("チャンネルに参加していません",403);
+  const rows=await all(stmt(env.DB_COMMUNITY,"SELECT p.message_id,p.pinned_by,p.created_at,m.body,m.media_json,m.author_id,m.created_at AS message_created_at FROM community_pins p JOIN community_messages m ON m.id=p.message_id WHERE p.channel_id=? AND m.deleted_at IS NULL ORDER BY p.created_at DESC LIMIT 50",x[1]));
+  const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.author_id));
+  return json({items:rows.map(row=>{const profile=profiles.get(String(row.author_id)),person=profile?profileFromRow(profile):null;let media=[];try{media=JSON.parse(row.media_json||"[]")}catch{}return{id:row.message_id,text:row.body,media,img:media[0]?.url||media[0]||"",name:person?.name||"ユーザー",handle:person?.handle||"",avatar:person?.avatar||"",pinnedBy:row.pinned_by,createdAt:row.created_at,messageCreatedAt:row.message_created_at}})});
+ }
+ x=p.match(/^\/channels\/([^/]+)\/pins$/);
+ if(x&&m==="POST"){
+  const member=await first(stmt(env.DB_COMMUNITY,"SELECT r.name AS role,r.permissions_json FROM community_channels c JOIN community_members m ON m.community_id=c.community_id LEFT JOIN community_roles r ON r.id=m.role_id WHERE c.id=? AND m.user_id=?",x[1],u.id));
+  if(!member||!["owner","admin"].includes(member.role))return bad("メッセージを固定できるのは管理者のみです",403);
+  const b=await body(request),message=await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_messages WHERE id=? AND channel_id=? AND deleted_at IS NULL",String(b.messageId||""),x[1]));
+  if(!message)return bad("固定するメッセージが見つかりません",404);
+  await run(stmt(env.DB_COMMUNITY,"INSERT OR IGNORE INTO community_pins(channel_id,message_id,pinned_by,created_at) VALUES(?,?,?,?)",x[1],message.id,u.id,now()));
+  return json({ok:true});
+ }
+ x=p.match(/^\/channels\/([^/]+)\/pins\/([^/]+)$/);
+ if(x&&m==="DELETE"){
+  const member=await first(stmt(env.DB_COMMUNITY,"SELECT r.name AS role,r.permissions_json FROM community_channels c JOIN community_members m ON m.community_id=c.community_id LEFT JOIN community_roles r ON r.id=m.role_id WHERE c.id=? AND m.user_id=?",x[1],u.id));
+  if(!member||!["owner","admin"].includes(member.role))return bad("メッセージを固定できるのは管理者のみです",403);
+  await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_pins WHERE channel_id=? AND message_id=?",x[1],x[2]));
+  return json({ok:true});
+ }
+x=p.match(/^\/channels\/([^/]+)\/messages$/);
+ if(x&&m==="GET"){
+  const channelId=x[1],member=await first(stmt(env.DB_COMMUNITY,"SELECT cm.community_id,cr.permissions_json FROM community_channels cc JOIN community_members cm ON cm.community_id=cc.community_id LEFT JOIN community_roles cr ON cr.id=cm.role_id WHERE cc.id=? AND cm.user_id=?",channelId,u.id));
+  if(!member)return bad("チャンネルに参加していません",403);
+  const limit=Math.min(60,Math.max(1,Number(url.searchParams.get("limit")||40)));
+  const before=String(url.searchParams.get("before")||""),beforeId=String(url.searchParams.get("beforeId")||"");
+  const after=String(url.searchParams.get("after")||""),afterId=String(url.searchParams.get("afterId")||"");
+  const cursorFilter=after?"AND (m.created_at>? OR (m.created_at=? AND m.id>?)) ":before?"AND (m.created_at<? OR (m.created_at=? AND m.id<?)) ":"";
+  const direction=after?"ASC":"DESC";
+  const sql="SELECT m.*,EXISTS(SELECT 1 FROM community_pins p WHERE p.channel_id=m.channel_id AND p.message_id=m.id) AS pinned FROM community_messages m WHERE m.channel_id=? AND m.deleted_at IS NULL "+cursorFilter+"ORDER BY m.created_at "+direction+",m.id "+direction+" LIMIT ?";
+  const rows=after?await all(stmt(env.DB_COMMUNITY,sql,channelId,after,after,afterId,limit+1)):before?await all(stmt(env.DB_COMMUNITY,sql,channelId,before,before,beforeId,limit+1)):await all(stmt(env.DB_COMMUNITY,sql,channelId,limit+1));
+  const hasMore=rows.length>limit,page=rows.slice(0,limit),last=page[page.length-1];
+  const next=hasMore&&last?(after?{after:last.created_at,afterId:last.id}:before?{before:last.created_at,beforeId:last.id}:null):null;
+  if(!after)page.reverse();
+  const messageIds=page.map(row=>String(row.id)),authorIds=page.map(row=>String(row.author_id));
+  const marks=messageIds.map(()=>"?").join(",");
+  const [members,readRows,reactionRows]=await Promise.all([
+   all(stmt(env.DB_COMMUNITY,"SELECT user_id FROM community_members WHERE community_id=?",member.community_id)),
+   messageIds.length?all(stmt(env.DB_COMMUNITY,"SELECT message_id,user_id,read_at FROM community_message_reads WHERE message_id IN ("+marks+")",...messageIds)):[],
+   messageIds.length&&env.DB_LIKES?all(stmt(env.DB_LIKES,"SELECT message_id,user_id,reaction FROM community_message_reactions WHERE message_id IN ("+marks+")",...messageIds)):[]
+  ]);
+  const readerIds=readRows.map(row=>String(row.user_id)),profiles=await getSupabaseProfiles(env,u._accessToken,[...new Set([...authorIds,...readerIds])]);
+  const readBy=new Map(),reactions=new Map();
+  for(const read of readRows){const key=String(read.message_id);if(!readBy.has(key))readBy.set(key,[]);const profile=profiles.get(String(read.user_id)),person=profile?profileFromRow(profile):null;readBy.get(key).push({id:read.user_id,name:person?.name||"ユーザー",handle:person?.handle||"",avatar:person?.avatar||"",readAt:read.read_at});}
+  for(const reaction of reactionRows){const key=String(reaction.message_id),emoji=String(reaction.reaction||"❤️");if(!reactions.has(key))reactions.set(key,{});if(!Array.isArray(reactions.get(key)[emoji]))reactions.get(key)[emoji]=[];reactions.get(key)[emoji].push(String(reaction.user_id));}
+  const items=page.map(row=>{
+   const profile=profiles.get(String(row.author_id)),person=profile?profileFromRow(profile):null;let extras={},media=[];
+   try{extras=JSON.parse(row.payload||"{}")}catch{}try{media=JSON.parse(row.media_json||"[]")}catch{}
+   const readers=readBy.get(String(row.id))||[];
+   return{...extras,id:row.id,uid:row.author_id,name:person?.name||(row.author_id===u.id?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",bio:person?.bio||"",text:row.body,img:media[0]?.url||media[0]||"",media,ts:row.created_at,mine:row.author_id===u.id,edited:!!row.edited_at,replyTo:extras.replyTo||row.reply_to||null,pinned:!!row.pinned,reactions:reactions.get(String(row.id))||{},readBy:readers,readCount:readers.length,readTotal:Math.max(0,members.length-(row.author_id===u.id?1:0))};
+  });
+  for(const item of items){
+   if(item.pollId){
+    const poll=await first(stmt(env.DB_COMMUNITY,"SELECT * FROM community_polls WHERE id=? AND channel_id=?",String(item.pollId),channelId));
+    if(poll){
+     let options=[];try{options=JSON.parse(poll.options_json||"[]")}catch{}
+     const votes=await all(stmt(env.DB_COMMUNITY,"SELECT option_index,user_id FROM community_poll_votes WHERE poll_id=?",poll.id));
+     const counts={},userVotes=[];for(const vote of votes){const key=String(vote.option_index);counts[key]=(counts[key]||0)+1;if(String(vote.user_id)===String(u.id))userVotes.push(Number(vote.option_index))}
+     item.poll={id:poll.id,question:poll.question,options,allowMultiple:!!poll.allow_multiple,endsAt:poll.ends_at,counts,userVotes,total:votes.length};
+    }
+   }
+   if(item.eventId){
+    const event=await first(stmt(env.DB_COMMUNITY,"SELECT * FROM community_events WHERE id=? AND channel_id=?",String(item.eventId),channelId));
+    if(event){
+     const rsvps=await all(stmt(env.DB_COMMUNITY,"SELECT status,COUNT(*) AS count FROM community_event_rsvps WHERE event_id=? GROUP BY status",event.id));
+     const mine=await first(stmt(env.DB_COMMUNITY,"SELECT status FROM community_event_rsvps WHERE event_id=? AND user_id=?",event.id,u.id));
+     item.event={id:event.id,title:event.title,description:event.description,location:event.location,startsAt:event.starts_at,endsAt:event.ends_at,counts:Object.fromEntries(rsvps.map(row=>[row.status,Number(row.count||0)])),myStatus:mine?.status||""};
+    }
+   }
+  }
+  return json({items,next});
+ }
+ if(x&&m==="POST"){
+  const channelId=x[1],member=await first(stmt(env.DB_COMMUNITY,"SELECT cm.community_id,cr.permissions_json,cc.name AS channel_name FROM community_channels cc JOIN community_members cm ON cm.community_id=cc.community_id LEFT JOIN community_roles cr ON cr.id=cm.role_id WHERE cc.id=? AND cm.user_id=?",channelId,u.id));
+  if(!member)return bad("チャンネルに参加していません",403);
+  const perms=JSON.parse(member.permissions_json||"{}");
+  if(perms.sendMessages===false)return bad("送信権限がありません",403);
+  const b=await body(request),mid=clientMessageId(b.clientId),ts=now(),messageText=String(b.text||"").slice(0,5000),media=normalizeChatMedia(b);
+  const replyInfo=b.replyTo&&typeof b.replyTo==="object"?b.replyTo:null,replyId=replyInfo?String(replyInfo.id||""):String(b.replyTo||"");
+  const sticker=await normalizeSticker(b.sticker);
+  if(!messageText&&!media.length&&!sticker&&!b.pollId&&!b.eventId)return bad("文章、メディア、またはスタンプを追加してください",400);
+  const payload={replyTo:replyInfo,forwardedFrom:b.forwardedFrom||null,sticker};
+  if(b.pollId)payload.pollId=String(b.pollId);if(b.eventId)payload.eventId=String(b.eventId);
+  const existing=await first(stmt(env.DB_COMMUNITY,"SELECT id,author_id,body,media_json,reply_to,payload,created_at FROM community_messages WHERE id=? AND channel_id=?",mid,channelId));
+  if(existing){if(String(existing.author_id)!==String(u.id))return bad("メッセージIDが既に使用されています",409);let prior={},priorMedia=[];try{prior=JSON.parse(existing.payload||"{}")}catch{}try{priorMedia=JSON.parse(existing.media_json||"[]")}catch{}return json({id:existing.id,uid:u.id,name:u.name,handle:u.handle,text:existing.body||"",img:priorMedia[0]?.url||priorMedia[0]||"",media:priorMedia,ts:existing.created_at,mine:true,replyTo:prior.replyTo||existing.reply_to||null,forwardedFrom:prior.forwardedFrom||null,sticker:prior.sticker||null});}
+  await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_messages(id,channel_id,author_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",mid,channelId,u.id,messageText,JSON.stringify(media),replyId||null,JSON.stringify(payload),ts));
+  const recipients=await all(stmt(env.DB_COMMUNITY,"SELECT m.user_id FROM community_members m JOIN community_channels c ON c.community_id=m.community_id WHERE c.id=? AND m.user_id<>?",channelId,u.id));
+  const notificationRecipientIds=[];
+  for(const recipient of recipients){
+   const channelSettings=await first(stmt(env.DB_COMMUNITY,"SELECT muted FROM community_channel_settings WHERE channel_id=? AND user_id=?",channelId,recipient.user_id));
+   if(Number(channelSettings?.muted)!==1){notificationRecipientIds.push(String(recipient.user_id));await notify(env,recipient.user_id,u.id,"community",u.name+"さんが #"+String(member.channel_name||"チャンネル")+" に投稿しました",{communityId:member.community_id,channelId,messageId:mid,handle:u.handle})}
+   await broadcast(env,recipient.user_id,{type:"community_message",channelId,message:{id:mid,text:messageText,img:media[0]?.url||media[0]||"",media,ts,...realtimeSenderFields(u),replyTo:replyInfo,forwardedFrom:payload.forwardedFrom,sticker:payload.sticker}});
+  }
+  if(replyId){
+   const parent=await first(stmt(env.DB_COMMUNITY,"SELECT author_id,body FROM community_messages WHERE id=? AND channel_id=? AND deleted_at IS NULL",replyId,channelId));
+   if(parent&&notificationRecipientIds.includes(String(parent.author_id)))await notify(env,parent.author_id,u.id,"reply",u.name+"さんがあなたのメッセージに返信しました",{communityId:member.community_id,channelId,messageId:mid,replyTo:replyId,snippet:messageText.slice(0,180)});
+  }
+  await notifyMentions(env,u,messageText,{communityId:member.community_id,channelId,messageId:mid},[],notificationRecipientIds);
+  return json({id:mid,uid:u.id,name:u.name,handle:u.handle,text:messageText,img:media[0]?.url||media[0]||"",media,ts,mine:true,replyTo:replyInfo,forwardedFrom:payload.forwardedFrom,sticker:payload.sticker},201);
+ }
+ x=p.match(/^\/channels\/([^/]+)$/);
+ if(x&&m==="PATCH"){const b=await body(request),member=await first(stmt(env.DB_COMMUNITY,"SELECT c.community_id,r.name AS role,r.permissions_json FROM community_channels c JOIN community_members m ON m.community_id=c.community_id LEFT JOIN community_roles r ON r.id=m.role_id WHERE c.id=? AND m.user_id=?",x[1],u.id));if(!member||(!["owner","admin"].includes(member.role)&&!communityRoleAllows(member,"manageChannels")))return bad("チャンネルを管理できる権限がありません",403);await run(stmt(env.DB_COMMUNITY,"UPDATE community_channels SET name=COALESCE(?,name),topic=COALESCE(?,topic) WHERE id=?",b.name?String(b.name).slice(0,50):null,b.topic!=null?String(b.topic).slice(0,200):null,x[1]));return json({ok:true});}
+ if(x&&m==="DELETE"){const member=await first(stmt(env.DB_COMMUNITY,"SELECT c.community_id,r.name AS role,r.permissions_json FROM community_channels c JOIN community_members m ON m.community_id=c.community_id LEFT JOIN community_roles r ON r.id=m.role_id WHERE c.id=? AND m.user_id=?",x[1],u.id));if(!member||(!["owner","admin"].includes(member.role)&&!communityRoleAllows(member,"manageChannels")))return bad("チャンネルを管理できる権限がありません",403);const count=await first(stmt(env.DB_COMMUNITY,"SELECT COUNT(*) AS n FROM community_channels WHERE community_id=?",member.community_id));if(count.n<=1)return bad("最後のチャンネルは削除できません",409);await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_messages WHERE channel_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_channels WHERE id=?",x[1]));return json({ok:true});}
+ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)$/);
+ if(x&&m==="PATCH"){const b=await body(request),message=await first(stmt(env.DB_COMMUNITY,"SELECT * FROM community_messages WHERE id=? AND channel_id=?",x[2],x[1]));if(!message)return bad("メッセージが見つかりません",404);const member=await first(stmt(env.DB_COMMUNITY,"SELECT r.permissions_json FROM community_channels c JOIN community_members m ON m.community_id=c.community_id LEFT JOIN community_roles r ON r.id=m.role_id WHERE c.id=? AND m.user_id=?",x[1],u.id));const perms=JSON.parse(member?.permissions_json||"{}");if(message.author_id!==u.id&&!perms.all&&!perms.moderateMessages)return bad("編集権限がありません",403);await run(stmt(env.DB_COMMUNITY,"UPDATE community_messages SET body=?,edited_at=? WHERE id=?",String(b.text||"").slice(0,5000),now(),x[2]));return json({ok:true});}
+ if(x&&m==="DELETE"){const message=await first(stmt(env.DB_COMMUNITY,"SELECT * FROM community_messages WHERE id=? AND channel_id=?",x[2],x[1]));if(!message)return bad("メッセージが見つかりません",404);const member=await first(stmt(env.DB_COMMUNITY,"SELECT r.permissions_json FROM community_channels c JOIN community_members m ON m.community_id=c.community_id LEFT JOIN community_roles r ON r.id=m.role_id WHERE c.id=? AND m.user_id=?",x[1],u.id));const perms=JSON.parse(member?.permissions_json||"{}");if(message.author_id!==u.id&&!perms.all&&!perms.moderateMessages)return bad("削除権限がありません",403);await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_messages WHERE id=?",x[2]));return json({ok:true});}
+ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/reactions$/);
+ if(x&&m==="PUT"){
+  const message=await first(stmt(env.DB_COMMUNITY,"SELECT m.author_id,c.community_id,c.id AS channel_id FROM community_messages m JOIN community_channels c ON c.id=m.channel_id JOIN community_members cm ON cm.community_id=c.community_id AND cm.user_id=? WHERE m.id=? AND m.channel_id=? AND m.deleted_at IS NULL",u.id,x[2],x[1]));
+  if(!message)return bad("メッセージが見つかりません",404);
+  const b=await body(request),emoji=String(b.emoji||"❤️");
+  const existing=await first(stmt(env.DB_LIKES,"SELECT reaction FROM community_message_reactions WHERE message_id=? AND user_id=?",x[2],u.id));
+  await run(stmt(env.DB_LIKES,"INSERT INTO community_message_reactions(message_id,user_id,reaction,created_at) VALUES(?,?,?,?) ON CONFLICT(message_id,user_id) DO UPDATE SET reaction=excluded.reaction,created_at=excluded.created_at",x[2],u.id,emoji,now()));
+  if(!existing&&message.author_id!==u.id){
+   const setting=await first(stmt(env.DB_COMMUNITY,"SELECT muted FROM community_channel_settings WHERE channel_id=? AND user_id=?",message.channel_id,message.author_id));
+   if(Number(setting?.muted)!==1)await notify(env,message.author_id,u.id,"like",u.name+"さんがあなたのコミュニティメッセージにリアクションしました",{communityId:message.community_id,channelId:x[1],messageId:x[2],emoji});
+  }
+  return json({ok:true});
+ }
+ x=p.match(/^\/communities\/([^/]+)\/polls$/);
+ if(x&&m==="POST"){
+  const b=await body(request),channelId=String(b.channelId||""),member=await first(stmt(env.DB_COMMUNITY,"SELECT cc.id,cc.name,cm.community_id,cr.permissions_json FROM community_channels cc JOIN community_members cm ON cm.community_id=cc.community_id LEFT JOIN community_roles cr ON cr.id=cm.role_id WHERE cc.id=? AND cc.community_id=? AND cm.user_id=?",channelId,x[1],u.id));
+  if(!member)return bad("チャンネルを選択してください",403);
+  const perms=JSON.parse(member.permissions_json||"{}");if(perms.sendMessages===false)return bad("投票を作成する権限がありません",403);
+  const question=String(b.question||"").trim().slice(0,240),options=[...new Set((Array.isArray(b.options)?b.options:[]).map(value=>String(value||"").trim().slice(0,100)).filter(Boolean))].slice(0,8);
+  if(!question||options.length<2)return bad("質問と2つ以上の選択肢を入力してください",400);
+  const pollId=id(),messageId=id(),ts=now(),endsAt=Number(b.endsAt)||null;
+  await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_polls(id,community_id,channel_id,created_by,question,options_json,allow_multiple,ends_at,created_at) VALUES(?,?,?,?,?,?,?,?,?)",pollId,x[1],channelId,u.id,question,JSON.stringify(options),b.allowMultiple?1:0,endsAt,ts));
+  await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_messages(id,channel_id,author_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",messageId,channelId,u.id,"【投票】"+question,"[]",null,JSON.stringify({pollId}),ts));
+  const recipients=await all(stmt(env.DB_COMMUNITY,"SELECT user_id FROM community_members WHERE community_id=? AND user_id<>?",x[1],u.id));
+  for(const recipient of recipients){const setting=await first(stmt(env.DB_COMMUNITY,"SELECT muted FROM community_channel_settings WHERE channel_id=? AND user_id=?",channelId,recipient.user_id));if(Number(setting?.muted)!==1)await notify(env,recipient.user_id,u.id,"community","新しい投票が作成されました",{communityId:x[1],channelId,messageId,pollId});await broadcast(env,recipient.user_id,{type:"community_message",channelId,message:{id:messageId,text:"【投票】"+question,ts,...realtimeSenderFields(u),pollId}})}
+  return json({id:pollId,messageId,question,options,allowMultiple:!!b.allowMultiple,endsAt},201);
+ }
+ x=p.match(/^\/community-polls\/([^/]+)\/votes$/);
+ if(x&&m==="POST"){
+  const poll=await first(stmt(env.DB_COMMUNITY,"SELECT p.*,m.user_id FROM community_polls p JOIN community_members m ON m.community_id=p.community_id AND m.user_id=? WHERE p.id=?",u.id,x[1]));
+  if(!poll)return bad("投票が見つからないか、参加権限がありません",404);
+  if(poll.ends_at&&Number(poll.ends_at)<=now())return bad("この投票は終了しました",409);
+  let options=[];try{options=JSON.parse(poll.options_json||"[]")}catch{}
+  const b=await body(request),selected=[...new Set((Array.isArray(b.options)?b.options:[]).map(Number))];
+  if(!selected.length||selected.some(index=>!Number.isInteger(index)||index<0||index>=options.length))return bad("選択肢が正しくありません",400);
+  if(!Number(poll.allow_multiple)&&selected.length>1)return bad("この投票では1つだけ選択できます",400);
+  await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_poll_votes WHERE poll_id=? AND user_id=?",x[1],u.id));
+  for(const optionIndex of selected)await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_poll_votes(poll_id,option_index,user_id,created_at) VALUES(?,?,?,?)",x[1],optionIndex,u.id,now()));
+  const votes=await all(stmt(env.DB_COMMUNITY,"SELECT option_index,COUNT(*) AS count FROM community_poll_votes WHERE poll_id=? GROUP BY option_index",x[1]));
+  return json({ok:true,counts:Object.fromEntries(votes.map(row=>[String(row.option_index),Number(row.count||0)])),selected});
+ }
+ x=p.match(/^\/communities\/([^/]+)\/events$/);
+ if(x&&m==="POST"){
+  const b=await body(request),channelId=String(b.channelId||""),member=await first(stmt(env.DB_COMMUNITY,"SELECT cc.id,cc.name,cm.community_id,cr.permissions_json FROM community_channels cc JOIN community_members cm ON cm.community_id=cc.community_id LEFT JOIN community_roles cr ON cr.id=cm.role_id WHERE cc.id=? AND cc.community_id=? AND cm.user_id=?",channelId,x[1],u.id));
+  if(!member)return bad("チャンネルを選択してください",403);
+  const perms=JSON.parse(member.permissions_json||"{}");if(perms.sendMessages===false)return bad("イベントを作成する権限がありません",403);
+  const title=String(b.title||"").trim().slice(0,120),description=String(b.description||"").trim().slice(0,1000),location=String(b.location||"").trim().slice(0,180),startsAt=Number(b.startsAt);
+  if(!title||!Number.isFinite(startsAt)||startsAt<=0)return bad("イベント名と開催日時を入力してください",400);
+  const eventId=id(),messageId=id(),ts=now(),endsAt=Number(b.endsAt)||null;
+  await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_events(id,community_id,channel_id,created_by,title,description,location,starts_at,ends_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",eventId,x[1],channelId,u.id,title,description,location,startsAt,endsAt,ts));
+  await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_messages(id,channel_id,author_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",messageId,channelId,u.id,"【イベント】"+title,"[]",null,JSON.stringify({eventId}),ts));
+  const recipients=await all(stmt(env.DB_COMMUNITY,"SELECT user_id FROM community_members WHERE community_id=? AND user_id<>?",x[1],u.id));
+  for(const recipient of recipients){const setting=await first(stmt(env.DB_COMMUNITY,"SELECT muted FROM community_channel_settings WHERE channel_id=? AND user_id=?",channelId,recipient.user_id));if(Number(setting?.muted)!==1)await notify(env,recipient.user_id,u.id,"community","新しいイベントが告知されました",{communityId:x[1],channelId,messageId,eventId});await broadcast(env,recipient.user_id,{type:"community_message",channelId,message:{id:messageId,text:"【イベント】"+title,ts,...realtimeSenderFields(u),eventId}})}
+  return json({id:eventId,messageId,title,description,location,startsAt,endsAt},201);
+ }
+ x=p.match(/^\/community-events\/([^/]+)\/rsvp$/);
+ if(x&&m==="POST"){
+  const event=await first(stmt(env.DB_COMMUNITY,"SELECT e.id,e.community_id FROM community_events e JOIN community_members m ON m.community_id=e.community_id AND m.user_id=? WHERE e.id=?",u.id,x[1]));
+  if(!event)return bad("イベントが見つからないか、参加権限がありません",404);
+  const b=await body(request),status=String(b.status||"");
+  if(!["going","interested","declined"].includes(status))return bad("参加状況が正しくありません",400);
+  await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_event_rsvps(event_id,user_id,status,updated_at) VALUES(?,?,?,?) ON CONFLICT(event_id,user_id) DO UPDATE SET status=excluded.status,updated_at=excluded.updated_at",x[1],u.id,status,now()));
+  const rows=await all(stmt(env.DB_COMMUNITY,"SELECT status,COUNT(*) AS count FROM community_event_rsvps WHERE event_id=? GROUP BY status",x[1]));
+  return json({ok:true,counts:Object.fromEntries(rows.map(row=>[row.status,Number(row.count||0)])),status});
+ }
+ x=p.match(/^\/communities\/([^/]+)\/search$/);
+ if(x&&m==="GET"){
+  const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",x[1],u.id));
+  if(!member)return bad("コミュニティに参加していません",403);
+  const q="%"+String(url.searchParams.get("q")||"").slice(0,100)+"%";
+  const rows=await all(stmt(env.DB_COMMUNITY,"SELECT m.*,c.name AS channel_name FROM community_messages m JOIN community_channels c ON c.id=m.channel_id WHERE c.community_id=? AND m.body LIKE ? AND m.deleted_at IS NULL ORDER BY m.created_at DESC LIMIT 50",x[1],q));
+  const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.author_id));
+  return json(rows.map(row=>{const profileRow=profiles.get(String(row.author_id)),person=profileRow?profileFromRow(profileRow):null;return{id:row.id,chid:row.channel_id,channel:row.channel_name,name:person?.name||(row.author_id===u.id?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",bio:person?.bio||"",text:row.body,ts:row.created_at};}));
+ }
+ if(p==="/notification-settings"&&m==="GET")return json(await getNotificationSettings(env,u.id));
+ if(p==="/notification-settings"&&m==="PUT"){
+  const settings=await saveNotificationSettings(env,u.id,await body(request));
+  return json(settings);
+ }
+ if(p==="/notifications"&&m==="GET"){
+  const retentionCutoff=Date.now()-30*86400000;
+  const after=String(url.searchParams.get("after")||""),afterId=String(url.searchParams.get("afterId")||"");
+  const limit=Math.min(60,Math.max(1,Number(url.searchParams.get("limit")||30)));
+  const rows=after
+   ?await all(stmt(env.DB_SOCIAL,"SELECT * FROM notifications WHERE user_id=? AND created_at>=? AND (created_at>? OR (created_at=? AND id>?)) ORDER BY created_at ASC,id ASC LIMIT ?",u.id,retentionCutoff,after,after,afterId,limit+1))
+   :await all(stmt(env.DB_SOCIAL,"SELECT * FROM notifications WHERE user_id=? AND created_at>=? ORDER BY created_at DESC,id DESC LIMIT 30",u.id,retentionCutoff));
+  const page=after?rows.slice(0,limit):rows,last=page[page.length-1];
+  const next=after&&rows.length>limit&&last?{after:last.created_at,afterId:last.id}:null;
+  const settings=await getNotificationSettings(env,u.id);
+  const allowed=page.filter(row=>{
+   const extra=JSON.parse(row.payload||"{}"),content=(String(row.body||"")+" "+String(extra.snippet||"")).toLowerCase();
+   return settings.notificationPrefs[row.kind]!==false&&!settings.mutedWords.some(word=>content.includes(word));
+  });
+  const profiles=await getSupabaseProfiles(env,u._accessToken,allowed.map(row=>row.actor_id));
+  const items=allowed.map(row=>{const extra=JSON.parse(row.payload||"{}"),profileRow=profiles.get(String(row.actor_id)),actor=profileRow?profileFromRow(profileRow):null;const text=row.kind==="follow"?((actor?.name||"ユーザー")+"さんがあなたをフォローしました"):row.body;return{...extra,id:row.id,text,actorId:row.actor_id,actorName:actor?.name||"",actorHandle:actor?.handle||"",actorAvatar:actor?.avatar||"",actorBio:actor?.bio||"",ts:row.created_at,read:!!row.read_at,kind:row.kind};});
+  return json(after?{items,next}:items);
+ }
+ if(p==="/notifications/read"&&m==="POST"){
+  // Synchronize every notification ID before changing local read state. The bridge
+  // is idempotent and batches IDs, so retries can safely repair partial outages.
+  const rows=await all(stmt(env.DB_SOCIAL,"SELECT id FROM notifications WHERE user_id=? ORDER BY created_at DESC",u.id));
+  const notificationIds=[...new Set(rows.map(row=>String(row.id||"")).filter(value=>PROFILE_UUID.test(value)))];
+  if(notificationIds.length&&!await syncKuroLabNotificationReads(env,u.id,notificationIds)){
+   return bad("KURO LABへの通知既読同期に失敗しました。再度お試しください。",503);
+  }
+  await run(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL",now(),u.id));
+  return json({ok:true,updated:notificationIds.length});
+ }
+ x=p.match(/^\/notifications\/([^/]+)\/read$/);
+ if(x&&m==="POST"){
+  const notificationId=String(x[1]||"");
+  if(!PROFILE_UUID.test(notificationId))return bad("通知IDが正しくありません",400);
+  const owned=await first(stmt(env.DB_SOCIAL,"SELECT id FROM notifications WHERE id=? AND user_id=? LIMIT 1",notificationId,u.id));
+  if(!owned)return bad("通知が見つかりません",404);
+  // Send the signed read receipt first. If KURO LAB is unavailable, keep this
+  // notification unread locally so the user can retry instead of splitting state.
+  if(!await syncKuroLabNotificationReads(env,u.id,[notificationId])){
+   return bad("KURO LABへの通知既読同期に失敗しました。再度お試しください。",503);
+  }
+  await run(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE id=? AND user_id=? AND read_at IS NULL",now(),notificationId,u.id));
+  return json({ok:true,updated:1});
+ }
+ x=p.match(/^\/users\/([^/]+)$/);
+ if(x&&m==="GET"){
+  const target=await resolveUserId(env,x[1],u._accessToken);
+  if(!target)return bad("ユーザーが見つかりません",404);
+  if(await blocked(env,u.id,target))return bad("ブロック中のユーザーです",403);
+  const row=await getSupabaseProfile(env,u._accessToken,target);
+  if(!row)return bad("ユーザーが見つかりません",404);
+  const person=profileFromRow(row);
+  const [socialCounts,postCount]=await Promise.all([
+   first(stmt(env.DB_SOCIAL,"SELECT (SELECT COUNT(*) FROM follows WHERE followed_id=?) AS followers,(SELECT COUNT(*) FROM follows WHERE follower_id=?) AS following",target,target)),
+   first(stmt(env.DB_POSTS,"SELECT COUNT(*) AS posts FROM posts WHERE author_id=? AND parent_id IS NULL",target))
+  ]);
+  const relation=!!await first(stmt(env.DB_SOCIAL,"SELECT 1 FROM follows WHERE follower_id=? AND followed_id=?",u.id,target));
+  return json({...person,followers:Number(socialCounts?.followers||0),following:Number(socialCounts?.following||0),posts:Number(postCount?.posts||0),isMe:target===u.id,isFollowing:relation});
+ }
+ x=p.match(/^\/users\/([^/]+)\/(followers|following)$/);
+ if(x&&m==="GET"){
+  const target=await resolveUserId(env,x[1],u._accessToken);
+  if(!target)return bad("ユーザーが見つかりません",404);
+  if(await blocked(env,u.id,target))return bad("ブロック中のユーザーです",403);
+  const isFollowers=x[2]==="followers";
+  const rows=await all(stmt(env.DB_SOCIAL,
+   isFollowers
+    ? "SELECT follower_id AS user_id FROM follows WHERE followed_id=? ORDER BY created_at DESC LIMIT 100"
+    : "SELECT followed_id AS user_id FROM follows WHERE follower_id=? ORDER BY created_at DESC LIMIT 100",
+   target
+  ));
+  const visibleIds=[];
+  for(const row of rows){
+   const personId=String(row.user_id||"");
+   if(personId&&!await blocked(env,u.id,personId))visibleIds.push(personId);
+  }
+  const people=await getSupabaseProfiles(env,u._accessToken,visibleIds);
+  return json(visibleIds.map(personId=>people.get(personId)).filter(Boolean).map(profileFromRow));
+ }
+ x=p.match(/^\/users\/([^/]+)\/follow$/);
+ if(x&&(m==="PUT"||m==="DELETE")){const target=await resolveUserId(env,x[1],u._accessToken);if(!target)return bad("ユーザーが見つかりません",404);if(target===u.id)return bad("自分自身はフォローできません");if(await blocked(env,u.id,target))return bad("ブロック関係があるため操作できません",403);if(m==="PUT"){const inserted=await first(stmt(env.DB_SOCIAL,"INSERT OR IGNORE INTO follows(follower_id,followed_id,created_at) VALUES(?,?,?) RETURNING follower_id",u.id,target,now()));if(inserted)await notify(env,target,u.id,"follow","新しいフォローがあります");}else await run(stmt(env.DB_SOCIAL,"DELETE FROM follows WHERE follower_id=? AND followed_id=?",u.id,target));return json({ok:true});}
+ if(p==="/followed-users"&&m==="GET"){
+  const followingIds=[...await getSupabaseFollowingIds(env,u._accessToken,u.id)];
+  if(!followingIds.length)return json([]);
+  const profiles=await getSupabaseProfiles(env,u._accessToken,followingIds);
+  const blockedIds=new Set();
+  for(let offset=0;offset<followingIds.length;offset+=300){
+   const chunk=followingIds.slice(offset,offset+300),marks=chunk.map(()=>"?").join(",");
+   const rows=await all(stmt(env.DB_SOCIAL,
+    "SELECT blocker_id,blocked_id FROM blocks WHERE (blocker_id=? AND blocked_id IN ("+marks+")) OR (blocked_id=? AND blocker_id IN ("+marks+"))",
+    u.id,...chunk,u.id,...chunk
+   ));
+   for(const row of rows)blockedIds.add(String(row.blocker_id)===u.id?String(row.blocked_id):String(row.blocker_id));
+  }
+  const query=String(url.searchParams.get("q")||"").trim().toLocaleLowerCase();
+  const people=followingIds.filter(target=>target!==u.id&&!blockedIds.has(target)&&profiles.has(target)).map(target=>{
+   const person=profileFromRow(profiles.get(target));
+   return {...person,isFollowing:true};
+  }).filter(person=>!query||person.name.toLocaleLowerCase().includes(query)||person.handle.toLocaleLowerCase().includes(query));
+  people.sort((a,b)=>a.name.localeCompare(b.name));
+  return json(people);
+ }
+ if(p==="/users"&&m==="GET"){
+  const rawQuery=String(url.searchParams.get("q")||"").trim().slice(0,80);
+  const safeQuery=rawQuery.replace(/[^\p{L}\p{N}_ -]/gu," ").replace(/\s+/g," ").trim();
+  const params=new URLSearchParams({select:PROFILE_COLUMNS,order:"updated_at.desc",limit:"50"});
+  if(safeQuery)params.set("or","(username.ilike.*"+safeQuery+"*,display_name.ilike.*"+safeQuery+"*)");
+  const [people,followingIds]=await Promise.all([
+   supabaseRest(env,u._accessToken,"profiles?"+params.toString()),
+   getSupabaseFollowingIds(env,u._accessToken,u.id)
+  ]);
+  const visible=[];
+  for(const row of Array.isArray(people)?people:[]){
+   if(String(row.id)===u.id||await blocked(env,u.id,String(row.id)))continue;
+   visible.push({...profileFromRow(row),isFollowing:followingIds.has(String(row.id))});
+  }
+  return json(visible);
+ }
+ if(p==="/trends"&&m==="GET"){
+  const rows=await all(stmt(env.DB_POSTS,"SELECT body,created_at FROM posts WHERE parent_id IS NULL ORDER BY created_at DESC LIMIT 1000"));
+  const counts=new Map();
+  for(const row of rows)for(const tag of extractHashtags(row.body))counts.set(tag,(counts.get(tag)||0)+1);
+  return json([...counts.entries()].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([tag,count])=>({tag:"#"+tag,count})));
+ }
+ if(p==="/blocked-users"&&m==="GET"){
+  const rows=await all(stmt(env.DB_SOCIAL,"SELECT blocked_id FROM blocks WHERE blocker_id=? ORDER BY created_at DESC",u.id));
+  const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.blocked_id));
+  return json(rows.map(row=>{const person=profiles.get(String(row.blocked_id));const data=person?profileFromRow(person):null;return{id:row.blocked_id,name:data?.name||"ユーザー",handle:data?.handle||"",avatar:data?.avatar||"",bio:data?.bio||""};}));
+ }
+ if(p==="/reports"&&m==="GET"){const rows=await all(stmt(env.DB_SOCIAL,"SELECT * FROM reports WHERE reporter_id=? ORDER BY created_at DESC LIMIT 100",u.id));return json(rows);}
+ x=p.match(/^\/users\/([^/]+)\/block$/);
+ if(x&&(m==="PUT"||m==="DELETE")){if(m==="PUT")await run(stmt(env.DB_SOCIAL,"INSERT OR IGNORE INTO blocks(blocker_id,blocked_id,created_at) VALUES(?,?,?)",u.id,x[1],now()));else await run(stmt(env.DB_SOCIAL,"DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?",u.id,x[1]));return json({ok:true});}
+ if(p==="/reports"&&m==="POST"){const b=await body(request);await run(stmt(env.DB_SOCIAL,"INSERT INTO reports(id,reporter_id,target_type,target_id,reason,created_at) VALUES(?,?,?,?,?,?)",id(),u.id,String(b.type||"post"),String(b.id||""),String(b.reason||"その他").slice(0,500),now()));return json({ok:true},201);}
+  if(p==="/uploads"&&m==="POST"){
+   if(!env.CLOUDINARY_CLOUD_NAME||!env.CLOUDINARY_UPLOAD_PRESET)return bad("Cloudinary設定が未完了です",503);
+   const contentType=String(request.headers.get("content-type")||"application/octet-stream").split(";")[0].trim().toLowerCase();
+   const isVideo=contentType.startsWith("video/");
+   if(isVideo&&!VIDEO_POST_MIME_TYPES.has(contentType))return bad("動画はMP4・WebM・MOVに対応しています",415);
+   const fileBytes=await request.arrayBuffer();
+   if(!fileBytes.byteLength)return bad("アップロードするファイルが空です",400);
+   if(isVideo&&fileBytes.byteLength>50*1024*1024)return bad("動画は50MB以下にしてください",413);
+   const form=new FormData();
+   form.append("file",new Blob([fileBytes],{type:contentType}));
+   form.append("upload_preset",env.CLOUDINARY_UPLOAD_PRESET);
+   const r=await fetch("https://api.cloudinary.com/v1_1/"+env.CLOUDINARY_CLOUD_NAME+"/auto/upload",{method:"POST",body:form});
+   const data=await parse(r);
+   if(!r.ok)return bad("Cloudinaryへのアップロードに失敗しました",502);
+   if(!data.secure_url)return bad("CloudinaryからメディアURLが返されませんでした",502);
+   const resourceType=String(data.resource_type||(isVideo?"video":""));
+   if(isVideo&&resourceType!=="video")return bad("Cloudinaryで動画として保存できませんでした",502);
+   return json({url:data.secure_url,resourceType,format:String(data.format||""),bytes:Number(data.bytes||fileBytes.byteLength)});
+  }
+ return bad("未対応のAPIルートです: "+m+" "+p,404);
+}
+export default {async fetch(request,env){
+ const url=new URL(request.url);
+ try{
+  if(request.method==="OPTIONS")return corsPreflight(request,env);
+  if(url.pathname==="/api/supabase-proxy"||url.pathname.startsWith("/api/supabase-proxy/"))return cors(await handleSupabaseProxy(request,env),request,env);
+  if(url.pathname==="/api/auth-gate")return cors(await handleAuthGate(request,env),request,env);
+  if(url.pathname==="/api/health")return cors(json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"}),request,env);
+  if(url.pathname==="/api/notifications/read-sync")return cors(await handleKuroLabReadSync(request,env),request,env);
+  const publicProfileMatch=url.pathname.match(/^\/api\/public\/users\/([^/]+)$/);
+  if(publicProfileMatch&&request.method==="GET"){
+   const target=String(publicProfileMatch[1]||"");
+   if(!PROFILE_UUID.test(target))return cors(bad("ユーザーIDが正しくありません",400),request,env);
+   const counts=await first(stmt(env.DB_SOCIAL,
+    "SELECT (SELECT COUNT(*) FROM follows WHERE followed_id=?) AS followers,(SELECT COUNT(*) FROM follows WHERE follower_id=?) AS following",
+    target,target
+   ));
+   return cors(json({followers:Number(counts?.followers||0),following:Number(counts?.following||0)}),request,env);
+  }
+  const user=await auth(request,env);
+  const realtime=url.pathname.match(/^\/api\/realtime\/(user|dm|group|channel):([A-Za-z0-9_-]+)$/);
+  if(realtime){
+   if(!env.REALTIME)return bad("Durable Objectsのバインディングが未設定です",503);
+   const [,kind,roomId]=realtime;
+   let allowed=false;
+   if(kind==="user")allowed=roomId===user.id;
+   if(kind==="dm")allowed=!!await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",roomId,user.id));
+   if(kind==="group")allowed=!!await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",roomId,user.id));
+   if(kind==="channel")allowed=!!await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_channels c JOIN community_members m ON m.community_id=c.community_id WHERE c.id=? AND m.user_id=?",roomId,user.id));
+   if(!allowed)return bad("リアルタイムルームに参加していません",403);
+   const roomName=kind==="user"?"user:"+roomId:kind+":"+roomId;
+   const stub=env.REALTIME.get(env.REALTIME.idFromName(roomName));
+   const target=new URL(request.url);target.pathname="/ws";target.searchParams.set("userId",user.id);
+   return await stub.fetch(new Request(target.toString(),request));
+  }
+  return cors(await route(request,env,user),request,env);
+ }catch(e){
+  console.error("[kuro-sns-worker] request failed",{path:url.pathname,method:request.method,error:String(e?.message||e),stack:String(e?.stack||"").slice(0,1800)});
+  try{return cors(json({error:e.message||"Internal Server Error"},e.status||500),request,env);}
+  catch(corsError){console.error("[kuro-sns-worker] error response failed",String(corsError?.message||corsError));return json({error:"Internal Server Error"},500);}
+ }
+ },
+ async scheduled(controller,env){
+  const currentTime=Date.now();
+  const expiredStories=await all(stmt(env.DB_SOCIAL,"SELECT id FROM stories WHERE expires_at<=? ORDER BY expires_at ASC LIMIT 500",currentTime));
+  for(let offset=0;offset<expiredStories.length;offset+=80){
+   const ids=expiredStories.slice(offset,offset+80).map(row=>String(row.id)).filter(Boolean);
+   if(!ids.length)continue;
+   const placeholders=ids.map(()=>"?").join(",");
+   await run(stmt(env.DB_LIKES,"DELETE FROM story_reactions WHERE story_id IN ("+placeholders+")",...ids));
+   await run(stmt(env.DB_SOCIAL,"DELETE FROM stories WHERE id IN ("+placeholders+")",...ids));
+  }
+  const notificationCutoff=currentTime-30*86400000;
+  await run(stmt(env.DB_SOCIAL,"DELETE FROM notifications WHERE created_at<?",notificationCutoff));
+ }
+};
+export class RealtimeHub {
+ constructor(state,env){this.state=state;this.env=env;this.sessions=new Map();}
+ async fetch(request){
+  const path=new URL(request.url).pathname;
+  if(request.method==="POST"&&path==="/issue"){
+   const input=await request.json().catch(()=>null);
+   const identityHash=String(input?.identityHash||""),authAction=String(input?.authAction||""),token=String(input?.token||"");
+   if(!/^[a-f0-9]{64}$/.test(identityHash)||authAction!=="login"||!/^[a-f0-9]{64}$/.test(token))return json({success:false,error:"invalid_auth_gate_request"},400);
+   const tokenHash=await sha256Hex("kuro-auth-token:"+token),now=Date.now(),expiresAt=now+120000;
+   const result=await this.state.storage.transaction(async tx=>{
+    const current=await tx.get("auth:attempts");
+    const active=!!(current&&Number.isFinite(current.windowStartedAt)&&now-current.windowStartedAt<600000);
+    const attempts=active?Number(current.attempts||0)+1:1;
+    const windowStartedAt=active?current.windowStartedAt:now;
+    await tx.put("auth:attempts",{windowStartedAt,attempts});
+    const existing=await tx.list({prefix:"auth:token:"});
+    for(const [key,value] of existing)if(!value||Number(value.expiresAt)<=now)await tx.delete(key);
+    if(attempts>8)return {limited:true};
+    await tx.put("auth:token:"+tokenHash,{identityHash,authAction,expiresAt});
+    return {limited:false};
+   });
+   if(result.limited)return json({success:false,error:"rate_limited",message:"試行回数が多すぎます。10分ほど待ってから再度お試しください。"},429);
+   return json({success:true,token,expiresAt});
+  }
+  if(request.method==="POST"&&path==="/consume"){
+   const input=await request.json().catch(()=>null);
+   const identityHash=String(input?.identityHash||""),authAction=String(input?.authAction||""),token=String(input?.token||"").toLowerCase();
+   if(!/^[a-f0-9]{64}$/.test(identityHash)||authAction!=="login"||!/^[a-f0-9]{64}$/.test(token))return json({success:false,error:"auth_gate_token_invalid"},403);
+   const tokenHash=await sha256Hex("kuro-auth-token:"+token),now=Date.now();
+   const consumed=await this.state.storage.transaction(async tx=>{
+    const key="auth:token:"+tokenHash,record=await tx.get(key);
+    if(!record||record.authAction!==authAction||record.identityHash!==identityHash||Number(record.expiresAt)<=now)return false;
+    await tx.delete(key);
+    return true;
+   });
+   return consumed?json({success:true,source:"durable-object"}):json({success:false,error:"auth_gate_token_invalid",message:"認証の有効期限が切れたか、確認情報が無効です。もう一度お試しください。"},403);
+  }
+  if(request.method==="POST"&&path==="/publish"){const event=await request.json();const packet=JSON.stringify({...event,at:Date.now()});for(const socket of this.sessions.keys())if(socket.readyState===1)try{socket.send(packet)}catch{}return json({ok:true});}
+  if(request.headers.get("Upgrade")!=="websocket")return new Response("WebSocket required",{status:426});
+  const pair=new WebSocketPair(),client=pair[0],server=pair[1];server.accept();
+  const userId=new URL(request.url).searchParams.get("userId")||"anonymous";
+  this.sessions.set(server,{userId});server.addEventListener("message",event=>{let data;try{data=JSON.parse(event.data)}catch{return;}if(data.type==="ping")server.send(JSON.stringify({type:"pong",at:Date.now()}));if(data.type==="typing"||data.type==="presence"){const packet=JSON.stringify({...data,userId,at:Date.now()});for(const [socket,meta] of this.sessions)if(socket!==server&&socket.readyState===1)try{socket.send(packet)}catch{}}});
+  const cleanup=()=>this.sessions.delete(server);server.addEventListener("close",cleanup);server.addEventListener("error",cleanup);
+  return new Response(null,{status:101,webSocket:client,headers:{"Sec-WebSocket-Protocol":"kuro-sns"}});
+ }
+}
