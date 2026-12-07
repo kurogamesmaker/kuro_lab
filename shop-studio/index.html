@@ -731,73 +731,80 @@ $("lineStickerCropClose").addEventListener("click",lineStickerCropClose);
 $("lineStickerCropOverlay").addEventListener("click",event=>{if(event.target===$("lineStickerCropOverlay"))lineStickerCropClose()});
 function lineStickerCropPointerPoint(event){
  const canvas=$("lineStickerCropCanvas"),box=canvas.getBoundingClientRect();
- if(!box.width||!box.height)return null;
- return {x:(event.clientX-box.left)*canvas.width/box.width,y:(event.clientY-box.top)*canvas.height/box.height,scale:canvas.width/box.width};
+ const cssWidth=canvas.clientWidth||box.width,cssHeight=canvas.clientHeight||box.height;
+ if(!cssWidth||!cssHeight)return null;
+ const left=box.left+canvas.clientLeft,top=box.top+canvas.clientTop;
+ const scaleX=canvas.width/cssWidth,scaleY=canvas.height/cssHeight;
+ return {x:(event.clientX-left)*scaleX,y:(event.clientY-top)*scaleY,scaleX,scaleY};
+}
+function lineStickerCropHitHandle(x,y,r,scaleX,scaleY){
+ // Keep touch targets large and independent of the canvas's displayed aspect ratio.
+ const hitX=30*scaleX,hitY=30*scaleY;
+ const nearX=value=>Math.abs(x-value)<=hitX,nearY=value=>Math.abs(y-value)<=hitY;
+ const inY=y>=r.y-hitY&&y<=r.y+r.h+hitY,inX=x>=r.x-hitX&&x<=r.x+r.w+hitX;
+ const close=(px,py)=>Math.hypot((x-px)/scaleX,(y-py)/scaleY)<=34;
+ if(close(r.x,r.y))return "tl";
+ if(close(r.x+r.w,r.y))return "tr";
+ if(close(r.x,r.y+r.h))return "bl";
+ if(close(r.x+r.w,r.y+r.h))return "br";
+ if(inY&&nearX(r.x))return "l";
+ if(inY&&nearX(r.x+r.w))return "r";
+ if(inX&&nearY(r.y))return "t";
+ if(inX&&nearY(r.y+r.h))return "b";
+ if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)return "move";
+ return "";
+}
+function lineStickerCropResizeRect(base,handle,dx,dy,canvasWidth,canvasHeight,minSize=24){
+ let left=base.x,top=base.y,right=base.x+base.w,bottom=base.y+base.h;
+ const moveLeft=handle==="l"||handle.includes("l"),moveRight=handle==="r"||handle.includes("r");
+ const moveTop=handle==="t"||handle.includes("t"),moveBottom=handle==="b"||handle.includes("b");
+ if(moveLeft)left=Math.max(0,Math.min(right-minSize,base.x+dx));
+ if(moveRight)right=Math.min(canvasWidth,Math.max(left+minSize,base.x+base.w+dx));
+ if(moveTop)top=Math.max(0,Math.min(bottom-minSize,base.y+dy));
+ if(moveBottom)bottom=Math.min(canvasHeight,Math.max(top+minSize,base.y+base.h+dy));
+ return {x:left,y:top,w:right-left,h:bottom-top};
 }
 const lineStickerCropCanvas=$("lineStickerCropCanvas");
 lineStickerCropCanvas.addEventListener("pointerdown",event=>{
  if(!lineStickerCropImage||!lineStickerCropRect)return;
  if(event.button!==undefined&&event.button!==0)return;
  const point=lineStickerCropPointerPoint(event);if(!point)return;
- const {x,y,scale}=point,r=lineStickerCropRect;
- // The side grips must have a generous touch target on phones. Hit-test the
- // visible grip rectangles (plus a 22 CSS-pixel halo), not just the thin crop edge.
- const hit=Math.max(22*scale,16*scale),near=(a,b)=>Math.abs(a-b)<=hit;
- const inside=(v,a,b)=>v>=a-hit&&v<=b+hit;
- let handle="";
- if(Math.hypot(x-r.x,y-r.y)<=hit*1.35)handle="tl";
- else if(Math.hypot(x-(r.x+r.w),y-r.y)<=hit*1.35)handle="tr";
- else if(Math.hypot(x-r.x,y-(r.y+r.h))<=hit*1.35)handle="bl";
- else if(Math.hypot(x-(r.x+r.w),y-(r.y+r.h))<=hit*1.35)handle="br";
- else if(inside(y,r.y,r.y+r.h)&&near(x,r.x))handle="l";
- else if(inside(y,r.y,r.y+r.h)&&near(x,r.x+r.w))handle="r";
- else if(inside(x,r.x,r.x+r.w)&&near(y,r.y))handle="t";
- else if(inside(x,r.x,r.x+r.w)&&near(y,r.y+r.h))handle="b";
- else if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)handle="move";
- else return;
- lineStickerCropPointer={id:event.pointerId,x,y,scale,handle,moved:false,rect:{...r}};
+ const {x,y,scaleX,scaleY}=point,r=lineStickerCropRect;
+ const handle=lineStickerCropHitHandle(x,y,r,scaleX,scaleY);
+ if(!handle)return;
+ lineStickerCropPointer={id:event.pointerId,x,y,scaleX,scaleY,handle,moved:false,rect:{...r}};
  try{lineStickerCropCanvas.setPointerCapture(event.pointerId)}catch(_){}
  event.preventDefault();
 });
-lineStickerCropCanvas.addEventListener("pointermove",event=>{
+// Track the pointer at window level so resizing continues even after the pointer
+// leaves the canvas or a browser does not reliably maintain pointer capture.
+window.addEventListener("pointermove",event=>{
  const p=lineStickerCropPointer;if(!p||p.id!==event.pointerId)return;
  const point=lineStickerCropPointerPoint(event);if(!point)return;
  const {x,y}=point,dx=x-p.x,dy=y-p.y,base=p.rect;
- if(!p.moved&&Math.hypot(dx,dy)<=4*p.scale)return;
+ if(!p.moved&&Math.hypot(dx/p.scaleX,dy/p.scaleY)<=2)return;
  p.moved=true;
  if(p.handle==="move"){
   lineStickerCropRect=lineStickerCropClampRect({...base,x:base.x+dx,y:base.y+dy});
  }else{
-  let left=base.x,top=base.y,right=base.x+base.w,bottom=base.y+base.h;
-  const moveLeft=p.handle==="l"||p.handle.includes("l");
-  const moveRight=p.handle==="r"||p.handle.includes("r");
-  const moveTop=p.handle==="t"||p.handle.includes("t");
-  const moveBottom=p.handle==="b"||p.handle.includes("b");
-  // Move only the edges represented by the grabbed handle. Previously the
-  // opposite edge was also shifted, so dragging the left edge could not resize.
-  if(moveLeft)left=Math.max(0,Math.min(base.x+base.w-24,base.x+dx));
-  if(moveRight)right=Math.min(lineStickerCropCanvas.width,Math.max(base.x+24,base.x+base.w+dx));
-  if(moveTop)top=Math.max(0,Math.min(base.y+base.h-24,base.y+dy));
-  if(moveBottom)bottom=Math.min(lineStickerCropCanvas.height,Math.max(base.y+24,base.y+base.h+dy));
-  lineStickerCropRect={x:left,y:top,w:right-left,h:bottom-top};
+  lineStickerCropRect=lineStickerCropResizeRect(base,p.handle,dx,dy,lineStickerCropCanvas.width,lineStickerCropCanvas.height);
   lineStickerCropSyncOutputSize();
  }
  lineStickerCropDraw();
  event.preventDefault();
-});
-lineStickerCropCanvas.addEventListener("pointerup",event=>{
+},{passive:false});
+window.addEventListener("pointerup",event=>{
  const p=lineStickerCropPointer;if(!p||p.id!==event.pointerId)return;
  lineStickerCropPointer=null;
  if(!p.moved)$("lineStickerCropQuickRatios").classList.add("visible");
 });
-lineStickerCropCanvas.addEventListener("pointercancel",()=>{lineStickerCropPointer=null});
-lineStickerCropCanvas.addEventListener("lostpointercapture",()=>{lineStickerCropPointer=null});
-$("lineStickerCropQuickRatios").addEventListener("click",event=>{
- const button=event.target.closest("[data-crop-ratio]");if(!button)return;
- $("lineStickerCropAspect").value=button.dataset.cropRatio;lineStickerCropApplyAspect();
- $("lineStickerCropQuickRatios").classList.add("visible");
+window.addEventListener("pointercancel",event=>{
+ if(lineStickerCropPointer&&lineStickerCropPointer.id===event.pointerId)lineStickerCropPointer=null;
 });
-$("lineStickerDraft").addEventListener("click",event=>{
+lineStickerCropCanvas.addEventListener("lostpointercapture",event=>{
+ if(lineStickerCropPointer&&lineStickerCropPointer.id===event.pointerId)lineStickerCropPointer=null;
+});
+ $("lineStickerDraft").addEventListener("click",event=>{
  const button=event.target.closest("[data-line-remove]");if(!button)return;
  const removed=lineStickerDraft.find(item=>String(item.id)===String(button.dataset.lineRemove));if(removed?.previewUrl)URL.revokeObjectURL(removed.previewUrl);
  lineStickerDraft=lineStickerDraft.filter(item=>String(item.id)!==String(button.dataset.lineRemove));lineStickerRenderDraft();
