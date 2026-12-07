@@ -3004,6 +3004,7 @@ function appendRealtimeChatMessage(event){
   if(wasAtBottom)bottom(body);else body.scrollTop=oldTop+(body.scrollHeight-oldHeight);
   if(String(lastChatMessageKey)!==conversationId){lastChatMessageKey=conversationId;chatMessagesCache=[m]}
   lastChatMessageSignature='';
+  void writeMobileChatCache('conversation',conversationId,chatMessagesCache,chatMessageNext);
   if(!isMine){
     const readScope={kind:conv&&conv.group?'group':'direct',id:conversationId};
     if(typeof API.markRead==='function')API.markRead(conversationId).catch(error=>console.warn('受信メッセージの既読更新に失敗しました',error));
@@ -3037,6 +3038,7 @@ function appendRealtimeCommunityMessage(event){
   // WebSocketで届いた新着も即時に通知判定する（ポーリング待ちにしない）。
   notifyCommunityMessageUpdates([incoming],cur(),ch,true);
   box.appendChild(msgEl(incoming,ch));communityMessagesCache.push(incoming);communityLastMessageSignature='';
+  void writeMobileChatCache('community',String(C.cid)+':'+channelId,communityMessagesCache,communityMessageNext);
   if(!incoming.mine){
     const readScope={kind:'community',id:channelId,communityId:String(C.cid||'')};
     Promise.resolve(typeof API.markChannelRead==='function'?API.markChannelRead(channelId):null)
@@ -4438,6 +4440,7 @@ function updateCommunityMessageCache(communityId,channelId,clientId,message){
   else communityMessagesCache.push(message);
   communityMessagesCache.sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id).localeCompare(String(b.id)));
   communityLastMessageSignature='';
+  void writeMobileChatCache('community',key,communityMessagesCache,communityMessageNext);
 }
 function renderCommunityMessageUpdate(communityId,channelId,oldId,message){
   if(!$('#view-community').classList.contains('active')||String(C.cid)!==String(communityId)||String(C.chid)!==String(channelId)||$('#cq').value.trim())return;
