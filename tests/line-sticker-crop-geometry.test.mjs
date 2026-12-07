@@ -16,7 +16,8 @@ function loadInlineFunction(name, nextName) {
 }
 
 const hitHandle = loadInlineFunction("lineStickerCropHitHandle", "lineStickerCropResizeRect");
-const resizeRect = loadInlineFunction("lineStickerCropResizeRect", "const lineStickerCropCanvas=");\nconst plain = value => JSON.parse(JSON.stringify(value));
+const resizeRect = loadInlineFunction("lineStickerCropResizeRect", "const lineStickerCropCanvas=");
+const plain = value => JSON.parse(JSON.stringify(value));
 
 test("left/right touch targets are detected along the side edges", () => {
   const rect = { x: 60, y: 40, w: 100, h: 80 };
@@ -25,30 +26,30 @@ test("left/right touch targets are detected along the side edges", () => {
 });
 
 test("dragging the right edge changes width while keeping the left edge fixed", () => {
-  const result = plain(resizeRect({ x: 60, y: 40, w: 100, h: 80 }, "r", 28, 0, 240, 180);
+  const result = plain(resizeRect({ x: 60, y: 40, w: 100, h: 80 }, "r", 28, 0, 240, 180));
   assert.deepEqual({ x: result.x, w: result.w, y: result.y, h: result.h }, { x: 60, w: 128, y: 40, h: 80 });
 });
 
 test("dragging the left edge changes width while keeping the right edge fixed", () => {
-  const result = resizeRect({ x: 60, y: 40, w: 100, h: 80 }, "l", -28, 0, 240, 180);
+  const result = plain(resizeRect({ x: 60, y: 40, w: 100, h: 80 }, "l", -28, 0, 240, 180));
   assert.deepEqual({ x: result.x, w: result.w }, { x: 32, w: 128 });
   assert.equal(result.x + result.w, 160);
 });
 
 test("corner dragging can change width and height independently", () => {
-  const result = resizeRect({ x: 60, y: 40, w: 100, h: 80 }, "br", 20, 15, 240, 180);
+  const result = plain(resizeRect({ x: 60, y: 40, w: 100, h: 80 }, "br", 20, 15, 240, 180));
   assert.deepEqual({ w: result.w, h: result.h }, { w: 120, h: 95 });
 });
 
 test("side dragging respects canvas bounds and minimum crop size", () => {
-  const atRightEdge = resizeRect({ x: 60, y: 40, w: 100, h: 80 }, "r", 100, 0, 180, 180);
+  const atRightEdge = plain(resizeRect({ x: 60, y: 40, w: 100, h: 80 }, "r", 100, 0, 180, 180));
   assert.equal(atRightEdge.x + atRightEdge.w, 180);
-  const minimum = resizeRect({ x: 60, y: 40, w: 100, h: 80 }, "r", -200, 0, 240, 180);
+  const minimum = plain(resizeRect({ x: 60, y: 40, w: 100, h: 80 }, "r", -200, 0, 240, 180));
   assert.equal(minimum.w, 24);
 });
 
 test("drag tracking is attached to window and uses independent X/Y scales", () => {
-  assert.match(html, /const scaleX=canvas\.width\/cssWidth,scaleY=canvas\.height\/cssHeight/);
-  assert.match(html, /window\.addEventListener\("pointermove"/);
-  assert.match(html, /window\.addEventListener\("pointerup"/);
+  assert.match(html, /const scaleX=canvas\\.width\\/cssWidth,scaleY=canvas\\.height\\/cssHeight/);
+  assert.match(html, /window\\.addEventListener\\("pointermove"/);
+  assert.match(html, /window\\.addEventListener\\("pointerup"/);
 });
