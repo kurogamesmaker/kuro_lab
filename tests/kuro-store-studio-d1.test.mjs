@@ -211,6 +211,7 @@ test("LINE Studio saves pack metadata and image URLs only from its dedicated sto
   const db = mockDb({
     first: async sql => {
       if (/kuro_store_studio_members/.test(sql)) return member("owner");
+      if (/SELECT id FROM kuro_sns_sticker_packs/.test(sql)) return { id: PACK };
       if (/SELECT id,name,description,stickers_json/.test(sql)) return row;
       return null;
     },
@@ -251,4 +252,33 @@ test("LINE Studio pack deletion is restricted to owners", async () => {
     handleKuroD1StoreStudioAction("line_sticker_delete", { packId: PACK }, db, { id: OWNER }),
     error => error.status === 403
   );
+});
+
+test("LINE Studio creates a new pack when the editor supplies a pre-generated pack ID", async () => {
+  const writes = [];
+  let insertedId = "";
+  const row = {
+    id: PACK, name: "New pack", description: "", stickers_json: JSON.stringify([{ id: STICKER, name: "Hello", imageUrl: STICKER_URL }]),
+    is_published: 0, sort_order: 100, created_at: "a", updated_at: "b", published_at: null
+  };
+  const db = mockDb({
+    first: async sql => {
+      if (/kuro_store_studio_members/.test(sql)) return member("owner");
+      if (/SELECT id FROM kuro_sns_sticker_packs/.test(sql)) return null;
+      if (/SELECT id,name,description,stickers_json/.test(sql)) return { ...row, id: insertedId };
+      return null;
+    },
+    run: async (sql, values) => {
+      writes.push({ sql, values });
+      if (/INSERT INTO kuro_sns_sticker_packs/.test(sql)) insertedId = values[0];
+      return { meta: { changes: 1 } };
+    }
+  });
+  const result = await handleKuroD1StoreStudioAction("line_sticker_save", {
+    packId: PACK, name: row.name, description: "", sortOrder: 100, isPublished: false,
+    stickers: [{ id: STICKER, name: "Hello", imageUrl: STICKER_URL }]
+  }, db, { id: OWNER });
+  assert.equal(result.pack.id, PACK);
+  assert.ok(writes.some(call => /INSERT INTO kuro_sns_sticker_packs/.test(call.sql)));
+  assert.equal(writes.some(call => /UPDATE kuro_sns_sticker_packs/.test(call.sql)), false);
 });
