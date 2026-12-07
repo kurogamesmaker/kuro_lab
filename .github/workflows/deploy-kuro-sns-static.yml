@@ -37,7 +37,23 @@ jobs:
           set -euo pipefail
           changed="$(git diff --name-only "${GITHUB_SHA}^1" "${GITHUB_SHA}")"
           printf '%s\n' "$changed"
-          allowed='^(test/kuro-sns\\.html|kurosns/index\\.html|kurosns/mobile/index\\.html|kurosns/kuro-sns-config\\.js|test/kuro-sns-config\\.js|kuro-sns-proxy\\.js|wrangler\\.jsonc|\\.github/workflows/deploy-kuro-sns-static\\.yml)$'
+          allowed='^(test/kuro-sns[.]html|kurosns/index[.]html|kurosns/mobile/index[.]html|kurosns/kuro-sns-config[.]js|test/kuro-sns-config[.]js|kuro-sns-proxy[.]js|wrangler[.]jsonc|[.]github/workflows/deploy-kuro-sns-static[.]yml)
+          unexpected="$(printf '%s\n' "$changed" | grep -Ev "$allowed" || true)"
+          if [[ -n "$unexpected" ]]; then
+            echo "Unexpected files in this deployment commit:"
+            printf '%s\n' "$unexpected"
+            exit 1
+          fi
+
+      - name: Check KURO Lab Worker JavaScript syntax
+        run: node --check worker.js
+
+      - name: Deploy KURO Lab Worker and static assets
+        run: npx --yes wrangler@4 deploy --config wrangler.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+
           unexpected="$(printf '%s\n' "$changed" | grep -Ev "$allowed" || true)"
           if [[ -n "$unexpected" ]]; then
             echo "Unexpected files in this deployment commit:"
