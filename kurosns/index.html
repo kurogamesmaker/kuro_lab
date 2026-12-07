@@ -2942,7 +2942,6 @@ function renderKuroCallUi(state){
  $('#kuroCallMic').hidden=state==='incoming';
  $('#kuroCallCamera').hidden=state==='incoming'||kuroCall.mode!=='video';
  $('#kuroCallVideos').replaceChildren();
- if(state==='incoming')$('#kuroCallVideos').appendChild(Object.assign(h('div','kuro-call-empty'),'textContent' in h('div')?{}:{}));
  if(state==='incoming')$('#kuroCallVideos').textContent='相手から'+(kuroCall.mode==='video'?'ビデオ':'音声')+'通話が届いています。';
 }
 function addKuroCallTile(uid,label,videoTrack=null){
