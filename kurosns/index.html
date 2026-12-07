@@ -1925,6 +1925,7 @@ const LocalAPI={
   user:async hd=>{const d=db();if(hd===d.user.handle)return{...d.user,posts:d.posts.filter(p=>p.uid===d.user.id&&!p.parent).length,followers:(d.followedByUser[d.user.id]||[]).length,following:(d.following||[]).length,isMe:true,isMutual:false,commonFollowing:[]};const u=(d.users||[]).find(x=>x.handle===hd);if(!u)throw new Error('ユーザーが見つかりません');if((d.blockedUsers||[]).map(String).includes(String(u.id)))throw friendly('ブロック中のユーザーのプロフィールは表示できません');const common=(d.following||[]).filter(id=>(d.followingByUser[u.id]||[]).includes(id));return{...u,posts:d.posts.filter(p=>p.uid===u.id&&!p.parent).length,followers:(d.followedByUser[u.id]||[]).length,following:(d.followingByUser[u.id]||[]).length,isFollowing:(d.following||[]).includes(u.id),isMutual:(d.following||[]).includes(u.id)&&(d.followingByUser[u.id]||[]).includes(d.user.id),commonFollowing:common.map(id=>{const person=id===d.user.id?d.user:(d.users||[]).find(x=>x.id===id);return person?{id:person.id,name:person.name,handle:person.handle}:null}).filter(Boolean),isMe:false}},
   follow:async(hd,on)=>mut(d=>{const u=(d.users||[]).find(x=>x.handle===hd);if(!u)throw new Error('ユーザーが見つかりません');d.following=d.following||[];d.following=d.following.filter(id=>id!==u.id);if(on)d.following.push(u.id);d.followingByUser[d.user.id]=d.following.slice();d.followedByUser[u.id]=d.followedByUser[u.id]||[];d.followedByUser[u.id]=d.followedByUser[u.id].filter(id=>id!==d.user.id);if(on)d.followedByUser[u.id].push(d.user.id)}),
   users:async q=>{const d=db(),query=(q||'').toLowerCase(),blocked=new Set((d.blockedUsers||[]).map(String));return(d.users||[]).filter(u=>u.id!==d.user.id&&!blocked.has(String(u.id))&&(!query||u.handle.toLowerCase().includes(query)||u.name.toLowerCase().includes(query))).map(u=>({...u,isFollowing:(d.following||[]).includes(u.id)}))},
+  followedUsers:async()=>{const d=db(),blocked=new Set((d.blockedUsers||[]).map(String)),following=new Set((d.following||[]).map(String));return(d.users||[]).filter(u=>String(u.id)!==String(d.user.id)&&!blocked.has(String(u.id))&&following.has(String(u.id))).map(u=>({...u,isFollowing:true}))},
   reportPost:async(id,reason)=>mut(d=>{const p=d.posts.find(x=>String(x.id)===String(id));if(!p)throw friendly('投稿が見つかりません');if(String(p.uid)===String(d.user.id))throw friendly('自分の投稿は報告できません');d.reports=d.reports||[];d.reports.push({id:uid(),postId:p.id,authorId:p.uid,reporterId:d.user.id,reason:String(reason||'その他'),ts:Date.now(),status:'received'});d.notifs.push({id:uid(),text:'報告を受け付けました。ご協力ありがとうございます。',ts:Date.now(),read:false});return true}),
   blockUser:async userId=>mut(d=>{if(String(userId)===String(d.user.id))throw friendly('自分自身はブロックできません');d.blockedUsers=d.blockedUsers||[];if(!d.blockedUsers.map(String).includes(String(userId)))d.blockedUsers.push(String(userId));d.following=(d.following||[]).filter(id=>String(id)!==String(userId));d.followingByUser[d.user.id]=d.following.slice();d.followedByUser[d.user.id]=(d.followedByUser[d.user.id]||[]).filter(id=>String(id)!==String(userId));d.followingByUser[userId]=(d.followingByUser[userId]||[]).filter(id=>String(id)!==String(d.user.id))}),
   blockedUsers:async()=>{const d=db(),lookup=localCommunityUsers(d);return(d.blockedUsers||[]).map(id=>lookup.get(String(id))).filter(Boolean)},
@@ -2348,6 +2349,7 @@ const RemoteAPI={
     const following=new Set((result.data||[]).map(row=>String(row.following_id)));
     return (Array.isArray(rows)?rows:[]).map(person=>({...person,isFollowing:following.has(String(person.id))}));
   },
+  followedUsers:()=>R('GET','/followed-users'),
   upload:async f=>{const r=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||data.message||('アップロードに失敗しました (HTTP '+r.status+')'));if(!data.url)throw new Error('アップロード先からURLが返されませんでした');return data.url},
   uploadVideo:async file=>{
     const mime=String(file&&file.type||'').toLowerCase();
@@ -4984,7 +4986,7 @@ function openCommSettings(){
       const invite=settingButton('メンバーを招待','',async()=>{
         invite.disabled=true;
         try{
-          const [users,members]=await Promise.all([API.users(''),API.members(c.id)]);
+          const [users,members]=await Promise.all([API.followedUsers(),API.members(c.id)]);
           const existingIds=new Set((members||[]).map(member=>String(member.id)));
           const picker=buildGroupMemberPicker(users,new Set(),existingIds);
           const note=h('textarea','tool-field');note.maxLength=300;note.rows=3;note.placeholder='招待メッセージ（任意）';
@@ -5851,7 +5853,7 @@ function sendChat(payload){
 }
 $('#newgroup').onclick=async()=>{
   try{
-    const users=await API.users('');
+    const users=await API.followedUsers();
     dlg('グループチャットを作成',(box,close)=>{
       const name=inp('',40,'グループ名（任意）'),picker=buildGroupMemberPicker(users);
       let avatarUrl='';
@@ -5958,7 +5960,9 @@ $('#chatgroupinfo').onclick=async()=>{
           identity.append(h('b',null,member.name||'ユーザー'));
           if(member.handle)identity.appendChild(h('small',null,'@'+member.handle));
           const isMe=String(member.id)===String(ME&&ME.id);
-          right.appendChild(h('span','',isMe?'あなた':'メンバー'));
+          const memberRole=String(member.role||'member');
+          const memberRoleLabel=memberRole==='owner'?'オーナー':memberRole==='admin'?'管理者':'メンバー';
+          right.appendChild(h('span',memberRole==='owner'?'owner':'',isMe?'あなた'+(memberRole==='owner'?' · オーナー':''):memberRoleLabel));
           if(memberEditMode&&!isMe&&!infoUnavailable){
             const remove=bx('削除','danger group-member-remove',async()=>{
               if(!await ask((member.name||'このユーザー')+'をグループから削除しますか？',false))return;
@@ -5985,7 +5989,7 @@ $('#chatgroupinfo').onclick=async()=>{
         const add=bx('＋ 追加','',async()=>{
           add.disabled=true;
           try{
-            const users=await API.users('');
+            const users=await API.followedUsers();
             const existingIds=new Set(members.map(member=>String(member.id)));
             const picker=buildGroupMemberPicker(users,new Set(),existingIds);
             const note=h('textarea','tool-field');
