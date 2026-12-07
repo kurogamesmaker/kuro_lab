@@ -2037,15 +2037,26 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   return json(after?{items,next}:items);
  }
  if(p==="/notifications/read"&&m==="POST"){
-  // Synchronize every notification ID before changing local read state. The bridge
-  // is idempotent and batches IDs, so retries can safely repair partial outages.
-  const rows=await all(stmt(env.DB_SOCIAL,"SELECT id FROM notifications WHERE user_id=? ORDER BY created_at DESC",u.id));
+  // Snapshot only unread notifications. New notices arriving during the bridge
+  // round-trip must remain unread until the next refresh/read action.
+  const rows=await all(stmt(env.DB_SOCIAL,"SELECT id FROM notifications WHERE user_id=? AND read_at IS NULL ORDER BY created_at DESC",u.id));
   const notificationIds=[...new Set(rows.map(row=>String(row.id||"")).filter(value=>PROFILE_UUID.test(value)))];
   if(notificationIds.length&&!await syncKuroLabNotificationReads(env,u.id,notificationIds)){
    return bad("KURO LABへの通知既読同期に失敗しました。再度お試しください。",503);
   }
-  await run(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL",now(),u.id));
-  return json({ok:true,updated:notificationIds.length});
+  const readAt=now();
+  let updated=0;
+  // Apply only the IDs that were successfully synchronized, in bounded batches.
+  for(let offset=0;offset<notificationIds.length;offset+=200){
+   const batch=notificationIds.slice(offset,offset+200);
+   const placeholders=batch.map(()=>"?").join(",");
+   const result=await run(stmt(env.DB_SOCIAL,
+    "UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL AND id IN ("+placeholders+")",
+    readAt,u.id,...batch
+   ));
+   updated+=Number(result?.meta?.changes||0);
+  }
+  return json({ok:true,updated});
  }
  x=p.match(/^\/notifications\/([^/]+)\/read$/);
  if(x&&m==="POST"){
