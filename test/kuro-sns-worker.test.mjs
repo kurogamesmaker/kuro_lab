@@ -621,8 +621,8 @@ test("KURO SNS browser config routes API and Supabase traffic through Kurogamesm
  const config=fs.readFileSync(new URL("./kuro-sns-config.js",import.meta.url),"utf8");
  const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
  const apiWorker=fs.readFileSync(new URL("./kuro-sns-worker.js",import.meta.url),"utf8");
- assert.match(config,/apiBase:\s*["']https:\/\/sns-api\.kurolab\.cc\.cd\/api["']/);
- assert.match(config,/supabaseUrl:\s*["']https:\/\/sns-api\.kurolab\.cc\.cd\/api\/supabase-proxy["']/);
+ assert.match(config,/apiBase:\s*["']https:\/\/kurolab\.cc\.cd\/kurosns-api\/api["']/);
+ assert.match(config,/supabaseUrl:\s*["']https:\/\/kurolab\.cc\.cd\/kurosns-api\/api\/supabase-proxy["']/);
  assert.equal(config.includes("kuro-sns-gateway.kurogamesmaker.workers.dev"),false);
  assert.equal(config.includes("interim-api.kurosns.cc.cd"),false);
  assert.equal(config.includes("kuro-sns-test-api.kuro-sns-test.workers.dev"),false);
