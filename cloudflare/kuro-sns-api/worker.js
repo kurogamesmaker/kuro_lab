@@ -703,7 +703,7 @@ async function handleAgoraCallRoute(request,env,user,kind,ctx){
   });
   const result=await response.json().catch(()=>({}));
   pushResult={
-   ok:response.ok&&result?.success!==false,
+   ok:response.ok&&result?.success!==false&&result?.ok!==false,
    status:response.status,
    sent:Number(result?.sent)||0,
    registered:Number(result?.registered)||0,
