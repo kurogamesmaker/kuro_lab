@@ -739,17 +739,20 @@ lineStickerCropCanvas.addEventListener("pointerdown",event=>{
  if(!lineStickerCropImage||!lineStickerCropRect)return;
  if(event.button!==undefined&&event.button!==0)return;
  const point=lineStickerCropPointerPoint(event);if(!point)return;
- const {x,y,scale}=point,r=lineStickerCropRect,hit=16*scale;
- const near=(a,b)=>Math.abs(a-b)<=hit;
+ const {x,y,scale}=point,r=lineStickerCropRect;
+ // The side grips must have a generous touch target on phones. Hit-test the
+ // visible grip rectangles (plus a 22 CSS-pixel halo), not just the thin crop edge.
+ const hit=Math.max(22*scale,16*scale),near=(a,b)=>Math.abs(a-b)<=hit;
+ const inside=(v,a,b)=>v>=a-hit&&v<=b+hit;
  let handle="";
  if(Math.hypot(x-r.x,y-r.y)<=hit*1.35)handle="tl";
  else if(Math.hypot(x-(r.x+r.w),y-r.y)<=hit*1.35)handle="tr";
  else if(Math.hypot(x-r.x,y-(r.y+r.h))<=hit*1.35)handle="bl";
  else if(Math.hypot(x-(r.x+r.w),y-(r.y+r.h))<=hit*1.35)handle="br";
- else if(y>=r.y-hit&&y<=r.y+r.h+hit&&near(x,r.x))handle="l";
- else if(y>=r.y-hit&&y<=r.y+r.h+hit&&near(x,r.x+r.w))handle="r";
- else if(x>=r.x-hit&&x<=r.x+r.w+hit&&near(y,r.y))handle="t";
- else if(x>=r.x-hit&&x<=r.x+r.w+hit&&near(y,r.y+r.h))handle="b";
+ else if(inside(y,r.y,r.y+r.h)&&near(x,r.x))handle="l";
+ else if(inside(y,r.y,r.y+r.h)&&near(x,r.x+r.w))handle="r";
+ else if(inside(x,r.x,r.x+r.w)&&near(y,r.y))handle="t";
+ else if(inside(x,r.x,r.x+r.w)&&near(y,r.y+r.h))handle="b";
  else if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)handle="move";
  else return;
  lineStickerCropPointer={id:event.pointerId,x,y,scale,handle,moved:false,rect:{...r}};
