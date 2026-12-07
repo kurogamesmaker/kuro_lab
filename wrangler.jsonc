@@ -4,7 +4,9 @@
   "main": "./worker.js",
   "compatibility_date": "2026-11-15",
   "vars": {
-    "KURO_AI_ENABLED": "true"
+    "KURO_AI_ENABLED": "true",
+    "VAPID_PUBLIC_KEY": "BMnkTUWZL9D1Hsrnsk6a4spwvEh5-OGfhEV3H9A5VKsN1cNIqQ4rz06hrQjwlIapPL_glB9s57SmjMLYNa8YQl0",
+    "VAPID_SUBJECT": "mailto:admin@kurolab.cc.cd"
   },
   "triggers": {
     "crons": ["* * * * *", "0 * * * *"]
@@ -24,6 +26,11 @@
     },
     {
       "binding": "KURO_APP_DB",
+      "database_name": "kuro-app-data-mirror",
+      "database_id": "7ed0a9f4-da8b-4e67-b4b5-66480accf080"
+    },
+    {
+      "binding": "KURO_SNS_DB",
       "database_name": "kuro-app-data-mirror",
       "database_id": "7ed0a9f4-da8b-4e67-b4b5-66480accf080"
     },
@@ -66,6 +73,10 @@
       },
       {
         "binding": "KURO_APP_DB",
+        "database_id": "40a4610e-548c-4e02-b7b0-53c25d0de8c0"
+      },
+      {
+        "binding": "KURO_SNS_DB",
         "database_id": "40a4610e-548c-4e02-b7b0-53c25d0de8c0"
       },
       {
