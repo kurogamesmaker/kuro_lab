@@ -373,10 +373,10 @@ test("production page configuration sends SNS API and Supabase traffic through K
   const config = fs.readFileSync(new URL("../kurosns/kuro-sns-config.js", import.meta.url), "utf8");
   const html = fs.readFileSync(new URL("../kurosns/index.html", import.meta.url), "utf8");
 
-  assert.match(config, /apiBase:\s*["']https:\/\/sns-api\.kurolab\.cc\.cd\/api["']/);
-  assert.match(config, /supabaseUrl:\s*["']https:\/\/sns-api\.kurolab\.cc\.cd\/api\/supabase-proxy["']/);
-  assert.doesNotMatch(config, /api\.kurosns\.cc\.cd/);
-  assert.match(html, /kuro-sns-config\.js\?v=20261207-gateway1/);
+  assert.ok(config.includes('apiBase: "https://kurolab.cc.cd/kurosns-api/api"'));
+  assert.ok(config.includes('supabaseUrl: "https://kurolab.cc.cd/kurosns-api/api/supabase-proxy"'));
+  assert.equal(config.includes("sns-api.kurolab.cc.cd"), false);
+  assert.ok(html.includes("kuro-sns-config.js?v=20261207-sameorigin1"));
 });
 
 
