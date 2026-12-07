@@ -1,5 +1,6 @@
 import { handleKuroD1SecurityGate } from "./kuro-security-d1.js";
 import { handleKuroD1StoreStudioAction, KURO_D1_STORE_STUDIO_ACTIONS } from "./kuro-store-studio-d1.js";
+import { sendKuroD1PushForNotification } from "./kuro-push-d1.js";
 const SUPABASE_URL = "https://cprvpphlfpmiegjiutjn.supabase.co";
 const SUPABASE_KEY = "sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -692,7 +693,7 @@ async function handleLevelActivity(db, user) {
   return { level: level || null, ledger };
 }
 
-const KURO_SNS_NOTIFICATION_TYPES = new Set(["follow","follow_back","like","reply","message","mention","community"]);
+const KURO_SNS_NOTIFICATION_TYPES = new Set(["follow","follow_back","like","reply","message","mention","community","community_mention","community_message","community_reply","community_invite","group_invite","invite","system","announcement"]);
 async function kuroHmacHex(secret, value) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value)));
@@ -761,7 +762,18 @@ export async function handleKuroSnsNotificationBridge(request, env = {}) {
     for (const key of ["post_id","comment_id","parent_reply_id","conversation_id","story_id","channel_id","community_id"]) if (isUuid(sourceDetails[key])) details[key] = sourceDetails[key];
     const result = await db.prepare("INSERT OR IGNORE INTO notifications(id,recipient_id,actor_id,type,created_at,read_at,group_id,message_id,notification_details) VALUES(?,?,?,?,?,NULL,?,?,?)")
       .bind(id, recipientId, actorId, type, date.toISOString(), groupId, messageId, JSON.stringify(details)).run();
-    return response({ ok: true, duplicate: Number(result?.meta?.changes || 0) === 0 });
+    const duplicate = Number(result?.meta?.changes || 0) === 0;
+    if (!duplicate && ["mention","community","community_mention","community_message","community_reply","community_invite","group_invite","invite","system","announcement"].includes(type)) {
+      try {
+        await sendKuroD1PushForNotification(env, {
+          id, recipient_id: recipientId, actor_id: actorId, type,
+          group_id: groupId, message_id: messageId, notification_details: details
+        });
+      } catch (pushError) {
+        console.warn("KURO SNS notification push delivery skipped", { type, message: String(pushError?.message || pushError).slice(0, 160) });
+      }
+    }
+    return response({ ok: true, duplicate });
   }
   if (action === "read") {
     const userId = String(body.user_id || ""), ids = Array.isArray(body.ids) ? Array.from(new Set(body.ids.filter(isUuid))) : [];
