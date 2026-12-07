@@ -636,7 +636,7 @@ async function getCallParticipants(env,kind,conversationId,userId){
  if(members.length<2)throw Object.assign(new Error("通話相手がいません"),{status:409});
  return members;
 }
-async function handleAgoraCallRoute(request,env,user,kind){
+async function handleAgoraCallRoute(request,env,user,kind,ctx){
  const input=await body(request);
  const conversationType=String(input.conversationType||"");
  const conversationId=String(input.conversationId||"");
@@ -673,13 +673,32 @@ async function handleAgoraCallRoute(request,env,user,kind){
   const stub=env.REALTIME.get(env.REALTIME.idFromName("user:"+memberId));
   await stub.fetch("https://internal/publish",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(event)});
  }));
+ // Deliver call invites through the existing Kurogamesmaker Web Push gateway.
+ // Keep push delivery in the background so it cannot delay realtime call signaling.
+ const pushDelivery=fetch("https://kurolab.cc.cd/api/kuro-d1/push",{
+  method:"POST",
+  headers:{"authorization":"Bearer "+String(user._accessToken||""),"content-type":"application/json","accept":"application/json"},
+  body:JSON.stringify({action:"send",event:{
+   type:signalType==="invite"?"call_invite":"call_clear",
+   callId,conversationType,conversationId,fromName:String(user.name||user.handle||"ユーザー"),
+   mode
+  }})
+ }).then(async response=>{
+  if(!response.ok)console.warn("[kuro-sns-call] push gateway returned HTTP",response.status);
+  else{
+   const result=await response.json().catch(()=>({}));
+   if(result?.success===false)console.warn("[kuro-sns-call] push delivery was not accepted");
+  }
+ }).catch(error=>console.warn("[kuro-sns-call] push delivery failed",String(error?.message||error)));
+ if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(pushDelivery);
+ else await pushDelivery;
  return json({ok:true,notified:recipients.length});
 }
 
-async function route(request,env,u){
+async function route(request,env,u,ctx){
  const url=new URL(request.url),p=url.pathname.replace(/^\/api/,"").replace(/\/$/,"")||"/",m=request.method;
  if(p==="/calls/token"&&m==="POST")return handleAgoraCallRoute(request,env,u,"token");
- if(p==="/calls/signal"&&m==="POST")return handleAgoraCallRoute(request,env,u,"signal");
+ if(p==="/calls/signal"&&m==="POST")return handleAgoraCallRoute(request,env,u,"signal",ctx);
  if(p==="/health")return json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"});
  if(p==="/stickers"&&m==="GET"){
   const response=await fetch("https://kurolab.cc.cd/api/kuro-economy/public-stickers",{headers:{accept:"application/json"}});
@@ -2070,7 +2089,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   }
  return bad("未対応のAPIルートです: "+m+" "+p,404);
 }
-export default {async fetch(request,env){
+export default {async fetch(request,env,ctx){
  const url=new URL(request.url);
  try{
   if(request.method==="OPTIONS")return corsPreflight(request,env);
@@ -2104,7 +2123,7 @@ export default {async fetch(request,env){
    const target=new URL(request.url);target.pathname="/ws";target.searchParams.set("userId",user.id);
    return await stub.fetch(new Request(target.toString(),request));
   }
-  return cors(await route(request,env,user),request,env);
+  return cors(await route(request,env,user,ctx),request,env);
  }catch(e){
   console.error("[kuro-sns-worker] request failed",{path:url.pathname,method:request.method,error:String(e?.message||e),stack:String(e?.stack||"").slice(0,1800)});
   try{return cors(json({error:e.message||"Internal Server Error"},e.status||500),request,env);}
