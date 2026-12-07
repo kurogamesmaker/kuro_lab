@@ -329,13 +329,20 @@ async function handleAgoraCallRoute(request,env,user,kind){
  if(!PROFILE_UUID.test(callId))return bad("通話IDが正しくありません",400);
  const members=await getCallParticipants(env,conversationType,conversationId,user.id);
  if(kind==="token"){
-  const certificate=String(env.AGORA_APP_CERTIFICATE||"").trim();
-  if(!/^[0-9a-f]{32}$/i.test(certificate))return bad("AgoraのApp CertificateがCloudflare Secretに設定されていません",503);
   const channel="kuro_"+(await sha256Hex("kuro-agora-call:"+conversationType+":"+conversationId+":"+callId)).slice(0,48);
   const digest=await sha256Hex("kuro-agora-uid:"+user.id);
   const uid=(Number.parseInt(digest.slice(0,8),16)>>>0)||1;
-  const token=await buildAgoraRtcToken(channel,uid,certificate);
-  return json({appId:AGORA_APP_ID,channel,uid,token,expiresAt:Date.now()+AGORA_TOKEN_TTL*1000});
+  const certificate=String(env.AGORA_APP_CERTIFICATE||"").trim();
+  if(/^[0-9a-f]{32}$/i.test(certificate)){
+   const token=await buildAgoraRtcToken(channel,uid,certificate);
+   return json({appId:AGORA_APP_ID,channel,uid,token,tokenRequired:true,expiresAt:Date.now()+AGORA_TOKEN_TTL*1000});
+  }
+  // Explicit opt-in only: App-ID-only testing requires App Certificate authentication
+  // to be disabled for this Agora project. Never enable this for production.
+  if(String(env.AGORA_TEST_MODE||"").trim().toLowerCase()==="true"){
+   return json({appId:AGORA_APP_ID,channel,uid,token:"",tokenRequired:false,testMode:true});
+  }
+  return bad("AgoraのApp Certificateが未設定です。テスト接続を使う場合はCloudflareでAGORA_TEST_MODE=trueを明示してください",503);
  }
  const signalType=String(input.signalType||"");
  const mode=input.mode==="video"?"video":"audio";
