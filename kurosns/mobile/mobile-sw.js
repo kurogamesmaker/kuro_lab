@@ -61,13 +61,13 @@ self.addEventListener('fetch',event=>{
   if(staticDependency){
     event.respondWith((async()=>{
       const cache=await caches.open(CACHE_NAME);
-      const cached=await cache.match(request);
-      if(cached)return cached;
       try{
         const response=await fetch(request);
         if(response&&(response.ok||response.type==='opaque'))await cache.put(request,response.clone());
         return response;
-      }catch(_){return Response.error()}
+      }catch(_){
+        return (await cache.match(request))||Response.error();
+      }
     })());
   }
 });
