@@ -20,6 +20,12 @@ function loadInlineFunction(name, nextName) {
 const resizeRect = loadInlineFunction("lineStickerCropResizeRect", "const lineStickerCropStage=");
 const plain = value => JSON.parse(JSON.stringify(value));
 
+const pointerStart = html.indexOf("function lineStickerCropPointerPoint(event){");
+const pointerEnd = html.indexOf('$("lineStickerDraft").addEventListener("click"', pointerStart);
+assert.ok(pointerStart >= 0 && pointerEnd > pointerStart, "pointer handler block must be present");
+const pointerSource = html.slice(pointerStart, pointerEnd);
+
+
 test("right edge drag changes width while keeping left edge fixed", () => {
   const result = plain(resizeRect({ x: 60, y: 40, w: 100, h: 80 }, "r", 28, 0, 240, 180));
   assert.deepEqual({ x: result.x, w: result.w, y: result.y, h: result.h }, { x: 60, w: 128, y: 40, h: 80 });
@@ -58,6 +64,56 @@ test("eight DOM crop handles receive pointer events directly", () => {
   }
   assert.match(html, /lineStickerCropSelection\.addEventListener\("pointerdown"/);
   assert.match(html, /lineStickerCropStage\.setPointerCapture\(event\.pointerId\)/);
+});
+
+test("right-edge drag runs through pointerdown, pointermove and pointerup", () => {
+  const events = {};
+  const canvas = { width: 400, height: 320 };
+  const stage = {
+    getBoundingClientRect: () => ({ left: 100, top: 50, width: 200, height: 160 }),
+    setPointerCapture: () => {},
+    addEventListener: (name, callback) => { events[`stage:${name}`] = callback; }
+  };
+  const selection = {
+    addEventListener: (name, callback) => { events[`selection:${name}`] = callback; }
+  };
+  const elements = {
+    lineStickerCropCanvas: canvas,
+    lineStickerCropStage: stage,
+    lineStickerCropSelection: selection
+  };
+  const context = {
+    $: id => elements[id],
+    window: { addEventListener: (name, callback) => { events[`window:${name}`] = callback; } },
+    lineStickerCropImage: {},
+    lineStickerCropPointer: null,
+    lineStickerCropRect: { x: 60, y: 40, w: 100, h: 80 },
+    lineStickerCropSyncOutputSize: () => {},
+    lineStickerCropDraw: () => {},
+    lineStickerCropClampRect: rect => rect,
+    Math
+  };
+  vm.runInNewContext(pointerSource, context);
+  events["selection:pointerdown"]({
+    button: 0,
+    pointerId: 13,
+    clientX: 180,
+    clientY: 90,
+    target: { closest: () => ({ getAttribute: () => "r" }) },
+    preventDefault: () => {}
+  });
+  assert.equal(context.lineStickerCropPointer.handle, "r");
+  events["window:pointermove"]({
+    pointerId: 13,
+    clientX: 190,
+    clientY: 90,
+    preventDefault: () => {}
+  });
+  assert.equal(context.lineStickerCropRect.x, 60);
+  assert.equal(context.lineStickerCropRect.w, 120);
+  assert.equal(context.lineStickerCropRect.h, 80);
+  events["window:pointerup"]({ pointerId: 13 });
+  assert.equal(context.lineStickerCropPointer, null);
 });
 
 test("pointer coordinates scale from the displayed stage bounds", () => {
