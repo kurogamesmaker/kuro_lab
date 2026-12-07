@@ -498,6 +498,16 @@ async function mapWithConcurrency(items, concurrency, mapper) {
 
 export async function handleKuroD1Push(request, env) {
   const origin = request.headers.get("Origin");
+  if (request.method === "GET") {
+    const publicKey = String(env?.VAPID_PUBLIC_KEY || "").trim();
+    let publicBytes;
+    try { publicBytes = base64UrlToBytes(publicKey); }
+    catch (_) { return json({ error: { message: "VAPID公開鍵が設定されていません。", code: "VAPID_PUBLIC_KEY_MISSING" } }, 503, origin); }
+    if (publicBytes.length !== 65 || publicBytes[0] !== 4) {
+      return json({ error: { message: "VAPID公開鍵の形式が正しくありません。", code: "VAPID_PUBLIC_KEY_INVALID" } }, 503, origin);
+    }
+    return json({ success: true, publicKey }, 200, origin);
+  }
   if (request.method === "OPTIONS") {
     if (origin && !ALLOWED_ORIGINS.has(origin)) return new Response(null, { status: 403 });
     return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
