@@ -673,26 +673,50 @@ async function handleAgoraCallRoute(request,env,user,kind,ctx){
   const stub=env.REALTIME.get(env.REALTIME.idFromName("user:"+memberId));
   await stub.fetch("https://internal/publish",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(event)});
  }));
- // Deliver call invites through the existing Kurogamesmaker Web Push gateway.
- // Keep push delivery in the background so it cannot delay realtime call signaling.
- const pushDelivery=fetch("https://kurolab.cc.cd/api/kuro-d1/push",{
-  method:"POST",
-  headers:{"authorization":"Bearer "+String(user._accessToken||""),"content-type":"application/json","accept":"application/json"},
-  body:JSON.stringify({action:"send",event:{
+ // Send the participant list already verified by the primary call API.
+ // The shared HMAC bridge prevents clients from choosing arbitrary push recipients.
+ let pushResult={ok:false,skipped:"not_attempted"};
+ try{
+  const secret=String(env.KURO_SNS_NOTIFICATION_SECRET||"");
+  if(!secret)throw new Error("CALL_PUSH_BRIDGE_SECRET_MISSING");
+  const pushBody={action:"send",event:{
    type:signalType==="invite"?"call_invite":"call_clear",
-   callId,conversationType,conversationId,fromName:String(user.name||user.handle||"ユーザー"),
+   callId,conversationType,conversationId,
+   senderId:String(user.id),
+   recipientIds:recipients,
+   fromName:String(user.name||user.handle||"ユーザー"),
    mode
-  }})
- }).then(async response=>{
-  if(!response.ok)console.warn("[kuro-sns-call] push gateway returned HTTP",response.status);
-  else{
-   const result=await response.json().catch(()=>({}));
-   if(result?.success===false)console.warn("[kuro-sns-call] push delivery was not accepted");
-  }
- }).catch(error=>console.warn("[kuro-sns-call] push delivery failed",String(error?.message||error)));
- if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(pushDelivery);
- else await pushDelivery;
- return json({ok:true,notified:recipients.length});
+  }};
+  const raw=JSON.stringify(pushBody),timestamp=String(Date.now());
+  const signature=await hmacSha256Hex(secret,timestamp+"."+raw);
+  const response=await fetch("https://kurolab.cc.cd/api/kuro-d1/push",{
+   method:"POST",
+   headers:{
+    "authorization":"Bearer "+String(user._accessToken||""),
+    "content-type":"application/json",
+    "accept":"application/json",
+    "x-kuro-sns-timestamp":timestamp,
+    "x-kuro-sns-signature":signature
+   },
+   body:raw,
+   signal:AbortSignal.timeout(8000)
+  });
+  const result=await response.json().catch(()=>({}));
+  pushResult={
+   ok:response.ok&&result?.success!==false,
+   status:response.status,
+   sent:Number(result?.sent)||0,
+   registered:Number(result?.registered)||0,
+   skipped:result?.skipped||null,
+   failures:Array.isArray(result?.failures)?result.failures.length:0,
+   error:result?.error?.code||result?.error?.message||null
+  };
+  if(!pushResult.ok)console.warn("[kuro-sns-call] push delivery was not accepted",pushResult);
+ }catch(error){
+  pushResult={ok:false,error:String(error?.message||error).slice(0,160)};
+  console.warn("[kuro-sns-call] push delivery failed",pushResult);
+ }
+ return json({ok:true,notified:recipients.length,push:pushResult});
 }
 
 async function route(request,env,u,ctx){
