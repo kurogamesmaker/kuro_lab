@@ -249,3 +249,113 @@ test("Cloudflare send action resolves a direct-message recipient from SNS D1 and
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("notificationId resolves only the authenticated actor's community and system notifications", async () => {
+  const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const RECIPIENT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const NOTIFICATION_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const backendQueries = [];
+  const backendDb = {
+    prepare(sql) {
+      return { bind(...values) {
+        backendQueries.push({ sql, values });
+        return { async all() { return { results: [] }; } };
+      }};
+    }
+  };
+  const snsDb = {
+    prepare(sql) {
+      return { bind(...values) {
+        return { async first() {
+          if (sql.includes("FROM notifications")) return {
+            id: NOTIFICATION_ID,
+            recipient_id: RECIPIENT_ID,
+            actor_id: USER_ID,
+            type: "community_mention",
+            group_id: null,
+            message_id: null,
+            notification_details: JSON.stringify({ message: "コミュニティでメンションされました" })
+          };
+          return null;
+        }};
+      }};
+    }
+  };
+  const token = "e30." + toBase64Url(encoder.encode(JSON.stringify({ sub: USER_ID }))) + ".signature";
+  const request = new Request("https://kurolab.cc.cd/api/kuro-d1/push", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, Origin: "https://kurolab.cc.cd", "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "targets", event: { notificationId: NOTIFICATION_ID } })
+  });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => String(url).endsWith("/auth/v1/user")
+    ? new Response(JSON.stringify({ id: USER_ID, is_anonymous: false }), { status: 200 })
+    : new Response("unexpected", { status: 500 });
+  try {
+    const response = await handleKuroD1Push(request, { KURO_BACKEND_DB: backendDb, KURO_SNS_DB: snsDb });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.success, true);
+    assert.equal(result.message, "コミュニティでメンションされました");
+    assert.equal(result.url, "/kurosns/?notification=" + NOTIFICATION_ID);
+    assert.ok(backendQueries.some(query => query.values.includes(RECIPIENT_ID)));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("group mention pushes are addressed only to members mentioned in the saved message", async () => {
+  const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const RECIPIENT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const MESSAGE_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const GROUP_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  const backendQueries = [];
+  const backendDb = {
+    prepare(sql) {
+      return { bind(...values) {
+        backendQueries.push({ sql, values });
+        return { async all() { return { results: [] }; } };
+      }};
+    }
+  };
+  const snsDb = {
+    prepare(sql) {
+      return { bind(...values) {
+        return {
+          async first() {
+            if (sql.includes("FROM group_chat_messages")) return {
+              id: MESSAGE_ID, group_id: GROUP_ID, sender_id: USER_ID, content: "@recipient hello"
+            };
+            if (sql.includes("FROM group_conversations")) return { name: "KUROグループ" };
+            return null;
+          },
+          async all() {
+            if (sql.includes("FROM group_chat_mentions")) return { results: [{ mentioned_user_id: RECIPIENT_ID }] };
+            return { results: [] };
+          }
+        };
+      }};
+    }
+  };
+  const token = "e30." + toBase64Url(encoder.encode(JSON.stringify({ sub: USER_ID }))) + ".signature";
+  const request = new Request("https://kurolab.cc.cd/api/kuro-d1/push", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, Origin: "https://kurolab.cc.cd", "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "targets", event: { groupMentionMessageId: MESSAGE_ID } })
+  });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => String(url).endsWith("/auth/v1/user")
+    ? new Response(JSON.stringify({ id: USER_ID, is_anonymous: false }), { status: 200 })
+    : new Response("unexpected", { status: 500 });
+  try {
+    const response = await handleKuroD1Push(request, { KURO_BACKEND_DB: backendDb, KURO_SNS_DB: snsDb });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.success, true);
+    assert.match(result.message, /^あなたがメンションされました/);
+    assert.ok(backendQueries.some(query => query.values.includes(RECIPIENT_ID)));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
