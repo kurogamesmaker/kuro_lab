@@ -948,7 +948,7 @@ export async function handleKuroD1Push(request, env) {
 
     if (action === "targets" || action === "prune") {
       const event = body.event;
-      const resolved = await resolveEvent(snsDb, user, event);
+      const resolved = await resolveEvent(snsDb, user, event, trustedCallRecipients);
       if (action === "targets") {
         const subscriptions = await getTargetSubscriptions(db, resolved.recipientIds);
         return json({
