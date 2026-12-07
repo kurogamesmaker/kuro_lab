@@ -2588,16 +2588,23 @@ function updateLocalBadges(){
   setBadge('#navnotif',badgeNotificationCache.filter(item=>!item.read).length);
 }
 async function badges(force=false){
-  if(badgePromise)return badgePromise;
+  if(badgePromise){
+    const pending=badgePromise;
+    if(!force)return pending;
+    try{await pending}catch(_){}
+    if(badgePromise===pending)badgePromise=null;
+    return badges(true);
+  }
   if(badgeDataReady&&!force){updateLocalBadges();return badgeNotificationCache;}
   const task=(async()=>{
     const [cv,nt]=await Promise.all([API.convs(),API.notifs()]);
-    badgeConversationCache=Array.isArray(cv)?cv.map(item=>({...item})):[];
+    badgeConversationCache=Array.isArray(cv)?cv.map(item=>({...item})): [];
     badgeNotificationCache=Array.isArray(nt)?nt:[];
     badgeDataReady=true;badgeUpdatedAt=Date.now();updateLocalBadges();return badgeNotificationCache;
   })();
-  badgePromise=task.finally(()=>{badgePromise=null;});
-  return badgePromise;
+  const tracked=task.finally(()=>{if(badgePromise===tracked)badgePromise=null;});
+  badgePromise=tracked;
+  return tracked;
 }
 function refreshAll(){
   if(!ME)return;
@@ -6889,9 +6896,43 @@ notificationListElement.addEventListener('click',event=>{
     toast(error.message||'通知を開けませんでした');
   });
 });
+let markingAllNotificationsRead=false;
 $('#readall').onclick=async()=>{
-  try{await API.readNotifs();await Promise.all([loadNotifs(),badges(true)]);toast('すべての通知を既読にしました')}
-  catch(error){toast(error.message||'通知を既読にできませんでした')}
+  const button=$('#readall');
+  if(markingAllNotificationsRead||!button||button.disabled)return;
+  markingAllNotificationsRead=true;
+  const originalLabel=button.textContent;
+  button.disabled=true;
+  button.textContent='処理中…';
+  button.setAttribute('aria-busy','true');
+  try{
+    await API.readNotifs();
+    const readAt=new Date().toISOString();
+    const markCachedItemsRead=items=>(Array.isArray(items)?items:[]).forEach(item=>{
+      if(item){item.read=true;item.read_at=item.read_at||readAt;item.readPending=false}
+    });
+    markCachedItemsRead(badgeNotificationCache);
+    if(typeof notificationItemsById!=='undefined'&&notificationItemsById instanceof Map){
+      markCachedItemsRead(Array.from(notificationItemsById.values()));
+    }
+    updateLocalBadges();
+    try{
+      await Promise.all([loadNotifs({preserveScroll:true}),badges(true)]);
+    }catch(refreshError){
+      console.warn('一斉既読後の通知再取得に失敗しました',refreshError);
+    }
+    toast('通知の既読状態を更新しました');
+  }catch(error){
+    console.error('一斉既読に失敗しました',error);
+    toast(error.message||'通知を既読にできませんでした');
+  }finally{
+    markingAllNotificationsRead=false;
+    button.textContent=originalLabel;
+    button.removeAttribute('aria-busy');
+    const knownItems=typeof notificationItemsById!=='undefined'&&notificationItemsById instanceof Map
+      ?Array.from(notificationItemsById.values()):[];
+    button.disabled=!knownItems.some(item=>item&&!item.read);
+  }
 };
 
 
