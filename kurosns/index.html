@@ -204,6 +204,9 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .call-history-detail-item b{text-align:right;overflow-wrap:anywhere}
 .msg .bubble{cursor:pointer;transition:box-shadow .12s}
 .msg .bubble:hover{box-shadow:0 2px 10px rgba(20,20,43,.08)}
+.msg .bubble.sticker-only,.msg.me .bubble.sticker-only{max-width:min(200px,56vw);padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;color:inherit!important}
+.msg .bubble.sticker-only:hover{box-shadow:none!important}
+.msg .bubble.sticker-only .kuro-message-sticker{margin:0;border-radius:0}
 .dm-group-invite{margin-top:9px;padding:12px;border:1px solid var(--line);border-radius:13px;background:var(--bg);min-width:min(270px,65vw);max-width:100%;cursor:default}
 .dm-group-invite-head{display:flex;align-items:center;gap:10px;min-width:0}
 .dm-group-invite-head .avatar{flex:none}
@@ -349,6 +352,7 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .cm{display:flex;gap:14px}
 .cm{cursor:pointer;border-radius:12px;padding:5px;margin:-5px;transition:background .12s}
 .cm:hover{background:rgba(120,120,150,.06)}
+.cm.sticker-only:hover{background:transparent}
 .community-mention{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);border-radius:4px;padding:0 2px;font-weight:700}
 .community-reply-quote{display:block;width:100%;text-align:left;border-left:3px solid var(--accent);padding:6px 9px;margin:0 0 7px;background:var(--bg);border-radius:0 7px 7px 0;color:var(--muted);font-size:12px;cursor:pointer}
 .community-reply-quote:hover{background:var(--line)}
@@ -3016,6 +3020,7 @@ function renderChatMessageNode(m,conversationId,query=''){
   if(m.forwardedFrom){const forwarded=h('div','message-forwarded');forwarded.textContent='転送 · '+String(m.forwardedFrom.name||'メッセージ');bubble.appendChild(forwarded)}
   if(m.text){const text=h('div');appendChatText(text,m.text,query);bubble.appendChild(text);appendUrlPreview(bubble,m.text)}
   appendKuroStickerContent(bubble,m.sticker);
+  if(m.sticker&&m.sticker.id==="custom"&&!m.text&&!m.replyTo&&!m.storyReply&&!m.forwardedFrom&&!m.pinned&&!m.poll&&!m.event&&!(Array.isArray(m.media)&&m.media.length)&&!m.img)bubble.classList.add("sticker-only");
   appendGroupInviteContent(bubble,m,conversationId);appendChatMedia(bubble,m);appendChatReactions(m,bubble,conversationId);
   bubble.setAttribute('role','button');bubble.tabIndex=0;bubble.setAttribute('aria-label','メッセージメニューを開く');
   bubble.onclick=event=>{event.stopPropagation();openChatMessageMenu(m,event)};
@@ -4701,6 +4706,7 @@ function msgEl(m,ch){
   if(m.forwardedFrom)w.appendChild(h('small','message-forwarded','転送 · '+String(m.forwardedFrom.name||'メッセージ')));
   if(m.text)appendUrlPreview(w,m.text);
   appendKuroStickerContent(w,m.sticker);
+  if(m.sticker&&m.sticker.id==="custom"&&!m.text&&!m.replyTo&&!m.forwardedFrom&&!m.pinned&&!m.poll&&!m.event&&!(Array.isArray(m.media)&&m.media.length)&&!m.img)d.classList.add("sticker-only");
   appendCommunityPoll(w,m.poll);appendCommunityEvent(w,m.event);appendCommunityMedia(w,m);
   appendCommunityReactions(m,w,ch);
   d.setAttribute('role','button');d.tabIndex=0;d.setAttribute('aria-label','メッセージの操作を開く');
