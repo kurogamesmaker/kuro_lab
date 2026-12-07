@@ -771,7 +771,7 @@ function lineStickerCropResizeRect(base,handle,dx,dy,canvasWidth,canvasHeight,mi
  if(moveBottom)bottom=Math.min(canvasHeight,Math.max(top+minSize,base.y+base.h+dy));
  return {x:left,y:top,w:right-left,h:bottom-top};
 }
-const lineStickerCropStage=$("lineStickerCropStage"),lineStickerCropSelection=$("lineStickerCropSelection");
+const lineStickerCropCanvas=$("lineStickerCropCanvas"),lineStickerCropStage=$("lineStickerCropStage"),lineStickerCropSelection=$("lineStickerCropSelection");
 lineStickerCropSelection.addEventListener("pointerdown",event=>{
  if(!lineStickerCropImage||!lineStickerCropRect)return;
  if(event.button!==undefined&&event.button!==0)return;
