@@ -2418,6 +2418,98 @@ let API=LocalAPI,REMOTE=false;
 
 /* ---------- 共通 ---------- */
 let ME=null;
+let mobileChatDatabasePromise=null;
+const MOBILE_CHAT_DB_NAME='kuro-sns-mobile-chat-v1';
+const MOBILE_CHAT_DB_STORE='threads';
+const MOBILE_CHAT_MAX_MESSAGES=600;
+function mobileChatCacheUserId(){
+  const user=ME||{};
+  return String(user.id||user.userId||user.user_id||user.handle||'').trim();
+}
+function openMobileChatDatabase(){
+  if(!('indexedDB' in window))return Promise.resolve(null);
+  if(mobileChatDatabasePromise)return mobileChatDatabasePromise;
+  mobileChatDatabasePromise=new Promise(resolve=>{
+    let request;
+    try{request=indexedDB.open(MOBILE_CHAT_DB_NAME,1)}
+    catch(error){console.warn('Mobile chat cache is unavailable:',error);mobileChatDatabasePromise=null;resolve(null);return}
+    request.onupgradeneeded=()=>{
+      const database=request.result;
+      if(!database.objectStoreNames.contains(MOBILE_CHAT_DB_STORE)){
+        database.createObjectStore(MOBILE_CHAT_DB_STORE,{keyPath:'key'});
+      }
+    };
+    request.onsuccess=()=>{
+      const database=request.result;
+      database.onversionchange=()=>{database.close();mobileChatDatabasePromise=null};
+      if(navigator.storage&&typeof navigator.storage.persist==='function'){
+        navigator.storage.persist().catch(()=>false);
+      }
+      resolve(database);
+    };
+    request.onerror=()=>{console.warn('Mobile chat cache could not open IndexedDB:',request.error);mobileChatDatabasePromise=null;resolve(null)};
+    request.onblocked=()=>resolve(null);
+  });
+  return mobileChatDatabasePromise;
+}
+function mobileChatCacheKey(kind,scopeId){
+  const userId=mobileChatCacheUserId();
+  return userId?userId+'::'+String(kind)+'::'+String(scopeId):'';
+}
+async function readMobileChatCache(kind,scopeId){
+  const key=mobileChatCacheKey(kind,scopeId);
+  if(!key)return null;
+  const database=await openMobileChatDatabase();
+  if(!database)return null;
+  return new Promise(resolve=>{
+    try{
+      const request=database.transaction(MOBILE_CHAT_DB_STORE,'readonly').objectStore(MOBILE_CHAT_DB_STORE).get(key);
+      request.onsuccess=()=>resolve(request.result||null);
+      request.onerror=()=>resolve(null);
+    }catch(error){console.warn('Mobile chat cache read failed:',error);resolve(null)}
+  });
+}
+async function writeMobileChatCache(kind,scopeId,items,next){
+  const key=mobileChatCacheKey(kind,scopeId);
+  if(!key)return false;
+  const database=await openMobileChatDatabase();
+  if(!database)return false;
+  const record={
+    key,userId:mobileChatCacheUserId(),kind:String(kind),scopeId:String(scopeId),
+    items:(Array.isArray(items)?items:[]).slice(-MOBILE_CHAT_MAX_MESSAGES),
+    next:next==null?null:next,savedAt:Date.now()
+  };
+  return new Promise(resolve=>{
+    try{
+      const transaction=database.transaction(MOBILE_CHAT_DB_STORE,'readwrite');
+      transaction.objectStore(MOBILE_CHAT_DB_STORE).put(record);
+      transaction.oncomplete=()=>resolve(true);
+      transaction.onerror=()=>resolve(false);
+      transaction.onabort=()=>resolve(false);
+    }catch(error){console.warn('Mobile chat cache write failed:',error);resolve(false)}
+  });
+}
+function renderCachedCommunityMessages(messages,next,box){
+  box.replaceChildren();
+  if(!messages.length)box.appendChild(h('div','community-empty','メッセージはまだありません'));
+  if(next){
+    const older=h('button','community-history-more','過去のメッセージを読み込む');
+    older.type='button';older.onclick=()=>loadChMsgs({older:true,preserveScroll:true});box.appendChild(older);
+  }
+  messages.forEach(message=>box.appendChild(msgEl(message,C.chs.find(item=>String(item.id)===String(C.chid)))));
+  bottom(box);
+}
+function renderCachedDirectMessages(messages,next,box,conversationId){
+  box.replaceChildren();
+  if(!messages.length)box.appendChild(chatEmptyState('まだメッセージがありません','オンラインに戻ると最新の履歴を同期します。'));
+  if(next){
+    const older=h('button','community-history-more','過去のメッセージを読み込む');
+    older.type='button';older.onclick=()=>loadMsgs({older:true,preserveScroll:true});box.appendChild(older);
+  }
+  messages.forEach(message=>box.appendChild(renderChatMessageNode(message,conversationId,$('#msgsearch').value.trim())));
+  bottom(box);
+}
+
 const pick=()=>new Promise(res=>{const f=$('#file');f.value='';f.onchange=()=>res(f.files[0]||null);f.click()});
 const pickUpload=async()=>{const f=await pick();return f?API.upload(f):''};
 const pickAvatarUpload=async()=>{const f=await pick();return f?(typeof API.uploadAvatar==='function'?API.uploadAvatar(f):API.upload(f)):''};
@@ -4208,7 +4300,22 @@ async function loadChMsgs(options={}){
   if(!communityId){if(olderPage)communityOlderBusy=false;box.replaceChildren(h('div','community-empty','コミュニティを選択してください'));return}
   if(!ch){if(olderPage)communityOlderBusy=false;box.replaceChildren(h('div','community-empty','チャンネルを選択してください'));return}
   if($('#cq').value.trim()){if(olderPage)communityOlderBusy=false;return runSearch()}
-  if(!silent&&!olderPage)box.replaceChildren(h('div','hint','メッセージを読み込み中…'));
+  let restoredFromDevice=false;
+  const messageKey=String(communityId)+':'+String(channelId);
+  if(!olderPage&&communityMessageDisplayKey!==messageKey){
+    const cached=await readMobileChatCache('community',messageKey);
+    if(requestId!==communityMessageRequestId||String(C.cid)!==String(communityId)||String(C.chid)!==String(channelId))return;
+    if(cached&&Array.isArray(cached.items)){
+      communityMessagesCache=cached.items.map(normalizeCommunityMessage);
+      communityMessageNext=cached.next==null?null:cached.next;
+      communityMessageDisplayKey=messageKey;
+      communityLastMessageKey=messageKey;
+      communityLastMessageSignature='';
+      restoredFromDevice=communityMessagesCache.length>0;
+      renderCachedCommunityMessages(communityMessagesCache,communityMessageNext,box);
+    }
+  }
+  if(!restoredFromDevice&&!silent&&!olderPage)box.replaceChildren(h('div','hint','メッセージを読み込み中…'));
   try{
     const response=await API.chMessages(channelId,olderPage?communityMessageNext:null);
     const pageItems=(Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[])).map(normalizeCommunityMessage);
@@ -4221,6 +4328,7 @@ async function loadChMsgs(options={}){
     communityMessagesCache=[...merged.values()].sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id).localeCompare(String(b.id)));
     if(olderPage||newChannel||!communityMessageNext)communityMessageNext=response&&response.next||null;
     const messages=communityMessagesCache;
+    void writeMobileChatCache('community',messageKey,messages,communityMessageNext);
     if(!olderPage)notifyCommunityMessageUpdates(pageItems,cur(),ch);
     if(!olderPage&&typeof API.markChannelRead==='function'){
       try{
@@ -4260,7 +4368,7 @@ async function loadChMsgs(options={}){
     else bottom(box);
   }catch(error){
     if(requestId===communityMessageRequestId&&String(C.cid)===String(communityId)&&String(C.chid)===String(channelId)){
-      if(!silent&&!olderPage){box.replaceChildren(h('div','community-empty','メッセージを読み込めませんでした。'));toast(error.message||'メッセージを読み込めませんでした')}
+      if(!silent&&!olderPage&&!restoredFromDevice){box.replaceChildren(h('div','community-empty','メッセージを読み込めませんでした。'));toast(error.message||'メッセージを読み込めませんでした')}
       else console.warn('コミュニティメッセージの同期に失敗しました',error);
     }
   }finally{if(olderPage)communityOlderBusy=false}
@@ -5551,9 +5659,23 @@ async function loadMsgs(options={}){
   if(!silent)body.appendChild(h('div','hint','メッセージを読み込み中…'));
   let response;
   const activeQuery=$('#msgsearch').value.trim();
+  let restoredFromDevice=false;
+  if(!olderPage&&!activeQuery&&lastChatMessageKey!==String(selectedConversationId)){
+    const cached=await readMobileChatCache('conversation',selectedConversationId);
+    if(requestId!==chatMessageLoadId||!conv||String(conv.id)!==String(selectedConversationId))return;
+    if(cached&&Array.isArray(cached.items)){
+      chatMessagesCache=cached.items;
+      chatMessageNext=cached.next==null?null:cached.next;
+      lastChatMessageKey=String(selectedConversationId);
+      lastChatMessageSignature='';
+      chatMessageDisplayCount=100;
+      restoredFromDevice=chatMessagesCache.length>0;
+      if(restoredFromDevice)renderCachedDirectMessages(chatMessagesCache,chatMessageNext,body,selectedConversationId);
+    }
+  }
   try{response=activeQuery&&REMOTE&&conv&&conv.group&&typeof API.searchGroupMessages==='function'?await API.searchGroupMessages(selectedConversationId,activeQuery):await API.messages(selectedConversationId,olderPage?chatMessageNext:null)}
   catch(error){
-    if(requestId===chatMessageLoadId){console.warn('メッセージの読み込みに失敗しました',error);if(!silent&&!olderPage){body.replaceChildren(h('div','hint','メッセージを読み込めませんでした。再度お試しください'));toast(error.message||'メッセージを読み込めませんでした')}}
+    if(requestId===chatMessageLoadId){console.warn('メッセージの読み込みに失敗しました',error);if(!silent&&!olderPage&&!restoredFromDevice){body.replaceChildren(h('div','hint','メッセージを読み込めませんでした。再度お試しください'));toast(error.message||'メッセージを読み込めませんでした')}}
     if(olderPage)chatOlderBusy=false;
     return;
   }
@@ -5577,6 +5699,7 @@ async function loadMsgs(options={}){
   if(activeQuery)chatMessageNext=null;
   else if(olderPage||newConversation||!chatMessageNext)chatMessageNext=response&&response.next||null;
   const messages=chatMessagesCache;
+  void writeMobileChatCache('conversation',selectedConversationId,messages,chatMessageNext);
   const chatSignature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.groupInvite&&[message.groupInvite.id,message.groupInvite.status,message.groupInvite.groupId],message.groupInviteResponse&&[message.groupInviteResponse.id,message.groupInviteResponse.status,message.groupInviteResponse.action],message.read,message.readAt||message.read_at||null,Number(message.readCount)||0,Number(message.readTotal)||0,(Array.isArray(message.readBy)?message.readBy:[]).map(person=>[person.id,person.readAt,person.name,person.handle,person.avatar]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))),message.avatar||message.avatar_url||'']));
   if(silent&&chatMessageKey===lastChatMessageKey&&chatSignature===lastChatMessageSignature){
     await markChatNotificationsRead({kind:conv&&conv.group?'group':'direct',id:String(selectedConversationId)});
@@ -5642,6 +5765,7 @@ function updateChatMessageCache(conversationId,clientId,message){
   else chatMessagesCache.push(message);
   chatMessagesCache.sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id).localeCompare(String(b.id)));
   lastChatMessageSignature='';
+  void writeMobileChatCache('conversation',conversationId,chatMessagesCache,chatMessageNext);
 }
 function renderChatMessageUpdate(conversationId,oldId,message){
   if(!conv||String(conv.id)!==String(conversationId)||!$('#view-chat').classList.contains('active')||!$('#view-chat').classList.contains('convopen'))return;
