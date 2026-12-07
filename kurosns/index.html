@@ -2879,7 +2879,9 @@ function appendKuroStickerContent(target,sticker){
   image.addEventListener("click",event=>event.stopPropagation());target.appendChild(image);
 }
 async function openKuroStickerPicker(onSelect){
-  if(!conv&&!C.chid){toast("トークまたはコミュニティを選択してください");return}
+  const communityContext=$('#view-community').classList.contains('active')&&!!C.chid;
+  const targetContext={kind:communityContext?'community':'chat',id:String(communityContext?C.chid:conv&&conv.id||'')};
+  if(!targetContext.id){toast("トークまたはコミュニティを選択してください");return}
   try{
     const result=await API.stickerPacks(),packs=Array.isArray(result)?result:(result&&Array.isArray(result.packs)?result.packs:[]);
     const available=packs.map(pack=>({...pack,stickers:(Array.isArray(pack.stickers)?pack.stickers:[]).filter(sticker=>kuroStickerImageSource(sticker&&sticker.imageUrl))})).filter(pack=>pack.stickers.length);
@@ -2919,7 +2921,14 @@ async function openKuroStickerPicker(onSelect){
         button.onclick=()=>{
           if(closed)return;
           close();
-          Promise.resolve().then(()=>onSelect({id:"custom",packId:pack.id,stickerId:sticker.id,name:sticker.name||"スタンプ"})).catch(error=>toast(error.message||"スタンプを送信できませんでした"));
+          const stillSameTarget=targetContext.kind==="community"
+            ?$('#view-community').classList.contains('active')&&String(C.chid)===targetContext.id
+            :$('#view-chat').classList.contains('active')&&conv&&String(conv.id)===targetContext.id;
+          if(!stillSameTarget){toast("送信先が切り替わったため、スタンプの送信を中止しました");return}
+          Promise.resolve().then(()=>onSelect({
+            id:"custom",packId:String(pack.id),stickerId:String(sticker.id),
+            name:sticker.name||"スタンプ",imageUrl:source
+          })).catch(error=>toast(error.message||"スタンプを送信できませんでした"));
         };
         grid.appendChild(button);
       });
