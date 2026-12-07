@@ -3495,8 +3495,12 @@ async function startKuroCall(mode){
  kuroCall={callId:crypto.randomUUID(),conversationType:conv.group?'group':'dm',conversationId:String(conv.id),conversationName:conv.name||'トーク',mode:mode==='video'?'video':'audio',initiator:true};
  renderKuroCallUi('outgoing');
  try{
-  await R('POST','/calls/signal',{...kuroCallPayload('invite')});
-  updateKuroCallStatus('相手の応答を待っています…');
+  const signalResult=await R('POST','/calls/signal',{...kuroCallPayload('invite')});
+  const push=signalResult?.push;
+  if(push&&!push.ok)updateKuroCallStatus('呼び出し中（通知配信エラー）');
+  else if(push&&push.registered===0)updateKuroCallStatus('呼び出し中（相手の通知登録がありません）');
+  else if(push&&push.sent===0)updateKuroCallStatus('呼び出し中（通知を送信できませんでした）');
+  else updateKuroCallStatus('相手の応答を待っています…');
  }catch(error){await finishKuroCall(false);toast('通話を開始できませんでした：'+(error.message||'接続エラー'))}
 }
 async function answerKuroCall(){
