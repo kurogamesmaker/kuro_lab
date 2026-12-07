@@ -369,17 +369,14 @@ test("upstream failures return a safe 502 response", async t => {
   });
 });
 
-test("production page configuration uses only the same-origin KURO Lab relay", () => {
+test("production page configuration sends SNS API and Supabase traffic through Kurogamesmaker gateway", () => {
   const config = fs.readFileSync(new URL("../kurosns/kuro-sns-config.js", import.meta.url), "utf8");
   const html = fs.readFileSync(new URL("../kurosns/index.html", import.meta.url), "utf8");
-  const worker = fs.readFileSync(new URL("../worker.js", import.meta.url), "utf8");
 
-  assert.match(config, /apiBase:\s*window\.location\.origin\s*\+\s*["']\/kurosns-api\/api["']/);
-  assert.match(config, /supabaseUrl:\s*window\.location\.origin\s*\+\s*["']\/kurosns-api["']/);
+  assert.match(config, /apiBase:\s*["']https:\/\/sns-api\.kurolab\.cc\.cd\/api["']/);
+  assert.match(config, /supabaseUrl:\s*["']https:\/\/sns-api\.kurolab\.cc\.cd\/api\/supabase-proxy["']/);
   assert.doesNotMatch(config, /api\.kurosns\.cc\.cd/);
   assert.match(html, /kuro-sns-config\.js\?v=20261204-account-a-proxy1/);
-  assert.match(worker, /handleKuroSnsApiProxy\(request, env\)/);
-  assert.match(worker, /KURO_SNS_API_PROXY_PREFIX/);
 });
 
 
