@@ -17,7 +17,7 @@ function loadInlineFunction(name, nextName) {
   return context.__loaded;
 }
 
-const resizeRect = loadInlineFunction("lineStickerCropResizeRect", "const lineStickerCropStage=");
+const resizeRect = loadInlineFunction("lineStickerCropResizeRect", "const lineStickerCropCanvas=");
 const plain = value => JSON.parse(JSON.stringify(value));
 
 const pointerStart = html.indexOf("function lineStickerCropPointerPoint(event){");
