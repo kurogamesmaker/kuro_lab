@@ -2546,8 +2546,9 @@ function startMobileMediaCache(){
     for(const record of records){
       if(record.type==='attributes'){
         const target=record.target;
-        if((target.tagName==='IMG'||target.tagName==='VIDEO')&&!target.dataset.kuroMediaLocal){
-          target.dataset.kuroOriginalMedia=target.getAttribute('src')||'';
+        const nextSource=target.getAttribute('src')||'';
+        if((target.tagName==='IMG'||target.tagName==='VIDEO')&&!target.dataset.kuroMediaLocal&&nextSource!==target.dataset.kuroOriginalMedia){
+          target.dataset.kuroOriginalMedia=nextSource;
           target.dataset.kuroMediaBusy='0';
           mobileMediaObserved.delete(target);
           observeMobileMediaElement(target);
