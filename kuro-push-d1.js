@@ -175,6 +175,28 @@ async function resolveEvent(snsDb, user, event) {
     };
   }
 
+  const replyId = typeof event.replyId === "string" ? event.replyId : "";
+  if (replyId) {
+    if (!UUID_RE.test(replyId)) throw new KuroPushError(400, "返信IDが正しくありません。", "INVALID_REPLY_ID");
+    const reply = await snsDb.prepare(
+      "SELECT id,post_id,user_id,content FROM post_replies WHERE id=? LIMIT 1"
+    ).bind(replyId).first();
+    if (!reply || reply.user_id !== user.id) {
+      throw new KuroPushError(403, "自分が送信した返信を確認できません。", "REPLY_FORBIDDEN");
+    }
+    const post = await snsDb.prepare("SELECT id,user_id FROM posts WHERE id=? LIMIT 1")
+      .bind(reply.post_id).first();
+    if (!post || post.user_id === user.id) {
+      return { recipientIds: [], title: "KURO", message: "新しい返信があります", tag: "kuro-reply-" + reply.post_id };
+    }
+    return {
+      recipientIds: [String(post.user_id)],
+      title: "KURO",
+      message: ("あなたの投稿に返信しました: " + String(reply.content || "返信が届きました")).slice(0, 160),
+      tag: "kuro-reply-" + reply.post_id
+    };
+  }
+
   const targetId = typeof event.targetUserId === "string" ? event.targetUserId : "";
   const type = event.type === "like" ? "like" : event.type === "follow" ? "follow" : "";
   if (!UUID_RE.test(targetId) || targetId === user.id || !type) {
