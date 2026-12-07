@@ -6405,7 +6405,7 @@ async function refreshKuroPushStatus(){
   if(!supported){status.textContent='この環境ではプッシュ通知を利用できません。';if(settingsStatus)settingsStatus.textContent='この環境では利用できません。';test.disabled=true;disable.disabled=true;return}
   if(Notification.permission==='denied'){status.textContent='通知がブロックされています。ブラウザのサイト設定から許可してください。';if(settingsStatus)settingsStatus.textContent='ブラウザのサイト設定で通知を許可してください。';if(settingsEnable){settingsEnable.disabled=true;settingsEnable.textContent='ブラウザ設定で通知を許可してください'}test.disabled=true;disable.disabled=true;return}
   try{
-    const registration=await navigator.serviceWorker.getRegistration('/');
+    const registration=await navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'});
     const subscription=registration&&registration.pushManager?await registration.pushManager.getSubscription():null;
     status.textContent=subscription?'この端末のプッシュ通知は有効です':'この端末のプッシュ通知は無効です';
     const isPushEnabled=!!subscription||Notification.permission==='granted';
