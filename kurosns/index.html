@@ -3009,6 +3009,27 @@ function loadKuroAgoraSdk(){
 function kuroCallPayload(signalType){
  return {signalType,conversationType:kuroCall.conversationType,conversationId:kuroCall.conversationId,callId:kuroCall.callId,mode:kuroCall.mode};
 }
+function clearKuroCallPushNotification(callId){
+ if(!callId||!('serviceWorker'in navigator))return;
+ navigator.serviceWorker.getRegistration('/').then(registration=>
+  registration&&registration.getNotifications?registration.getNotifications({tag:'kuro-call-'+String(callId)}):[]
+ ).then(notifications=>(notifications||[]).forEach(notification=>notification.close()))
+  .catch(error=>console.warn('Call notification cleanup failed:',error));
+}
+function restoreKuroCallFromPush(){
+ const params=new URLSearchParams(window.location.search);
+ const callId=String(params.get('call')||''),conversationType=String(params.get('conversationType')||''),conversationId=String(params.get('conversationId')||'');
+ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+ if(!ME||kuroCall||!uuid.test(callId)||!uuid.test(conversationId)||!['dm','group'].includes(conversationType))return;
+ const fromName=String(params.get('fromName')||'KURO SNSユーザー').slice(0,60);
+ kuroCall={callId,conversationType,conversationId,conversationName:fromName,fromName,mode:params.get('mode')==='video'?'video':'audio',initiator:false};
+ renderKuroCallUi('incoming');
+ clearKuroCallPushNotification(callId);
+ ['call','conversationType','conversationId','fromName','mode'].forEach(key=>params.delete(key));
+ const query=params.toString();
+ history.replaceState(history.state,'',window.location.pathname+(query?'?'+query:'')+window.location.hash);
+}
+
 function syncKuroCallMiniBar(){
  const overlay=$('#kuroCallOverlay'),mini=$('#kuroCallMiniBar');
  if(!overlay||!mini)return;
@@ -3139,9 +3160,10 @@ async function rejectKuroCall(){
 }
 function handleKuroCallSignal(event){
  if(!event||event.fromUserId===String(ME?.id))return;
+ clearKuroCallPushNotification(event.callId);
  if(event.signalType==='invite'){
   if(kuroCall){
-   R('POST','/calls/signal',{signalType:'busy',conversationType:event.conversationType,conversationId:event.conversationId,callId:event.callId,mode:event.mode}).catch(()=>{});
+   if(String(kuroCall.callId)!==String(event.callId))R('POST','/calls/signal',{signalType:'busy',conversationType:event.conversationType,conversationId:event.conversationId,callId:event.callId,mode:event.mode}).catch(()=>{});
    return;
   }
   kuroCall={callId:String(event.callId),conversationType:event.conversationType,conversationId:String(event.conversationId),conversationName:event.fromName||'トーク',fromName:event.fromName||'KURO SNSユーザー',mode:event.mode==='video'?'video':'audio',initiator:false};
@@ -7366,7 +7388,7 @@ if(oauthLoginRoot){
   }
 }
 
-function enter(){$('#login').hidden=true;paintMe();upd();startEvents();startLiveSync();window.dispatchEvent(new Event('kuro-sns-ready'));go('home');void refreshKuroPushStatus()}
+function enter(){$('#login').hidden=true;paintMe();upd();startEvents();startLiveSync();window.dispatchEvent(new Event('kuro-sns-ready'));go('home');restoreKuroCallFromPush();void refreshKuroPushStatus()}
 let themeMode='s';
 try{const savedTheme=localStorage.getItem('kuro-theme');if(['l','d','s'].includes(savedTheme))themeMode=savedTheme}catch(e){}
 const applyTheme=()=>{const dark=themeMode==='d'||(themeMode==='s'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.classList.toggle('dark',dark)};
