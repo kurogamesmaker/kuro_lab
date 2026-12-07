@@ -414,7 +414,7 @@ async function uploadImage(file,folder="items"){
  if(!allowed.includes(file.type))throw new Error("JPEG・PNG・WebP画像を選択してください。");
  if(file.size>5*1024*1024)throw new Error("画像は5MB以下にしてください。");
  const ext=({ "image/jpeg":"jpg","image/png":"png","image/webp":"webp" })[file.type];
- const safeFolder=String(folder||"items").replace(/^\\/+|\\/+$/g,"").split("/").filter(part=>/^[a-zA-Z0-9_-]{1,64}$/.test(part)).join("/");
+ const safeFolder=String(folder||"items").replace(/^\/+|\/+$/g,"").split("/").filter(part=>/^[a-zA-Z0-9_-]{1,64}$/.test(part)).join("/");
  if(!safeFolder)throw new Error("画像の保存先が正しくありません。");
  const path=safeFolder+"/"+crypto.randomUUID()+"."+ext;
  const {data,error}=await db.storage.from("kuro-store-assets").upload(path,file,{upsert:false,contentType:file.type,cacheControl:"31536000"});
@@ -497,7 +497,7 @@ async function lineStickerSave(){
   lineStickerNotice("画像をアップロードしています…");
   for(const file of files){
    const imageUrl=await uploadImage(file,"stickers/"+lineStickerEditingId);
-   const ext=file.name.replace(/\\.[^.]+$/,"");
+   const ext=file.name.replace(/\.[^.]+$/,"");
    lineStickerDraft.push({id:crypto.randomUUID(),name:(ext||"スタンプ").slice(0,30),imageUrl});
   }
   const payload={packId:lineStickerEditingId,name,description,sortOrder,stickers:lineStickerDraft.map(({id,name,imageUrl})=>({id,name,imageUrl})),isPublished:(lineStickerPacks.find(pack=>pack.id===lineStickerEditingId)||{}).isPublished===true};
