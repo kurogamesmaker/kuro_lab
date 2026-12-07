@@ -6,8 +6,8 @@
   "scripts": {
     "build": "node scripts/copy-web.mjs",
     "cap:sync": "npm run build && cap sync",
-    "android:debug": "npm run cap:sync && cap add android && cd android && gradlew.bat assembleDebug",
-    "android:release": "npm run cap:sync && cap add android && cd android && gradlew.bat assembleRelease"
+    "android:debug": "npm run build && node scripts/build-android.mjs debug",
+    "android:release": "npm run build && node scripts/build-android.mjs release"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.3",
@@ -15,6 +15,7 @@
     "@capacitor/ios": "^7.4.3"
   },
   "devDependencies": {
-    "@capacitor/cli": "^7.4.3"
+    "@capacitor/cli": "^7.4.3",
+    "typescript": "^5.9.3"
   }
 }
