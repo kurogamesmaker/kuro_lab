@@ -5615,7 +5615,7 @@ function openChatMessageMenu(message,event){
     addAction('編集','✎',()=>openChatMessageEditor(message));
     addAction('削除','⌫',async()=>{
       if(!await ask('このメッセージを削除しますか？',false))return;
-      try{await API.deleteMessage(conv.id,message.id);chatMessagesCache=chatMessagesCache.filter(item=>String(item.id)!==String(message.id));lastChatMessageSignature='';await Promise.all([loadMsgs(),loadConvs()]);toast('メッセージを削除しました')}
+      try{await API.deleteMessage(conv.id,message.id);const deletedNode=$('#chatbody').querySelector('[data-message-id="'+CSS.escape(String(message.id))+'"]');if(deletedNode)deletedNode.remove();chatMessagesCache=chatMessagesCache.filter(item=>String(item.id)!==String(message.id));toast('メッセージを削除しました')}
       catch(error){toast(error.message||'メッセージを削除できませんでした')}
     },'danger');
   }
