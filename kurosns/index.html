@@ -174,6 +174,20 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .kuro-sticker-choice:hover{border-color:var(--accent);background:var(--accent-soft)}
 .kuro-sticker-choice img{width:88px;height:88px;max-width:100%;object-fit:contain}.kuro-sticker-choice small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px}
 .msg{position:relative}
+.call-history-message{display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:min(340px,88%);margin:8px 0}
+.call-history-card{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:15px;background:var(--card);color:var(--text);box-shadow:0 1px 4px rgba(0,0,0,.04);cursor:pointer}
+.call-history-head{display:flex;align-items:center;gap:8px;min-width:0}
+.call-history-icon{width:30px;height:30px;display:grid;place-items:center;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-size:17px;flex:none}
+.call-history-title{font-size:13px;flex:1;min-width:0}
+.call-history-status{font-size:11px;color:var(--muted);white-space:nowrap}
+.call-history-meta{margin:8px 0 0 38px;font-size:12px;color:var(--muted)}
+.call-history-actions{display:flex;gap:7px;margin:10px 0 0 38px}
+.call-history-actions button{border:1px solid var(--line);border-radius:9px;padding:7px 11px;background:var(--bg);color:var(--text);font-size:12px}
+.call-history-actions .call-history-redial{background:var(--accent);border-color:var(--accent);color:white;font-weight:700}
+.call-history-detail-list{display:grid;gap:10px;margin:8px 0 16px}
+.call-history-detail-item{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--line)}
+.call-history-detail-item small{color:var(--muted)}
+.call-history-detail-item b{text-align:right;overflow-wrap:anywhere}
 .msg .bubble{cursor:pointer;transition:box-shadow .12s}
 .msg .bubble:hover{box-shadow:0 2px 10px rgba(20,20,43,.08)}
 .dm-group-invite{margin-top:9px;padding:12px;border:1px solid var(--line);border-radius:13px;background:var(--bg);min-width:min(270px,65vw);max-width:100%;cursor:default}
@@ -2851,7 +2865,49 @@ async function openKuroStickerPicker(onSelect){
   }catch(error){toast(error.message||"スタンプを読み込めませんでした")}
 }
 
+function callHistoryStatusLabel(history){
+ const labels={ringing:"呼び出し中",connected:"通話中",completed:"通話終了",missed:"不在着信",declined:"応答なし",busy:"通話中"};
+ return labels[String(history&&history.status||"")]||"通話履歴";
+}
+function renderCallHistoryMessageNode(message,conversationId){
+ const history=message.callHistory||{},row=h("div","msg call-history-message");
+ row.dataset.messageId=String(message.id||"");
+ const card=h("div","call-history-card"),head=h("div","call-history-head");
+ const video=history.mode==="video",status=callHistoryStatusLabel(history);
+ const icon=h("span","call-history-icon",video?"▣":"☎");
+ const title=h("b","call-history-title",video?"ビデオ通話":"音声通話");
+ const state=h("span","call-history-status",status);
+ head.append(icon,title,state);
+ const meta=h("div","call-history-meta",history.status==="completed"?"通話時間 "+Math.floor(Number(history.durationSeconds||0)/60)+"分"+(Number(history.durationSeconds||0)%60)+"秒":history.status==="missed"?"応答がありませんでした":history.status==="declined"?"相手が応答しませんでした":history.status==="connected"?"通話中":"発信履歴");
+ const actions=h("div","call-history-actions");
+ const details=h("button","call-history-detail","詳細");
+ details.type="button";
+ details.onclick=event=>{event.stopPropagation();dlg("通話履歴",(box,close)=>{
+  const lines=[
+   ["種類",video?"ビデオ通話":"音声通話"],
+   ["結果",status],
+   ["発信者",String(history.callerName||message.name||"ユーザー")],
+   ["日時",new Date(Number(history.startedAt||message.ts||Date.now())).toLocaleString("ja-JP")],
+   ["通話時間",history.status==="completed"?Math.floor(Number(history.durationSeconds||0)/60)+"分"+(Number(history.durationSeconds||0)%60)+"秒":"—"],
+   ["参加者",String(Array.isArray(history.participants)?history.participants.length:0)+"人"]
+  ];
+  const list=h("div","call-history-detail-list");
+  for(const [label,value] of lines){const item=h("div","call-history-detail-item");item.append(h("small",null,label),h("b",null,value));list.appendChild(item)}
+  box.append(list,bx("閉じる","ghost",close));
+ },true)};
+ const redial=h("button","call-history-redial","もう一度通話");
+ redial.type="button";
+ redial.onclick=event=>{event.stopPropagation();if(!conv||String(conv.id)!==String(conversationId))return toast("このトークを開いてから再発信してください");startKuroCall(video?"video":"audio")};
+ actions.append(details,redial);card.append(head,meta,actions);
+ card.onclick=()=>details.click();
+ card.onkeydown=event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();details.click()}};
+ card.tabIndex=0;card.setAttribute("role","button");card.setAttribute("aria-label","通話履歴の詳細を表示");
+ const stamp=h("div","stamp");stamp.appendChild(h("span",null,tm(message.ts)));
+ row.append(card,stamp);
+ return row;
+}
 function renderChatMessageNode(m,conversationId,query=''){
+  if(m.callHistory)return renderCallHistoryMessageNode(m,conversationId);
   if(m.systemEvent){const holder=h('div');return appendChatSystemEventRow(holder,m)}
   const row=h('div','msg'+(m.mine?' me':''));row.dataset.messageId=String(m.id||'');
   const stamp=h('div','stamp',null);stamp.appendChild(h('span',null,tm(m.ts)));
