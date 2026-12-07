@@ -36,7 +36,7 @@ jobs:
           set -euo pipefail
           changed="$(git diff --name-only "${GITHUB_SHA}^1" "${GITHUB_SHA}")"
           printf '%s\n' "$changed"
-          allowed='^(test/kuro-sns\.html|kurosns/index\.html|kurosns/mobile/index\.html|kurosns/kuro-sns-config\.js|test/kuro-sns-config\.js|tests/kuro-sns-reverse-proxy\.test\.mjs|supabase/functions/username-auth/index\.ts|\.github/workflows/deploy-kuro-sns-static\.yml)
+          allowed='^(test/kuro-sns\.html|kurosns/index\.html|kurosns/mobile/index\.html|kurosns/kuro-sns-config\.js|test/kuro-sns-config\.js|tests/kuro-sns-reverse-proxy\.test\.mjs|supabase/functions/username-auth/index\.ts|\.github/workflows/deploy-kuro-sns-static\.yml)$'
           unexpected="$(printf '%s\n' "$changed" | grep -Ev "$allowed" || true)"
           if [[ -n "$unexpected" ]]; then
             echo "Unexpected files in this deployment commit:"
