@@ -3508,7 +3508,7 @@ function postEl(p,full){
     let n=p[key]||0,on=!!p[flag];
     const x=btn(icon,label,n,cls,async()=>{
       const set=v=>{on=v;n+=v?1:-1;x.classList.toggle('on',on);$('.cnt',x).textContent=n};
-      set(!on);try{await API.react(p.id,kind,on)}catch(e){set(!on);throw e}
+      set(!on);try{await API.react(p.id,kind,on);if(kind==='like'&&on&&REMOTE&&UUID_RE.test(String(p.uid||''))&&UUID_RE.test(String(p.id||''))){void sendKuroPushEvent({type:'like',targetUserId:String(p.uid),postId:String(p.id)}).catch(error=>console.warn('KURO like push skipped:',error))}}catch(e){set(!on);throw e}
     });x.classList.toggle('on',on);ac.appendChild(x);
   });
   ac.appendChild(btn('share','引用',Number(p.quoteCount)||0,'quote-post-btn',e=>{e.stopPropagation();openQuoteComposer(p)}));
@@ -3537,7 +3537,7 @@ function openInlineThread(id,article){
     event.preventDefault();const text=input.value.trim();if(!text||send.disabled)return;
     const parent=input.dataset.parentPostId||String(id);send.disabled=true;
     try{
-      await API.createPost({text,parent});input.value='';delete input.dataset.parentPostId;input.placeholder='返信を投稿';
+      const created=await API.createPost({text,parent});if(REMOTE&&created&&created.id&&UUID_RE.test(String(created.id))){void sendKuroPushEvent({replyId:String(created.id)}).catch(error=>console.warn('KURO reply push skipped:',error))}input.value='';delete input.dataset.parentPostId;input.placeholder='返信を投稿';
       await loadInlineThread(id,panel);
       const count=article.querySelector('.actions .act[aria-label="返信"] .cnt');
       if(count)count.textContent=String((Number(count.textContent)||0)+1);
