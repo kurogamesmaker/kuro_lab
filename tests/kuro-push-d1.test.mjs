@@ -370,39 +370,44 @@ test("automatic push delivery includes direct messages and all user-visible noti
 });
 
 
-test("call invite pushes are limited to the other participant and contain a safe call deep link", async () => {
+const CALL_BRIDGE_SECRET = "test-call-bridge-secret";
+
+async function signedCallRequest(userId, event, action = "targets") {
+  const body = JSON.stringify({ action, event: { ...event, senderId: userId, recipientIds: event.recipientIds } });
+  const timestamp = String(Date.now());
+  const key = await crypto.subtle.importKey("raw", encoder.encode(CALL_BRIDGE_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(timestamp + "." + body)));
+  const signature = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+  const token = "e30." + toBase64Url(encoder.encode(JSON.stringify({ sub: userId }))) + ".signature";
+  return new Request("https://kurolab.cc.cd/api/kuro-d1/push", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + token,
+      Origin: "https://kurolab.cc.cd",
+      "Content-Type": "application/json",
+      "x-kuro-sns-timestamp": timestamp,
+      "x-kuro-sns-signature": signature
+    },
+    body
+  });
+}
+
+test("signed call invite pushes use the participant list verified by the primary call API", async () => {
   const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const RECIPIENT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   const CALL_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
   const CONVERSATION_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
   const backendDb = { prepare() { return { bind() { return { async all() { return { results: [] }; } }; } }; } };
-  const snsDb = {
-    prepare(sql) {
-      return { bind() {
-        return { async first() {
-          if (sql.includes("FROM chat_conversations")) return {
-            id: CONVERSATION_ID, user_a: USER_ID, user_b: RECIPIENT_ID
-          };
-          return null;
-        }};
-      }};
-    }
-  };
-  const token = "e30." + toBase64Url(encoder.encode(JSON.stringify({ sub: USER_ID }))) + ".signature";
-  const request = new Request("https://kurolab.cc.cd/api/kuro-d1/push", {
-    method: "POST",
-    headers: { Authorization: "Bearer " + token, Origin: "https://kurolab.cc.cd", "Content-Type": "application/json" },
-    body: JSON.stringify({ action: "targets", event: {
-      type: "call_invite", callId: CALL_ID, conversationType: "dm",
-      conversationId: CONVERSATION_ID, fromName: "Kuro", mode: "video"
-    } })
-  });
-  const originalFetch = globalThis.fetch;
+  const tokenFetch = globalThis.fetch;
   globalThis.fetch = async url => String(url).endsWith("/auth/v1/user")
     ? new Response(JSON.stringify({ id: USER_ID, is_anonymous: false }), { status: 200 })
     : new Response("unexpected", { status: 500 });
   try {
-    const response = await handleKuroD1Push(request, { KURO_BACKEND_DB: backendDb, KURO_SNS_DB: snsDb });
+    const response = await handleKuroD1Push(await signedCallRequest(USER_ID, {
+      type: "call_invite", callId: CALL_ID, conversationType: "dm",
+      conversationId: CONVERSATION_ID, fromName: "Kuro", mode: "video",
+      recipientIds: [RECIPIENT_ID]
+    }), { KURO_BACKEND_DB: backendDb, KURO_SNS_DB: {}, KURO_SNS_NOTIFICATION_SECRET: CALL_BRIDGE_SECRET });
     const result = await response.json();
     assert.equal(response.status, 200);
     assert.equal(result.success, true);
@@ -413,63 +418,62 @@ test("call invite pushes are limited to the other participant and contain a safe
     assert.match(result.url, /conversationId=dddddddd-dddd-4ddd-8ddd-dddddddddddd/);
     assert.equal(result.tag, "kuro-call-" + CALL_ID);
   } finally {
-    globalThis.fetch = originalFetch;
+    globalThis.fetch = tokenFetch;
   }
 });
 
-test("group call invite push targets only current mirrored group members and call clear returns closeTag", async () => {
+test("signed group call clear targets the verified group members and closes the matching notification", async () => {
   const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const RECIPIENT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   const CALL_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
   const GROUP_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
   const backendDb = { prepare() { return { bind() { return { async all() { return { results: [] }; } }; } }; } };
-  const snsDb = {
-    prepare(sql) {
-      return { bind() {
-        return {
-          async first() {
-            if (sql.includes("FROM group_conversations")) return { id: GROUP_ID, name: "通話グループ" };
-            return null;
-          },
-          async all() {
-            if (sql.includes("FROM group_chat_members")) return { results: [{ user_id: USER_ID }, { user_id: RECIPIENT_ID }] };
-            return { results: [] };
-          }
-        };
-      }};
-    }
-  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => String(url).endsWith("/auth/v1/user")
+    ? new Response(JSON.stringify({ id: USER_ID, is_anonymous: false }), { status: 200 })
+    : new Response("unexpected", { status: 500 });
+  try {
+    const invite = await handleKuroD1Push(await signedCallRequest(USER_ID, {
+      type: "call_invite", callId: CALL_ID, conversationType: "group",
+      conversationId: GROUP_ID, fromName: "Kuro", mode: "audio", recipientIds: [RECIPIENT_ID]
+    }), { KURO_BACKEND_DB: backendDb, KURO_SNS_DB: {}, KURO_SNS_NOTIFICATION_SECRET: CALL_BRIDGE_SECRET });
+    const inviteResult = await invite.json();
+    assert.equal(invite.status, 200);
+    assert.equal(inviteResult.title, "Kuroさんから着信");
+    assert.match(inviteResult.url, /conversationType=group/);
+
+    const clear = await handleKuroD1Push(await signedCallRequest(USER_ID, {
+      type: "call_clear", callId: CALL_ID, conversationType: "group",
+      conversationId: GROUP_ID, fromName: "Kuro", mode: "audio", recipientIds: [RECIPIENT_ID]
+    }), { KURO_BACKEND_DB: backendDb, KURO_SNS_DB: {}, KURO_SNS_NOTIFICATION_SECRET: CALL_BRIDGE_SECRET });
+    const clearResult = await clear.json();
+    assert.equal(clear.status, 200);
+    assert.equal(clearResult.closeTag, "kuro-call-" + CALL_ID);
+    assert.equal(clearResult.url, "/kurosns/");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("unsigned call push requests are rejected", async () => {
+  const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const token = "e30." + toBase64Url(encoder.encode(JSON.stringify({ sub: USER_ID }))) + ".signature";
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async url => String(url).endsWith("/auth/v1/user")
     ? new Response(JSON.stringify({ id: USER_ID, is_anonymous: false }), { status: 200 })
     : new Response("unexpected", { status: 500 });
   try {
-    const invite = await handleKuroD1Push(new Request("https://kurolab.cc.cd/api/kuro-d1/push", {
+    const response = await handleKuroD1Push(new Request("https://kurolab.cc.cd/api/kuro-d1/push", {
       method: "POST",
       headers: { Authorization: "Bearer " + token, Origin: "https://kurolab.cc.cd", "Content-Type": "application/json" },
       body: JSON.stringify({ action: "targets", event: {
-        type: "call_invite", callId: CALL_ID, conversationType: "group",
-        conversationId: GROUP_ID, fromName: "Kuro", mode: "audio"
+        type: "call_invite", callId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        conversationType: "dm", conversationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
       } })
-    }), { KURO_BACKEND_DB: backendDb, KURO_SNS_DB: snsDb });
-    const inviteResult = await invite.json();
-    assert.equal(invite.status, 200);
-    assert.equal(inviteResult.title, "Kuroさんから着信");
-    assert.match(inviteResult.url, /conversationType=group/);
-
-    const clear = await handleKuroD1Push(new Request("https://kurolab.cc.cd/api/kuro-d1/push", {
-      method: "POST",
-      headers: { Authorization: "Bearer " + token, Origin: "https://kurolab.cc.cd", "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "targets", event: {
-        type: "call_clear", callId: CALL_ID, conversationType: "group",
-        conversationId: GROUP_ID, fromName: "Kuro", mode: "audio"
-      } })
-    }), { KURO_BACKEND_DB: backendDb, KURO_SNS_DB: snsDb });
-    const clearResult = await clear.json();
-    assert.equal(clear.status, 200);
-    assert.equal(clearResult.closeTag, "kuro-call-" + CALL_ID);
-    assert.equal(clearResult.url, "/kurosns/");
+    }), { KURO_BACKEND_DB: {}, KURO_SNS_DB: {}, KURO_SNS_NOTIFICATION_SECRET: CALL_BRIDGE_SECRET });
+    const result = await response.json();
+    assert.equal(response.status, 401);
+    assert.equal(result.error.code, "CALL_BRIDGE_AUTH_REQUIRED");
   } finally {
     globalThis.fetch = originalFetch;
   }
