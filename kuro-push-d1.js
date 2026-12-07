@@ -148,9 +148,9 @@ async function resolveEvent(snsDb, user, event) {
     const group = await snsDb.prepare("SELECT name FROM group_conversations WHERE id=? LIMIT 1")
       .bind(message.group_id).first();
     return {
-      recipientIds: memberIds.filter(id => id !== user.id),
+      recipientIds: memberIds.filter(id => id !== user.id && !mentionedIds.includes(id)),
       title: group?.name ? String(group.name).slice(0, 80) : "KURO グループチャット",
-      message: (mentionedIds.length ? "メンション: " : "") + String(message.content || "新しいグループメッセージが届いたよ").slice(0, 145),
+      message: String(message.content || "新しいグループメッセージが届いたよ").slice(0, 160),
       tag: "kuro-group-" + message.group_id
     };
   }
@@ -258,7 +258,7 @@ async function resolveEvent(snsDb, user, event) {
       throw new KuroPushError(403, "メンション元のメッセージを確認できません。", "GROUP_MENTION_FORBIDDEN");
     }
     const mentions = await snsDb.prepare(
-      "SELECT mentioned_user_id FROM group_chat_mentions WHERE message_id=? AND group_id=? LIMIT 200"
+      "SELECT m.mentioned_user_id FROM group_chat_mentions m INNER JOIN group_chat_members g ON g.group_id=m.group_id AND g.user_id=m.mentioned_user_id WHERE m.message_id=? AND m.group_id=? LIMIT 200"
     ).bind(groupMentionMessageId, message.group_id).all();
     const recipientIds = [...new Set((mentions?.results || []).map(row => String(row.mentioned_user_id)).filter(id => UUID_RE.test(id) && id !== user.id))];
     const group = await snsDb.prepare("SELECT name FROM group_conversations WHERE id=? LIMIT 1")
