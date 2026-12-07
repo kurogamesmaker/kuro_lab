@@ -1,6 +1,6 @@
-// KURO SNS routes API, realtime, and Supabase proxy traffic through Kurogamesmaker's gateway.
+// KURO SNS routes API and Supabase Auth through the Kurogamesmaker same-origin gateway.
 window.KURO_SNS_CONFIG = Object.freeze({
-  apiBase: "https://sns-api.kurolab.cc.cd/api",
-  supabaseUrl: "https://sns-api.kurolab.cc.cd/api/supabase-proxy",
+  apiBase: "https://kurolab.cc.cd/kurosns-api/api",
+  supabaseUrl: "https://kurolab.cc.cd/kurosns-api/api/supabase-proxy",
   supabaseAnonKey: "kuro-sns-cloudflare-proxy"
 });
