@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
-import { createVapidJwt, encryptWebPushPayload, handleKuroD1Push, sendWebPush } from "../kuro-push-d1.js";
+import { createVapidJwt, encryptWebPushPayload, handleKuroD1Push, sendWebPush, shouldAutoPushKuroSnsNotification } from "../kuro-push-d1.js";
 
 if (!globalThis.crypto?.subtle) {
   Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
@@ -358,4 +358,13 @@ test("group mention pushes are addressed only to members mentioned in the saved 
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+
+test("automatic push delivery includes direct messages and all user-visible notification types", () => {
+  for (const type of ["follow", "follow_back", "like", "reply", "message", "mention", "community", "community_mention", "community_message", "community_reply", "community_invite", "group_invite", "invite", "system", "announcement"]) {
+    assert.equal(shouldAutoPushKuroSnsNotification(type), true, type);
+  }
+  assert.equal(shouldAutoPushKuroSnsNotification("mention", "community-id"), false);
+  assert.equal(shouldAutoPushKuroSnsNotification("unknown"), false);
 });
