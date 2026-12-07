@@ -43,3 +43,23 @@ The debug APK is generated at `android/app/build/outputs/apk/debug/app-debug.apk
 - Do not change `../index.html` when implementing mobile-only UI.
 - Keep the shared API contract backward-compatible with the PC client.
 - Validate PC and mobile separately when shared API behavior changes.
+
+
+## Background calling (native builds)
+
+The mobile app uses a small local Capacitor plugin at `plugins/kuro-call-background`:
+
+- Android starts an ongoing microphone foreground service and displays a persistent call notification while Agora is connected.
+- iOS configures `AVAudioSession` for voice chat and enables the `audio` background mode in the generated app's Info.plist.
+- The plugin is started before Agora requests the microphone and stopped when the call ends.
+- The browser/PWA version remains unchanged and cannot promise background-call continuity.
+
+Prepare native projects:
+
+```sh
+npm install
+npm run android:debug
+npm run ios:prepare
+```
+
+The iOS project must be built and signed with Xcode on macOS. iOS background audio is not a guarantee after the user force-quits the app. Reliable incoming calls while the app is suspended or terminated additionally require APNs VoIP PushKit registration, CallKit reporting, and server-side VoIP push credentials; those credentials are not present in this repository and are not fabricated here.
