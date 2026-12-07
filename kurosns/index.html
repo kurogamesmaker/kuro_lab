@@ -2627,7 +2627,8 @@ function realtimeConnected(){
   return !!(es&&typeof WebSocket!=='undefined'&&es.readyState===WebSocket.OPEN);
 }
 function currentLiveSyncInterval(view){
-  if(view==='chat'||view==='community'||view==='notif')return realtimeConnected()?30000:8000;
+  if(view==='chat')return realtimeConnected()?12000:6000;
+  if(view==='community'||view==='notif')return realtimeConnected()?30000:8000;
   return LIVE_SYNC_BASE_INTERVALS[view]||30000;
 }
 function cursorTime(value){
@@ -2646,19 +2647,10 @@ function latestEventCursor(items){
   return latest?{after:latest.after,afterId:latest.afterId}:null;
 }
 async function syncNewChatMessages(){
-  const selected=conv,conversationId=selected&&String(selected.id);
+  const conversationId=conv&&String(conv.id||'');
   if(!REMOTE||!conversationId||!$('#view-chat').classList.contains('active')||!$('#view-chat').classList.contains('convopen')||$('#msgsearch').value.trim())return false;
-  let cursor=String(lastChatMessageKey)===conversationId?latestEventCursor(chatMessagesCache):null;
-  if(!cursor){await loadMsgs({silent:true});return true}
-  for(let page=0;page<5;page++){
-    const response=await API.messagesAfter(conversationId,cursor);
-    if(!conv||String(conv.id)!==conversationId)return false;
-    const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
-    items.forEach(message=>appendRealtimeChatMessage({type:'message',conversationId,message}));
-    const next=response&&response.next;
-    if(!items.length||!next)break;
-    cursor=next;
-  }
+  // メッセージ本文だけでなく、既存メッセージの最新の既読状態も定期的に補正する。
+  await loadMsgs({silent:true,preserveScroll:true});
   return true;
 }
 async function syncNewCommunityMessages(){
@@ -3438,6 +3430,49 @@ if(window.visualViewport){
 window.addEventListener('resize',syncKuroCallKeyboardOffset);
 syncKuroCallKeyboardOffset();
 
+function applyRealtimeChatRead(event){
+  const conversationId=String(event&&event.conversationId||''),readerId=String(event&&event.readerId||'');
+  if(!conversationId||!readerId||readerId===String(ME&&ME.id||'')||String(lastChatMessageKey)!==conversationId)return;
+  const messageIds=new Set((Array.isArray(event.messageIds)?event.messageIds:[]).map(String).filter(Boolean));
+  if(!messageIds.size)return;
+  const isGroup=event.group===true,readAt=event.readAt||Date.now(),source=event.reader&&typeof event.reader==='object'?event.reader:{};
+  const reader={id:readerId,name:String(source.name||'ユーザー'),handle:String(source.handle||''),avatar:String(source.avatar||''),readAt};
+  const changed=[];
+  chatMessagesCache.forEach(message=>{
+    if(!message||!messageIds.has(String(message.id))||message.mine!==true)return;
+    if(isGroup){
+      const readers=Array.isArray(message.readBy)?message.readBy.slice():[];
+      const existingIndex=readers.findIndex(person=>String(person&&person.id||'')===readerId);
+      if(existingIndex>=0)readers[existingIndex]={...readers[existingIndex],...reader,readAt};
+      else readers.push(reader);
+      message.readBy=readers;
+      message.readCount=readers.length;
+      message.readAt=message.readAt||readAt;
+      message.read_at=message.read_at||readAt;
+    }else{
+      message.readAt=readAt;
+      message.read_at=readAt;
+      message.read=true;
+      message.status='read';
+    }
+    changed.push(message);
+  });
+  if(!changed.length)return;
+  lastChatMessageSignature='';
+  const active=$('#view-chat').classList.contains('active')&&$('#view-chat').classList.contains('convopen')&&conv&&String(conv.id)===conversationId;
+  if(active){
+    const body=$('#chatbody'),query=$('#msgsearch').value.trim();
+    changed.forEach(message=>{
+      const node=body.querySelector('[data-message-id="'+CSS.escape(String(message.id))+'"]');
+      if(node)node.replaceWith(renderChatMessageNode(message,conversationId,query));
+    });
+  }
+  if(typeof writeMobileChatCache==='function'){
+    Promise.resolve(writeMobileChatCache('conversation',conversationId,chatMessagesCache,chatMessageNext))
+      .catch(error=>console.warn('既読状態の端末キャッシュ保存に失敗しました',error));
+  }
+}
+
 function handleRealtimeEvent(raw){
   let event;try{event=JSON.parse(raw.data)}catch(error){console.warn('Realtime event parse failed',error);return}
   if(!event||typeof event!=='object')return;
@@ -3446,7 +3481,8 @@ function handleRealtimeEvent(raw){
   else if(event.type==='notification'){
     appendRealtimeNotification(event.notification);
     
-  }else if(event.type==='message')appendRealtimeChatMessage(event);
+  }else if(event.type==='read_receipt')applyRealtimeChatRead(event);
+  else if(event.type==='message')appendRealtimeChatMessage(event);
   else if(event.type==='call_signal')handleKuroCallSignal(event);
   else if(event.type==='group_invite'){
     const button=$('#groupinvites');if(button)button.textContent='招待 ●';
