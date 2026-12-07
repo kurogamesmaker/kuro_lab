@@ -6034,6 +6034,8 @@ async function refreshKuroPushStatus(){
     status.textContent=subscription?'この端末のプッシュ通知は有効です':'この端末のプッシュ通知は無効です';
     const isPushEnabled=!!subscription||Notification.permission==='granted';
     enable.style.setProperty('display',isPushEnabled?'none':'','important');
+    test.style.setProperty('display',isPushEnabled?'none':'','important');
+    disable.style.setProperty('display',isPushEnabled?'none':'','important');
     if(settingsStatus)settingsStatus.textContent=subscription?'この端末では通知がオンです':(permissionGranted?'通知は許可済みです。端末登録を確認してください':'この端末では通知がオフです');
     if(settingsEnable){settingsEnable.style.setProperty('display',isPushEnabled?'none':'','important');settingsEnable.disabled=!!subscription;settingsEnable.textContent=subscription?'プッシュ通知はオンです':'プッシュ通知をオンにする'}
     test.disabled=!subscription;
