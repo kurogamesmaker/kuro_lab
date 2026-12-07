@@ -5960,7 +5960,7 @@ async function kuroPushAccessToken(){
 async function sendKuroPushEvent(event){
   if(!REMOTE)return null;
   const accessToken=await kuroPushAccessToken();
-  const response=await fetch(API_BASE+'/kuro-d1/push',{
+  const response=await fetch('/api/kuro-d1/push',{
     method:'POST',credentials:'same-origin',cache:'no-store',
     headers:{'Authorization':'Bearer '+accessToken,'Content-Type':'application/json','Accept':'application/json'},
     body:JSON.stringify({action:'send',event:event||{}})
@@ -6004,7 +6004,7 @@ function kuroPushDecodeKey(value){
   return Uint8Array.from(binary,char=>char.charCodeAt(0));
 }
 async function kuroPushPublicKey(){
-  const response=await fetch(API_BASE+'/kuro-d1/push',{cache:'no-store',credentials:'same-origin'});
+  const response=await fetch('/api/kuro-d1/push',{cache:'no-store',credentials:'same-origin'});
   const data=await response.json().catch(()=>({}));
   if(!response.ok||!data.publicKey)throw new Error(data.error&&data.error.message||'プッシュ通知の設定を読み込めません。');
   return data.publicKey;
@@ -6042,7 +6042,7 @@ async function enableKuroPush(){
       const publicKey=await kuroPushPublicKey();
       subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:kuroPushDecodeKey(publicKey)});
     }
-    const response=await fetch(API_BASE+'/kuro-d1/push',{
+    const response=await fetch('/api/kuro-d1/push',{
       method:'POST',credentials:'same-origin',cache:'no-store',
       headers:{'Authorization':'Bearer '+accessToken,'Content-Type':'application/json','Accept':'application/json'},
       body:JSON.stringify({action:'upsert',subscription:subscription.toJSON()})
@@ -6062,7 +6062,7 @@ async function disableKuroPush(){
     const subscription=registration&&registration.pushManager?await registration.pushManager.getSubscription():null;
     if(subscription){
       const accessToken=await kuroPushAccessToken();
-      const response=await fetch(API_BASE+'/kuro-d1/push',{
+      const response=await fetch('/api/kuro-d1/push',{
         method:'POST',credentials:'same-origin',cache:'no-store',
         headers:{'Authorization':'Bearer '+accessToken,'Content-Type':'application/json','Accept':'application/json'},
         body:JSON.stringify({action:'delete',endpoint:subscription.endpoint})
