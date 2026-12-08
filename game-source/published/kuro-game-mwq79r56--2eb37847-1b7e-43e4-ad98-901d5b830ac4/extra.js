@@ -513,8 +513,8 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
   function renderDaifugoOnlinePlayers(players){
     const list=$('onlinePlayerList');
     list.innerHTML='';
-    players=(players||[]).slice(0,4);
-    $('onlinePlayerCount').textContent=players.length+' / 4';
+    players=(players||[]).slice(0,2);
+    $('onlinePlayerCount').textContent=players.length+' / 2';
     players.forEach(function(player){
       const row=document.createElement('div');
       row.className='online-player-row';
@@ -530,7 +530,7 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
       tag.textContent=player.userId===daifugoOnlineUserId?'あなた':(daifugoOnlineRoom&&daifugoOnlineRoom.room&&player.userId===daifugoOnlineRoom.room.host_user_id?'ホスト':'参加中');
       row.appendChild(avatar);row.appendChild(label);row.appendChild(tag);list.appendChild(row);
     });
-    for(let i=players.length;i<4;i++){
+    for(let i=players.length;i<2;i++){
       const empty=document.createElement('div');
       empty.className='online-player-row online-player-empty';
       const avatar=document.createElement('div');
@@ -541,8 +541,8 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
       label.textContent='参加者を待っています';
       empty.appendChild(avatar);empty.appendChild(label);list.appendChild(empty);
     }
-    $('onlineLobbyStatus').textContent=players.length>=4
-      ?'4人揃いました。ロビー接続は正常です。'
+    $('onlineLobbyStatus').textContent=players.length>=2
+      ?'2人揃いました。ロビー接続は正常です。'
       :'対戦相手を待っています。ルームコードを共有してください。';
   }
   async function enterDaifugoOnlineLobby(room,initialRules){
@@ -951,8 +951,8 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
     try{
       await prepareDaifugoOnline();
       const rules=daifugoOnlineRulesFromForm();
-      const room=await window.KuroGames.multiplayer.createRoom({maxPlayers:4});
-      await enterDaifugoOnlineLobby(room,rules);
+      const room=await window.KuroGames.multiplayer.createRoom({maxPlayers:2});
+      await enterDaifugoRandomReady(room,rules);
     }catch(error){
       setDaifugoOnlinePane(false);
       setDaifugoOnlineStatus(error&&error.message?error.message:'ルームを作成できませんでした。',true);
@@ -975,7 +975,7 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
     try{
       await prepareDaifugoOnline();
       const room=await window.KuroGames.multiplayer.joinRoom(code);
-      await enterDaifugoOnlineLobby(room,null);
+      await enterDaifugoRandomReady(room,null);
     }catch(error){
       setDaifugoOnlinePane(false);
       setDaifugoOnlineStatus(error&&error.message?error.message:'ルームに参加できませんでした。',true);
