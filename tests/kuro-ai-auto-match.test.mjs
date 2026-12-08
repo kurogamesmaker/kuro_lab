@@ -168,9 +168,9 @@ test("native D1 matchmaking binds every AI seat-cap placeholder in order", async
   assert.ok(sqlStart >= 0 && bindStart > sqlStart && bindEnd > bindStart);
   const sql = block.slice(sqlStart, bindStart);
   const bind = block.slice(bindStart + ").bind(".length, bindEnd);
-  const placeholders = (sql.match(/\\?/g) || []).length;
+  const placeholders = (sql.match(/\?/g) || []).length;
   const argumentsCount = bind.split(",").map(value => value.trim()).filter(Boolean).length;
   assert.equal(placeholders, 13);
   assert.equal(argumentsCount, placeholders);
-  assert.match(bind, /maxAiPerRoom,\\s*allowTestRelease,\\s*maxAiPerRoom,\\s*userId,\\s*waitBefore/);
+  assert.match(bind, /maxAiPerRoom,\s*allowTestRelease,\s*maxAiPerRoom,\s*userId,\s*waitBefore/);
 });
