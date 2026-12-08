@@ -4405,6 +4405,39 @@ function syncPostRepostState(postId,reposted,reposts){
     if(countNode)countNode.textContent=String(state.reposts);
   });
 }
+function syncSavedPostState(postId,saved,post){
+  const id=String(postId||'');
+  if(!id)return;
+  const statePost={...(post||{}),id,saved:!!saved};
+  feedViewCache.forEach((entry,key)=>{
+    const parts=String(key).split('::'),isSavedTab=parts[0]==='saved';
+    const query=parts[1]||'',tag=parts[2]||'',collectionId=parts[3]||'';
+    let found=false;
+    entry.items=(Array.isArray(entry.items)?entry.items:[]).filter(item=>{
+      if(String(item.id)!==id)return true;
+      found=true;
+      if(isSavedTab&&!saved)return false;
+      Object.assign(item,{saved:!!saved});
+      return true;
+    });
+    if(isSavedTab&&saved&&!found&&!collectionId&&(!query||String(statePost.text||'').toLowerCase().includes(query.toLowerCase()))&&(!tag||postHashtagMatches(statePost.text,tag))){
+      entry.items.unshift(statePost);
+    }
+  });
+  const article=document.querySelector('#posts .post[data-post-id="'+CSS.escape(id)+'"]');
+  if(!article)return;
+  const button=article.querySelector('.act.save');
+  if(button){
+    button.classList.toggle('on',!!saved);
+    button.setAttribute('aria-pressed',String(!!saved));
+    button.setAttribute('aria-label',saved?'保存を解除':'保存');
+  }
+  if(!saved&&feed.tab==='saved'){
+    article.remove();
+    const empty=$('#empty'),box=$('#posts');
+    if(empty&&!box.children.length){empty.textContent=feedEmptyMessage('saved');empty.style.display='block'}
+  }
+}
 function postEl(p,full){
   cachePost(p);
   const a=h('article','post text'),b=h('div','post-content');a.dataset.postId=p.id||'';a.dataset.postUid=p.uid||'';b.style.cssText='flex:1;min-width:0';
@@ -4483,7 +4516,20 @@ function postEl(p,full){
     ac.appendChild(x);
   });
   ac.appendChild(btn('share','引用',Number(p.quoteCount)||0,'quote-post-btn',e=>{e.stopPropagation();openQuoteComposer(p)}));
-  {let on=!!p.saved;const x=btn('bookmark','保存',null,'save',async()=>{const v=!on;on=v;x.classList.toggle('on',on);try{await API.react(p.id,'save',v);toast(v?'保存しました':'保存を解除しました');if(!v&&feed.tab==='saved'&&!full)a.remove()}catch(e){on=!v;x.classList.toggle('on',on);throw e}});x.classList.toggle('on',on);ac.appendChild(x)}
+  {let on=!!p.saved;const x=btn('bookmark','保存',null,'save',async()=>{
+    if(x.disabled)return;
+    const previous=on,v=!on;x.disabled=true;on=v;p.saved=v;
+    x.classList.toggle('on',on);x.setAttribute('aria-pressed',String(on));
+    try{
+      await API.react(p.id,'save',v);
+      syncSavedPostState(p.id,v,p);
+      toast(v?'保存しました':'保存を解除しました');
+    }catch(error){
+      on=previous;p.saved=previous;x.classList.toggle('on',on);x.setAttribute('aria-pressed',String(on));
+      syncSavedPostState(p.id,previous,p);
+      toast(error.message||'保存状態を更新できませんでした');
+    }finally{x.disabled=false}
+  });x.classList.toggle('on',on);x.setAttribute('aria-pressed',String(on));ac.appendChild(x)}
   if(feed.tab==='saved'&&p.saved&&!REMOTE){
     const organize=h('button','post-tool','保存先を整理');organize.type='button';organize.onclick=()=>openPostCollectionDialog(p);ac.appendChild(organize);
     if(p.collectionId){const dataLabel=h('span','kuro-collection-label',p.collectionName||'コレクション');dataLabel.title='保存先にコレクションを設定済み';ac.appendChild(dataLabel)}
