@@ -6608,6 +6608,33 @@ function appendChatMedia(target,message){
     }
   });
 }
+async function toggleChatMessageReaction(message,conversationId,emoji){
+  if(!message||!message.id||!conversationId)return;
+  const userId=String(ME&&ME.id||'');
+  if(!userId)return toast('ログイン情報を確認できません');
+  const previous=JSON.parse(JSON.stringify(message.reactions||{}));
+  const next={};
+  Object.entries(previous).forEach(([key,rawUsers])=>{
+    const users=(Array.isArray(rawUsers)?rawUsers:[]).map(String).filter(id=>id!==userId);
+    if(users.length)next[key]=users;
+  });
+  const current=(Array.isArray(previous[emoji])?previous[emoji]:[]).map(String);
+  const already=current.includes(userId);
+  if(!already){next[emoji]=Array.from(new Set([...(next[emoji]||[]),userId]));}
+  message.reactions=next;
+  updateChatMessageCache(conversationId,String(message.id),message);
+  renderChatMessageUpdate(conversationId,message.id,message);
+  try{
+    await API.reactMessage(conversationId,message.id,emoji);
+    return true;
+  }catch(error){
+    message.reactions=previous;
+    updateChatMessageCache(conversationId,String(message.id),message);
+    renderChatMessageUpdate(conversationId,message.id,message);
+    toast(error.message||'リアクションできませんでした');
+    return false;
+  }
+}
 function appendChatReactions(message,target,conversationId){
   const reactions=message.reactions||{},bar=h('div','msg-reactions');
   Object.entries(reactions).forEach(([emoji,rawUsers])=>{
@@ -6617,9 +6644,9 @@ function appendChatReactions(message,target,conversationId){
     const button=h('button','msg-reaction'+(active?' on':''),emoji+' '+users.length);
     button.type='button';button.title=emoji+'でリアクション';button.setAttribute('aria-pressed',String(active));
     button.onclick=async()=>{
+      if(button.disabled)return;
       button.disabled=true;
-      try{await API.reactMessage(conversationId,message.id,emoji);await loadMsgs()}
-      catch(error){toast(error.message||'リアクションできませんでした')}
+      try{await toggleChatMessageReaction(message,conversationId,emoji)}
       finally{button.disabled=false}
     };
     bar.appendChild(button);
@@ -6648,8 +6675,8 @@ function openChatMessageMenu(message,event){
     button.onclick=async()=>{
       closeChatMessageMenu();
       button.disabled=true;
-      try{await API.reactMessage(conv.id,message.id,emoji);await loadMsgs()}
-      catch(error){toast(error.message||'リアクションできませんでした')}
+      await toggleChatMessageReaction(message,conv.id,emoji);
+      button.disabled=false;
     };
     picker.appendChild(button);
   });
