@@ -1271,127 +1271,233 @@ body.kuro-mobile-app .dialog{max-width:calc(100vw - 20px)}
  .kuro-call-mini-controls button{min-height:38px;padding:0 7px;font-size:11px}
 }
 
-/* KURO SNS reply layout: scoped and width-safe */
-.comment-reply-branch{
-  display:block;
+/* KURO SNS thread layout hotfix: fixed columns and one-line actions */
+.post.text > .post-content{
+  flex:1 1 auto!important;
+  width:auto!important;
+  min-width:0!important;
   box-sizing:border-box;
+}
+.post.text > .post-content > .post-header-row{
+  display:flex!important;
+  flex-flow:row nowrap!important;
+  align-items:center!important;
+  justify-content:flex-start;
+  gap:4px 7px!important;
   width:100%;
   min-width:0;
-  margin:0;
-  padding:10px 0 4px 10px;
-  border-left:2px solid var(--line);
-}
-.comment-reply-branch > .reply-post{
-  display:flex;
   box-sizing:border-box;
+}
+.post.text > .post-content > .post-header-row > .name,
+.post.text > .post-content > .post-header-row > .meta{
+  flex:0 0 auto;
+  white-space:nowrap;
+  margin-left:0;
+}
+.post.text > .post-content > .post-header-row > .post-tools{
+  flex:0 0 auto;
+  max-width:none;
+  margin-left:auto;
+}
+.post.text > .avatar{flex:0 0 48px!important}
+.post.text > .post-content > .actions{
+  display:flex;
   flex-flow:row nowrap;
-  align-items:flex-start;
-  gap:10px;
-  width:100%;
-  min-width:0;
-  margin:0;
-  padding:0;
-  border:0;
-  border-radius:0;
-  background:transparent;
-  box-shadow:none;
-}
-.comment-reply-branch > .reply-post > .avatar{
-  flex:0 0 38px!important;
-  width:38px!important;
-  height:38px!important;
-}
-.comment-reply-branch > .reply-post > div:not(.avatar){
-  flex:1 1 0;
-  min-width:0;
-  width:0;
-}
-.comment-reply-branch .reply-post .name{
-  font-size:14px;
-  font-weight:750;
-}
-.comment-reply-branch .reply-post .meta{
-  color:var(--muted);
-  font-size:12px;
-  line-height:1.4;
-  overflow-wrap:anywhere;
-}
-.comment-reply-branch .reply-post .body{
-  margin-top:4px;
-  font-size:14px;
-  line-height:1.65;
-  overflow-wrap:anywhere;
-  word-break:break-word;
-}
-.comment-reply-branch .reply-post .actions{
-  display:flex;
-  flex-flow:row wrap;
   align-items:center;
   justify-content:space-between;
-  gap:4px 8px;
+  gap:4px;
+  width:min(100%,440px);
+  max-width:440px;
+  box-sizing:border-box;
+}
+.post.text > .post-content > .actions > .act{
+  flex:1 1 0;
+  width:auto;
+  min-width:0!important;
+  max-width:none;
+  height:40px;
+  margin:0!important;
+  padding:0 2px;
+  justify-content:center;
+  gap:3px;
+}
+.post.text > .post-content > .actions > .act svg{
+  width:18px;
+  height:18px;
+  flex:0 0 18px;
+}
+.post.text > .post-content > .actions > .act .cnt{
+  font-size:11px;
+  line-height:1;
+}
+.comment-reply-branch{
+  display:block;
   width:100%;
-  max-width:360px;
-  margin:7px 0 0!important;
-  padding:0!important;
-}
-.comment-reply-branch .reply-post .actions .act{
-  flex:0 1 auto;
-  min-width:34px;
-  min-height:34px;
-  height:36px;
+  max-width:100%;
+  min-width:0;
   margin:0;
-  padding:4px 5px;
-  border-radius:18px;
+  padding:10px 0 2px 12px;
+  border-left:2px solid var(--line);
+  box-sizing:border-box;
 }
-.comment-reply-branch .reply-post .actions .act .cnt{font-size:11px}
-.inline-thread{width:100%;min-width:0;box-sizing:border-box}
-.inline-thread-list,#rlist{width:100%;min-width:0;box-sizing:border-box}
-.inline-thread-list > .comment-reply-branch,
-#rlist > .comment-reply-branch{
+.comment-reply-branch > .reply-post{
+  display:grid!important;
+  grid-template-columns:38px minmax(0,1fr);
+  align-items:start;
+  column-gap:10px!important;
   width:100%;
   min-width:0;
   margin:0!important;
-  padding:10px 0 8px 10px!important;
-  border-left:2px solid var(--line);
-  border-bottom:1px solid var(--line);
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
   box-sizing:border-box;
 }
-.inline-thread .comment-reply-branch > .comment-reply-branch,
-#rlist .comment-reply-branch > .comment-reply-branch{
-  width:calc(100% - 12px);
-  min-width:0;
-  margin:8px 0 0 12px!important;
-  padding:8px 0 3px 10px!important;
-  border-left:2px solid var(--line);
+.comment-reply-branch > .reply-post > .avatar{
+  grid-column:1;
+  grid-row:1;
+  flex:none!important;
+  width:38px!important;
+  height:38px!important;
 }
+.comment-reply-branch > .reply-post > .reply-post-content{
+  grid-column:2;
+  grid-row:1;
+  display:block;
+  flex:none!important;
+  width:100%!important;
+  min-width:0!important;
+  box-sizing:border-box;
+}
+.comment-reply-branch .reply-post-content > .post-header-row{
+  display:flex!important;
+  flex-flow:row nowrap!important;
+  align-items:center!important;
+  gap:3px 6px!important;
+  width:100%;
+  min-width:0;
+}
+.comment-reply-branch .reply-post-content > .post-header-row > .name,
+.comment-reply-branch .reply-post-content > .post-header-row > .meta{
+  flex:0 0 auto;
+  white-space:nowrap;
+  margin-left:0;
+}
+.comment-reply-branch .reply-post-content > .post-header-row > .post-tools{
+  flex:0 0 auto;
+  max-width:none;
+  margin-left:auto;
+}
+.comment-reply-branch .reply-post-content > .body{
+  margin-top:4px;
+  font-size:14px;
+  line-height:1.6;
+  overflow-wrap:anywhere;
+  word-break:break-word;
+}
+.comment-reply-branch .reply-post-content > .actions{
+  display:grid!important;
+  grid-template-columns:repeat(5,minmax(0,1fr));
+  align-items:center;
+  justify-content:stretch;
+  gap:2px;
+  width:min(100%,420px);
+  max-width:420px;
+  margin:7px 0 0!important;
+  padding:0!important;
+  box-sizing:border-box;
+}
+.comment-reply-branch .reply-post-content > .actions > .act{
+  display:flex;
+  flex:initial;
+  align-items:center;
+  justify-content:center;
+  gap:3px;
+  width:100%;
+  min-width:0!important;
+  max-width:100%;
+  height:34px;
+  margin:0!important;
+  padding:0 1px;
+  box-sizing:border-box;
+}
+.comment-reply-branch .reply-post-content > .actions > .act svg{
+  display:block;
+  flex:0 0 18px;
+  width:18px;
+  height:18px;
+}
+.comment-reply-branch .reply-post-content > .actions > .act .cnt{
+  flex:0 1 auto;
+  min-width:0;
+  font-size:11px;
+  line-height:1;
+}
+.comment-reply-branch > .comment-reply-branch{
+  width:calc(100% - 12px);
+  max-width:calc(100% - 12px);
+  margin:8px 0 0 12px!important;
+  padding:8px 0 2px 10px;
+}
+#troot > .post.text > .post-content > .post-header-row{flex-wrap:wrap!important}
+#troot > .post.text > .post-content > .actions{max-width:440px}
 @media(max-width:680px){
-  .comment-reply-branch{padding-left:8px}
-  .comment-reply-branch > .reply-post{gap:8px}
+  .post.text > .avatar{flex-basis:38px!important;width:38px!important;height:38px!important}
+  .post.text > .post-content > .post-header-row{flex-wrap:wrap!important}
+  .post.text > .post-content > .post-header-row > .post-tools{margin-left:auto}
+  .post.text > .post-content > .actions{width:100%;max-width:100%;gap:2px}
+  .post.text > .post-content > .actions > .act{height:36px;padding:0 1px}
+  .comment-reply-branch{
+    padding:9px 0 2px 8px;
+  }
+  .comment-reply-branch > .reply-post{
+    grid-template-columns:34px minmax(0,1fr);
+    column-gap:8px!important;
+  }
   .comment-reply-branch > .reply-post > .avatar{
-    flex-basis:34px!important;
     width:34px!important;
     height:34px!important;
   }
-  .comment-reply-branch .reply-post .name{font-size:13px}
-  .comment-reply-branch .reply-post .meta{font-size:11px}
-  .comment-reply-branch .reply-post .body{font-size:13px;line-height:1.6}
-  .comment-reply-branch .reply-post .actions{gap:2px 4px;max-width:100%}
-  .comment-reply-branch .reply-post .actions .act{
-    min-width:30px;
-    min-height:32px;
-    height:34px;
-    padding:3px;
+  .comment-reply-branch .reply-post-content > .post-header-row{
+    flex-wrap:wrap!important;
   }
-  .inline-thread-list > .comment-reply-branch,
-  #rlist > .comment-reply-branch{padding-left:8px!important}
-  .inline-thread .comment-reply-branch > .comment-reply-branch,
-  #rlist .comment-reply-branch > .comment-reply-branch{
+  .comment-reply-branch .reply-post-content > .post-header-row > .post-tools{
+    margin-left:auto;
+  }
+  .comment-reply-branch .reply-post-content > .body{
+    font-size:13px;
+    line-height:1.55;
+  }
+  .comment-reply-branch .reply-post-content > .actions{
+    width:100%;
+    max-width:100%;
+    grid-template-columns:repeat(5,minmax(0,1fr));
+    gap:1px;
+  }
+  .comment-reply-branch .reply-post-content > .actions > .act{
+    height:32px;
+    gap:2px;
+    padding:0;
+  }
+  .comment-reply-branch .reply-post-content > .actions > .act svg{
+    width:16px;
+    height:16px;
+    flex-basis:16px;
+  }
+  .comment-reply-branch > .comment-reply-branch{
     width:calc(100% - 7px);
+    max-width:calc(100% - 7px);
     margin-left:7px!important;
-    padding-left:7px!important;
+    padding-left:7px;
   }
-  .inline-thread-composer{min-width:0;box-sizing:border-box}
-  .inline-thread-composer textarea{min-width:0;max-width:100%;box-sizing:border-box}
+}
+@media(max-width:360px){
+  .comment-reply-branch .reply-post-content > .actions > .act svg{
+    width:14px;height:14px;flex-basis:14px;
+  }
+  .comment-reply-branch .reply-post-content > .actions > .act .cnt{font-size:10px}
 }
 
 
@@ -4470,8 +4576,8 @@ function openQuoteComposer(post){
 }
 function postEl(p,full){
   cachePost(p);
-  const a=h('article','post text'),b=h('div');a.dataset.postId=p.id||'';a.dataset.postUid=p.uid||'';b.style.cssText='flex:1;min-width:0';
-  const top=h('div');top.style.cssText='display:flex;align-items:center;gap:6px;flex-wrap:wrap';
+  const a=h('article','post text'),b=h('div','post-content');a.dataset.postId=p.id||'';a.dataset.postUid=p.uid||'';b.style.cssText='flex:1;min-width:0';
+  const top=h('div','post-header-row');top.style.cssText='display:flex;align-items:center;gap:6px;flex-wrap:wrap';
   const nm=h('span','name',p.name);nm.onclick=()=>openUser(p.handle);
   top.append(nm,h('span','meta','@'+p.handle+' · '+ago(p.ts)));
   if(p.editedAt)top.appendChild(h('span','kuro-edited-label','編集済み'));
@@ -4562,7 +4668,7 @@ async function renderReplyBranches(replies,container,depth,ancestors,budget){
     if(!p||!p.id||ancestors.has(String(p.id))||budget.count>=80)continue;
     budget.count++;
     const branch=h('div','reply-branch comment-reply-branch');branch.dataset.depth=String(depth);
-    const replyPost=postEl(p,true);replyPost.classList.add('reply-post');branch.appendChild(replyPost);container.appendChild(branch);
+    const replyPost=postEl(p,true);replyPost.classList.add('reply-post');replyPost.children[1]?.classList.add('reply-post-content');branch.appendChild(replyPost);container.appendChild(branch);
     if(depth<4){
       try{
         const nested=await API.post(p.id);
