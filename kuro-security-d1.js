@@ -13,6 +13,7 @@ const TOOL_NAMES = new Set(["admin", "center", "shop-studio", "game-studio", "se
 const ADMIN_ROLE_LEVEL = { support: 1, moderator: 2, admin: 3, owner: 4 };
 function canAccessAdminTool(permission, tool) {
   const level = ADMIN_ROLE_LEVEL[String(permission?.role || "").toLowerCase()] || 0;
+  if (tool === "shop-studio") return Boolean(permission);
   if (tool === "admin") return level >= 1;
   if (tool === "security-monitor") return level >= 2;
   if (tool === "center" || tool === "game-studio") return level >= 3;
