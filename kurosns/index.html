@@ -3019,6 +3019,7 @@ function startLiveSync(){
 // WebSocketを主経路にしつつ、画面表示中は対象画面を定期同期して取りこぼしを回復する。
 function insertRealtimePost(post){
   if(!post||!post.id||feed.tab==='saved')return;
+  if(feed.tab==='following'&&!feedFollowingIds.has(String(post.uid??post.author_id??'')))return;
   if(feed.q&&!(post.text||'').toLocaleLowerCase().includes(feed.q.toLocaleLowerCase()))return;
   if(feed.tag&&!postHashtagMatches(post.text,feed.tag))return;
   const cacheKey=feedCacheKey();
@@ -3943,12 +3944,14 @@ function feedEmptyMessage(tab){
   return '投稿がありません。最初の一言を投稿してみましょう。';
 }
 const feedViewCache=new Map();
+let feedFollowingIds=new Set();
 function feedCacheKey(tab=feed.tab,query=feed.q,tag=feed.tag,collectionId=tab==='saved'?savedCollectionFilter:''){
   return [tab||'recommended',query||'',tag||'',collectionId||''].join('::');
 }
 function renderCachedFeed(cache,tab){
   const box=$('#posts'),more=$('#more'),empty=$('#empty');
   box.replaceChildren();
+  if(tab==='following')feedFollowingIds=new Set((cache.followingIds||[]).map(String));
   sortFeedItems(cache.items||[],tab).forEach(post=>box.appendChild(postEl(post)));
   feed.cursor=cache.cursor||null;
   more.style.display=feed.cursor?'':'none';
@@ -3982,6 +3985,8 @@ async function loadFeed(reset=true,options={}){
   try{
     const r=await API.feed({q:query,tag,cursor,tab,collectionId});
     if(requestId!==feedRequestId||query!==feed.q||tag!==feed.tag||tab!==feed.tab||collectionId!==(feed.tab==='saved'?savedCollectionFilter:''))return;
+    const followingIds=tab==='following'&&Array.isArray(r.followingIds)?r.followingIds.map(String):[];
+    if(tab==='following')feedFollowingIds=new Set(followingIds);
     if(reset)box.innerHTML='';
     // APIの返却順に依存せず、表示中の投稿も新しい順に統一する。
     const items=sortFeedItems(r.items||[],tab);
@@ -3989,7 +3994,7 @@ async function loadFeed(reset=true,options={}){
     const previous=reset?[]:(feedViewCache.get(cacheKey)?.items||[]);
     const merged=new Map(previous.map(post=>[String(post.id),post]));
     items.forEach(post=>merged.set(String(post.id),post));
-    feedViewCache.set(cacheKey,{items:[...merged.values()],cursor:r.next||null});
+    feedViewCache.set(cacheKey,{items:[...merged.values()],cursor:r.next||null,...(tab==='following'?{followingIds}: {})});
     feed.cursor=r.next;
     more.style.display=r.next?'':'none';
     const empty=$('#empty'),hasPosts=box.children.length>0;
@@ -6992,8 +6997,14 @@ $('#chimg').onclick=()=>{
 
 /* ---------- 通知 ---------- */
 
+async function refreshFollowingFeedAfterFollowChange(){
+  for(const key of feedViewCache.keys())if(String(key).startsWith('following::'))feedViewCache.delete(key);
+  feedFollowingIds=new Set();
+  if(feed.tab==='following')await loadFeed(true,{forceFetch:true,preserveScroll:true,silent:true});
+}
 async function followAndPush(handle,following,targetUserId){
   await API.follow(handle,following);
+  await refreshFollowingFeedAfterFollowChange();
   if(following&&REMOTE&&UUID_RE.test(String(targetUserId||''))){
     void sendKuroPushEvent({type:'follow',targetUserId:String(targetUserId)}).catch(error=>console.warn('KURO follow push skipped:',error));
   }
