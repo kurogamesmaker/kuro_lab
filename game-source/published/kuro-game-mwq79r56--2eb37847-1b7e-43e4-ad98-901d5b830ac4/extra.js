@@ -667,8 +667,9 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
     button.classList.toggle('is-ready',ownReady);
     button.textContent=finished?'対戦開始済み':ownReady?'準備を取り消す':'準備完了';
     const startButton=$('onlineStartGame');
-    startButton.hidden=!(manualStart&&isHost&&bothReady&&!finished);
-    startButton.disabled=daifugoOnlineGameStartBusy||daifugoLobbyStartRequestBusy||finished;
+    startButton.hidden=!(manualStart&&isHost&&!finished);
+    startButton.disabled=!bothReady||daifugoOnlineGameStartBusy||daifugoLobbyStartRequestBusy||finished;
+    startButton.textContent=bothReady?'対戦を開始する':'相手の準備完了を待っています';
     $('onlineReadyStatus').textContent=finished?'ホストが対戦を開始しました。':bothReady?(manualStart?'全員の準備が完了しました。ホストが開始できます。':'全員の準備が完了しました。対戦を開始しています。'):ownReady?'準備完了。相手の準備を待っています。':'準備ができたら「準備完了」を押してください。';
   }
   async function syncDaifugoReadyState(){
