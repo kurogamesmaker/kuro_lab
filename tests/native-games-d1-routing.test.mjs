@@ -115,7 +115,7 @@ test("Werewolf client submits authoritative actions through the server action en
 });
 
 
-test("Daifugo AI joins a ready lobby and waits for the human readiness countdown", () => {
+test("Daifugo AI and manual lobbies start automatically after all players are ready", () => {
   const addAiStart = worker.indexOf("async function addKuroD1AiOpponent");
   const addAiEnd = worker.indexOf("async function runKuroD1AiTurns", addAiStart);
   assert.ok(addAiStart >= 0 && addAiEnd > addAiStart);
@@ -123,7 +123,8 @@ test("Daifugo AI joins a ready lobby and waits for the human readiness countdown
   assert.match(addAiSource, /kind: "daifugo-random-match",\s*phase: "ready"/);
   assert.match(addAiSource, /game_daifugo_room_ready/);
   assert.match(daifugoClient, /const bothReady=secureReady\.bothReady===true/);
-  assert.match(daifugoClient, /phase:bothReady\?'countdown':'ready'/);
+  assert.match(daifugoClient, /readyState\.bothReady&&daifugoOnlineRoom\.room&&daifugoOnlineRoom\.room\.host_user_id===daifugoOnlineUserId/);
+  assert.match(daifugoClient, /phase:'started',[\s\S]{0,160}readyUserIds:readyState\.readyUserIds/);
   assert.match(daifugoClient, /if\(readyState\.phase==='started'\)/);
 });
 
