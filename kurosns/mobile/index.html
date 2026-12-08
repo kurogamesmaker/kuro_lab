@@ -1751,6 +1751,12 @@ html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!import
  #kuroCallMiniBar .kuro-call-mini-controls{gap:5px}
  #kuroCallMiniBar .kuro-call-mini-controls button{min-height:37px;padding:0 6px;font-size:10px}
 }
+
+#kuroCallOverlay .kuro-call-controls button::before{content:none!important;display:none!important}
+#kuroCallOverlay .kuro-call-control-icon{display:block;width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#kuroCallOverlay .kuro-call-controls button.end .kuro-call-control-icon{stroke:#fff}
+#kuroCallOverlay .kuro-call-control-label{display:block;font-size:11px;font-weight:800;line-height:1.2;white-space:nowrap}
+@media(max-width:700px){#kuroCallOverlay .kuro-call-control-icon{width:22px;height:22px}#kuroCallOverlay .kuro-call-control-label{font-size:10px}}
 </style>
 </head>
 <body class="kuro-mobile-app">
@@ -2123,9 +2129,9 @@ html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!import
   <div class="kuro-call-videos" id="kuroCallVideos" aria-live="polite"><div class="kuro-call-empty">通話の準備ができると、ここに参加者が表示されます。</div></div>
   <div class="kuro-call-incoming" id="kuroCallIncoming" hidden><b>着信しています</b><div><button type="button" id="kuroCallAccept">応答する</button><button type="button" id="kuroCallReject">拒否する</button></div></div>
   <div class="kuro-call-controls" id="kuroCallControls">
-   <button type="button" id="kuroCallMic" aria-label="マイクをオフにする" aria-pressed="false">マイクをOFF</button>
-   <button type="button" id="kuroCallCamera" aria-label="カメラをオンにする" aria-pressed="false">カメラをON</button>
-   <button type="button" class="end" id="kuroCallEnd" aria-label="通話を終了する">通話を終了</button>
+   <button type="button" id="kuroCallMic" aria-label="マイクをオフにする" aria-pressed="false"><svg class="kuro-call-control-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 10.5a7 7 0 0 0 14 0M12 17.5v4m-4 0h8"/></svg><span class="kuro-call-control-label">マイク OFF</span></button>
+   <button type="button" id="kuroCallCamera" aria-label="カメラをオンにする" aria-pressed="false"><svg class="kuro-call-control-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3z"/></svg><span class="kuro-call-control-label">カメラ ON</span></button>
+   <button type="button" class="end" id="kuroCallEnd" aria-label="通話を終了する"><svg class="kuro-call-control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 14.5c5.3-4.2 11.7-4.2 17 0l-2.8 4.1a1.5 1.5 0 0 1-1.9.5l-2.4-1.2a1.5 1.5 0 0 1-.8-1.3v-1a9 9 0 0 0-3.2 0v1a1.5 1.5 0 0 1-.8 1.3l-2.4 1.2a1.5 1.5 0 0 1-1.9-.5z"/></svg><span class="kuro-call-control-label">終了</span></button>
   </div>
  </section>
 </div>
@@ -4231,8 +4237,8 @@ async function joinKuroAgoraCall(){
  $('#kuroCallVideos').replaceChildren();
  addKuroCallTile(credentials.uid,'あなた',kuroLocalVideo,ME?.avatar||'');
  markKuroCallConnected();
- $('#kuroCallMic').textContent='マイクをOFF';$('#kuroCallCamera').textContent='カメラをOFF';
- $('#kuroCallCamera').hidden=false;$('#kuroCallCamera').disabled=false;$('#kuroCallCamera').textContent=kuroLocalVideo?'カメラをOFF':'カメラをON';$('#kuroCallCamera').setAttribute('aria-pressed','false');syncKuroCallMiniBar();
+ setKuroCallControlLabel('kuroCallMic','マイク OFF');setKuroCallControlLabel('kuroCallCamera',kuroLocalVideo?'カメラ OFF':'カメラ ON');
+ $('#kuroCallCamera').hidden=false;$('#kuroCallCamera').disabled=false;setKuroCallControlLabel('kuroCallCamera',kuroLocalVideo?'カメラ OFF':'カメラ ON');$('#kuroCallCamera').setAttribute('aria-pressed','false');syncKuroCallMiniBar();
 }
 async function finishKuroCall(notify=true){
  const old=kuroCall;
@@ -4305,11 +4311,15 @@ function handleKuroCallSignal(event){
 }
 $('#chatcallaudio')?.addEventListener('click',()=>startKuroCall('audio'));
 $('#chatcallvideo')?.addEventListener('click',()=>startKuroCall('video'));
+function setKuroCallControlLabel(id,label){
+ const button=$('#'+id),target=button?.querySelector('.kuro-call-control-label');
+ if(target)target.textContent=label;else if(button)button.textContent=label;
+}
 async function toggleKuroCallMic(){
  if(!kuroLocalAudio)return;
  try{
   kuroMicEnabled=!kuroMicEnabled;await kuroLocalAudio.setEnabled(kuroMicEnabled);
-  $('#kuroCallMic').textContent=kuroMicEnabled?'マイクをOFF':'マイクをON';
+  setKuroCallControlLabel('kuroCallMic',kuroMicEnabled?'マイク OFF':'マイク ON');
   $('#kuroCallMic').setAttribute('aria-pressed',String(!kuroMicEnabled));$('#kuroCallMic').setAttribute('aria-label',kuroMicEnabled?'マイクをオフにする':'マイクをオンにする');
   syncKuroCallMiniBar();playKuroCallCue(kuroMicEnabled?'micOn':'micOff');
  }catch(error){toast('マイクを切り替えられませんでした：'+(error.message||'エラー'))}
@@ -4330,7 +4340,7 @@ async function toggleKuroCallCamera(){
    if(tile)setKuroCallTileVideo(tile,next?kuroLocalVideo:null);
   }
   const label=kuroCameraEnabled?'カメラをOFF':'カメラをON';
-  $('#kuroCallCamera').textContent=label;$('#kuroCallCamera').setAttribute('aria-pressed',String(!kuroCameraEnabled));
+  setKuroCallControlLabel('kuroCallCamera',kuroCameraEnabled?'カメラ OFF':'カメラ ON');$('#kuroCallCamera').setAttribute('aria-pressed',String(!kuroCameraEnabled));
   $('#kuroCallCamera').setAttribute('aria-label',kuroCameraEnabled?'カメラをオフにする':'カメラをオンにする');
   syncKuroCallMiniBar();updateKuroCallVisualMode();
  }catch(error){
