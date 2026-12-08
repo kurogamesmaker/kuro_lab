@@ -690,6 +690,22 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
         $('onlineReadyCountdown').textContent='START!';
         renderDaifugoReadyPlayers(players,readyState);
         void startDaifugoOnlineGame(readyState.rules);
+      }else if(readyState.bothReady&&daifugoOnlineRoom.room&&daifugoOnlineRoom.room.host_user_id===daifugoOnlineUserId){
+        // Both players are ready: the host commits the shared start state automatically.
+        // This avoids requiring a separate, easy-to-miss "start game" click.
+        const startedState=Object.assign({},shared,{
+          kind:'daifugo-random-match',
+          phase:'started',
+          readyUserIds:readyState.readyUserIds,
+          startedAt:Date.now()
+        });
+        const updated=await daifugoOnlineRoom.updateState(startedState,snapshot&&snapshot.updatedAt||null);
+        if(updated&&!updated.conflict){
+          $('onlineReadyCountdown').textContent='START!';
+          void startDaifugoOnlineGame(startedState.rules);
+          return;
+        }
+        $('onlineReadyStatus').textContent='対戦開始を同期しています…';
       }else{
         if(daifugoReadyCountdownTimer){clearInterval(daifugoReadyCountdownTimer);daifugoReadyCountdownTimer=null;}
         $('onlineReadyCountdown').textContent='';
