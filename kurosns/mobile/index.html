@@ -3184,7 +3184,7 @@ function refreshAll(){
 }
 
 const LIVE_SYNC_BASE_INTERVALS=Object.freeze({
-  home:15000,profile:20000,thread:18000,notif:20000,discover:45000
+  profile:20000,thread:18000,notif:20000,discover:45000
 });
 let liveSyncTimer=null,liveSyncBusy=false,liveSyncLastAt=0,liveBadgeSyncAt=0;
 function activeSyncView(){
@@ -3257,15 +3257,15 @@ async function syncActiveData(options={}){
   const force=options.force===true,reason=options.reason||'interval';
   if(!REMOTE||!ME||document.visibilityState==='hidden'||navigator.onLine===false)return false;
   const view=activeSyncView(),now=Date.now(),interval=currentLiveSyncInterval(view);
-  const syncable=['home','profile','thread','notif','discover','chat','community'];
-  if(!syncable.includes(view)&&now-liveBadgeSyncAt<30000)return false;
+  // ホームの投稿一覧はWebSocketイベントで差分追加する。定期ポーリングで一覧を再取得しない。
+  const syncable=['profile','thread','notif','discover','chat','community'];
+  if(!syncable.includes(view)&&!(force&&reason==='realtime-connected'))return false;
   if(!force&&now-liveSyncLastAt<interval)return false;
   if(liveSyncBusy)return false;
   liveSyncBusy=true;liveSyncLastAt=now;
   const startedAt=performance.now(),jobs=[];
   try{
-    if(view==='home')jobs.push(loadStories());
-    else if(view==='profile')jobs.push(loadProfile({silent:true,preserveScroll:true}));
+    if(view==='profile')jobs.push(loadProfile({silent:true,preserveScroll:true}));
     else if(view==='thread')jobs.push(loadThread({silent:true,preserveScroll:true}));
     else if(view==='notif')jobs.push(syncNewNotifications());
     else if(view==='discover')jobs.push(loadDiscover({silent:true,preserveScroll:true}));
@@ -3294,7 +3294,7 @@ async function syncActiveData(options={}){
 }
 function startLiveSync(){
   if(liveSyncTimer)clearInterval(liveSyncTimer);
-  liveSyncTimer=window.setInterval(()=>{syncActiveData().catch(error=>console.warn('KURO SNS live sync tick failed:',error))},2500);
+  liveSyncTimer=window.setInterval(()=>{syncActiveData().catch(error=>console.warn('KURO SNS live sync tick failed:',error))},5000);
 }
 
 // WebSocketを主経路にしつつ、画面表示中は対象画面を定期同期して取りこぼしを回復する。
