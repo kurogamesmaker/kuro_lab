@@ -4349,20 +4349,18 @@ function renderStoryViewer(){
 async function sendStoryReply(){
   const story=storyGroup[storyIndex],input=$('#storyreplytext'),text=input.value.trim();
   if(!story||String(story.uid)===String(ME.id)||!text)return;
-  if(REMOTE){toast('ストーリー返信のAPI対応は後の工程で追加します');return}
   const send=$('#storyreplysend');if(send.disabled)return;send.disabled=true;
   try{
     const conversation=await API.createConv(story.handle);
     await API.sendMessage(conversation.id,{text,storyReply:{id:story.id,name:story.name,text:story.text||'',img:story.img||'',ts:story.ts}});
     input.value='';closeStoryViewer();go('chat');await selectConv(conversation);
-    toast('ストーリーに返信しました（この端末のローカル保存です）');
+    toast('ストーリーに返信しました');
   }catch(error){toast(error.message||'ストーリーに返信できませんでした')}
   finally{send.disabled=false}
 }
 $('#storyreactions').onclick=async event=>{
   const button=event.target.closest('button[data-emoji]'),story=storyGroup[storyIndex];
   if(!button||!story||String(story.uid)===String(ME.id))return;
-  if(REMOTE){toast('ストーリーリアクションのAPI対応は後の工程で追加します');return}
   button.disabled=true;
   const replyDraft=$('#storyreplytext').value;
   try{const updated=await API.reactStory(story.id,button.dataset.emoji);story.reactions=updated.reactions||{};renderStoryViewer();$('#storyreplytext').value=replyDraft}
