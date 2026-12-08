@@ -528,6 +528,137 @@ export async function handleKuroD1AdminActivity(request, env) {
       return json({ events: hasMore ? fetched.slice(0, limit) : fetched, hasMore, source: "cloudflare-d1", limit, offset }, 200, origin);
     }
 
+    if (action === "usage-summary") {
+      const since30 = typeof body.since30 === "string" && Number.isFinite(Date.parse(body.since30))
+        ? new Date(body.since30).toISOString() : new Date(Date.now() - 30 * 86400000).toISOString();
+      const since7 = typeof body.since7 === "string" && Number.isFinite(Date.parse(body.since7))
+        ? new Date(body.since7).toISOString() : new Date(Date.now() - 7 * 86400000).toISOString();
+      const since24 = typeof body.since24 === "string" && Number.isFinite(Date.parse(body.since24))
+        ? new Date(body.since24).toISOString() : new Date(Date.now() - 86400000).toISOString();
+      const todayKey = typeof body.todayKey === "string" && /^\\d{4}-\\d{2}-\\d{2}$/.test(body.todayKey)
+        ? body.todayKey : new Date().toISOString().slice(0, 10);
+      const [totalsResult, dailyResult, widgetResult, apiResult, firstEvent] = await Promise.all([
+        db.prepare(`SELECT
+          COUNT(*) AS events_30d,
+          COALESCE(SUM(CASE WHEN event_name='page_view' THEN 1 ELSE 0 END),0) AS page_views_30d,
+          COALESCE(SUM(CASE WHEN event_name='page_view' AND user_id IS NOT NULL THEN 1 ELSE 0 END),0) AS page_views_logged_in_30d,
+          COALESCE(SUM(CASE WHEN event_name='page_view' AND user_id IS NULL AND visitor_id IS NOT NULL THEN 1 ELSE 0 END),0) AS page_views_guest_30d,
+          COALESCE(SUM(CASE WHEN event_name='session_start' THEN 1 ELSE 0 END),0) AS sessions_30d,
+          COALESCE(SUM(CASE WHEN event_name='session_start' AND user_id IS NOT NULL THEN 1 ELSE 0 END),0) AS sessions_logged_in_30d,
+          COALESCE(SUM(CASE WHEN event_name='session_start' AND user_id IS NULL AND visitor_id IS NOT NULL THEN 1 ELSE 0 END),0) AS sessions_guest_30d,
+          COALESCE(SUM(CASE WHEN event_name='api_error' AND created_at >= ? THEN 1 ELSE 0 END),0) AS api_errors_24h,
+          COALESCE(SUM(CASE WHEN event_name='client_error' AND created_at >= ? THEN 1 ELSE 0 END),0) AS client_errors_24h,
+          COALESCE(SUM(CASE WHEN event_name='client_error' AND created_at >= ? THEN 1 ELSE 0 END),0) AS client_errors_7d,
+          COUNT(DISTINCT CASE WHEN event_name='page_view' AND date(created_at,'+9 hours') = ? THEN user_id END) AS dau_users,
+          COUNT(DISTINCT CASE WHEN event_name='page_view' AND date(created_at,'+9 hours') = ? THEN COALESCE(visitor_id,user_id) END) AS dau_visitors,
+          COUNT(DISTINCT CASE WHEN event_name='page_view' AND date(created_at,'+9 hours') = ? AND user_id IS NULL THEN visitor_id END) AS dau_guests,
+          COUNT(DISTINCT CASE WHEN event_name='page_view' THEN user_id END) AS mau_users,
+          COUNT(DISTINCT CASE WHEN event_name='page_view' THEN COALESCE(visitor_id,user_id) END) AS mau_visitors,
+          COUNT(DISTINCT CASE WHEN event_name='page_view' AND user_id IS NULL THEN visitor_id END) AS mau_guests
+          FROM usage_events WHERE created_at >= ?`)
+          .bind(since24, since24, since7, todayKey, todayKey, todayKey, since30).first(),
+        db.prepare(`SELECT date(created_at,'+9 hours') AS date,
+          COUNT(DISTINCT user_id) AS active_users,
+          COUNT(DISTINCT COALESCE(visitor_id,user_id)) AS active_visitors,
+          COUNT(DISTINCT CASE WHEN user_id IS NULL THEN visitor_id END) AS guest_users
+          FROM usage_events
+          WHERE created_at >= ? AND event_name='page_view'
+          GROUP BY date(created_at,'+9 hours') ORDER BY date ASC`).bind(since30).all(),
+        db.prepare(`SELECT widget_key,
+          SUM(CASE WHEN event_name='widget_view' THEN 1 ELSE 0 END) AS views,
+          SUM(CASE WHEN event_name='widget_added' THEN 1 ELSE 0 END) AS adds,
+          SUM(CASE WHEN event_name='widget_removed' THEN 1 ELSE 0 END) AS removes
+          FROM usage_events WHERE created_at >= ? AND widget_key IS NOT NULL
+          GROUP BY widget_key ORDER BY views DESC, adds DESC LIMIT 100`).bind(since30).all(),
+        db.prepare(`SELECT service_key, event_name, status_code, error_code, COUNT(*) AS count
+          FROM usage_events WHERE created_at >= ? AND event_name IN ('api_success','api_error')
+          GROUP BY service_key, event_name, status_code, error_code
+          ORDER BY count DESC LIMIT 1000`).bind(since7).all(),
+        db.prepare("SELECT created_at FROM usage_events WHERE event_name='page_view' ORDER BY created_at ASC LIMIT 1").first()
+      ]);
+      const apiMap = new Map();
+      for (const row of apiResult?.results || []) {
+        const service = row.service_key || "other_api";
+        if (!apiMap.has(service)) apiMap.set(service, { service_key: service, requests: 0, successes: 0, errors: 0, error_rate: 0, status_codes: {} });
+        const item = apiMap.get(service);
+        const count = Number(row.count || 0);
+        item.requests += count;
+        if (row.event_name === "api_success") item.successes += count;
+        else {
+          item.errors += count;
+          const code = String(row.status_code || row.error_code || "unknown");
+          item.status_codes[code] = (item.status_codes[code] || 0) + count;
+        }
+      }
+      const apis = Array.from(apiMap.values()).map(item => ({
+        ...item,
+        error_rate: item.requests ? Math.round(item.errors / item.requests * 1000) / 10 : 0
+      })).sort((a,b) => b.errors - a.errors || b.requests - a.requests);
+      const summary = {
+        totals: totalsResult || {},
+        daily: dailyResult?.results || [],
+        widgets: widgetResult?.results || [],
+        apis,
+        first_event: firstEvent || null
+      };
+      return json({ summary, source: "cloudflare-d1", aggregated: true }, 200, origin);
+    }
+
+    if (action === "usage-retention") {
+      const rawUsers = Array.isArray(body.users) ? body.users : [];
+      const users = rawUsers.slice(0, 20000).filter(user =>
+        user && typeof user.id === "string" && UUID_RE.test(user.id) &&
+        typeof user.created_at === "string" && Number.isFinite(Date.parse(user.created_at))
+      ).map(user => ({ id: user.id, created_at: new Date(user.created_at).toISOString() }));
+      const now = typeof body.now === "string" && Number.isFinite(Date.parse(body.now))
+        ? new Date(body.now).toISOString() : new Date().toISOString();
+      const trackingStart = typeof body.trackingStartedAt === "string" && Number.isFinite(Date.parse(body.trackingStartedAt))
+        ? new Date(body.trackingStartedAt).toISOString() : now;
+      const rowsJson = JSON.stringify(users);
+      const result = await db.prepare(`WITH user_rows AS (
+          SELECT json_extract(value,'$.id') AS user_id,
+                 json_extract(value,'$.created_at') AS created_at
+          FROM json_each(?)
+        )
+        SELECT
+          COALESCE(SUM(CASE WHEN julianday(?) - julianday(created_at) >= 2 THEN 1 ELSE 0 END),0) AS day1_eligible,
+          COALESCE(SUM(CASE WHEN julianday(?) - julianday(created_at) >= 2 AND EXISTS (
+            SELECT 1 FROM usage_events e WHERE e.user_id=user_rows.user_id AND e.event_name='page_view'
+              AND julianday(e.created_at) >= julianday(user_rows.created_at)+1
+              AND julianday(e.created_at) < julianday(user_rows.created_at)+2
+          ) THEN 1 ELSE 0 END),0) AS day1_retained,
+          COALESCE(SUM(CASE WHEN julianday(?) - julianday(created_at) >= 8 THEN 1 ELSE 0 END),0) AS day7_eligible,
+          COALESCE(SUM(CASE WHEN julianday(?) - julianday(created_at) >= 8 AND EXISTS (
+            SELECT 1 FROM usage_events e WHERE e.user_id=user_rows.user_id AND e.event_name='page_view'
+              AND julianday(e.created_at) >= julianday(user_rows.created_at)+7
+              AND julianday(e.created_at) < julianday(user_rows.created_at)+8
+          ) THEN 1 ELSE 0 END),0) AS day7_retained,
+          COALESCE(SUM(CASE WHEN julianday(?) - julianday(created_at) >= 31 THEN 1 ELSE 0 END),0) AS day30_eligible,
+          COALESCE(SUM(CASE WHEN julianday(?) - julianday(created_at) >= 31 AND EXISTS (
+            SELECT 1 FROM usage_events e WHERE e.user_id=user_rows.user_id AND e.event_name='page_view'
+              AND julianday(e.created_at) >= julianday(user_rows.created_at)+30
+              AND julianday(e.created_at) < julianday(user_rows.created_at)+31
+          ) THEN 1 ELSE 0 END),0) AS day30_retained
+        FROM user_rows WHERE created_at >= ?`)
+        .bind(rowsJson, now, now, now, now, now, now, trackingStart).first();
+      const metric = (eligible, retained) => ({
+        eligible: Number(result?.[eligible] || 0),
+        retained: Number(result?.[retained] || 0),
+        rate: Number(result?.[eligible] || 0)
+          ? Math.round(Number(result?.[retained] || 0) / Number(result?.[eligible] || 0) * 1000) / 10 : null
+      });
+      return json({
+        retention: {
+          day1: metric("day1_eligible","day1_retained"),
+          day7: metric("day7_eligible","day7_retained"),
+          day30: metric("day30_eligible","day30_retained"),
+          tracking_started_at: trackingStart
+        },
+        source: "cloudflare-d1",
+        aggregated: true
+      }, 200, origin);
+    }
+
     if (action === "usage-first-page") {
       const result = await db.prepare("SELECT created_at FROM usage_events WHERE event_name = 'page_view' ORDER BY created_at ASC LIMIT 1").first();
       return json({ firstEvent: result || null, source: "cloudflare-d1" }, 200, origin);
