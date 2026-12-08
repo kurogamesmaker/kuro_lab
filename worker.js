@@ -1842,7 +1842,7 @@ async function handleKuroD1OnlineRoom(request, env) {
     "daifugo_matchmaking_clear", "daifugo_matchmaking_materialize",
     "unon_matchmaking_join", "unon_matchmaking_status", "unon_matchmaking_cancel",
     "unon_matchmaking_ack", "unon_matchmaking_clear", "unon_matchmaking_leave",
-    "unon_matchmaking_lobby_close", "unon_matchmaking_lobby_open", "unon_matchmaking_heartbeat",
+    "unon_matchmaking_lobby_close", "unon_matchmaking_lobby_open", "unon_matchmaking_heartbeat", "unon_room_set_started",
     "sevens_matchmaking_join", "sevens_matchmaking_status", "sevens_matchmaking_cancel",
     "sevens_matchmaking_ack", "sevens_matchmaking_clear", "sevens_matchmaking_leave",
     "sevens_room_vote", "sevens_game_start", "sevens_game_state", "sevens_game_action",
@@ -3235,6 +3235,44 @@ async function handleKuroD1OnlineRoom(request, env) {
     if (!validRoomId) return json({ error: "invalid_room_id" }, 400);
     const room = await findRoom();
     if (!room) return json({ error: "room_not_found" }, 404);
+
+    if (action === "unon_room_set_started") {
+      if (gameId !== unonGameId) return json({ error: "unon_game_not_supported" }, 404);
+      if (room.host_user_id !== userId) return json({ error: "host_required" }, 403);
+      const member = await onlineDb.prepare(
+        "SELECT 1 AS member FROM game_online_room_members WHERE room_id=? AND user_id=? LIMIT 1"
+      ).bind(roomId, userId).first();
+      if (!member) return json({ error: "room_membership_required" }, 403);
+      const started = body.started !== false;
+      if (started) {
+        if (room.status === "closed") return json({ error: "room_closed" }, 410);
+        await onlineDb.prepare(
+          "UPDATE game_online_rooms SET status='playing' WHERE id=? AND game_id=? AND host_user_id=? AND status IN ('waiting','playing')"
+        ).bind(roomId, gameId, userId).run();
+        const current = await onlineDb.prepare(
+          "SELECT status FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+        ).bind(roomId, gameId).first();
+        if (current?.status !== "playing") return json({ error: "room_state_conflict" }, 409);
+        await onlineDb.prepare(
+          "UPDATE kuro_d1_matchmaking_queue SET lobby_open=0 WHERE game_id=? AND room_id=? AND status='matched'"
+        ).bind(gameId, roomId).run();
+        return json({ ok: true, started: true, source: "cloudflare-d1" });
+      }
+      if (room.status === "closed") return json({ error: "room_closed" }, 410);
+      if (room.status === "playing") {
+        await onlineDb.prepare(
+          "UPDATE game_online_rooms SET status='waiting' WHERE id=? AND game_id=? AND host_user_id=? AND status='playing'"
+        ).bind(roomId, gameId, userId).run();
+      }
+      const current = await onlineDb.prepare(
+        "SELECT status FROM game_online_rooms WHERE id=? AND game_id=? LIMIT 1"
+      ).bind(roomId, gameId).first();
+      if (current?.status !== "waiting") return json({ error: "room_state_conflict" }, 409);
+      await onlineDb.prepare(
+        "UPDATE kuro_d1_matchmaking_queue SET lobby_open=1 WHERE game_id=? AND room_id=? AND status='matched'"
+      ).bind(gameId, roomId).run();
+      return json({ ok: true, started: false, source: "cloudflare-d1" });
+    }
 
     if (action === "member_check") {
       const member = await onlineDb.prepare(
