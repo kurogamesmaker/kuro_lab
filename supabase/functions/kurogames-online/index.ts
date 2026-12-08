@@ -1175,8 +1175,22 @@ async function reconcilePendingVerifiedSessions(userId:string,gameId:string) {
       if(gameId===NUMBER_GAME_ID && session.game_type==="number_guess") {
         const level=String(session.state?.level ?? "").toLowerCase();
         const playMode=String(session.state?.playMode ?? "");
-        if(playMode!=="time" || session.result!=="correct" ||
-          !Object.prototype.hasOwnProperty.call(NUMBER_LEVELS,level)) {
+        if(!Object.prototype.hasOwnProperty.call(NUMBER_LEVELS,level) ||
+          !["correct","failed"].includes(String(session.result || ""))) {
+          await setVerifiedSessionRecoveryStatus(session,userId,gameId,"not_rankable");
+          continue;
+        }
+
+        // Classic results do not use the time leaderboard, but their verified
+        // win/loss totals must still be recoverable after a transient write failure.
+        if(playMode==="classic") {
+          await requestD1GameResult("record_number_result",{
+            game_id:gameId,user_id:userId,game_type:"number_guess",
+            mode:"number-classic-"+level,submission_id:session.id
+          });
+          continue;
+        }
+        if(playMode!=="time" || session.result!=="correct") {
           await setVerifiedSessionRecoveryStatus(session,userId,gameId,"not_rankable");
           continue;
         }
@@ -1483,6 +1497,10 @@ async function handle(req: Request) {
     const limit = Math.max(1, Math.min(100, Number.isFinite(Number(body.limit)) ? Math.floor(Number(body.limit)) : 20));
     if (game.id === NUMBER_GAME_ID && !(KNOWN_RANKING_MODES[game.id] ?? []).includes(mode)) {
       throw new HttpError(400, "数字当てのランキングモードが正しくありません。");
+    }
+    if (game.id === NUMBER_GAME_ID) {
+      const viewer = await getOptionalUser(req);
+      if (viewer) await reconcilePendingVerifiedSessions(viewer.id,game.id);
     }
     if (game.id === TICTACTOE_GAME_ID && !["normal", "vanish", "gobble", "reverse"].includes(mode)) {
       throw new HttpError(400, "ランキングルールが正しくありません。");
@@ -1816,6 +1834,8 @@ async function handle(req: Request) {
     if (!playMode || !Object.prototype.hasOwnProperty.call(NUMBER_LEVELS,level)) {
       throw new HttpError(400, "ゲームモードまたは難易度が正しくありません。");
     }
+    // Retry any completed result whose first ranking write was temporarily unavailable.
+    await reconcilePendingVerifiedSessions(user.id,game.id);
     await requestD1VerificationSession("expire_active", {
       game_id: game.id, user_id: user.id, game_type: "number_guess"
     });
@@ -1913,8 +1933,10 @@ async function handle(req: Request) {
           recordResult = {scoreRecorded:true,improved:saved.duplicate!==true,rejectedReason:correct && playMode==="time" ? "time-too-short" : undefined};
         }
       } catch (error) {
-        console.error("[kurogames-online] verified number result write failed",error);
-        throw error instanceof HttpError ? error : new HttpError(503,"数字当ての記録を保存できませんでした。");
+        // The verified session is already completed. A ranking/reward write failure
+        // must not turn a correct answer into a failed guess or strand the player.
+        console.error("[kurogames-online] verified number result write pending recovery",error);
+        recordResult = {scoreRecorded:false,improved:false,recordPending:true};
       }
     }
     return reply(200,{
