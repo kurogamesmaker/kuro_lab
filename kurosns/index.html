@@ -1594,6 +1594,124 @@ body.kuro-mobile-app .compose-dialog{width:100%;height:100dvh;max-height:100dvh;
 }
 @media(prefers-reduced-motion:reduce){#kuroCallOverlay .kuro-call-controls button{transition:none}}
 </style>
+<style id="kuroCallUiPolish">
+#kuroCallOverlay{position:fixed;inset:0;z-index:5000;display:grid;place-items:center;padding:clamp(14px,2vw,30px);background:rgba(242,245,250,.95);backdrop-filter:blur(18px);color:#171a22}
+#kuroCallOverlay[hidden]{display:none!important}
+#kuroCallOverlay .kuro-call-panel{display:flex;flex-direction:column;gap:18px;width:min(1160px,100%);height:min(850px,calc(100dvh - 48px));max-height:calc(100dvh - 48px);min-height:0;overflow:hidden;padding:clamp(20px,2.5vw,32px);border:1px solid #e3e7ef;border-radius:30px;background:#fff;color:#171a22;box-shadow:0 30px 100px rgba(27,38,58,.18)}
+#kuroCallOverlay .kuro-call-head{display:flex;flex:none;align-items:center;justify-content:space-between;gap:16px;padding:0 0 17px;border-bottom:1px solid #eceff4}
+#kuroCallOverlay .kuro-call-heading{display:flex;align-items:center;gap:14px;min-width:0}
+#kuroCallOverlay .kuro-call-brand-avatar{display:grid;width:52px;height:52px;flex:none;place-items:center;overflow:hidden;border:1px solid #e3e7ef;border-radius:18px;background:#f2f4f8;color:#667085;font-size:17px;font-weight:900}
+#kuroCallOverlay .kuro-call-brand-avatar>.avatar{width:100%!important;height:100%!important;border-radius:inherit!important;font-size:18px!important}
+#kuroCallOverlay .kuro-call-brand-avatar>.avatar img{width:100%;height:100%;object-fit:cover}
+#kuroCallOverlay .kuro-call-heading-copy{display:flex;flex-direction:column;gap:5px;min-width:0}
+#kuroCallOverlay .kuro-call-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#kuroCallOverlay .kuro-call-head b{display:block;overflow-wrap:anywhere;color:#171a22;font-size:clamp(17px,2vw,21px);font-weight:850;letter-spacing:-.025em}
+#kuroCallOverlay .kuro-call-mode-badge{padding:5px 10px;border:1px solid #e6e9f0;border-radius:30px;background:#f5f6fa;color:#667085;font-size:10px;font-weight:800}
+#kuroCallOverlay #kuroCallStatus{display:block;margin:0;color:#747d8d;font-size:12px;font-weight:600}
+#kuroCallOverlay #kuroCallStatus::before{content:"";display:inline-block;width:7px;height:7px;margin:0 7px 1px 0;border-radius:50%;background:#aab2bf;vertical-align:middle}
+#kuroCallOverlay[data-state="connected"] #kuroCallStatus::before{background:#17b978;box-shadow:0 0 0 4px rgba(23,185,120,.13)}
+#kuroCallOverlay #kuroCallClock{display:block;margin:0;color:#8a93a2;font-size:11px;font-variant-numeric:tabular-nums}
+#kuroCallOverlay .kuro-call-head-actions button{min-height:38px;padding:0 15px;border:1px solid #e1e5ec;border-radius:13px;background:#fff;color:#555e6d;font-size:12px;font-weight:750}
+#kuroCallOverlay .kuro-call-stage-head{display:flex;flex:none;align-items:center;justify-content:space-between;gap:10px;color:#343b48;font-size:12px;font-weight:800}
+#kuroCallOverlay .kuro-call-stage-hint{color:#929baa;font-size:11px;font-weight:500}
+#kuroCallOverlay .kuro-call-videos{position:relative;display:grid;flex:1;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));grid-auto-rows:minmax(0,1fr);gap:14px;min-height:0;padding:14px;overflow:hidden;border:1px solid #e9edf3;border-radius:24px;background:#f6f7fa}
+#kuroCallOverlay .kuro-call-tile{position:relative;display:flex;min-width:0;min-height:220px;overflow:hidden;border:1px solid #e5e9f0;border-radius:21px;background:#fff;color:#252b36;box-shadow:0 5px 20px rgba(35,48,70,.055)}
+#kuroCallOverlay .kuro-call-tile-media{position:relative;display:grid;flex:1;min-width:0;min-height:0;place-items:center;overflow:hidden;background:linear-gradient(145deg,#f2f4f8,#e9edf3)}
+#kuroCallOverlay .kuro-call-tile-video{position:absolute;inset:0;z-index:2;overflow:hidden}
+#kuroCallOverlay .kuro-call-tile-video video{position:absolute;inset:0;width:100%!important;height:100%!important;min-height:0;object-fit:cover}
+#kuroCallOverlay .kuro-call-avatar{position:relative;z-index:1;display:grid;width:clamp(82px,10vw,118px)!important;height:clamp(82px,10vw,118px)!important;place-items:center;overflow:hidden;border:4px solid rgba(255,255,255,.9);border-radius:50%;background:#dfe5ef;color:#455065;font-size:34px!important;font-weight:850;box-shadow:0 8px 28px rgba(35,48,70,.13)}
+#kuroCallOverlay .kuro-call-avatar img{width:100%;height:100%;object-fit:cover}
+#kuroCallOverlay .kuro-call-tile-caption{position:absolute;z-index:4;left:13px;bottom:13px;display:flex;align-items:center;gap:8px;max-width:calc(100% - 26px);padding:8px 12px;border:1px solid rgba(255,255,255,.32);border-radius:12px;background:rgba(24,29,39,.72);color:#fff;font-size:12px;font-weight:750;backdrop-filter:blur(12px)}
+#kuroCallOverlay .kuro-call-tile-caption::before{content:"";width:6px;height:6px;flex:none;border-radius:50%;background:#36d69a}
+#kuroCallOverlay .kuro-call-tile[data-video="true"] .kuro-call-avatar{display:none}
+#kuroCallOverlay[data-mode="audio"] .kuro-call-videos{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:clamp(24px,6vw,80px);padding:24px;background:#f6f7fa}
+#kuroCallOverlay[data-mode="audio"] .kuro-call-tile{flex:0 1 250px;min-height:270px;border:0;background:transparent;box-shadow:none}
+#kuroCallOverlay[data-mode="audio"] .kuro-call-tile-media{background:transparent}
+#kuroCallOverlay[data-mode="audio"] .kuro-call-avatar{width:clamp(92px,12vw,132px)!important;height:clamp(92px,12vw,132px)!important;border:5px solid #fff;background:#e9edf5;box-shadow:0 0 0 10px #edf0f6,0 14px 36px rgba(40,52,75,.11)}
+#kuroCallOverlay[data-mode="audio"] .kuro-call-tile-caption{left:50%;bottom:12px;transform:translateX(-50%);border:0;background:transparent;color:#303745;font-size:14px;backdrop-filter:none}
+#kuroCallOverlay[data-mode="audio"] .kuro-call-tile-caption::before{display:none}
+#kuroCallOverlay .kuro-call-incoming{flex:none;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 16px;border:1px solid #e5e9f0;border-radius:18px;background:#fff;color:#242a35}
+#kuroCallOverlay .kuro-call-incoming button{min-height:44px;padding:0 18px;border:1px solid #e0e5ed;border-radius:13px;background:#f6f7fa;color:#363e4b;font-weight:800}
+#kuroCallOverlay .kuro-call-incoming button:first-child{border-color:#14986b;background:#16a875;color:#fff}
+#kuroCallOverlay .kuro-call-incoming button:last-child{border-color:#f0d9dc;background:#fff5f6;color:#b53747}
+#kuroCallOverlay .kuro-call-controls{display:flex;flex:none;align-items:center;justify-content:center;gap:clamp(10px,2vw,18px);min-height:88px;padding:12px 0 0}
+#kuroCallOverlay .kuro-call-controls button{display:flex;flex:0 0 76px;min-width:76px;min-height:76px;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:9px 5px 7px;border:1px solid #e5e9f0;border-radius:22px;background:#f7f8fa;color:#373f4d;font-size:11px;font-weight:800;box-shadow:0 3px 10px rgba(35,48,70,.045);transition:background .15s,border-color .15s,transform .15s}
+#kuroCallOverlay .kuro-call-controls button::before{display:block;font-size:22px;line-height:1.05}
+#kuroCallOverlay #kuroCallMic::before{content:"🎙"}
+#kuroCallOverlay #kuroCallCamera::before{content:"▣"}
+#kuroCallOverlay #kuroCallEnd::before{content:"☎"}
+#kuroCallOverlay .kuro-call-controls button:hover:not(:disabled){transform:translateY(-2px);border-color:#cdd4e0;background:#eef1f6}
+#kuroCallOverlay .kuro-call-controls button:disabled{opacity:.42;cursor:not-allowed}
+#kuroCallOverlay .kuro-call-controls button[aria-pressed="true"]{border-color:#f0cbd0;background:#fff0f1;color:#b52e40}
+#kuroCallOverlay .kuro-call-controls button.end{flex:0 0 84px;min-width:84px;border-color:#df3c50;border-radius:22px;background:#e44758;color:#fff;box-shadow:0 8px 22px rgba(218,61,82,.2)}
+#kuroCallOverlay .kuro-call-controls button.end::before{content:"☎";transform:rotate(135deg)}
+#kuroCallMiniBar{border:1px solid #e1e6ee;border-radius:18px;background:#fff;color:#202633;box-shadow:0 18px 55px rgba(22,31,49,.2)}
+#kuroCallMiniBar .kuro-call-mini-copy b{color:#202633}
+#kuroCallMiniBar .kuro-call-mini-copy small{color:#7c8797}
+#kuroCallMiniBar .kuro-call-mini-controls button{border-color:#e1e6ee;background:#f5f6f9;color:#374152}
+#kuroCallMiniBar .kuro-call-mini-controls button.restore{border-color:#4b50d8;background:#555be5;color:#fff}
+#kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#df3c50;background:#e44758;color:#fff}
+html.dark #kuroCallOverlay{filter:invert(1) hue-rotate(180deg)!important;background:rgba(5,7,11,.96)}
+html.dark #kuroCallOverlay .kuro-call-panel{border-color:#2a2e37;background:#101217;color:#f4f5f8;box-shadow:0 30px 100px rgba(0,0,0,.62)}
+html.dark #kuroCallOverlay .kuro-call-head{border-bottom-color:#282c35}
+html.dark #kuroCallOverlay .kuro-call-head b{color:#f4f5f8}
+html.dark #kuroCallOverlay .kuro-call-brand-avatar{border-color:#2b303a;background:#20242d;color:#d6dbe5}
+html.dark #kuroCallOverlay .kuro-call-mode-badge{border-color:#333945;background:#20242d;color:#c2c8f0}
+html.dark #kuroCallOverlay #kuroCallStatus{color:#a7afbd}
+html.dark #kuroCallOverlay #kuroCallClock{color:#858e9e}
+html.dark #kuroCallOverlay .kuro-call-head-actions button{border-color:#343a46;background:#1c2028;color:#e6e9ef}
+html.dark #kuroCallOverlay .kuro-call-stage-head{color:#e2e6ed}
+html.dark #kuroCallOverlay .kuro-call-stage-hint{color:#7f899a}
+html.dark #kuroCallOverlay .kuro-call-videos{border-color:#292e38;background:#090b10}
+html.dark #kuroCallOverlay .kuro-call-tile{border-color:#303641;background:#171b23;color:#f2f4f8;box-shadow:0 8px 24px rgba(0,0,0,.28)}
+html.dark #kuroCallOverlay .kuro-call-tile-media{background:linear-gradient(145deg,#202631,#11151d)}
+html.dark #kuroCallOverlay[data-mode="audio"] .kuro-call-videos{background:#090b10}
+html.dark #kuroCallOverlay[data-mode="audio"] .kuro-call-tile-media{background:transparent}
+html.dark #kuroCallOverlay[data-mode="audio"] .kuro-call-avatar{border-color:#343b48;background:#232a36;box-shadow:0 0 0 10px #171c25,0 14px 36px rgba(0,0,0,.34)}
+html.dark #kuroCallOverlay[data-mode="audio"] .kuro-call-tile-caption{color:#e8ebf1}
+html.dark #kuroCallOverlay .kuro-call-incoming{border-color:#343a46;background:#1a1f28;color:#f1f3f7}
+html.dark #kuroCallOverlay .kuro-call-incoming button{border-color:#373e4b;background:#252b36;color:#e6e9ef}
+html.dark #kuroCallOverlay .kuro-call-incoming button:first-child{border-color:#167c5b;background:#147e5b;color:#fff}
+html.dark #kuroCallOverlay .kuro-call-incoming button:last-child{border-color:#69404a;background:#38232a;color:#ffdce1}
+html.dark #kuroCallOverlay .kuro-call-controls button{border-color:#343a46;background:#20252e;color:#e8ebf1;box-shadow:none}
+html.dark #kuroCallOverlay .kuro-call-controls button:hover:not(:disabled){border-color:#535e70;background:#2a303b}
+html.dark #kuroCallOverlay .kuro-call-controls button[aria-pressed="true"]{border-color:#71414b;background:#38232a;color:#ffdce1}
+html.dark #kuroCallOverlay .kuro-call-controls button.end{border-color:#be3447;background:#c9384c;color:#fff}
+html.dark #kuroCallMiniBar{filter:invert(1) hue-rotate(180deg)!important;border-color:#303642;background:#141820;color:#f1f3f7}
+html.dark #kuroCallMiniBar .kuro-call-mini-copy b{color:#f1f3f7}
+html.dark #kuroCallMiniBar .kuro-call-mini-copy small{color:#a3adbd}
+html.dark #kuroCallMiniBar .kuro-call-mini-controls button{border-color:#353c49;background:#222833;color:#e8ebf1}
+html.dark #kuroCallMiniBar .kuro-call-mini-controls button.restore{border-color:#4c51c9;background:#4a50d6;color:#fff}
+html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3447;background:#c9384c;color:#fff}
+html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!important}
+@media(max-width:700px){
+ #kuroCallOverlay{padding:0}
+ #kuroCallOverlay .kuro-call-panel{width:100%;height:100%;max-height:100dvh;gap:12px;padding:calc(13px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom));border:0;border-radius:0}
+ #kuroCallOverlay .kuro-call-head{padding-bottom:12px}
+ #kuroCallOverlay .kuro-call-brand-avatar{width:44px;height:44px;border-radius:15px}
+ #kuroCallOverlay .kuro-call-head b{font-size:16px}
+ #kuroCallOverlay .kuro-call-head-actions button{min-height:36px;padding:0 11px;font-size:11px}
+ #kuroCallOverlay .kuro-call-stage-head{font-size:11px}
+ #kuroCallOverlay .kuro-call-stage-hint{font-size:10px}
+ #kuroCallOverlay .kuro-call-videos{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:9px;padding:9px;border-radius:17px}
+ #kuroCallOverlay .kuro-call-tile{min-height:165px;border-radius:16px}
+ #kuroCallOverlay .kuro-call-avatar{width:80px!important;height:80px!important;font-size:27px!important}
+ #kuroCallOverlay[data-mode="audio"] .kuro-call-videos{gap:8px;padding:12px}
+ #kuroCallOverlay[data-mode="audio"] .kuro-call-tile{flex-basis:42%;min-width:125px;min-height:155px}
+ #kuroCallOverlay[data-mode="audio"] .kuro-call-avatar{width:74px!important;height:74px!important}
+ #kuroCallOverlay[data-mode="audio"] .kuro-call-tile-caption{font-size:12px}
+ #kuroCallOverlay .kuro-call-tile-caption{left:8px;bottom:8px;padding:6px 9px;font-size:10px}
+ #kuroCallOverlay .kuro-call-controls{gap:8px;min-height:78px;padding:7px 0 0}
+ #kuroCallOverlay .kuro-call-controls button{flex:1 1 0;min-width:0;max-width:84px;min-height:68px;padding:7px 3px 6px;border-radius:17px;font-size:10px}
+ #kuroCallOverlay .kuro-call-controls button::before{font-size:20px}
+ #kuroCallOverlay .kuro-call-controls button.end{flex:1 1 0;min-width:0;max-width:88px}
+ #kuroCallOverlay .kuro-call-incoming{padding:10px;gap:8px}
+ #kuroCallOverlay .kuro-call-incoming button{min-height:42px;padding:0 13px}
+ #kuroCallMiniBar{left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));width:auto;padding:10px;border-radius:15px}
+ #kuroCallMiniBar .kuro-call-mini-controls{gap:5px}
+ #kuroCallMiniBar .kuro-call-mini-controls button{min-height:37px;padding:0 6px;font-size:10px}
+}
+</style>
 </head>
 <body>
 <a class="skip-link" href="#main-content">本文へ移動</a>
@@ -1953,7 +2071,7 @@ body.kuro-mobile-app .compose-dialog{width:100%;height:100dvh;max-height:100dvh;
  <section class="kuro-call-panel">
   <header class="kuro-call-head">
    <div class="kuro-call-heading">
-    <span class="kuro-call-mark" aria-hidden="true">K</span>
+    <div class="kuro-call-brand-avatar" id="kuroCallHeaderAvatar" aria-hidden="true"><span>K</span></div>
     <div class="kuro-call-heading-copy">
      <div class="kuro-call-title-row"><b id="kuroCallTitle">KURO SNS 通話</b><span class="kuro-call-mode-badge" id="kuroCallModeLabel">音声通話</span></div>
      <small id="kuroCallStatus" aria-live="polite">準備しています…</small>
@@ -1962,12 +2080,12 @@ body.kuro-mobile-app .compose-dialog{width:100%;height:100dvh;max-height:100dvh;
    </div>
    <div class="kuro-call-head-actions"><button type="button" id="kuroCallMinimize" aria-label="通話画面を小さくする" title="通話を続けたまま小さくする">小さくする</button></div>
   </header>
-  <div class="kuro-call-stage-head"><span>参加者</span><span class="kuro-call-stage-hint">通話は暗号化された接続で進行します</span></div>
+  <div class="kuro-call-stage-head"><span>通話メンバー</span><span class="kuro-call-stage-hint">マイクとカメラは下のボタンから操作</span></div>
   <div class="kuro-call-videos" id="kuroCallVideos" aria-live="polite"><div class="kuro-call-empty">通話の準備ができると、ここに参加者が表示されます。</div></div>
   <div class="kuro-call-incoming" id="kuroCallIncoming" hidden><b>着信しています</b><div><button type="button" id="kuroCallAccept">応答する</button><button type="button" id="kuroCallReject">拒否する</button></div></div>
   <div class="kuro-call-controls" id="kuroCallControls">
    <button type="button" id="kuroCallMic" aria-label="マイクをオフにする" aria-pressed="false">マイクをOFF</button>
-   <button type="button" id="kuroCallCamera" aria-label="カメラをオフにする" aria-pressed="false" hidden>カメラをOFF</button>
+   <button type="button" id="kuroCallCamera" aria-label="カメラをオンにする" aria-pressed="false">カメラをON</button>
    <button type="button" class="end" id="kuroCallEnd" aria-label="通話を終了する">通話を終了</button>
   </div>
  </section>
@@ -3630,7 +3748,7 @@ function playKuroCallCue(kind){
 function formatKuroCallTime(milliseconds){const seconds=Math.max(0,Math.floor(milliseconds/1000));return String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0')}
 function updateKuroCallClock(){const clock=$('#kuroCallClock'),miniClock=$('#kuroCallMiniClock');let label='';if(kuroCallClockMode==='waiting')label=(kuroCallUiState==='incoming'?'着信中 ':'応答待ち ')+formatKuroCallTime(Date.now()-(kuroCallWaitStartedAt||Date.now()));else if(kuroCallClockMode==='connecting')label='接続中…';else if(kuroCallClockMode==='connected')label='通話時間 '+formatKuroCallTime(Date.now()-(kuroCallStartedAt||Date.now()));if(clock)clock.textContent=label;if(miniClock)miniClock.textContent=label}
 function startKuroCallClock(mode){if(kuroCallClockTimer){clearInterval(kuroCallClockTimer);kuroCallClockTimer=null}kuroCallClockMode=mode;if(mode==='waiting')kuroCallWaitStartedAt=Date.now();if(mode==='connected')kuroCallStartedAt=Date.now();updateKuroCallClock();if(mode==='waiting'||mode==='connected')kuroCallClockTimer=setInterval(updateKuroCallClock,1000)}
-function markKuroCallConnected(){stopKuroCallTone();startKuroCallClock('connected');if($('#kuroCallOverlay'))$('#kuroCallOverlay').dataset.state='connected';playKuroCallCue('connected');updateKuroCallStatus('通話に接続しました')}
+function markKuroCallConnected(){stopKuroCallTone();kuroCallUiState='connected';startKuroCallClock('connected');if($('#kuroCallOverlay'))$('#kuroCallOverlay').dataset.state='connected';playKuroCallCue('connected');updateKuroCallVisualMode();updateKuroCallStatus('通話に接続しました')}
 document.addEventListener('pointerdown',unlockKuroCallAudio,{once:true,passive:true});
 
 function loadKuroAgoraSdk(){
@@ -3661,10 +3779,10 @@ function restoreKuroCallFromPush(){
  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
  if(!ME||kuroCall||!uuid.test(callId)||!uuid.test(conversationId)||!['dm','group'].includes(conversationType))return;
  const fromName=String(params.get('fromName')||'KURO SNSユーザー').slice(0,60);
- kuroCall={callId,conversationType,conversationId,conversationName:fromName,fromName,mode:params.get('mode')==='video'?'video':'audio',initiator:false};
- renderKuroCallUi('incoming');
+ kuroCall={callId,conversationType,conversationId,conversationName:fromName,fromName,fromAvatar:String(params.get('fromAvatar')||''),fromAgoraUid:String(params.get('fromAgoraUid')||''),mode:params.get('mode')==='video'?'video':'audio',initiator:false,remoteProfiles:{}};
+ rememberKuroCallParticipant({fromUserId:'',fromName,fromAvatar:kuroCall.fromAvatar,fromAgoraUid:kuroCall.fromAgoraUid,signalType:'invite'});renderKuroCallUi('incoming');
  clearKuroCallPushNotification(callId);
- ['call','conversationType','conversationId','fromName','mode'].forEach(key=>params.delete(key));
+ ['call','conversationType','conversationId','fromName','fromAvatar','fromAgoraUid','mode'].forEach(key=>params.delete(key));
  const query=params.toString();
  history.replaceState(history.state,'',window.location.pathname+(query?'?'+query:'')+window.location.hash);
 }
@@ -3682,9 +3800,11 @@ function syncKuroCallMiniBar(){
  mic.disabled=!kuroLocalAudio||incoming;
  mic.textContent=!kuroLocalAudio?'マイク準備中':kuroMicEnabled?'マイクをOFF':'マイクをON';
  const camera=$('#kuroCallMiniCamera');
- camera.hidden=!active||kuroCall.mode!=='video'||incoming;
- camera.disabled=!kuroLocalVideo||incoming;
- camera.textContent=!kuroLocalVideo?'カメラ準備中':kuroCameraEnabled?'カメラをOFF':'カメラをON';
+ camera.hidden=!active||incoming;
+ camera.disabled=!kuroAgoraClient||incoming;
+ camera.textContent=kuroLocalVideo&&kuroCameraEnabled?'カメラをOFF':'カメラをON';
+ const mainCamera=$('#kuroCallCamera');
+ if(mainCamera){mainCamera.hidden=incoming;mainCamera.disabled=!kuroAgoraClient||incoming;mainCamera.textContent=kuroLocalVideo&&kuroCameraEnabled?'カメラをOFF':'カメラをON';}
  $('#kuroCallMiniRestore').disabled=!active;
  $('#kuroCallMinimize').hidden=incoming||!active;
  mini.hidden=!active||!kuroCallMinimized;
@@ -3706,28 +3826,76 @@ function renderKuroCallUi(state){
  const overlay=$('#kuroCallOverlay');if(!overlay)return;
  kuroCallUiState=state;kuroCallMinimized=false;
  overlay.dataset.mode=kuroCall.mode==='video'?'video':'audio';overlay.dataset.state=state;
- $('#kuroCallModeLabel').textContent=kuroCall.mode==='video'?'ビデオ通話':'音声通話';
  $('#kuroCallMic').setAttribute('aria-pressed','false');$('#kuroCallCamera').setAttribute('aria-pressed','false');
  overlay.hidden=false;
  if(state==='incoming'||state==='outgoing'){startKuroCallClock('waiting');startKuroCallTone(state==='incoming'?'incoming':'outgoing')}
  else{stopKuroCallTone();startKuroCallClock('connecting')}
- $('#kuroCallTitle').textContent=state==='incoming'?'着信：'+(kuroCall.fromName||'KURO SNSユーザー'):'通話：'+(kuroCall.conversationName||'トーク');
- $('#kuroCallStatus').textContent=state==='incoming'?(kuroCall.mode==='video'?'ビデオ通話の着信があります':'音声通話の着信があります'):state==='outgoing'?'相手を呼び出しています…':state==='connecting'?'通話に接続しています…':'通話中';
- $('#kuroCallIncoming').hidden=state!=='incoming';
- $('#kuroCallControls').hidden=state==='incoming';
- $('#kuroCallMic').hidden=state==='incoming';
- $('#kuroCallCamera').hidden=state==='incoming'||kuroCall.mode!=='video';
- $('#kuroCallVideos').replaceChildren();
- if(state==='incoming')$('#kuroCallVideos').textContent='相手から'+(kuroCall.mode==='video'?'ビデオ':'音声')+'通話が届いています。';
- syncKuroCallMiniBar();
+ $('#kuroCallTitle').textContent=state==='incoming'?'着信：'+(kuroCall.fromName||kuroCall.conversationName||'KURO SNSユーザー'):'通話：'+(kuroCall.conversationName||'トーク');
+ $('#kuroCallStatus').textContent=state==='incoming'?(kuroCall.mode==='video'?'ビデオ通話の着信があります':'音声通話の着信があります'):state==='outgoing'?'相手の応答を待っています…':state==='connecting'?'通話に接続しています…':'通話中';
+ $('#kuroCallIncoming').hidden=state!=='incoming';$('#kuroCallControls').hidden=state==='incoming';
+ $('#kuroCallMic').hidden=state==='incoming';$('#kuroCallCamera').hidden=state==='incoming';
+ $('#kuroCallVideos').replaceChildren();syncKuroCallHeaderAvatar();
+ if(state==='incoming'){
+  const peer=kuroCall.peer||{name:kuroCall.fromName||'KURO SNSユーザー',avatar:kuroCall.fromAvatar||''};
+  addKuroCallTile(kuroCall.fromAgoraUid||'incoming',peer.name,null,peer.avatar);
+ }else if(kuroCall.remoteProfiles){
+  for(const [uid,profile] of Object.entries(kuroCall.remoteProfiles))addKuroCallTile(uid,profile.name,null,profile.avatar);
+ }
+ updateKuroCallVisualMode();syncKuroCallMiniBar();
 }
-function addKuroCallTile(uid,label,videoTrack=null){
- const displayName=label||('参加者 '+uid),box=h('div','kuro-call-tile');box.dataset.uid=String(uid);box.dataset.self=displayName==='あなた'?'true':'false';
- if(videoTrack){videoTrack.play(box)}
- else{const avatar=h('div','kuro-call-avatar',displayName==='あなた'?'自分':String(displayName).trim().slice(0,1)||'K');box.appendChild(avatar)}
- const caption=h('span',null,displayName);box.appendChild(caption);
- $('#kuroCallVideos').appendChild(box);return box;
+
+
+function getKuroCallRemoteProfile(uid){
+ const profile=kuroCall?.remoteProfiles?.[String(uid)];
+ if(profile)return profile;
+ if(kuroCall?.peer&&kuroCall.conversationType==='dm')return kuroCall.peer;
+ return {name:'参加者 '+uid,avatar:''};
 }
+function addKuroCallTile(uid,label,videoTrack=null,avatarUrl=''){
+ const key=String(uid),displayName=label||('参加者 '+uid),box=h('div','kuro-call-tile');
+ box.dataset.uid=key;box.dataset.self=displayName==='あなた'?'true':'false';box.dataset.video='false';
+ const media=h('div','kuro-call-tile-media'),avatar=av(displayName,104,avatarUrl||(displayName==='あなた'?ME?.avatar:getKuroCallRemoteProfile(key).avatar));
+ avatar.classList.add('kuro-call-avatar');
+ const video=h('div','kuro-call-tile-video');media.append(avatar,video);
+ const caption=h('span','kuro-call-tile-caption',displayName);
+ box.append(media,caption);$('#kuroCallVideos').appendChild(box);
+ if(videoTrack)setKuroCallTileVideo(box,videoTrack);
+ return box;
+}
+function setKuroCallTileVideo(tile,videoTrack){
+ if(!tile)return;
+ const stage=$('.kuro-call-tile-video',tile);if(!stage)return;
+ stage.replaceChildren();
+ if(videoTrack){try{videoTrack.play(stage);tile.dataset.video='true'}catch(error){console.warn('KURO call video playback failed',error);tile.dataset.video='false'}}
+ else tile.dataset.video='false';
+ updateKuroCallVisualMode();
+}
+function updateKuroCallVisualMode(){
+ const overlay=$('#kuroCallOverlay');if(!overlay)return;
+ const hasVideo=$$('#kuroCallVideos .kuro-call-tile').some(tile=>tile.dataset.video==='true');
+ const videoMode=kuroCall?.mode==='video'||hasVideo;
+ overlay.dataset.mode=videoMode?'video':'audio';
+ const badge=$('#kuroCallModeLabel');if(badge)badge.textContent=videoMode?'ビデオ通話':'音声通話';
+}
+function syncKuroCallHeaderAvatar(){
+ const root=$('#kuroCallHeaderAvatar');if(!root)return;
+ const peer=kuroCall?.peer||Object.values(kuroCall?.remoteProfiles||{})[0]||null;
+ const name=peer?.name||kuroCall?.conversationName||kuroCall?.fromName||'KURO SNS';
+ const avatar=peer?.avatar||kuroCall?.fromAvatar||'';
+ root.replaceChildren(av(name,52,avatar));
+}
+function rememberKuroCallParticipant(packet){
+ if(!kuroCall||!packet)return;
+ const profile={id:String(packet.fromUserId||''),name:String(packet.fromName||'通話参加者'),handle:String(packet.fromHandle||''),avatar:String(packet.fromAvatar||'')};
+ const uid=String(packet.fromAgoraUid||'');
+ if(!kuroCall.remoteProfiles)kuroCall.remoteProfiles={};
+ if(uid)kuroCall.remoteProfiles[uid]=profile;
+ if(!kuroCall.initiator&&packet.signalType==='invite')kuroCall.peer=profile;
+ if(!kuroCall.peer&&kuroCall.conversationType==='dm')kuroCall.peer=profile;
+ if(uid&&kuroAgoraClient&&kuroCallUiState!=='incoming'&&!$('#kuroCallVideos').querySelector('[data-uid="'+CSS.escape(uid)+'"]'))addKuroCallTile(uid,profile.name,null,profile.avatar);
+ syncKuroCallHeaderAvatar();
+}
+
 async function requestKuroCallToken(){
  return R('POST','/calls/token',{conversationType:kuroCall.conversationType,conversationId:kuroCall.conversationId,callId:kuroCall.callId});
 }
@@ -3740,20 +3908,27 @@ async function joinKuroAgoraCall(){
  client.on('user-published',async(user,mediaType)=>{
   try{
    await client.subscribe(user,mediaType);
+   const profile=getKuroCallRemoteProfile(user.uid);
    let tile=$('#kuroCallVideos').querySelector('[data-uid="'+String(user.uid)+'"]');
-   if(!tile)tile=addKuroCallTile(user.uid,'参加者 '+user.uid);
+   if(!tile)tile=addKuroCallTile(user.uid,profile.name||('参加者 '+user.uid),null,profile.avatar||'');
    if(mediaType==='audio')user.audioTrack?.play();
-   if(mediaType==='video'){
-    tile.replaceChildren();user.videoTrack?.play(tile);
-    const caption=h('span',null,'参加者 '+user.uid);tile.appendChild(caption);
-   }
+   if(mediaType==='video')setKuroCallTileVideo(tile,user.videoTrack);
   }catch(error){console.warn('Agora remote track subscribe failed',error)}
  });
  client.on('user-unpublished',(user,mediaType)=>{
-  if(mediaType==='video'){const tile=$('#kuroCallVideos').querySelector('[data-uid="'+String(user.uid)+'"]');if(tile)tile.textContent='カメラOFF'}
+  if(mediaType==='video'){
+   const tile=$('#kuroCallVideos').querySelector('[data-uid="'+String(user.uid)+'"]');
+   if(tile)setKuroCallTileVideo(tile,null);
+  }
  });
- client.on('user-joined',user=>playKuroCallCue('joined'));
-  client.on('user-left',user=>{playKuroCallCue('left');$('#kuroCallVideos').querySelector('[data-uid="'+String(user.uid)+'"]')?.remove()});
+ client.on('user-joined',user=>{
+  playKuroCallCue('joined');
+  const profile=getKuroCallRemoteProfile(user.uid);
+  if(!$('#kuroCallVideos').querySelector('[data-uid="'+String(user.uid)+'"]'))addKuroCallTile(user.uid,profile.name||('参加者 '+user.uid),null,profile.avatar||'');
+ });
+ client.on('user-left',user=>{
+  playKuroCallCue('left');$('#kuroCallVideos').querySelector('[data-uid="'+String(user.uid)+'"]')?.remove();updateKuroCallVisualMode();
+ });
  client.on('token-privilege-will-expire',async()=>{
   try{const fresh=await requestKuroCallToken();await client.renewToken(fresh.token)}catch(error){console.warn('Agora token renewal failed',error);updateKuroCallStatus('接続の更新に失敗しました。通話を終了して再接続してください。')}
  });
@@ -3763,10 +3938,10 @@ async function joinKuroAgoraCall(){
  await client.join(credentials.appId,credentials.channel,credentials.token,credentials.uid);
  await client.publish(tracks);
  $('#kuroCallVideos').replaceChildren();
- addKuroCallTile(credentials.uid,'あなた',kuroLocalVideo);
+ addKuroCallTile(credentials.uid,'あなた',kuroLocalVideo,ME?.avatar||'');
  markKuroCallConnected();
  $('#kuroCallMic').textContent='マイクをOFF';$('#kuroCallCamera').textContent='カメラをOFF';
- $('#kuroCallCamera').hidden=kuroCall.mode!=='video';
+ $('#kuroCallCamera').hidden=false;$('#kuroCallCamera').disabled=false;$('#kuroCallCamera').textContent=kuroLocalVideo?'カメラをOFF':'カメラをON';$('#kuroCallCamera').setAttribute('aria-pressed','false');syncKuroCallMiniBar();
 }
 async function finishKuroCall(notify=true){
  const old=kuroCall;
@@ -3787,7 +3962,7 @@ async function startKuroCall(mode){
  if(!conv||!ME)return toast('先にトークを選択してください');
  if(!REMOTE)return toast('通話にはオンライン接続が必要です');
  if(kuroCall)return toast('すでに通話画面を開いています');
- kuroCall={callId:crypto.randomUUID(),conversationType:conv.group?'group':'dm',conversationId:String(conv.id),conversationName:conv.name||'トーク',mode:mode==='video'?'video':'audio',initiator:true};
+ kuroCall={callId:crypto.randomUUID(),conversationType:conv.group?'group':'dm',conversationId:String(conv.id),conversationName:conv.name||'トーク',mode:mode==='video'?'video':'audio',initiator:true,peer:!conv.group?{name:conv.name||'相手',handle:conv.handle||'',avatar:conv.avatar||''}:null,remoteProfiles:{}};
  renderKuroCallUi('outgoing');
  try{
   const signalResult=await R('POST','/calls/signal',{...kuroCallPayload('invite')});
@@ -3820,9 +3995,10 @@ function handleKuroCallSignal(event){
    if(String(kuroCall.callId)!==String(event.callId))R('POST','/calls/signal',{signalType:'busy',conversationType:event.conversationType,conversationId:event.conversationId,callId:event.callId,mode:event.mode}).catch(()=>{});
    return;
   }
-  kuroCall={callId:String(event.callId),conversationType:event.conversationType,conversationId:String(event.conversationId),conversationName:event.fromName||'トーク',fromName:event.fromName||'KURO SNSユーザー',mode:event.mode==='video'?'video':'audio',initiator:false};
-  renderKuroCallUi('incoming');
+  kuroCall={callId:String(event.callId),conversationType:event.conversationType,conversationId:String(event.conversationId),conversationName:event.fromName||'トーク',fromName:event.fromName||'KURO SNSユーザー',fromAvatar:String(event.fromAvatar||''),fromAgoraUid:String(event.fromAgoraUid||''),mode:event.mode==='video'?'video':'audio',initiator:false,remoteProfiles:{}};
+  rememberKuroCallParticipant(event);renderKuroCallUi('incoming');
  }else if(kuroCall&&String(kuroCall.callId)===String(event.callId)){
+  rememberKuroCallParticipant(event);
   if(event.signalType==='accept'&&kuroCall.initiator){
    stopKuroCallTone();startKuroCallClock('connecting');updateKuroCallStatus('相手が応答しました。接続中…');
    if(!kuroAgoraClient)joinKuroAgoraCall().catch(async error=>{await finishKuroCall(false);toast('通話に接続できませんでした：'+(error.message||'接続エラー'))});
@@ -3852,13 +4028,32 @@ async function toggleKuroCallMic(){
  }catch(error){toast('マイクを切り替えられませんでした：'+(error.message||'エラー'))}
 }
 async function toggleKuroCallCamera(){
- if(!kuroLocalVideo)return;
+ if(!kuroCall||!kuroAgoraClient)return toast('相手が応答して接続した後にカメラを操作できます');
  try{
-  kuroCameraEnabled=!kuroCameraEnabled;await kuroLocalVideo.setEnabled(kuroCameraEnabled);
-  $('#kuroCallCamera').textContent=kuroCameraEnabled?'カメラをOFF':'カメラをON';
-  $('#kuroCallCamera').setAttribute('aria-pressed',String(!kuroCameraEnabled));$('#kuroCallCamera').setAttribute('aria-label',kuroCameraEnabled?'カメラをオフにする':'カメラをオンにする');
- }catch(error){toast('カメラを切り替えられませんでした：'+(error.message||'エラー'))}
+  if(!kuroLocalVideo){
+   const AgoraRTC=await loadKuroAgoraSdk(),video=await AgoraRTC.createCameraVideoTrack();
+   try{await kuroAgoraClient.publish(video)}catch(error){video.stop();video.close();throw error}
+   kuroLocalVideo=video;kuroCameraEnabled=true;
+   let tile=$('#kuroCallVideos').querySelector('[data-self="true"]');
+   if(!tile)tile=addKuroCallTile('local',ME?.name||'あなた',null,ME?.avatar||'');
+   setKuroCallTileVideo(tile,video);
+  }else{
+   const next=!kuroCameraEnabled;await kuroLocalVideo.setEnabled(next);kuroCameraEnabled=next;
+   const tile=$('#kuroCallVideos').querySelector('[data-self="true"]');
+   if(tile)setKuroCallTileVideo(tile,next?kuroLocalVideo:null);
+  }
+  const label=kuroCameraEnabled?'カメラをOFF':'カメラをON';
+  $('#kuroCallCamera').textContent=label;$('#kuroCallCamera').setAttribute('aria-pressed',String(!kuroCameraEnabled));
+  $('#kuroCallCamera').setAttribute('aria-label',kuroCameraEnabled?'カメラをオフにする':'カメラをオンにする');
+  syncKuroCallMiniBar();updateKuroCallVisualMode();
+ }catch(error){
+  console.warn('KURO call camera toggle failed',error);
+  const detail=/NotAllowed|Permission|denied|permission/i.test(String(error?.name||'')+' '+String(error?.message||''))?'カメラの使用をブラウザで許可してください':(error.message||'エラー');
+  toast('カメラを切り替えられませんでした：'+detail);
+ }
 }
+
+
 $('#kuroCallMinimize')?.addEventListener('click',()=>setKuroCallMinimized(true));
 $('#kuroCallMiniRestore')?.addEventListener('click',()=>setKuroCallMinimized(false));
 $('#kuroCallMiniMic')?.addEventListener('click',()=>toggleKuroCallMic());
