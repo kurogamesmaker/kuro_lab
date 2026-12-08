@@ -1204,6 +1204,130 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
  .kuro-call-mini-head{cursor:default;touch-action:auto}
  .kuro-call-mini-controls button{min-height:38px;padding:0 7px;font-size:11px}
 }
+
+/* KURO SNS X-like comment readability */
+.reply-branch{
+  min-width:0;
+  margin:0;
+  padding:12px 0 5px 14px;
+  border-left:2px solid var(--line);
+}
+.reply-branch>.post{
+  display:flex!important;
+  align-items:flex-start;
+  gap:10px!important;
+  margin:0!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+.reply-branch>.post>.avatar{
+  flex:0 0 40px!important;
+  width:40px!important;
+  height:40px!important;
+}
+.reply-branch>.post>div{
+  flex:1 1 auto;
+  min-width:0;
+}
+.reply-branch>.post>div>div:first-child{
+  min-height:22px;
+  align-items:baseline;
+  column-gap:6px;
+  row-gap:2px;
+}
+.reply-branch>.post .name{
+  font-size:14px;
+  font-weight:750;
+}
+.reply-branch>.post .meta{
+  color:var(--muted);
+  font-size:12px;
+  line-height:1.4;
+  overflow-wrap:anywhere;
+}
+.reply-branch>.post .body{
+  margin-top:4px;
+  font-size:14px;
+  line-height:1.65;
+  overflow-wrap:anywhere;
+  word-break:normal;
+}
+.reply-branch>.post .actions{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  max-width:360px;
+  margin:7px 0 0!important;
+  padding:0!important;
+}
+.reply-branch>.post .actions .act{
+  min-width:42px;
+  min-height:30px;
+  padding:4px 6px;
+  border-radius:16px;
+}
+.reply-branch>.post .actions .act .cnt{font-size:11px}
+.reply-branch .reply-branch{
+  margin:10px 0 0 18px!important;
+  padding:9px 0 2px 13px;
+  border-left:2px solid var(--line);
+}
+.inline-thread{
+  margin-top:12px;
+  padding-top:6px;
+}
+.inline-thread-head{padding:10px 0}
+.inline-thread-head strong{font-size:13px;font-weight:800}
+.inline-thread-list>.reply-branch{
+  margin:0!important;
+  padding:12px 0 10px 12px!important;
+  border-left:2px solid var(--line);
+  border-bottom:1px solid var(--line);
+}
+.inline-thread-list>.reply-branch>.post>.avatar{
+  flex-basis:38px!important;
+  width:38px!important;
+  height:38px!important;
+}
+.inline-thread-list .post .body{font-size:14px;line-height:1.65}
+.inline-thread-composer{
+  width:100%;
+  box-sizing:border-box;
+  padding:12px 0 2px;
+  margin-top:4px;
+}
+.inline-thread-composer textarea{border-radius:18px;line-height:1.5}
+@media(max-width:680px){
+  .reply-branch{padding-left:10px}
+  .reply-branch>.post{gap:9px!important}
+  .reply-branch>.post>.avatar{
+    flex-basis:34px!important;
+    width:34px!important;
+    height:34px!important;
+  }
+  .reply-branch>.post .name{font-size:13px}
+  .reply-branch>.post .meta{font-size:11px}
+  .reply-branch>.post .body{font-size:13px;line-height:1.6}
+  .reply-branch .reply-branch{
+    margin-left:10px!important;
+    padding-left:9px;
+  }
+  .inline-thread-list>.reply-branch{padding:10px 0 9px 9px!important}
+  .inline-thread-list>.reply-branch>.post>.avatar{
+    flex-basis:34px!important;
+    width:34px!important;
+    height:34px!important;
+  }
+  .reply-branch>.post .actions{max-width:100%;gap:4px}
+  .reply-branch>.post .actions .act{min-width:36px}
+  .inline-thread-composer{gap:7px}
+  .inline-thread-composer textarea{min-height:42px;resize:none}
+}
+
 </style>
 </head>
 <body>
@@ -4120,7 +4244,7 @@ async function renderReplyBranches(replies,container,depth,ancestors,budget){
   for(const p of replies){
     if(!p||!p.id||ancestors.has(String(p.id))||budget.count>=80)continue;
     budget.count++;
-    const branch=h('div','reply-branch');branch.dataset.depth=String(depth);branch.style.marginLeft=Math.min(depth+1,4)*14+'px';
+    const branch=h('div','reply-branch');branch.dataset.depth=String(depth);
     branch.appendChild(postEl(p,true));container.appendChild(branch);
     if(depth<4){
       try{
