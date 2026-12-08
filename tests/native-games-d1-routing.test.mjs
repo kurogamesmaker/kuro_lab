@@ -12,6 +12,7 @@ const sync = read("../kuro-data-sync.js");
 const werewolfEngine = read("../kuro-werewolf-game-d1.js");
 const werewolfClient = read("../game-source/published/kuro-game-mwndyotf--903a4c45-37bb-4a4b-a259-a5a8245de998/shared.js");
 const daifugoClient = read("../game-source/published/kuro-game-mwq79r56--2eb37847-1b7e-43e4-ad98-901d5b830ac4/extra.js");
+const daifugoEngine = read("../kuro-daifugo-game-d1.js");
 const daifugoHtml = read("../game-source/published/kuro-game-mwq79r56--2eb37847-1b7e-43e4-ad98-901d5b830ac4/index.html");
 
 const DAIFUGO_ID = "2eb37847-1b7e-43e4-ad98-901d5b830ac4";
@@ -299,4 +300,11 @@ test("Daifugo manual room creation and joining enter the secure ready/start flow
   assert.match(sdk, /hostOnly: !!\(options && options\.hostOnly\)/);
   assert.ok(daifugoHtml.includes('id="onlineStartGame"'));
   assert.ok(daifugoHtml.includes("ルームを作成（2人対戦）"));
+});
+
+
+test("Daifugo completion includes every seat for authoritative AI ranking classification", () => {
+  assert.match(daifugoEngine, /playerIds:\s*Array\.isArray\(publicState\.players\)/);
+  assert.match(edge, /const rawPlayerIds = item\.playerIds/);
+  assert.match(edge, /hasDaifugoAiParticipant\(playerIds, winnerId, loserId\)/);
 });

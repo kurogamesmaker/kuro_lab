@@ -6,3 +6,15 @@ export function isPersistableDaifugoResultUserId(userId) {
     userId.length > 0 &&
     !userId.startsWith("00000000-0000-4000-8000-");
 }
+
+
+export function hasDaifugoAiParticipant(playerIds, winnerId, loserId) {
+  const candidates = [
+    ...(Array.isArray(playerIds) ? playerIds : []),
+    winnerId,
+    loserId
+  ];
+  return candidates.some(userId =>
+    typeof userId === "string" && userId.startsWith("00000000-0000-4000-8000-")
+  );
+}

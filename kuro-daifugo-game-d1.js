@@ -297,7 +297,12 @@ function buildCompletedResults(publicState, roomId) {
     winnerId: String(finish[0]),
     loserId: String(finish[finish.length - 1]),
     submissionId: String(roomId),
-    mode: "wins-online"
+    mode: "wins-online",
+    // Include every seat so the result sink can classify an AI match even
+    // when the synthetic opponent finished between first and last place.
+    playerIds: Array.isArray(publicState.players)
+      ? publicState.players.map(player => String(player?.userId || "")).filter(id => DAIFUGO_UUID_RE.test(id))
+      : []
   }];
 }
 

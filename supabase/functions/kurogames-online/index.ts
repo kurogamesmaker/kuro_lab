@@ -1,6 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 import { isPersistableSevensResultUserId } from "./sevens-result-sink.mjs";
-import { DAIFUGO_AI_PLAYER_ID, isPersistableDaifugoResultUserId } from "./daifugo-result-sink.mjs";
+import { DAIFUGO_AI_PLAYER_ID, isPersistableDaifugoResultUserId, hasDaifugoAiParticipant } from "./daifugo-result-sink.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -543,11 +543,21 @@ async function persistDaifugoCompletedResults(completedResults: unknown) {
   const winnerId = typeof item.winnerId === "string" ? item.winnerId : "";
   const loserId = typeof item.loserId === "string" ? item.loserId : "";
   const submissionId = typeof item.submissionId === "string" ? item.submissionId : roomId;
+  const rawPlayerIds = item.playerIds;
+  const playerIds = Array.isArray(rawPlayerIds)
+    ? rawPlayerIds.filter((id): id is string => typeof id === "string" && UUID_RE.test(id))
+    : [];
   if (!UUID_RE.test(roomId) || !UUID_RE.test(winnerId) || !UUID_RE.test(loserId) ||
-      winnerId === loserId || submissionId !== roomId) {
+      winnerId === loserId || submissionId !== roomId ||
+      (Array.isArray(rawPlayerIds) &&
+        (playerIds.length < 2 || playerIds.length > 4 ||
+         playerIds.length !== rawPlayerIds.length || new Set(playerIds).size !== playerIds.length ||
+         !playerIds.includes(winnerId) || !playerIds.includes(loserId)))) {
     throw new HttpError(503, "大富豪の最終結果を確認できませんでした。");
   }
-  const hasAiOpponent = winnerId === DAIFUGO_AI_PLAYER_ID || loserId === DAIFUGO_AI_PLAYER_ID;
+  // Older Workers only returned winner/loser. New Workers include every seat,
+  // so a KURO AI in 2nd or 3rd place is still classified as an AI match.
+  const hasAiOpponent = hasDaifugoAiParticipant(playerIds, winnerId, loserId);
   const rankingMode = hasAiOpponent ? "wins-bot" : "wins-online";
   // KURO AI is a synthetic server participant, not an auth.users account.
   // Persist only the human player's outcome, in a mode selected from the server-owned room result.

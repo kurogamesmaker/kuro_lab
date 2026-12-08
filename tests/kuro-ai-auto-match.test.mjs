@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { DAIFUGO_AI_PLAYER_ID, isPersistableDaifugoResultUserId } from "../supabase/functions/kurogames-online/daifugo-result-sink.mjs";
+import { DAIFUGO_AI_PLAYER_ID, isPersistableDaifugoResultUserId, hasDaifugoAiParticipant } from "../supabase/functions/kurogames-online/daifugo-result-sink.mjs";
 
 const read = path => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -173,4 +173,21 @@ test("native D1 matchmaking binds every AI seat-cap placeholder in order", async
   assert.equal(placeholders, 13);
   assert.equal(argumentsCount, placeholders);
   assert.match(bind, /maxAiPerRoom,\s*allowTestRelease,\s*maxAiPerRoom,\s*userId,\s*waitBefore/);
+});
+
+
+test("Daifugo AI is detected in every placement, not only winner or last place", () => {
+  const humanWinner = "12ac892d-1392-40cf-9fd2-6b2580501e26";
+  const humanLoser = "558d36ad-8074-4ea9-8c6c-4c57597ab42e";
+  const aiSecond = DAIFUGO_AI_PLAYER_ID;
+  const aiThird = "00000000-0000-4000-8000-0000000000b2";
+
+  assert.equal(hasDaifugoAiParticipant(
+    [humanWinner, aiSecond, aiThird, humanLoser], humanWinner, humanLoser
+  ), true);
+  assert.equal(hasDaifugoAiParticipant(
+    [humanWinner, humanLoser], humanWinner, humanLoser
+  ), false);
+  // Backward compatibility while an older Worker version is being deployed.
+  assert.equal(hasDaifugoAiParticipant([], aiSecond, humanLoser), true);
 });
