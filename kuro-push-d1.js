@@ -164,14 +164,19 @@ async function resolveEvent(snsDb, user, event, trustedCallRecipients = null) {
     }
     const recipientIds = trustedCallRecipients;
     const fromName = String(event.fromName || "KURO SNSユーザー").trim().slice(0, 60) || "KURO SNSユーザー";
+    const fromAvatar = String(event.fromAvatar || "").trim().slice(0, 2048);
+    const fromAgoraUid = Number(event.fromAgoraUid) || 0;
     const tag = "kuro-call-" + callId;
-    const url = "/kurosns/?" + new URLSearchParams({
+    const callUrlParams = new URLSearchParams({
       call: callId,
       conversationType,
       conversationId,
       fromName,
       mode: event.mode === "video" ? "video" : "audio"
-    }).toString();
+    });
+    if (fromAvatar) callUrlParams.set("fromAvatar", fromAvatar);
+    if (Number.isSafeInteger(fromAgoraUid) && fromAgoraUid > 0) callUrlParams.set("fromAgoraUid", String(fromAgoraUid));
+    const url = "/kurosns/?" + callUrlParams.toString();
     if (event.type === "call_clear") {
       return { recipientIds, title: "KURO", message: "", tag: "kuro-call-clear-" + callId, closeTag: tag, url: "/kurosns/" };
     }
