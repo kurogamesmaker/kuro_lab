@@ -31,7 +31,7 @@ test("generic room and shared-world actions are marked for direct D1 routing", (
   for (const action of [
     "room_list", "room_create", "room_join", "room_disband", "room_leave",
     "room_heartbeat", "room_send", "room_poll", "room_state_get", "room_state_update",
-    "ai_join", "ai_status",
+    "ai_join", "ai_status", "unon_room_set_started",
     "world_list", "world_create", "world_delete", "world_join", "world_blocks_get", "world_blocks_save"
   ]) {
     assert.equal(D1_ROOM_ACTIONS.has(action), true, action);
@@ -41,6 +41,7 @@ test("generic room and shared-world actions are marked for direct D1 routing", (
   assert.equal(D1_ROOM_ACTIONS.has("daifugo_action"), false);
   assert.equal(D1_ROOM_ACTIONS.has("unon_matchmaking_join"), false);
   assert.equal(D1_ROOM_ACTIONS.has("sevens_matchmaking_join"), false);
+  assert.equal(D1_ROOM_ACTIONS.has("unon_room_set_started"), true);
 });
 
 
@@ -49,6 +50,27 @@ test("Daifugo AI join and status actions are permitted through the authenticated
   assert.match(launcherSource, /const d1RoomActions=new Set\(\[[^\]]*"ai_join","ai_status"[^\]]*\]\)/);
   assert.match(sdkSource, /invoke\("ai_join", \{ roomId: roomData\.id, difficulty \}\)/);
   assert.match(launcherSource, /getKuroGameAuthSession\(\)/);
+});
+
+test("UNON start lock is routed through the D1 gateway rather than the retired Supabase room tables", async () => {
+  const result = await tryInvokeD1RoomAction(
+    "unon_room_set_started",
+    { roomId: "room-1", started: true },
+    "faa155cb-2143-4361-9a96-dc759d334e46",
+    ACCESS_TOKEN,
+    async (url, options) => {
+      assert.equal(url, "/api/kuro-d1/online-room");
+      assert.deepEqual(JSON.parse(options.body), {
+        action: "unon_room_set_started",
+        gameId: "faa155cb-2143-4361-9a96-dc759d334e46",
+        roomId: "room-1",
+        started: true
+      });
+      return response({ ok: true, started: true, source: "cloudflare-d1" });
+    }
+  );
+  assert.equal(result.handled, true);
+  assert.equal(result.data.started, true);
 });
 
 test("D1 room request carries the verified access token and exact action payload", async () => {
