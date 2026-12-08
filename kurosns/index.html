@@ -2925,7 +2925,7 @@ function go(n,force=false){
     return false;
   }
   if(cur&&cur.id!=='view-'+n&&cur.id!=='view-thread'&&cur.id!=='view-workspace'&&cur.id!=='view-profile-edit')lastView=cur.id.slice(5);
-  $('.view').forEach(v=>v.classList.toggle('active',v===target));
+  $$('.view').forEach(v=>v.classList.toggle('active',v===target));
   if($('#compose-fab'))$('#compose-fab').hidden=n!=='home';
   if(n!=='home'&&!$('#compose-modal').hidden)closeComposerModal();
   syncNavigation(n);
