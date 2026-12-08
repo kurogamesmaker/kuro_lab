@@ -459,265 +459,118 @@ Deno.serve(async (req: Request) => {
       const since30 = new Date(now.getTime() - 30 * 86400000).toISOString();
       const since7 = new Date(now.getTime() - 7 * 86400000).toISOString();
       const since24 = new Date(now.getTime() - 24 * 3600000).toISOString();
-      // Page through all rows instead of silently stopping at Supabase's 10k row ceiling.
-      const fetchAllRows = async (queryForRange: (from: number, to: number) => any) => {
-        const all: any[] = [];
-        const pageSize = 1000;
-        for (let offset = 0; ; offset += pageSize) {
-          const result = await queryForRange(offset, offset + pageSize - 1);
-          if (result.error) throw result.error;
-          const page = result.data || [];
-          all.push(...page);
-          if (page.length < pageSize) break;
-        }
-        return { data: all, error: null };
-      };
-      // SNS and chat statistics are intentionally not coupled to this KURO Lab
-      // overview. Their previous D1 endpoints were retired; usage analytics remain
-      // available through the shared Admin activity endpoint.
-      const [profileCount, eventResult] = await Promise.all([
+      const todayKey = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+      const [profileCount, usageData] = await Promise.all([
         admin.from("profiles").select("id", { count: "exact", head: true }),
-        (async () => {
-          const usage = await callD1AdminActivity(req, { action: "usage-events", since: since30, limit: 100000 });
-          return { data: Array.isArray(usage.events) ? usage.events : [], error: null };
-        })()
+        callD1AdminActivity(req, { action: "usage-summary", since30, since7, since24, todayKey })
       ]);
-      for (const result of [profileCount, eventResult]) {
-        if (result.error) throw result.error;
-      }
-      const tokyoKey = (value: string | Date) => {
-        const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(value));
-        const part = (type: string) => parts.find((p) => p.type === type)?.value || "";
-        return part("year") + "-" + part("month") + "-" + part("day");
-      };
-      const dailyMap = new Map<string, { date: string; active_users: Set<string>; active_visitors: Set<string>; guest_users: Set<string>; posts: number; replies: number; chat: number; public_chat: number; dm: number; group_chat: number }>();
+      if (profileCount.error) throw profileCount.error;
+      const summary = usageData?.summary || {};
+      const totals = summary.totals || {};
+      const dayMap = new Map((Array.isArray(summary.daily) ? summary.daily : []).map((row: any) => [row.date, row]));
+      const daily = [];
+      const dayFormatter = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" });
       for (let i = 29; i >= 0; i--) {
-        const key = tokyoKey(new Date(now.getTime() - i * 86400000));
-        dailyMap.set(key, { date: key, active_users: new Set(), active_visitors: new Set(), guest_users: new Set(), posts: 0, replies: 0, chat: 0, public_chat: 0, dm: 0, group_chat: 0 });
-      }
-      const events = eventResult.data || [];
-      for (const event of events) {
-        const point = dailyMap.get(tokyoKey(event.created_at));
-        if (point && event.event_name === "page_view") {
-          if (event.user_id) point.active_users.add(event.user_id);
-          if (event.visitor_id || event.user_id) point.active_visitors.add(event.visitor_id || event.user_id);
-          if (!event.user_id && event.visitor_id) point.guest_users.add(event.visitor_id);
-        }
-      }
-      // Legacy social/chat series remain in the response shape for older Admin UI
-      // clients, but are explicitly marked unavailable rather than querying retired
-      // SNS endpoints or presenting stale data as current service activity.
-      const rows7 = events.filter((e) => e.created_at >= since7);
-      const rows24 = events.filter((e) => e.created_at >= since24);
-      const pageViews = events.filter((e) => e.event_name === "page_view");
-      const dauUsers = new Set(pageViews.filter((e) => tokyoKey(e.created_at) === tokyoKey(now)).map((e) => e.user_id).filter(Boolean));
-      const mauUsers = new Set(pageViews.map((e) => e.user_id).filter(Boolean));
-      const dauVisitors = new Set(pageViews.filter((e) => tokyoKey(e.created_at) === tokyoKey(now)).map((e) => e.visitor_id || e.user_id).filter(Boolean));
-      const mauVisitors = new Set(pageViews.map((e) => e.visitor_id || e.user_id).filter(Boolean));
-      const dauGuests = new Set(pageViews.filter((e) => tokyoKey(e.created_at) === tokyoKey(now) && !e.user_id).map((e) => e.visitor_id).filter(Boolean));
-      const mauGuests = new Set(pageViews.filter((e) => !e.user_id).map((e) => e.visitor_id).filter(Boolean));
-      const widgetMap = new Map<string, { widget_key: string; views: number; adds: number; removes: number }>();
-      for (const event of events) {
-        if (!event.widget_key) continue;
-        if (!widgetMap.has(event.widget_key)) widgetMap.set(event.widget_key, { widget_key: event.widget_key, views: 0, adds: 0, removes: 0 });
-        const item = widgetMap.get(event.widget_key)!;
-        if (event.event_name === "widget_view") item.views++;
-        if (event.event_name === "widget_added") item.adds++;
-        if (event.event_name === "widget_removed") item.removes++;
-      }
-      const apiMap = new Map<string, { service_key: string; requests: number; successes: number; errors: number; error_rate: number; status_codes: Record<string, number> }>();
-      for (const event of rows7) {
-        if (event.event_name !== "api_success" && event.event_name !== "api_error") continue;
-        const service = event.service_key || "other_api";
-        if (!apiMap.has(service)) apiMap.set(service, { service_key: service, requests: 0, successes: 0, errors: 0, error_rate: 0, status_codes: {} });
-        const item = apiMap.get(service)!;
-        item.requests++;
-        if (event.event_name === "api_success") item.successes++;
-        else { item.errors++; const code = String(event.status_code || event.error_code || "unknown"); item.status_codes[code] = (item.status_codes[code] || 0) + 1; }
+        const key = dayFormatter.format(new Date(now.getTime() - i * 86400000));
+        const row: any = dayMap.get(key) || {};
+        daily.push({
+          date: key,
+          active_users: Number(row.active_users || 0),
+          active_visitors: Number(row.active_visitors || 0),
+          guest_users: Number(row.guest_users || 0),
+          posts: 0, replies: 0, chat: 0, public_chat: 0, dm: 0, group_chat: 0
+        });
       }
       return reply({
-        generated_at: now.toISOString(), profile_count: profileCount.count || 0, post_count: 0,
+        generated_at: now.toISOString(),
+        profile_count: Number(profileCount.count || 0), post_count: 0,
         sns_metrics_available: false, chat_metrics_available: false,
-        dau: dauUsers.size, mau: mauUsers.size, dau_visitors: dauVisitors.size, mau_visitors: mauVisitors.size,
-        dau_guests: dauGuests.size, mau_guests: mauGuests.size, page_views_30d: pageViews.length,
-        api_errors_24h: rows24.filter((e) => e.event_name === "api_error").length,
-        daily: Array.from(dailyMap.values()).map((p) => ({
-          date: p.date, active_users: p.active_users.size, active_visitors: p.active_visitors.size,
-          guest_users: p.guest_users.size, posts: p.posts, replies: p.replies, chat: p.chat, public_chat: p.public_chat, dm: p.dm, group_chat: p.group_chat
-        })),
-        widgets: Array.from(widgetMap.values()).sort((a, b) => b.views - a.views || b.adds - a.adds).slice(0, 20),
-        apis: Array.from(apiMap.values()).map((item) => ({ ...item, error_rate: item.requests ? Math.round(item.errors / item.requests * 1000) / 10 : 0 })).sort((a, b) => b.errors - a.errors || b.requests - a.requests),
-        truncated: false
+        dau: Number(totals.dau_users || 0),
+        mau: Number(totals.mau_users || 0),
+        dau_visitors: Number(totals.dau_visitors || 0),
+        mau_visitors: Number(totals.mau_visitors || 0),
+        dau_guests: Number(totals.dau_guests || 0),
+        mau_guests: Number(totals.mau_guests || 0),
+        page_views_30d: Number(totals.page_views_30d || 0),
+        api_errors_24h: Number(totals.api_errors_24h || 0),
+        daily,
+        widgets: Array.isArray(summary.widgets) ? summary.widgets : [],
+        apis: Array.isArray(summary.apis) ? summary.apis : [],
+        truncated: false,
+        source: "cloudflare-d1-aggregated"
       }, 200, origin);
     }
 
     if (action === "get_usage_analytics") {
       const now = new Date();
-      const since32 = new Date(now.getTime() - 32 * 86400000).toISOString();
       const since30 = new Date(now.getTime() - 30 * 86400000).toISOString();
       const since7 = new Date(now.getTime() - 7 * 86400000).toISOString();
       const since24 = new Date(now.getTime() - 24 * 3600000).toISOString();
-      const maxRows = 100000;
-      const usageData = await callD1AdminActivity(req, { action: "usage-events", since: since32, limit: maxRows });
-      const rows: Array<{ user_id: string | null; visitor_id: string | null; event_name: string; created_at: string; session_id?: string | null; widget_key: string | null; service_key: string | null; status_code: number | null; error_code: string | null }> =
-        Array.isArray(usageData.events) ? usageData.events : [];
-      const truncated = usageData.hasMore === true;
-      const rows30 = rows.filter((e) => e.created_at >= since30);
-      const rows7 = rows.filter((e) => e.created_at >= since7);
-      const rows24 = rows.filter((e) => e.created_at >= since24);
-      const pageViews30 = rows30.filter((e) => e.event_name === "page_view");
-      const pageViewsAll = rows.filter((e) => e.event_name === "page_view");
-
-      const tokyoKey = (value: string | Date) => new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Tokyo",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit"
-      }).format(new Date(value));
-
-      const todayKey = tokyoKey(now);
-      const dauRows = pageViews30.filter((e) => tokyoKey(e.created_at) === todayKey);
-      const dauUsers = new Set(dauRows.map((e) => e.user_id).filter(Boolean));
-      const mauUsers = new Set(pageViews30.map((e) => e.user_id).filter(Boolean));
-      const dauVisitors = new Set(dauRows.map((e) => e.visitor_id || e.user_id).filter(Boolean));
-      const mauVisitors = new Set(pageViews30.map((e) => e.visitor_id || e.user_id).filter(Boolean));
-      const dauGuests = new Set(dauRows.filter((e) => !e.user_id).map((e) => e.visitor_id).filter(Boolean));
-      const mauGuests = new Set(pageViews30.filter((e) => !e.user_id).map((e) => e.visitor_id).filter(Boolean));
-
-      const dailyMap = new Map<string, { visitors: Set<string>; users: Set<string>; guests: Set<string> }>();
-      for (let i = 29; i >= 0; i--) {
-        const key = tokyoKey(new Date(now.getTime() - i * 86400000));
-        if (!dailyMap.has(key)) dailyMap.set(key, { visitors: new Set(), users: new Set(), guests: new Set() });
-      }
-      pageViews30.forEach((e) => {
-        const key = tokyoKey(e.created_at);
-        const point = dailyMap.get(key);
-        if (!point) return;
-        if (e.user_id) point.users.add(e.user_id);
-        if (e.visitor_id || e.user_id) point.visitors.add(e.visitor_id || e.user_id);
-        if (!e.user_id && e.visitor_id) point.guests.add(e.visitor_id);
-      });
-      const daily = Array.from(dailyMap.entries()).map(([date, point]) => ({
-        date, active_users: point.users.size, active_visitors: point.visitors.size, guest_users: point.guests.size
-      }));
-
-      const widgetMap = new Map<string, { widget_key: string; views: number; adds: number; removes: number }>();
-      rows30.forEach((e) => {
-        if (!e.widget_key) return;
-        if (!widgetMap.has(e.widget_key)) {
-          widgetMap.set(e.widget_key, { widget_key: e.widget_key, views: 0, adds: 0, removes: 0 });
-        }
-        const item = widgetMap.get(e.widget_key)!;
-        if (e.event_name === "widget_view") item.views++;
-        if (e.event_name === "widget_added") item.adds++;
-        if (e.event_name === "widget_removed") item.removes++;
-      });
-      const widgets = Array.from(widgetMap.values())
-        .sort((a, b) => b.views - a.views || b.adds - a.adds)
-        .slice(0, 20);
-
-      const apiMap = new Map<string, { service_key: string; requests: number; successes: number; errors: number; error_rate: number; status_codes: Record<string, number> }>();
-      rows7.forEach((e) => {
-        if (e.event_name !== "api_success" && e.event_name !== "api_error") return;
-        const service = e.service_key || "other_api";
-        if (!apiMap.has(service)) {
-          apiMap.set(service, { service_key: service, requests: 0, successes: 0, errors: 0, error_rate: 0, status_codes: {} });
-        }
-        const item = apiMap.get(service)!;
-        item.requests++;
-        if (e.event_name === "api_success") item.successes++;
-        else {
-          item.errors++;
-          const code = String(e.status_code || e.error_code || "unknown");
-          item.status_codes[code] = (item.status_codes[code] || 0) + 1;
-        }
-      });
-      const apis = Array.from(apiMap.values()).map((item) => ({
-        ...item,
-        error_rate: item.requests ? Math.round(item.errors / item.requests * 1000) / 10 : 0
-      })).sort((a, b) => b.errors - a.errors || b.requests - a.requests);
-
-      const trackingStartData = await callD1AdminActivity(req, { action: "usage-first-page" });
-      const firstTrackedPage = trackingStartData.firstEvent || null;
-      const trackingStartedAt = firstTrackedPage && firstTrackedPage.created_at
-        ? new Date(firstTrackedPage.created_at).getTime()
-        : now.getTime();
+      const todayKey = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+      const usageData = await callD1AdminActivity(req, { action: "usage-summary", since30, since7, since24, todayKey });
+      const summary = usageData?.summary || {};
+      const totals = summary.totals || {};
+      const firstTrackedPage = summary.first_event || null;
+      const trackingStartedAt = firstTrackedPage?.created_at
+        ? new Date(firstTrackedPage.created_at).toISOString()
+        : now.toISOString();
 
       const users: Array<{ id: string; created_at: string }> = [];
       let userListTruncated = false;
       for (let page = 1; page <= 20; page++) {
         const { data: userData, error: userError } = await admin.auth.admin.listUsers({ page, perPage: 500 });
         if (userError) throw userError;
-        const pageUsers = (userData.users || []).filter((u) => !u.is_anonymous);
-        pageUsers.forEach((u) => users.push({ id: u.id, created_at: u.created_at }));
+        const pageUsers = (userData.users || []).filter((user) => !user.is_anonymous);
+        pageUsers.forEach((user) => users.push({ id: user.id, created_at: user.created_at }));
         if ((userData.users || []).length < 500) break;
         if (page === 20) userListTruncated = true;
       }
 
-      const activityByUser = new Map<string, number[]>();
-      pageViewsAll.forEach((e) => {
-        if (!e.user_id) return;
-        const t = new Date(e.created_at).getTime();
-        if (!Number.isFinite(t)) return;
-        if (!activityByUser.has(e.user_id)) activityByUser.set(e.user_id, []);
-        activityByUser.get(e.user_id)!.push(t);
+      const retentionData = await callD1AdminActivity(req, {
+        action: "usage-retention",
+        users,
+        now: now.toISOString(),
+        trackingStartedAt
       });
-
-      const retentionFor = (day: number) => {
-        const startOffset = day * 86400000;
-        const eligibleOffset = (day + 1) * 86400000;
-        const eligibleUsers = users.filter((u) => {
-          const created = new Date(u.created_at).getTime();
-          return Number.isFinite(created) && created >= trackingStartedAt && now.getTime() - created >= eligibleOffset;
-        });
-        let retained = 0;
-        eligibleUsers.forEach((u) => {
-          const created = new Date(u.created_at).getTime();
-          const times = activityByUser.get(u.id) || [];
-          if (times.some((t) => t >= created + startOffset && t < created + eligibleOffset)) retained++;
-        });
-        return {
-          eligible: eligibleUsers.length,
-          retained,
-          rate: eligibleUsers.length ? Math.round(retained / eligibleUsers.length * 1000) / 10 : null
-        };
+      const retention = retentionData?.retention || {
+        day1: { eligible: 0, retained: 0, rate: null },
+        day7: { eligible: 0, retained: 0, rate: null },
+        day30: { eligible: 0, retained: 0, rate: null },
+        tracking_started_at: trackingStartedAt
       };
 
-      const retention = {
-        day1: retentionFor(1),
-        day7: retentionFor(7),
-        day30: retentionFor(30),
-        tracking_started_at: firstTrackedPage && firstTrackedPage.created_at ? firstTrackedPage.created_at : null
-      };
-
+      const daily = Array.isArray(summary.daily) ? summary.daily : [];
+      const dauVisitors = Number(totals.dau_visitors || 0);
+      const mauVisitors = Number(totals.mau_visitors || 0);
       return reply({
         generated_at: now.toISOString(),
-        tracking_started_at: retention.tracking_started_at,
-        dau: dauUsers.size,
-        mau: mauUsers.size,
-        dau_logged_in: dauUsers.size,
-        mau_logged_in: mauUsers.size,
-        dau_visitors: dauVisitors.size,
-        mau_visitors: mauVisitors.size,
-        dau_guests: dauGuests.size,
-        mau_guests: mauGuests.size,
-        dau_mau_rate: mauVisitors.size ? Math.round(dauVisitors.size / mauVisitors.size * 1000) / 10 : 0,
-        page_views_30d: pageViews30.length,
-        page_views_logged_in_30d: pageViews30.filter((e) => !!e.user_id).length,
-        page_views_guest_30d: pageViews30.filter((e) => !e.user_id && !!e.visitor_id).length,
-        sessions_30d: rows30.filter((e) => e.event_name === "session_start").length,
-        sessions_logged_in_30d: rows30.filter((e) => e.event_name === "session_start" && !!e.user_id).length,
-        sessions_guest_30d: rows30.filter((e) => e.event_name === "session_start" && !e.user_id && !!e.visitor_id).length,
-        events_30d: rows30.length,
-        api_errors_24h: rows24.filter((e) => e.event_name === "api_error").length,
-        client_errors_24h: rows24.filter((e) => e.event_name === "client_error").length,
-        client_errors_7d: rows7.filter((e) => e.event_name === "client_error").length,
+        tracking_started_at: firstTrackedPage?.created_at || null,
+        dau: Number(totals.dau_users || 0),
+        mau: Number(totals.mau_users || 0),
+        dau_logged_in: Number(totals.dau_users || 0),
+        mau_logged_in: Number(totals.mau_users || 0),
+        dau_visitors: dauVisitors,
+        mau_visitors: mauVisitors,
+        dau_guests: Number(totals.dau_guests || 0),
+        mau_guests: Number(totals.mau_guests || 0),
+        dau_mau_rate: mauVisitors ? Math.round(dauVisitors / mauVisitors * 1000) / 10 : 0,
+        page_views_30d: Number(totals.page_views_30d || 0),
+        page_views_logged_in_30d: Number(totals.page_views_logged_in_30d || 0),
+        page_views_guest_30d: Number(totals.page_views_guest_30d || 0),
+        sessions_30d: Number(totals.sessions_30d || 0),
+        sessions_logged_in_30d: Number(totals.sessions_logged_in_30d || 0),
+        sessions_guest_30d: Number(totals.sessions_guest_30d || 0),
+        events_30d: Number(totals.events_30d || 0),
+        api_errors_24h: Number(totals.api_errors_24h || 0),
+        client_errors_24h: Number(totals.client_errors_24h || 0),
+        client_errors_7d: Number(totals.client_errors_7d || 0),
         daily,
-        widgets,
-        apis,
+        widgets: Array.isArray(summary.widgets) ? summary.widgets : [],
+        apis: Array.isArray(summary.apis) ? summary.apis : [],
         retention,
-        truncated,
-        user_list_truncated: userListTruncated
+        truncated: false,
+        user_list_truncated: userListTruncated,
+        source: "cloudflare-d1-aggregated"
       }, 200, origin);
     }
 
