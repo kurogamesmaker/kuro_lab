@@ -1112,6 +1112,33 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 }
 
 
+/* Desktop: make the expanded reply panel a full-width row below the post */
+@media(min-width:681px){
+  #posts > .post.text,
+  #posts .post.text,
+  .feedscroll .post.text{
+    flex-wrap:wrap!important;
+    min-width:0;
+  }
+  .post.text > .inline-thread{
+    display:flex;
+    flex:0 0 100%!important;
+    width:100%!important;
+    max-width:100%!important;
+    min-width:0!important;
+    box-sizing:border-box;
+    margin-left:0!important;
+    margin-right:0!important;
+    grid-column:1 / -1;
+    align-self:stretch;
+  }
+  .post.text > .post-content{
+    flex:1 1 0!important;
+    min-width:0!important;
+    width:0!important;
+  }
+}
+
 /* X-style reply timeline: replies extend below the original post and use page scrolling. */
 .inline-thread{display:flex;flex-direction:column;gap:0;width:100%;max-height:none;height:auto;box-sizing:border-box;margin-top:10px;padding:0;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;overflow:visible}
 .inline-thread[hidden]{display:none!important}
