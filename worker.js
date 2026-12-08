@@ -2762,6 +2762,14 @@ async function handleKuroD1OnlineRoom(request, env) {
       if (current?.status !== "matched") {
         const reservationRoomId = crypto.randomUUID();
         const matchStaleBefore = new Date(Date.now() - (kind === "unon" ? 20000 : 25000)).toISOString();
+        const currentGame = aiMatchSettings?.games?.find(item => item.gameId === gameId);
+        const maxAiPerRoom = Math.max(
+          0,
+          aiMatchSettings?.enabled === true && currentGame?.enabled === true
+            ? Number(currentGame.maxAiPerRoom) || 0
+            : 0
+        );
+        const allowTestRelease = aiMatchSettings?.testReleaseEnabled === true ? 1 : 0;
         await queue.prepare(
           "WITH ranked AS (" +
             "SELECT q.user_id,q.created_at," +
@@ -2788,12 +2796,8 @@ async function handleKuroD1OnlineRoom(request, env) {
           "WHERE game_id=? AND status='waiting' AND match_rule=? AND user_id IN (SELECT user_id FROM eligible) " +
           "AND (SELECT player_count FROM summary)>=2 RETURNING user_id"
         ).bind(
-          gameId, ruleMode, matchStaleBefore, Math.max(0, (() => {
-            const currentGame = aiMatchSettings?.games?.find(item => item.gameId === gameId);
-            return aiMatchSettings?.enabled === true && currentGame?.enabled === true ? Number(currentGame.maxAiPerRoom) || 0 : 0;
-          })()),
-          aiMatchSettings?.testReleaseEnabled === true ? 1 : 0,
-          userId, waitBefore, reservationRoomId, queueNow, queueNow, gameId, ruleMode
+          gameId, ruleMode, matchStaleBefore, maxAiPerRoom, allowTestRelease,
+          maxAiPerRoom, userId, waitBefore, reservationRoomId, queueNow, queueNow, gameId, ruleMode
         ).all();
         current = await queue.prepare(
           "SELECT status,room_id,match_rule FROM kuro_d1_matchmaking_queue WHERE game_id=? AND user_id=? LIMIT 1"
