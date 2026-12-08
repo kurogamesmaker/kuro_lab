@@ -279,3 +279,11 @@ test("Number Guess ranking excludes legacy rows explicitly marked rankingEligibl
   assert.match(numberRankingSql, /s\.best_time_us >= 400000/);
   assert.match(numberRankingSql, /ORDER BY s\.best_time_us ASC/);
 });
+
+test("Daifugo manual room creation and joining enter the secure ready/start flow", () => {
+  assert.match(daifugoClient, /createRoom\(\{maxPlayers:2\}\);\s*await enterDaifugoRandomReady\(room,rules\)/);
+  assert.match(daifugoClient, /joinRoom\(code\);\s*await enterDaifugoRandomReady\(room,null\)/);
+  assert.match(daifugoClient, /setDaifugoReady\(daifugoOnlineRoom\.room\.id/);
+  assert.match(daifugoClient, /startDaifugoGame\(daifugoOnlineRoom\.room\.id/);
+  assert.ok(daifugoHtml.includes("ルームを作成（2人対戦）"));
+});
