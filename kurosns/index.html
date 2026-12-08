@@ -2983,7 +2983,7 @@ async function syncActiveData(options={}){
   liveSyncBusy=true;liveSyncLastAt=now;
   const startedAt=performance.now(),jobs=[];
   try{
-    if(view==='home')jobs.push(loadFeed(true,{silent:true,preserveScroll:true}),loadStories());
+    if(view==='home')jobs.push(loadStories());
     else if(view==='profile')jobs.push(loadProfile({silent:true,preserveScroll:true}));
     else if(view==='thread')jobs.push(loadThread({silent:true,preserveScroll:true}));
     else if(view==='notif')jobs.push(syncNewNotifications());
@@ -3018,9 +3018,17 @@ function startLiveSync(){
 
 // WebSocketを主経路にしつつ、画面表示中は対象画面を定期同期して取りこぼしを回復する。
 function insertRealtimePost(post){
-  if(!post||!post.id||!$('#view-home').classList.contains('active')||feed.tab==='saved')return;
+  if(!post||!post.id||feed.tab==='saved')return;
   if(feed.q&&!(post.text||'').toLocaleLowerCase().includes(feed.q.toLocaleLowerCase()))return;
   if(feed.tag&&!postHashtagMatches(post.text,feed.tag))return;
+  const cacheKey=feedCacheKey();
+  const cached=feedViewCache.get(cacheKey);
+  if(cached&&!cached.items.some(item=>String(item.id)===String(post.id))){
+    cached.items.unshift(post);
+    cached.items=sortFeedItems(cached.items,feed.tab);
+    feedViewCache.set(cacheKey,cached);
+  }
+  if(!$('#view-home').classList.contains('active'))return;
   const box=$('#posts'),feedBox=$('#feed');
   if(box.querySelector('[data-post-id="'+CSS.escape(String(post.id))+'"]'))return;
   const oldHeight=feedBox.scrollHeight,oldTop=feedBox.scrollTop,wasAtTop=oldTop<80;
@@ -3934,6 +3942,20 @@ function feedEmptyMessage(tab){
   if(tab==='saved')return '保存した投稿はまだありません。投稿の保存ボタンから追加できます。';
   return '投稿がありません。最初の一言を投稿してみましょう。';
 }
+const feedViewCache=new Map();
+function feedCacheKey(tab=feed.tab,query=feed.q,tag=feed.tag,collectionId=tab==='saved'?savedCollectionFilter:''){
+  return [tab||'recommended',query||'',tag||'',collectionId||''].join('::');
+}
+function renderCachedFeed(cache,tab){
+  const box=$('#posts'),more=$('#more'),empty=$('#empty');
+  box.replaceChildren();
+  sortFeedItems(cache.items||[],tab).forEach(post=>box.appendChild(postEl(post)));
+  feed.cursor=cache.cursor||null;
+  more.style.display=feed.cursor?'':'none';
+  more.disabled=false;
+  empty.style.display=box.children.length?'none':'block';
+  if(!box.children.length)empty.textContent=feedEmptyMessage(tab);
+}
 let feedRequestId=0,feedMoreBusy=false;
 async function loadFeed(reset=true,options={}){
   if(!reset&&feedMoreBusy)return;
@@ -3946,6 +3968,11 @@ async function loadFeed(reset=true,options={}){
   const requestId=++feedRequestId,query=feed.q,tag=feed.tag,tab=feed.tab,collectionId=tab==='saved'?savedCollectionFilter:'',cursor=feed.cursor,box=$('#posts'),more=$('#more');
   const modeLabels={'':'おすすめ','following':'フォロー中','latest':'最新','popular':'人気','saved':'保存'};
   const modeLabel=$('#feed-mode-label');if(modeLabel)modeLabel.textContent=(modeLabels[tab]||'おすすめ')+'の投稿を表示中';
+  const cacheKey=feedCacheKey(tab,query,tag,collectionId);
+  if(reset&&options.forceFetch!==true&&feedViewCache.has(cacheKey)){
+    renderCachedFeed(feedViewCache.get(cacheKey),tab);
+    return;
+  }
   if(!reset)more.disabled=true;
   if(reset){
     box.replaceChildren();
@@ -3959,6 +3986,10 @@ async function loadFeed(reset=true,options={}){
     // APIの返却順に依存せず、表示中の投稿も新しい順に統一する。
     const items=sortFeedItems(r.items||[],tab);
     items.forEach(p=>box.appendChild(postEl(p)));
+    const previous=reset?[]:(feedViewCache.get(cacheKey)?.items||[]);
+    const merged=new Map(previous.map(post=>[String(post.id),post]));
+    items.forEach(post=>merged.set(String(post.id),post));
+    feedViewCache.set(cacheKey,{items:[...merged.values()],cursor:r.next||null});
     feed.cursor=r.next;
     more.style.display=r.next?'':'none';
     const empty=$('#empty'),hasPosts=box.children.length>0;
@@ -4464,7 +4495,7 @@ $('#tback').onclick=()=>go(lastView);
 $('#rtext').addEventListener('input',e=>{$('#rbtn').disabled=!e.target.value.trim()});
 $('#rbtn').onclick=async()=>{const t=$('#rtext'),text=t.value.trim();if(!text||!tid)return;t.value='';$('#rbtn').disabled=true;const parent=replyParentId||tid;try{await API.createPost({text,parent});replyParentId=null;t.placeholder='返信を投稿';await loadThread()}finally{$('#rbtn').disabled=!t.value.trim()}};
 let savedCollectionFilter='';
-$$('#feedtabs button').forEach((b,i)=>{b.setAttribute('role','tab');b.setAttribute('aria-selected',String(i===0));b.tabIndex=i===0?0:-1;b.addEventListener('click',async()=>{$$('#feedtabs button').forEach(x=>{const active=x===b;x.classList.toggle('on',active);x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});feed.tab=['','following','latest','popular','saved'][i];$('#feed').scrollTop=0;await refreshSavedCollectionControls();await loadFeed()})});
+$$('#feedtabs button').forEach((b,i)=>{b.setAttribute('role','tab');b.setAttribute('aria-selected',String(i===0));b.tabIndex=i===0?0:-1;b.addEventListener('click',async()=>{$$('#feedtabs button').forEach(x=>{const active=x===b;x.classList.toggle('on',active);x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});feed.tab=['','following','latest','popular','saved'][i];await refreshSavedCollectionControls();await loadFeed()})});
 $('#saved-collection-filter').addEventListener('change',()=>{savedCollectionFilter=$('#saved-collection-filter').value;loadFeed()});
 $('#saved-collections-manage').onclick=()=>openSavedCollections();
 const FEED_DENSITY_KEY='kuro-feed-density-v1';let compactFeed=false;
