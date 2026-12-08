@@ -4509,7 +4509,16 @@ async function handleKuroD1GameResult(request, env) {
         "SELECT * FROM game_verification_sessions WHERE id=? AND game_id=? AND user_id=? " +
         "AND game_type='number_guess' AND status='completed' LIMIT 1"
       ).bind(submissionId, gameId, userId).first();
-      if (!session || !["correct", "failed"].includes(String(session.result || ""))) {
+      const sessionResult = (() => {
+        const raw = typeof session?.result === "string" ? session.result : "";
+        try {
+          const parsed = JSON.parse(raw);
+          return typeof parsed === "string" ? parsed : raw;
+        } catch (_) {
+          return raw;
+        }
+      })();
+      if (!session || !["correct", "failed"].includes(sessionResult)) {
         return json({ error: "verified_session_not_found" }, 404);
       }
       const parts = String(session.mode || "").split(":");
@@ -4524,7 +4533,7 @@ async function handleKuroD1GameResult(request, env) {
       const finishMs = Date.parse(session.completed_at || "");
       const elapsedMs = Number.isFinite(startMs) && Number.isFinite(finishMs)
         ? Math.max(0, finishMs - startMs) : null;
-      const correct = session.result === "correct";
+      const correct = sessionResult === "correct";
       const verifiedMetadata = {
         metric: playMode === "time" ? "time" : "wins",
         source: "number-guess-server",
@@ -4551,8 +4560,8 @@ async function handleKuroD1GameResult(request, env) {
     if (action === "submit_number_time") {
       const session = await db.prepare(
         "SELECT * FROM game_verification_sessions WHERE id=? AND game_id=? AND user_id=? " +
-        "AND game_type='number_guess' AND status='completed' AND result='correct' LIMIT 1"
-      ).bind(submissionId, gameId, userId).first();
+        "AND game_type='number_guess' AND status='completed' AND result IN (?,?) LIMIT 1"
+      ).bind(submissionId, gameId, userId, "correct", JSON.stringify("correct")).first();
       if (!session) return json({ error: "verified_session_not_found" }, 404);
       let state = {};
       try { state = JSON.parse(session.state || "{}"); } catch (_) {}
@@ -4615,7 +4624,12 @@ async function handleKuroD1GameResult(request, env) {
       if (!session) return json({ error: "verified_session_not_found" }, 404);
       let state = {};
       try { state = JSON.parse(session.state || "{}"); } catch (_) {}
-      const result = String(session.result || "");
+      const rawResult = String(session.result || "");
+      let result = rawResult;
+      try {
+        const parsed = JSON.parse(rawResult);
+        if (typeof parsed === "string") result = parsed;
+      } catch (_) {}
       const rule = String(state.rule || "");
       const cpuDifficulty = String(state.difficulty || "").toUpperCase();
       if (!["win", "loss", "draw"].includes(result) ||
@@ -4780,7 +4794,10 @@ async function handleKuroD1VerificationSession(request, env) {
       const assignments = entries.map(([key]) => key + "=?");
       assignments.push("nonce=?", "last_action_at=?");
       const values = entries.map(([key, value]) => {
-        if (key === "state" || key === "result") return value == null ? null : JSON.stringify(value);
+        if (key === "state") return value == null ? null : JSON.stringify(value);
+        // Result is a scalar status ("correct", "failed", "win", ...), not JSON.
+        // Encoding it as a JSON string adds quotes in D1 and breaks exact result checks.
+        if (key === "result") return value == null ? null : String(value);
         if (key === "score_recorded") return value === true ? 1 : value === false ? 0 : value;
         return value;
       });
