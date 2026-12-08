@@ -657,13 +657,17 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
     }
     const ownReady=!!(readyState&&Array.isArray(readyState.readyUserIds)&&readyState.readyUserIds.includes(daifugoOnlineUserId));
     $('onlineReadyRules').textContent='対戦ルール：'+daifugoOnlineRulesLabel(readyState&&readyState.rules);
-    const started=readyState&&readyState.phase==='countdown';
     const finished=readyState&&readyState.phase==='started';
+    const bothReady=!!(readyState&&readyState.bothReady);
+    const isHost=!!(daifugoOnlineRoom&&daifugoOnlineRoom.room&&daifugoOnlineRoom.room.host_user_id===daifugoOnlineUserId);
     const button=$('onlineReadyToggle');
-    button.disabled=!!(started||finished||daifugoOnlineReadyBusy);
+    button.disabled=!!(finished||daifugoOnlineReadyBusy);
     button.classList.toggle('is-ready',ownReady);
-    button.textContent=finished?'対戦開始済み':started?'開始カウント中…':ownReady?'準備を取り消す':'準備完了';
-    $('onlineReadyStatus').textContent=finished?'両プレイヤーの準備が揃いました。対戦開始の合図を同期しました。':started?'準備完了！まもなく対戦開始です。':ownReady?'準備完了。相手の準備を待っています。':'準備ができたら「準備完了」を押してください。';
+    button.textContent=finished?'対戦開始済み':ownReady?'準備を取り消す':'準備完了';
+    const startButton=$('onlineStartGame');
+    startButton.hidden=!(isHost&&bothReady&&!finished);
+    startButton.disabled=daifugoOnlineGameStartBusy||finished;
+    $('onlineReadyStatus').textContent=finished?'ホストが対戦を開始しました。':bothReady?'全員の準備が完了しました。ホストが開始できます。':ownReady?'準備完了。相手の準備を待っています。':'準備ができたら「準備完了」を押してください。';
   }
   async function syncDaifugoReadyState(){
     if(!daifugoOnlineRoom||daifugoReadySyncBusy)return;
@@ -676,27 +680,13 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
       const snapshot=results[0];
       const secureReady=results[1]||{};
       const shared=snapshot&&snapshot.state&&snapshot.state.kind==='daifugo-random-match'?snapshot.state:{kind:'daifugo-random-match',phase:'ready',readyUserIds:[],startedAt:null,rules:{revolution:true,eight:true,joker:true,spade3:true}};
-      const readyState=Object.assign({},shared,{readyUserIds:Array.isArray(secureReady.readyUserIds)?secureReady.readyUserIds:[]});
+      const readyState=Object.assign({},shared,{
+        readyUserIds:Array.isArray(secureReady.readyUserIds)?secureReady.readyUserIds:[],
+        bothReady:secureReady.bothReady===true
+      });
       const players=daifugoOnlineRoom.getPlayers();
       renderDaifugoReadyPlayers(players,readyState);
-      if(readyState.phase==='countdown'&&Number(readyState.startedAt)>0){
-        if(daifugoReadyCountdownTimer)clearInterval(daifugoReadyCountdownTimer);
-        const tick=function(){
-          const remain=Number(readyState.startedAt)-Date.now();
-          if(remain>0){
-            $('onlineReadyCountdown').textContent=String(Math.max(1,Math.ceil(remain/1000)));
-          }else if(remain>-900){
-            $('onlineReadyCountdown').textContent='START!';
-          }else{
-            $('onlineReadyCountdown').textContent='対戦開始';
-            if(daifugoReadyCountdownTimer){clearInterval(daifugoReadyCountdownTimer);daifugoReadyCountdownTimer=null;}
-            const startedState=Object.assign({},readyState,{phase:'started'});
-            daifugoOnlineRoom.updateState(startedState,snapshot.updatedAt||null).catch(function(error){console.warn('開始状態同期:',error);});
-          }
-        };
-        tick();
-        daifugoReadyCountdownTimer=setInterval(tick,120);
-      }else if(readyState.phase==='started'){
+      if(readyState.phase==='started'){
         $('onlineReadyCountdown').textContent='START!';
         renderDaifugoReadyPlayers(players,readyState);
         void startDaifugoOnlineGame(readyState.rules);
@@ -721,14 +711,14 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
       const bothReady=secureReady.bothReady===true;
       const updatedState={
         kind:'daifugo-random-match',
-        phase:bothReady?'countdown':'ready',
+        phase:'ready',
         readyUserIds:readyIds,
-        startedAt:bothReady?Date.now()+3600:null,
+        startedAt:null,
         rules:current.rules||daifugoOnlineRulesFromForm()
       };
-      if(bothReady){
-        const updated=await daifugoOnlineRoom.updateState(updatedState,snapshot.updatedAt||null);
-        if(updated&&updated.conflict)await syncDaifugoReadyState();
+      if(snapshot&&snapshot.state&&snapshot.state.kind==='daifugo-random-match'&&snapshot.state.phase==='started'){
+        await syncDaifugoReadyState();
+        return;
       }
       await syncDaifugoReadyState();
     }catch(error){
@@ -904,6 +894,42 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
       if(resyncAfterError)void pollDaifugoOnlineGameState();
     }
   }
+  async function startDaifugoOnlineFromLobby(){
+    if(!daifugoOnlineRoom||daifugoOnlineGameStartBusy)return;
+    if(!daifugoOnlineRoom.room||daifugoOnlineRoom.room.host_user_id!==daifugoOnlineUserId){
+      $('onlineReadyStatus').textContent='対戦を開始できるのはルームホストだけです。';
+      return;
+    }
+    try{
+      const results=await Promise.all([
+        daifugoOnlineRoom.getState(),
+        window.KuroGames.multiplayer.getDaifugoReadyState(daifugoOnlineRoom.room.id)
+      ]);
+      const snapshot=results[0];
+      const secureReady=results[1]||{};
+      if(secureReady.bothReady!==true){
+        $('onlineReadyStatus').textContent='参加者全員が準備完了してから開始できます。';
+        await syncDaifugoReadyState();
+        return;
+      }
+      const current=snapshot&&snapshot.state&&snapshot.state.kind==='daifugo-random-match'
+        ?snapshot.state:{kind:'daifugo-random-match',rules:daifugoOnlineRulesFromForm()};
+      const startedState=Object.assign({},current,{
+        kind:'daifugo-random-match',
+        phase:'started',
+        readyUserIds:Array.isArray(secureReady.readyUserIds)?secureReady.readyUserIds:[],
+        startedAt:Date.now()
+      });
+      const updated=await daifugoOnlineRoom.updateState(startedState,snapshot&&snapshot.updatedAt||null);
+      if(updated&&updated.conflict){
+        await syncDaifugoReadyState();
+        return;
+      }
+      await syncDaifugoReadyState();
+    }catch(error){
+      $('onlineReadyStatus').textContent=error&&error.message?error.message:'対戦を開始できませんでした。';
+    }
+  }
   async function startDaifugoOnlineGame(rules){
     if(daifugoOnlineGameActive||daifugoOnlineGameStartBusy||!daifugoOnlineRoom)return;
     daifugoOnlineGameStartBusy=true;
@@ -1067,6 +1093,7 @@ $('playBtn').addEventListener('click',()=>{
     const stateReady=$('onlineReadyToggle').classList.contains('is-ready');
     void setDaifugoOnlineReady(!stateReady);
   });
+  $('onlineStartGame').addEventListener('click',function(){void startDaifugoOnlineFromLobby();});
   $('onlineReadyLeave').addEventListener('click',leaveDaifugoOnlineRoom);
   $('onlineJoinRoom').addEventListener('click',function(){joinDaifugoOnlineRoom($('onlineJoinCode').value);});
   $('onlineJoinCode').addEventListener('input',function(){this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6);});
