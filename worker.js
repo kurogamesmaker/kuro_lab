@@ -2393,7 +2393,7 @@ async function handleKuroD1OnlineRoom(request, env) {
       try { aiMatchSettings = await readKuroAiRuntimeSettings(queue, env); } catch (_) { aiMatchSettings = null; }
       const staleBefore = new Date(Date.now() - 45000).toISOString();
       const lobbyStaleBefore = new Date(Date.now() - 30000).toISOString();
-      const waitBefore = new Date(Date.now() - (kind === "unon" ? 15000 : 10000)).toISOString();
+      const waitBefore = new Date(Date.now() - (kind === "unon" ? 5000 : 10000)).toISOString();
       const validQueueRoomId = (value) => typeof value === "string" &&
         /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 
