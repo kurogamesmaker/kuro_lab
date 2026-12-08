@@ -4205,6 +4205,7 @@ async function handleKuroD1Leaderboard(request, env) {
     }
     const isTimeRanking = /(^|[_-])(time|duration|elapsed|seconds?|milliseconds?|ms|fastest|clear_time)([_-]|$)/i.test(mode);
     const isWinCountRanking =
+      (gameId === KURO_RANKING_UNON_ID && ["wins-online", "wins-solo"].includes(mode)) ||
       (gameId === KURO_RANKING_DAIFUGO_ID && ["wins-online", "wins-bot"].includes(mode)) ||
       (gameId === KURO_RANKING_WEREWOLF_ID &&
         ["werewolf_villager_wins", "werewolf_wolf_wins"].includes(mode));
