@@ -261,6 +261,14 @@ test("Seven verified placements are written to D1 instead of the retired Supabas
 });
 
 
+test("UNON online rankings always use the wins metric instead of inferring it from existing rows", () => {
+  const rankingStart = worker.indexOf("const isWinCountRanking =");
+  const rankingEnd = worker.indexOf("const canonicalMetric", rankingStart);
+  assert.ok(rankingStart >= 0 && rankingEnd > rankingStart);
+  const metricSelection = worker.slice(rankingStart, rankingEnd);
+  assert.match(metricSelection, /gameId === KURO_RANKING_UNON_ID && \["wins-online", "wins-solo"\]\.includes\(mode\)/);
+});
+
 test("Number Guess ranking excludes legacy rows explicitly marked rankingEligible false", () => {
   const numberStart = worker.indexOf('if (gameId === KURO_RANKING_NUMBER_ID)');
   const numberEnd = worker.indexOf('let metadataFilter = "";', numberStart);
