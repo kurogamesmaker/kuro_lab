@@ -155,3 +155,22 @@ test("scheduled Worker hard-disables permanent AI pools and autonomous matchmaki
   assert.doesNotMatch(worker, /aiRuntimeSettings = await readKuroAiRuntimeSettings\(env\?\.KURO_GAME_ONLINE_DB, env\)/);
   assert.match(worker, /Normal authenticated human-vs-human game requests are unaffected/);
 });
+
+test("native D1 matchmaking binds every AI seat-cap placeholder in order", async () => {
+  const worker = await read("../worker.js");
+  const start = worker.indexOf("const reservationRoomId = crypto.randomUUID();");
+  const end = worker.indexOf("current = await queue.prepare(", start);
+  assert.ok(start >= 0 && end > start);
+  const block = worker.slice(start, end);
+  const sqlStart = block.indexOf('"WITH ranked AS ("');
+  const bindStart = block.indexOf(").bind(", sqlStart);
+  const bindEnd = block.indexOf(").all();", bindStart);
+  assert.ok(sqlStart >= 0 && bindStart > sqlStart && bindEnd > bindStart);
+  const sql = block.slice(sqlStart, bindStart);
+  const bind = block.slice(bindStart + ").bind(".length, bindEnd);
+  const placeholders = (sql.match(/\\?/g) || []).length;
+  const argumentsCount = bind.split(",").map(value => value.trim()).filter(Boolean).length;
+  assert.equal(placeholders, 13);
+  assert.equal(argumentsCount, placeholders);
+  assert.match(bind, /maxAiPerRoom,\\s*allowTestRelease,\\s*maxAiPerRoom,\\s*userId,\\s*waitBefore/);
+});
