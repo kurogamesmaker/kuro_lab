@@ -929,8 +929,16 @@ async function route(request,env,u,ctx){
     if(inserted)await notify(env,post.author_id,u.id,"like",u.name+"さんがあなたの投稿にいいねしました",{postId,handle:u.handle});
    }else await run(stmt(env.DB_LIKES,"DELETE FROM post_reactions WHERE user_id=? AND post_id=? AND reaction='like'",u.id,postId));
   }else if(kind==="repost"){
+   const post=await first(stmt(env.DB_POSTS,"SELECT author_id FROM posts WHERE id=?",postId));
+   if(!post)return bad("投稿が見つかりません",404);
+   if(await blocked(env,u.id,post.author_id))return bad("この投稿は操作できません",404);
    if(m==="PUT")await run(stmt(env.DB_POSTS,"INSERT OR IGNORE INTO post_reposts(user_id,post_id,created_at) VALUES(?,?,?)",u.id,postId,now()));
    else await run(stmt(env.DB_POSTS,"DELETE FROM post_reposts WHERE user_id=? AND post_id=?",u.id,postId));
+   const [existing,count]=await Promise.all([
+    first(stmt(env.DB_POSTS,"SELECT 1 AS reposted FROM post_reposts WHERE user_id=? AND post_id=? LIMIT 1",u.id,postId)),
+    first(stmt(env.DB_POSTS,"SELECT COUNT(*) AS n FROM post_reposts WHERE post_id=?",postId))
+   ]);
+   return json({ok:true,reposted:!!existing,reposts:Number(count?.n||0)});
   }else{
    if(m==="PUT")await run(stmt(env.DB_POSTS,"INSERT OR IGNORE INTO post_bookmarks(user_id,post_id,created_at) VALUES(?,?,?)",u.id,postId,now()));
    else await run(stmt(env.DB_POSTS,"DELETE FROM post_bookmarks WHERE user_id=? AND post_id=?",u.id,postId));
