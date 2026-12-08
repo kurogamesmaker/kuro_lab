@@ -11,15 +11,19 @@ const snsWorker = read("../cloudflare/kuro-sns-api/worker.js");
 const migration = read("../supabase/migrations/20261208000000_allow_gif_line_stickers.sql");
 
 test("LINE Studio accepts GIF files for sticker packs", () => {
-  assert.match(studio, /id="lineStickerFiles"[^>]*accept="image\/jpeg,image\/png,image\/webp,image\/gif"/);
-  assert.match(studio, /GIFはアニメーションを保ったまま追加します/);
+  assert.ok(studio.includes('id="lineStickerFiles" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple'));
+  assert.ok(studio.includes("GIFはアニメーションを保ったまま追加します"));
 });
 
 test("GIF upload is permitted only in the sticker asset folder", () => {
-  assert.match(studio, /const stickerAsset=String\(folder\|\|"\+"?\)\.split\("\/"\)\[0\]==="stickers"/);
-  assert.match(studio, /stickerAsset\?\["image\/gif"\]:\[\]/);
-  assert.match(studio, /"image\/gif":"gif"/);
-  assert.match(studio, /contentType:mime/);
+  const start = studio.indexOf('async function uploadImage(file,folder="items"){');
+  const end = studio.indexOf("\nasync function refresh()", start);
+  assert.ok(start >= 0 && end > start, "image upload helper must exist");
+  const upload = studio.slice(start, end);
+  assert.ok(upload.includes('const stickerAsset=String(folder||"").split("/")[0]==="stickers";'));
+  assert.ok(upload.includes('...(stickerAsset?["image/gif"]:[])'));
+  assert.ok(upload.includes('"image/gif":"gif"'));
+  assert.ok(upload.includes("contentType:mime"));
 });
 
 test("GIFs bypass canvas cropping and retain their original animated file", () => {
@@ -27,35 +31,36 @@ test("GIFs bypass canvas cropping and retain their original animated file", () =
   const end = studio.indexOf("\nfunction lineStickerCropStart", start);
   assert.ok(start >= 0 && end > start, "GIF import handler must exist");
   const handler = studio.slice(start, end);
-  assert.match(handler, /fileMime==="image\/gif"\|\|\/\\\.gif\$\/i\.test/);
-  assert.match(handler, /new File\(\[file\],file\.name\|\|"sticker\.gif",\{type:"image\/gif"\}\)/);
-  assert.match(handler, /previewUrl:URL\.createObjectURL\(gifFile\),originalFile:gifFile/);
-  assert.match(handler, /lineStickerCropNext\(\);return/);
+  assert.ok(handler.includes(String.raw`isGif=fileMime==="image/gif"||/\.gif$/i.test`));
+  assert.ok(handler.includes('new File([file],file.name||"sticker.gif",{type:"image/gif"})'));
+  assert.ok(handler.includes("previewUrl:URL.createObjectURL(gifFile),originalFile:gifFile"));
+  assert.ok(handler.includes("lineStickerCropNext();return"));
 });
 
 test("LINE Studio uploads the original GIF instead of a canvas-converted PNG", () => {
   const start = studio.indexOf("async function lineStickerSave(){");
-  const end = studio.indexOf("\n$(" + '"lineStudioButton"' + ")", start);
+  const end = studio.indexOf('\n$("lineStudioButton")', start);
   assert.ok(start >= 0 && end > start, "sticker save handler must exist");
   const save = studio.slice(start, end);
-  assert.match(save, /if\(item\.originalFile\)\{[\s\S]*?uploadImage\(item\.originalFile,"stickers"\+?\/?\+lineStickerEditingId\)/);
-  assert.match(save, /else if\(item\.cropBlob\)/);
+  assert.ok(save.includes('uploadImage(item.originalFile,"stickers/"+lineStickerEditingId)'));
+  assert.ok(save.includes("else if(item.cropBlob)"));
 });
 
 test("PC and mobile chat render sticker assets through an image element that preserves GIF animation", () => {
   for (const [label, html] of [["PC", pc], ["mobile", mobile]]) {
-    assert.match(html, /const image=h\("img","kuro-message-sticker"\);image\.src=source/ , label);
-    assert.match(html, /kuroStickerImageSource\(sticker\.imageUrl\)/, label);
+    assert.ok(html.includes('const image=h("img","kuro-message-sticker");image.src=source;'), label);
+    assert.ok(html.includes("kuroStickerImageSource(sticker.imageUrl)"), label);
   }
 });
 
 test("Cloudflare storage relay serves GIF assets with the GIF MIME type", () => {
-  assert.match(siteWorker, /gif:\s*"image\/gif"/);
-  assert.match(siteWorker, /headers\.set\("Content-Type",liveContentType\)/);
-  assert.match(snsWorker, /stickerAssetGatewayUrl\(sticker\?\.imageUrl\)/);
+  assert.ok(siteWorker.includes('gif: "image/gif"'));
+  assert.ok(siteWorker.includes('headers.set("Content-Type", liveContentType)'));
+  assert.ok(snsWorker.includes("stickerAssetGatewayUrl(sticker?.imageUrl)"));
 });
 
-test("Supabase bucket migration allows GIF without changing the existing 5 MB cap", () => {
-  assert.match(migration, /'image\/gif'/);
-  assert.match(migration, /WHERE id = 'kuro-store-assets'/);
+test("Supabase bucket migration allows GIF without changing the existing file-size setting", () => {
+  assert.ok(migration.includes("'image/gif'"));
+  assert.ok(migration.includes("WHERE id = 'kuro-store-assets'"));
+  assert.ok(!migration.includes("file_size_limit"));
 });
