@@ -175,7 +175,7 @@ footer{padding:24px 0 34px;border-top:1px solid var(--line);color:#8c829f;font-s
      <label>表示順<input id="lineStickerSort" type="number" min="0" max="9999" value="100"></label>
      <label class="wide">説明<textarea id="lineStickerDescription" maxlength="200" placeholder="パックの説明（任意）"></textarea></label>
      <label class="wide">スタンプ画像（推奨：370 × 320 px・透過PNG／JPEG・WebPも可・1画像5MB以下・最大60個）
-      <input id="lineStickerFiles" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+      <input id="lineStickerFiles" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple><small class="hint">JPEG・PNG・WebPは切り取り可能。GIFはアニメーションを保ったまま追加します（切り取りなし）。</small>
      </label>
     </div>
     <div class="hint" style="margin-top:10px">追加した画像は一覧から個別に削除できます。スタンプ名は画像ファイル名から自動設定します。</div>
@@ -464,14 +464,16 @@ function openEditor(item=null){
 }
 function closeEditor(){ $("editorOverlay").hidden=true;if(previewObjectUrl){URL.revokeObjectURL(previewObjectUrl);previewObjectUrl=null;} }
 async function uploadImage(file,folder="items"){
- const allowed=["image/jpeg","image/png","image/webp"];
- if(!allowed.includes(file.type))throw new Error("JPEG・PNG・WebP画像を選択してください。");
- if(file.size>5*1024*1024)throw new Error("画像は5MB以下にしてください。");
- const ext=({ "image/jpeg":"jpg","image/png":"png","image/webp":"webp" })[file.type];
+ const mime=String(file&&file.type||"").toLowerCase();
+ const stickerAsset=String(folder||"").split("/")[0]==="stickers";
+ const allowed=["image/jpeg","image/png","image/webp",...(stickerAsset?["image/gif"]:[])];
+ if(!allowed.includes(mime))throw new Error(stickerAsset?"スタンプはJPEG・PNG・WebP・GIFに対応しています。":"JPEG・PNG・WebP画像を選択してください。");
+ if(!file.size||file.size>5*1024*1024)throw new Error("画像は5MB以下にしてください。");
+ const ext=({ "image/jpeg":"jpg","image/png":"png","image/webp":"webp","image/gif":"gif" })[mime];
  const safeFolder=String(folder||"items").replace(/^\/+|\/+$/g,"").split("/").filter(part=>/^[a-zA-Z0-9_-]{1,64}$/.test(part)).join("/");
  if(!safeFolder)throw new Error("画像の保存先が正しくありません。");
  const path=safeFolder+"/"+crypto.randomUUID()+"."+ext;
- const {data,error}=await db.storage.from("kuro-store-assets").upload(path,file,{upsert:false,contentType:file.type,cacheControl:"31536000"});
+ const {data,error}=await db.storage.from("kuro-store-assets").upload(path,file,{upsert:false,contentType:mime,cacheControl:"31536000"});
  if(error)throw error;
  return db.storage.from("kuro-store-assets").getPublicUrl(data.path).data.publicUrl;
 }
@@ -600,11 +602,19 @@ function lineStickerCropClose(){
 }
 function lineStickerCropNext(){
  if(!lineStickerCropQueue.length){
-  lineStickerCropClose();$("lineStickerFiles").value="";lineStickerRenderDraft();lineStickerNotice("切り取り画像を追加しました。保存するとスタンプパックに反映されます。","success");return;
+  lineStickerCropClose();$("lineStickerFiles").value="";lineStickerRenderDraft();lineStickerNotice("スタンプ画像を追加しました。GIFはアニメーションを保持しています。保存するとスタンプパックに反映されます。","success");return;
  }
  const file=lineStickerCropQueue.shift();
- if(!["image/jpeg","image/png","image/webp"].includes(file.type)){lineStickerNotice(file.name+"：JPEG・PNG・WebPを選択してください。","error");lineStickerCropNext();return}
- if(file.size>5*1024*1024){lineStickerNotice(file.name+"：画像は5MB以下にしてください。","error");lineStickerCropNext();return}
+ const fileMime=String(file&&file.type||"").toLowerCase(),isGif=fileMime==="image/gif"||/\\.gif$/i.test(String(file&&file.name||""));
+ if(isGif){
+  if(!file.size||file.size>5*1024*1024){lineStickerNotice(file.name+"：GIFは5MB以下にしてください。","error");lineStickerCropNext();return}
+  const gifFile=fileMime==="image/gif"?file:new File([file],file.name||"sticker.gif",{type:"image/gif"});
+  const stickerName=(String(file.name||"スタンプ.gif").replace(/\\.[^.]+$/,"")||"スタンプ").slice(0,30);
+  lineStickerDraft.push({id:crypto.randomUUID(),name:stickerName,imageUrl:"",previewUrl:URL.createObjectURL(gifFile),originalFile:gifFile});
+  lineStickerCropNext();return;
+ }
+ if(!["image/jpeg","image/png","image/webp"].includes(fileMime)){lineStickerNotice(file.name+"：JPEG・PNG・WebP・GIFを選択してください。","error");lineStickerCropNext();return}
+ if(!file.size||file.size>5*1024*1024){lineStickerNotice(file.name+"：画像は5MB以下にしてください。","error");lineStickerCropNext();return}
  if(lineStickerCropObjectUrl)URL.revokeObjectURL(lineStickerCropObjectUrl);
  lineStickerCropObjectUrl=URL.createObjectURL(file);lineStickerCropCurrent=file;
  const image=new Image();
@@ -692,7 +702,11 @@ async function lineStickerSave(){
  try{
   lineStickerNotice("画像をアップロードしています…");
   for(const item of lineStickerDraft){
-   if(item.cropBlob){
+   if(item.originalFile){
+    item.imageUrl=await uploadImage(item.originalFile,"stickers/"+lineStickerEditingId);
+    item.originalFile=null;
+    if(item.previewUrl){URL.revokeObjectURL(item.previewUrl);item.previewUrl=""}
+   }else if(item.cropBlob){
     const file=new File([item.cropBlob],(item.name||"sticker")+".png",{type:"image/png"});
     item.imageUrl=await uploadImage(file,"stickers/"+lineStickerEditingId);
     item.cropBlob=null;
