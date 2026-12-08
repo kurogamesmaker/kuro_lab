@@ -66,6 +66,9 @@
 .ops-user-actions{display:flex;gap:6px;white-space:nowrap}
 .ops-user-actions .btn{padding:6px 9px;font-size:12px}
 .ops-status{display:inline-flex;padding:3px 8px;border-radius:999px;background:#173d5b;color:#9bd9ff;font-size:11px;font-weight:750}
+.ops-role-badge{display:inline-flex;align-items:center;border:1px solid #36506d;border-radius:999px;padding:4px 9px;font-size:11px;font-weight:850;white-space:nowrap}
+.ops-role-owner{background:#403319;border-color:#92702b;color:#ffe3a0}.ops-role-admin{background:#183754;border-color:#2f6d9c;color:#b8e3ff}.ops-role-moderator{background:#26314d;border-color:#546b9b;color:#cbd7ff}.ops-role-support{background:#173d35;border-color:#2d8069;color:#a9f0d8}.ops-role-none{background:#202938;border-color:#39465a;color:#a7b2c2}
+.ops-role-editor{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:7px}.ops-role-editor select{min-width:120px;max-width:160px;background:#0b1524;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:11px}.ops-role-editor .btn{padding:6px 9px;font-size:11px}
 .ops-status.banned{background:#4b252b;color:#ffb5b5}
 .ops-plan{color:var(--muted);font-size:11px}
 .ops-meta{padding:0 16px 12px;color:var(--muted);font-size:11px}
@@ -1518,7 +1521,7 @@ const productSelect=$("#productSelect");
 function syncProductSelector(){if(productSelect)productSelect.value=activeProduct;}
 
 let rows=[],filter="all",channel=null,seen=new Set(),firstLoad=true;
-let opsUsers=[],opsAuditLogs=[],opsAnnouncements=[],opsMessages=[],opsFlags=[],opsView='overview',editingAnnouncementId=null,opsUsersPage=1,opsUsersTotal=null,opsCanManageAdmins=false,opsUsersCosmeticsRequestId=0;
+let opsUsers=[],opsAuditLogs=[],opsAnnouncements=[],opsMessages=[],opsFlags=[],opsView='overview',editingAnnouncementId=null,opsUsersPage=1,opsUsersTotal=null,opsCanManageAdmins=false,opsCurrentRole=null,opsUsersCosmeticsRequestId=0;
 let opsUserDetailId=null,opsUserDetailData=null;
 let opsLogEntries=[],opsLogPaused=false,opsLogFilter="all",opsLogSeenKeys=new Set();
 let snsProfiles=[],snsPosts=[],snsReplies=[],snsChatMessages=[],snsTab="posts",snsUserFilterId=null,refreshTimer=null;
@@ -2010,11 +2013,11 @@ function renderOpsUsers(){
  $("#opsActiveUsers").textContent=active;
  $("#opsTempSuspendedUsers").textContent=suspended;
  $("#opsBannedUsers").textContent=banned;
- $("#opsUsersMeta").textContent=shown.length+" / "+opsUsers.length+" 件を表示（このページ内で検索・絞り込み）";
+ $("#opsUsersMeta").textContent="階級："+({owner:"OWNER",admin:"ADMIN",moderator:"MODERATOR",support:"SUPPORT"}[opsCurrentRole]||"未設定")+" · "+shown.length+" / "+opsUsers.length+" 件を表示（このページ内で検索・絞り込み）";
  const pageLabel=$("#opsUsersPageLabel");if(pageLabel)pageLabel.textContent=opsUsersPage+"ページ目"+(opsUsersTotal!==null?" · 全 "+opsUsersTotal.toLocaleString("ja-JP")+"人":"");
  const prev=$("#opsUsersPrev"),next=$("#opsUsersNext");if(prev)prev.disabled=opsUsersPage<=1;if(next)next.disabled=opsUsers.length<500||(opsUsersTotal!==null&&opsUsersPage*500>=opsUsersTotal);
  if(!shown.length){$("#opsUsersList").innerHTML='<div class="empty">条件に一致するユーザーはいません。</div>';return;}
- $("#opsUsersList").innerHTML='<table class="ops-table"><thead><tr><th>ユーザー</th><th>登録日時</th><th>最終活動</th><th>ボード</th><th>ウィジェット</th><th>状態</th><th>管理者権限</th><th>操作</th></tr></thead><tbody>'+
+ $("#opsUsersList").innerHTML='<table class="ops-table"><thead><tr><th>ユーザー</th><th>登録日時</th><th>最終活動</th><th>ボード</th><th>ウィジェット</th><th>状態</th><th>階級</th><th>操作</th></tr></thead><tbody>'+
  shown.map(u=>{
   const banned=opsIsBanned(u),suspended=opsIsTemporarilySuspended(u),scheduled=opsHasScheduledSuspension(u);
   const activityAt=u.last_activity_at||u.last_sign_in_at;
@@ -2025,13 +2028,19 @@ function renderOpsUsers(){
   const resetAction=hasRealEmail
     ?'<button class="btn" data-ops-action="reset" data-user-id="'+esc(u.id)+'">再設定メール</button>'
     :'<button class="btn" type="button" disabled title="メール未登録のため送信できません">再設定不可</button>';
+  const role=([ "owner", "admin", "moderator", "support" ].includes(u.admin_role)?u.admin_role:"none");
+  const roleLabels={owner:"OWNER · 最高管理者",admin:"ADMIN · 管理者",moderator:"MODERATOR · モデレーター",support:"SUPPORT · サポート",none:"権限なし"};
+  const roleBadge='<span class="ops-role-badge ops-role-'+role+'">'+roleLabels[role]+'</span>';
+  const roleCell=opsCanManageAdmins&&role!=="owner"
+    ?roleBadge+'<div class="ops-role-editor"><select data-ops-role-select data-user-id="'+esc(u.id)+'" aria-label="'+esc((u.display_name||u.username||u.email||"利用者")+" の階級")+'"><option value="none" '+(role==="none"?"selected":"")+'">権限なし</option><option value="support" '+(role==="support"?"selected":"")+'">SUPPORT</option><option value="moderator" '+(role==="moderator"?"selected":"")+'">MODERATOR</option><option value="admin" '+(role==="admin"?"selected":"")+'">ADMIN</option></select><button class="btn" data-ops-action="set_role" data-user-id="'+esc(u.id)+'">変更</button></div>'
+    :roleBadge;
   const avatar='<span class="ops-user-avatar" data-user-avatar-host="'+esc(u.id)+'" aria-hidden="true"></span>';
   return '<tr><td><div class="ops-user-identity">'+avatar+'<span class="ops-user-identity-copy"><strong>'+esc(u.display_name||u.username||"名称未設定")+'</strong><small>'+esc(u.email||"メール未登録")+'</small><small>'+esc(u.id)+'</small></span></div><button class="btn ops-user-detail-button" type="button" data-user-detail="'+esc(u.id)+'">詳細・経済管理</button></td>'+
    '<td>'+esc(u.created_at?date(u.created_at):"—")+'</td>'+
    '<td>'+esc(activityAt?date(activityAt):"記録なし")+(activitySourceLabel?'<small>'+esc(activitySourceLabel)+'</small>':"")+'</td>'+
    '<td>'+Number(u.board_count||0)+'</td><td>'+Number(u.widget_count||0)+'</td>'+
    '<td><span class="ops-status '+((banned||suspended)?"banned":"")+'">'+state+'</span>'+expiry+'</td>'+
-   '<td>'+(u.admin_role==="owner"?"オーナー":u.admin_role==="admin"?(opsCanManageAdmins?'<button class="btn" data-ops-action="revoke_admin" data-user-id="'+esc(u.id)+'">管理者解除</button>':"管理者"):(opsCanManageAdmins?'<button class="btn" data-ops-action="grant_admin" data-user-id="'+esc(u.id)+'">管理者に追加</button>':"—"))+'</td>'+
+   '<td>'+roleCell+'</td>'+
    '<td><div class="ops-user-actions">'+
     (banned?'<button class="btn" data-ops-action="unban" data-user-id="'+esc(u.id)+'">停止解除</button>':'<button class="btn" data-ops-action="ban" data-user-id="'+esc(u.id)+'">アカウント停止</button>')+
     ((suspended||scheduled)?'<button class="btn" data-ops-action="resume_temp" data-user-id="'+esc(u.id)+'" data-suspension-id="'+esc(u.temporary_suspension.id)+'">'+(scheduled?"予定取消":"一時停止解除")+'</button>':'<button class="btn" data-ops-action="suspend_temp" data-user-id="'+esc(u.id)+'">一時停止</button>')+
@@ -2074,6 +2083,7 @@ async function loadOpsUsers(page=opsUsersPage){
   if(requestId!==opsUsersCosmeticsRequestId)return;
   if(error||data?.error)throw new Error(error?.message||data?.error||"不明なエラー");
   opsUsers=Array.isArray(data?.users)?data.users:[];
+  opsCurrentRole=String(data?.current_role||"").toLowerCase()||null;
   opsCanManageAdmins=data?.can_manage_admins===true;
   opsUsersTotal=data?.total!==null&&data?.total!==undefined&&Number.isFinite(Number(data.total))?Number(data.total):null;
   renderOpsUsers();
@@ -2135,12 +2145,20 @@ async function runOpsUserAction(button){
  }else if(action==="revoke_admin"){
   if(!opsCanManageAdmins||!window.confirm((user.display_name||user.username||user.email||user.id)+" の管理者権限を解除しますか？"))return;
   payload={action:"set_admin_role",userId,role:"none"};
+ }else if(action==="set_role"){
+  if(!opsCanManageAdmins||user.admin_role==="owner")return;
+  const select=button.closest("td")?.querySelector("[data-ops-role-select]");
+  const role=select?.value;
+  if(!["none","support","moderator","admin"].includes(role))return;
+  const label=({none:"権限なし",support:"SUPPORT",moderator:"MODERATOR",admin:"ADMIN"})[role];
+  if(!window.confirm((user.display_name||user.username||user.email||user.id)+" の階級を「"+label+"」に変更しますか？"))return;
+  payload={action:"set_admin_role",userId,role};
  }else return;
  button.disabled=true;
  try{
   const {data,error}=await db.functions.invoke("admin-console",{body:payload});
   if(error||data?.error)throw new Error(error?.message||data?.error||"不明なエラー");
-  alert(action==="grant_admin"?"管理者権限を付与しました。":action==="revoke_admin"?"管理者権限を解除しました。":action==="ban"?"アカウントを停止しました。":action==="unban"?"停止を解除しました。":action==="suspend_temp"?"一時停止を設定しました。":action==="resume_temp"?"一時停止を解除しました。":action==="reset"?"再設定メールの送信を要求しました。":action==="email"?"メールアドレス変更を受け付けました。":"アカウントを削除しました。");
+  alert(action==="set_role"?"階級を変更しました。":action==="grant_admin"?"管理者権限を付与しました。":action==="revoke_admin"?"管理者権限を解除しました。":action==="ban"?"アカウントを停止しました。":action==="unban"?"停止を解除しました。":action==="suspend_temp"?"一時停止を設定しました。":action==="resume_temp"?"一時停止を解除しました。":action==="reset"?"再設定メールの送信を要求しました。":action==="email"?"メールアドレス変更を受け付けました。":"アカウントを削除しました。");
   await loadOpsUsers();
  }catch(error){
   alert("操作に失敗しました："+(error?.message||"通信エラー"));
