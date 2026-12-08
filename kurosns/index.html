@@ -2925,7 +2925,9 @@ function go(n,force=false){
     return false;
   }
   if(cur&&cur.id!=='view-'+n&&cur.id!=='view-thread'&&cur.id!=='view-workspace'&&cur.id!=='view-profile-edit')lastView=cur.id.slice(5);
-  $$('.view').forEach(v=>v.classList.toggle('active',v===target));
+  $('.view').forEach(v=>v.classList.toggle('active',v===target));
+  if($('#compose-fab'))$('#compose-fab').hidden=n!=='home';
+  if(n!=='home'&&!$('#compose-modal').hidden)closeComposerModal();
   syncNavigation(n);
   activeNavigationKey=key;
   recordKuroPerf('navigation-dom:'+n,startedAt,{changed:true});
@@ -3953,7 +3955,7 @@ const composeFab=$('#compose-fab'),composeModal=$('#compose-modal'),composeModal
 const composerElement=ta.closest('.composer'),composerHomeParent=composerElement.parentNode,composerHomeNextSibling=composerElement.nextSibling;
 let composeReturnFocus=null;
 function openComposerModal(){
-  if(!ME||!composeModal||!composeModal.hidden)return;
+  if(!ME||!composeModal||!composeModal.hidden||!$('#view-home').classList.contains('active'))return;
   composeReturnFocus=document.activeElement;
   composeModalBody.appendChild(composerElement);
   composeModal.hidden=false;
