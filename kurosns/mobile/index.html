@@ -2174,7 +2174,7 @@ const LocalAPI={
     let a=d.posts.filter(p=>{
       const assigned=String(collectionMap[p.id]||'');
       const collectionMatch=!collectionId||(collectionId==='__uncategorized__'?!assigned:assigned===String(collectionId));
-      return !p.parent&&!blocked.has(String(p.uid))&&!mutedTerms.some(term=>(p.text||'').toLowerCase().includes(term))&&(!author||String(p.uid)===String(author))&&(tab!=='saved'||p.saved)&&(tab!=='following'||String(p.uid)===String(d.user.id)||(d.following||[]).map(String).includes(String(p.uid)))&&(!query||(p.text||'').toLowerCase().includes(query))&&(!tag||(hashtag&&postHashtagMatches(p.text,hashtag)))&&collectionMatch;
+      return !p.parent&&!blocked.has(String(p.uid))&&!mutedTerms.some(term=>(p.text||'').toLowerCase().includes(term))&&(!author||String(p.uid)===String(author))&&(tab!=='saved'||p.saved)&&(tab!=='following'||(d.following||[]).map(String).includes(String(p.uid)))&&(!query||(p.text||'').toLowerCase().includes(query))&&(!tag||(hashtag&&postHashtagMatches(p.text,hashtag)))&&collectionMatch;
     });
     const followedIds=new Set((d.following||[]).map(String)),viewerTags=new Set(),quoteCounts=new Map(),now=Date.now();
     d.posts.filter(post=>String(post.uid)===String(d.user.id)).forEach(post=>{
