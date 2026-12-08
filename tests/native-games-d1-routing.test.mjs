@@ -82,7 +82,8 @@ test("Manual Daifugo room creation and code joining enter the secure ready/start
   assert.match(daifugoClient, /joinRoom\(code\);\s*await enterDaifugoRandomReady\(room,null,true\)/);
   assert.match(daifugoClient, /setDaifugoReady\(daifugoOnlineRoom\.room\.id/);
   assert.match(daifugoClient, /startDaifugoGame\(daifugoOnlineRoom\.room\.id/);
-  assert.match(daifugoClient, /manualStart&&isHost&&bothReady/);
+  assert.match(daifugoClient, /manualStart&&isHost&&!finished/);
+  assert.match(daifugoClient, /startButton\.disabled=!bothReady/);
   assert.match(daifugoClient, /updateState\(startedState,[\s\S]*?\{hostOnly:true\}\)/);
   assert.ok(daifugoHtml.includes('id="onlineRoomCodeDisplay"'));
   assert.ok(daifugoHtml.includes('id="onlineCopyCode"'));
