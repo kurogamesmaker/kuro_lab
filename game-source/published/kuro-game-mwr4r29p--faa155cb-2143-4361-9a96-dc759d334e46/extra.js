@@ -550,8 +550,8 @@ function syncOnlineRulePicker(){
   button.classList.toggle("selected",active);button.setAttribute("aria-pressed",String(active));
   button.disabled=M.state!=="idle"||!!room;
  });
- const description=$("onlineRuleDescription");
- if(description)description.textContent=selected==="local"?"ローカルルール：同じ数字の複数出し、＋2／＋4の重ね出し、出せるまで引くルールです。":"公式ルール：1枚ずつ出し、＋2・＋4の重ね出しはできません。";
+ const description=selected==="local"?"ローカルルール：同じ数字の複数出し、＋2／＋4の重ね出し、出せるまで引くルールです。":"公式ルール：1枚ずつ出し、＋2・＋4の重ね出しはできません。";
+ ["onlineRuleDescription","roomRuleDescription"].forEach(id=>{const node=$(id);if(node)node.textContent=description;});
 }
 function renderMatch(){
  syncOnlineRulePicker();
@@ -879,8 +879,9 @@ function setSelectedRule(value){
  const description=selectedRule==="local"?"ローカルルール：同じ数字の複数出し、＋2／＋4の重ね出し、出せるまで引くルールです。アクションカードで上がると2枚引きます。":"公式ルール：1枚ずつ出し、＋2・＋4の重ね出しはできません。";
  $("ruleChoices").querySelectorAll("button").forEach(button=>button.classList.toggle("selected",button.dataset.rule===selectedRule));
  $("ruleDescription").textContent=description;
- const onlineChoices=$("onlineRuleChoices");if(onlineChoices)onlineChoices.querySelectorAll("button").forEach(button=>{const active=button.dataset.onlineRule===selectedRule;button.classList.toggle("selected",active);button.setAttribute("aria-pressed",String(active))});
- const onlineDescription=$("onlineRuleDescription");if(onlineDescription)onlineDescription.textContent=selectedRule==="local"?"ローカルルール：同じ数字の複数出し、＋2／＋4の重ね出し、出せるまで引くルールです。":"公式ルール：1枚ずつ出し、＋2・＋4の重ね出しはできません。";
+ document.querySelectorAll("[data-online-rule]").forEach(button=>{const active=button.dataset.onlineRule===selectedRule;button.classList.toggle("selected",active);button.setAttribute("aria-pressed",String(active))});
+ const onlineDescription=selectedRule==="local"?"ローカルルール：同じ数字の複数出し、＋2／＋4の重ね出し、出せるまで引くルールです。":"公式ルール：1枚ずつ出し、＋2・＋4の重ね出しはできません。";
+ ["onlineRuleDescription","roomRuleDescription"].forEach(id=>{const node=$(id);if(node)node.textContent=onlineDescription;});
 }
 setSelectedRule(selectedRule);
 $("playerChoices").querySelectorAll("button").forEach(b=>b.onclick=()=>{selectedPlayers=Number(b.dataset.players);$("playerChoices").querySelectorAll("button").forEach(x=>x.classList.remove("selected"));b.classList.add("selected")});
