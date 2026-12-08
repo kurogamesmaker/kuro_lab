@@ -10,6 +10,14 @@ const ALLOWED_ORIGINS = new Set([
   "https://www.kurogame.cc.cd"
 ]);
 const TOOL_NAMES = new Set(["admin", "center", "shop-studio", "game-studio", "security-monitor"]);
+const ADMIN_ROLE_LEVEL = { support: 1, moderator: 2, admin: 3, owner: 4 };
+function canAccessAdminTool(permission, tool) {
+  const level = ADMIN_ROLE_LEVEL[String(permission?.role || "").toLowerCase()] || 0;
+  if (tool === "admin") return level >= 1;
+  if (tool === "security-monitor") return level >= 2;
+  if (tool === "center" || tool === "game-studio") return level >= 3;
+  return false;
+}
 const encoder = new TextEncoder();
 
 function json(body, status = 200, origin = null) {
@@ -85,7 +93,7 @@ export async function handleKuroD1AdminCheck(request, env) {
   if (!db) return json({ error: "Cloudflare D1に接続できません。" }, 503, origin);
   try {
     const admin = await db.prepare("SELECT user_id, role FROM admin_users WHERE user_id = ? LIMIT 1").bind(auth.user.id).first();
-    return json({ admin: admin || null, isAdmin: Boolean(admin), userId: auth.user.id, source: "cloudflare-d1" }, 200, origin);
+    return json({ admin: admin || null, isAdmin: Boolean(admin), role: admin?.role || null, userId: auth.user.id, source: "cloudflare-d1" }, 200, origin);
   } catch (error) {
     console.error("KURO D1 admin check failed", error?.message || error);
     return json({ error: "管理者権限を確認できませんでした。" }, 503, origin);
@@ -129,6 +137,12 @@ export async function handleKuroD1AdminActivity(request, env) {
     }
     const publicAccountActions = new Set(["suspension-check", "support-overview", "support-create-appeal", "support-reply", "report-create"]);
     const permission = await getToolRole(db, "admin", auth.user.id, env);
+    const permissionLevel = ADMIN_ROLE_LEVEL[String(permission?.role || "").toLowerCase()] || 0;
+    const minimumLevel = action === "admin-role-list" ? 4
+      : ["users", "audit", "ip-ban-list", "ip-ban-logs", "ip-ban-create", "ip-ban-revoke"].includes(action) ? 2
+      : ["feature-flags-list", "feature-flag-save", "feature-flag-delete"].includes(action) ? 3
+      : 3;
+    if (permission && permissionLevel < minimumLevel) return json({ error: "この操作に必要な管理階級がありません。" }, 403, origin);
     if (!permission && !publicAccountActions.has(action)) return json({ error: "Administrator access required" }, 403, origin);
 
     if (action === "suspension-check") {
@@ -720,7 +734,7 @@ async function decideAccess(db, env, request, user, claims, tool) {
   }
 
   const permission = await getToolRole(db, tool, user.id, env);
-  if (!permission) {
+  if (!canAccessAdminTool(permission, tool)) {
     await recordEvent(db, {
       userId:user.id,tool,decision:"deny",riskScore:100,
       reasons:["必要な管理権限または専用メンバー権限がありません。"],
@@ -819,7 +833,7 @@ export async function handleKuroD1SecurityGate(request, env) {
     if (action==="events") {
       if (tool!=="security-monitor") return json({error:"この操作は許可されていません。"},403,origin);
       const permission=await getToolRole(db,tool,auth.user.id,env);
-      if (!permission) return json({error:"このアカウントには管理者権限がありません。"},403,origin);
+      if (!canAccessAdminTool(permission,tool)) return json({error:"このアカウントの階級ではセキュリティ監視を利用できません。"},403,origin);
       const result=await db.prepare("SELECT id,user_id,tool,decision,risk_score,reasons,created_at FROM kuro_security_events ORDER BY created_at DESC LIMIT 100").all();
       const events=(result?.results||[]).map(row=>({...row,reasons:(()=>{try{return JSON.parse(row.reasons||"[]")}catch(_){return []}})()}));
       return json({allowed:true,events,source:"cloudflare-d1"},200,origin);
