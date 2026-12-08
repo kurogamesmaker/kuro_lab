@@ -93,8 +93,9 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 
 /* ===== HOME ===== */
 .feedcol{flex:1;min-width:0;max-width:680px;margin:0 auto;border-left:1px solid var(--line);border-right:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;height:100vh}
-.feedhead{flex:none;background:#fff;border-bottom:1px solid var(--line)}
-.feedhead h1{margin:0;font-size:18px;font-weight:900;padding:16px 20px 0}
+.feedhead{flex:none;position:sticky;top:0;z-index:30;max-height:100px;overflow:hidden;background:#fff;border-bottom:1px solid var(--line);transition:max-height .22s ease,border-color .22s ease}
+.feedhead h1{display:none}
+.feedhead.tabs-collapsed{max-height:0;border-bottom-color:transparent}
 .tabs{display:flex}
 .tabs button{flex:1;height:48px;font-size:14px;font-weight:500;color:var(--muted);border-bottom:3px solid transparent;text-align:center}
 .tabs button:hover{background:#F8F8FC}
@@ -8334,6 +8335,19 @@ document.addEventListener('keydown',e=>{
   if(e.key==='/'){e.preventDefault();go('home');$('#q').focus()}
   if(e.key==='n'){e.preventDefault();openComposerModal()}
 });
+// Home feed: hide the tab header while scrolling down, reveal it while scrolling up.
+const homeFeedScroll=$('#feed'),homeFeedHead=$('#view-home .feedhead');
+if(homeFeedScroll&&homeFeedHead){
+  let lastHomeScrollTop=homeFeedScroll.scrollTop;
+  homeFeedScroll.addEventListener('scroll',()=>{
+    const currentTop=homeFeedScroll.scrollTop,delta=currentTop-lastHomeScrollTop;
+    if(currentTop<=12)homeFeedHead.classList.remove('tabs-collapsed');
+    else if(delta>5)homeFeedHead.classList.add('tabs-collapsed');
+    else if(delta< -5)homeFeedHead.classList.remove('tabs-collapsed');
+    lastHomeScrollTop=currentTop;
+  },{passive:true});
+}
+
 (async()=>{
   if(REMOTE_API_ENABLED){
     API=RemoteAPI;
