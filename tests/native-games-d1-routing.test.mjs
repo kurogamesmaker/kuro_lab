@@ -288,8 +288,8 @@ test("Number Guess ranking excludes legacy rows explicitly marked rankingEligibl
 });
 
 test("Daifugo manual room creation and joining enter the secure ready/start flow", () => {
-  assert.match(daifugoClient, /createRoom\(\{maxPlayers:2\}\);\s*await enterDaifugoRandomReady\(room,rules\)/);
-  assert.match(daifugoClient, /joinRoom\(code\);\s*await enterDaifugoRandomReady\(room,null\)/);
+  assert.match(daifugoClient, /createRoom\(\{maxPlayers:2\}\);\s*await enterDaifugoRandomReady\(room,rules,true\)/);
+  assert.match(daifugoClient, /joinRoom\(code\);\s*await enterDaifugoRandomReady\(room,null,true\)/);
   assert.match(daifugoClient, /setDaifugoReady\(daifugoOnlineRoom\.room\.id/);
   assert.match(daifugoClient, /startDaifugoGame\(daifugoOnlineRoom\.room\.id/);
   assert.ok(daifugoHtml.includes("ルームを作成（2人対戦）"));
