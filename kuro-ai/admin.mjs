@@ -26,8 +26,30 @@ function json(data, status = 200, origin = null) {
 
 export async function handleKuroAiMatchmakingConfig(request, env) {
   const origin = request.headers.get("Origin");
-  const reply = (data, status = 200) => json(data, status, origin);
-  if (origin && !ALLOWED_ORIGINS.has(origin)) return reply({ error: "Origin not allowed" }, 403);
+  // The public game launcher runs inside a sandboxed about:srcdoc iframe,
+  // whose browser Origin is the opaque literal "null". This endpoint exposes
+  // only non-secret matchmaking preferences, so explicitly allow that origin
+  // without credentials; keep every other cross-origin caller blocked.
+  const opaqueOrigin = origin === "null";
+  const reply = (data, status = 200) => {
+    const response = json(data, status, opaqueOrigin ? null : origin);
+    if (!opaqueOrigin) return response;
+    const headers = new Headers(response.headers);
+    headers.set("Access-Control-Allow-Origin", "null");
+    headers.set("Vary", "Origin");
+    return new Response(response.body, { status: response.status, headers });
+  };
+  if (origin && !opaqueOrigin && !ALLOWED_ORIGINS.has(origin)) return reply({ error: "Origin not allowed" }, 403);
+  if (request.method === "OPTIONS") {
+    if (origin && !opaqueOrigin && !ALLOWED_ORIGINS.has(origin)) return reply({ error: "Origin not allowed" }, 403);
+    return new Response(null, { status: 204, headers: {
+      ...(origin ? { "Access-Control-Allow-Origin": origin } : {}),
+      "Access-Control-Allow-Headers": "accept, content-type",
+      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      "Access-Control-Max-Age": "600",
+      "Vary": "Origin"
+    } });
+  }
   if (request.method !== "GET") return reply({ error: "Method not allowed" }, 405);
   const gameId = new URL(request.url).searchParams.get("gameId") || "";
   if (!KURO_AI_GAMES.some(game => game.gameId === gameId)) return reply({ error: "unsupported_game" }, 404);
