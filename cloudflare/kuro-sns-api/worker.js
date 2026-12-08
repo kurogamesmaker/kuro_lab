@@ -697,10 +697,10 @@ async function handleAgoraCallRoute(request,env,user,kind,ctx){
  const callId=String(input.callId||"");
  if(!PROFILE_UUID.test(callId))return bad("通話IDが正しくありません",400);
  const members=await getCallParticipants(env,conversationType,conversationId,user.id);
+ const digest=await sha256Hex("kuro-agora-uid:"+user.id);
+ const uid=(Number.parseInt(digest.slice(0,8),16)>>>0)||1;
  if(kind==="token"){
   const channel="kuro_"+(await sha256Hex("kuro-agora-call:"+conversationType+":"+conversationId+":"+callId)).slice(0,48);
-  const digest=await sha256Hex("kuro-agora-uid:"+user.id);
-  const uid=(Number.parseInt(digest.slice(0,8),16)>>>0)||1;
   const certificate=String(env.AGORA_APP_CERTIFICATE||"").trim();
   if(/^[0-9a-f]{32}$/i.test(certificate)){
    const token=await buildAgoraRtcToken(channel,uid,certificate);
@@ -721,7 +721,7 @@ async function handleAgoraCallRoute(request,env,user,kind,ctx){
  const event={
   type:"call_signal",signalType,callId,conversationType,conversationId,
   fromUserId:String(user.id),fromName:String(user.name||user.handle||"ユーザー"),
-  fromHandle:String(user.handle||""),mode,at:Date.now()
+  fromHandle:String(user.handle||""),fromAvatar:String(user.avatar||""),fromAgoraUid:uid,mode,at:Date.now()
  };
  const recipients=members.filter(memberId=>memberId!==String(user.id));
  await Promise.all(recipients.map(async memberId=>{
@@ -740,6 +740,8 @@ async function handleAgoraCallRoute(request,env,user,kind,ctx){
    senderId:String(user.id),
    recipientIds:recipients,
    fromName:String(user.name||user.handle||"ユーザー"),
+   fromAvatar:String(user.avatar||""),
+   fromAgoraUid:uid,
    mode
   }};
   const raw=JSON.stringify(pushBody),timestamp=String(Date.now());
