@@ -165,8 +165,10 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .story-reply-row input{flex:1;min-width:0;height:40px;padding:0 13px;border:1px solid #55556d;border-radius:20px;background:#292940;color:#fff;font:inherit;font-size:13px;outline:none}
 .story-reply-row input::placeholder{color:#bcbcd0}
 .story-reply-row button{height:40px;padding:0 15px;border-radius:20px;background:#fff;color:#24243c;font-size:12px;font-weight:800}
-.msg-reactions{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
-.msg-reaction{min-height:25px;padding:2px 7px;border:1px solid rgba(130,130,155,.35);border-radius:14px;background:rgba(130,130,155,.12);color:inherit;font-size:12px;line-height:1.2}
+.msg-content{display:flex;flex-direction:column;align-items:flex-start;max-width:min(420px,calc(100% - 48px));min-width:0}
+.msg.me .msg-content{align-items:flex-end}
+.msg-reactions{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px;max-width:100%}
+.msg-reaction{min-height:25px;padding:2px 7px;border:1px solid rgba(130,130,155,.35);border-radius:14px;background:rgba(130,130,155,.12);color:var(--ink);font-size:12px;line-height:1.2;white-space:nowrap}
 .msg-reaction[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
 .kuro-message-sticker{display:block;width:min(200px,56vw);max-width:100%;height:auto;max-height:200px;object-fit:contain;object-position:center;margin:7px 0;border-radius:10px;cursor:default;user-select:none}
 .kuro-sticker-dialog-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:10px;max-height:min(55vh,430px);overflow:auto;padding:4px}
@@ -220,7 +222,6 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .dm-group-invite-actions button{font-size:12px;padding:8px 12px;border-radius:9px}
 .dm-group-invite-response{margin-top:9px;padding:9px 11px;border-radius:9px;background:var(--bg);font-size:12px;color:var(--muted)}
 .msg-reactions:empty{display:none}
-.msg-reaction{margin-top:7px}
 .chat-message-menu{position:fixed;z-index:120;min-width:210px;max-width:min(280px,calc(100vw - 24px));padding:6px;background:var(--card);border:1px solid var(--line);border-radius:13px;box-shadow:0 14px 36px rgba(20,20,43,.2);color:var(--ink)}
 .chat-message-menu[hidden]{display:none}
 .chat-message-menu button{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border-radius:8px;font-size:13px;text-align:left}
@@ -505,8 +506,6 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .msg .avatar{width:36px;height:36px;font-size:14px}
 .bubble{max-width:420px;background:#fff;border-radius:20px 20px 20px 4px;padding:11px 16px;font-size:15px;line-height:1.6;word-break:break-word}
 .msg.me .bubble{background:var(--accent);color:#fff;border-radius:20px 20px 4px 20px}
-.msg.me .msg-reaction{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.28);color:#fff}
-.msg.me .msg-reaction[aria-pressed="true"]{background:rgba(255,255,255,.3);border-color:#fff}
 .stamp{font-size:11px;color:var(--muted);flex:none;display:flex;flex-direction:column}
 .msg.me .stamp{align-items:flex-end}
 .sharecard{width:280px;background:#fff;border-radius:20px 20px 20px 4px;overflow:hidden}
@@ -3389,13 +3388,16 @@ function renderChatMessageNode(m,conversationId,query=''){
   if(m.text){const text=h('div');appendChatText(text,m.text,query);bubble.appendChild(text);appendUrlPreview(bubble,m.text)}
   appendKuroStickerContent(bubble,m.sticker);
   if(m.sticker&&m.sticker.id==="custom"&&!m.text&&!m.replyTo&&!m.storyReply&&!m.forwardedFrom&&!m.pinned&&!m.poll&&!m.event&&!(Array.isArray(m.media)&&m.media.length)&&!m.img)bubble.classList.add("sticker-only");
-  appendGroupInviteContent(bubble,m,conversationId);appendChatMedia(bubble,m);appendChatReactions(m,bubble,conversationId);
+  appendGroupInviteContent(bubble,m,conversationId);appendChatMedia(bubble,m);
   bubble.setAttribute('role','button');bubble.tabIndex=0;bubble.setAttribute('aria-label','メッセージメニューを開く');
   bubble.onclick=event=>{event.stopPropagation();openChatMessageMenu(m,event)};
   bubble.oncontextmenu=event=>{event.preventDefault();event.stopPropagation();openChatMessageMenu(m,event)};
   bubble.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openChatMessageMenu(m,event)}};
-  if(m.mine)row.append(stamp,bubble);
-  else row.append(av(m.name||conv&&conv.name||'ユーザー',36,m.avatar||m.avatar_url||(!conv?.group?conv?.avatar:'')),bubble,stamp);
+  const content=h('div','msg-content');
+  content.appendChild(bubble);
+  appendChatReactions(m,content,conversationId);
+  if(m.mine)row.append(stamp,content);
+  else row.append(av(m.name||conv&&conv.name||'ユーザー',36,m.avatar||m.avatar_url||(!conv?.group?conv?.avatar:'')),content,stamp);
   return row;
 }
 function conversationMessagePreview(message){
