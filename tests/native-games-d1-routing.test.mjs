@@ -294,7 +294,7 @@ test("Daifugo manual room creation and joining enter the secure ready/start flow
   assert.match(daifugoClient, /setDaifugoReady\(daifugoOnlineRoom\.room\.id/);
   assert.match(daifugoClient, /startDaifugoGame\(daifugoOnlineRoom\.room\.id/);
   assert.match(daifugoClient, /manualStart&&isHost&&!finished/);
-  assert.match(daifugoClient, /startButton\\.disabled=!bothReady/);
+  assert.ok(daifugoClient.includes("startButton.disabled=!bothReady"));
   assert.match(daifugoClient, /updateState\(startedState,[\s\S]*?\{hostOnly:true\}\)/);
   assert.match(sdk, /hostOnly: !!\(options && options\.hostOnly\)/);
   assert.ok(daifugoHtml.includes('id="onlineStartGame"'));
