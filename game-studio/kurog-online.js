@@ -62,7 +62,7 @@ function requestParentSession() {
 const D1_ROOM_ACTIONS = new Set([
   "room_list", "room_create", "room_join", "room_disband", "room_leave",
   "room_heartbeat", "room_send", "room_poll", "room_state_get", "room_state_update",
-  "ai_join", "ai_status", "daifugo_matchmaking_cancel",
+  "ai_join", "ai_status", "unon_room_set_started", "daifugo_matchmaking_cancel",
   "world_list", "world_create", "world_delete", "world_join", "world_blocks_get", "world_blocks_save"
 ]);
 
