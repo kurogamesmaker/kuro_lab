@@ -4597,7 +4597,6 @@ function postEl(p,full){
   }
   top.appendChild(tools);
   const body=h('div','body');rich(body,p.text||'');
-  if(!full)body.onclick=e=>{if(!e.target.closest('.lnk,a'))openInlineThread(p.id,a)};
   b.append(top,body);
   if(p.quotedPost)b.appendChild(quotePreviewCard(p.quotedPost));
   else if(p.quoteUnavailable)b.appendChild(h('div','quoted-post quoted-post-unavailable','引用元の投稿は表示できません'));
