@@ -615,3 +615,72 @@ test("legacy D1 admin-role writes are rejected after Supabase cutover", async ()
     assert.equal(writes.length, 0);
   });
 });
+
+
+test("D1 analytics uses bounded summary queries instead of returning the raw usage event history", async () => {
+  await withAuthFetch(async () => {
+    const db = fakeDb({
+      first: async sql => {
+        if (/FROM usage_events/i.test(sql) && /events_30d/i.test(sql)) {
+          return { events_30d: 25000, page_views_30d: 1200, dau_visitors: 14, mau_visitors: 400 };
+        }
+        if (/SELECT created_at FROM usage_events/i.test(sql)) {
+          return { created_at: "2026-11-15T10:30:19.937462+00:00" };
+        }
+        return null;
+      },
+      queryAll: async sql => {
+        if (/GROUP BY date\(created_at/i.test(sql)) {
+          return [{ date: "2026-12-08", active_users: 4, active_visitors: 12, guest_users: 8 }];
+        }
+        if (/GROUP BY widget_key/i.test(sql)) {
+          return [{ widget_key: "games", views: 100, adds: 4, removes: 1 }];
+        }
+        if (/GROUP BY service_key/i.test(sql)) {
+          return [
+            { service_key: "api", event_name: "api_success", status_code: 200, error_code: null, count: 80 },
+            { service_key: "api", event_name: "api_error", status_code: 500, error_code: "http_500", count: 2 }
+          ];
+        }
+        return [];
+      }
+    });
+    const response = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "usage-summary", {
+      since30: "2026-11-09T00:00:00.000Z",
+      since7: "2026-12-02T00:00:00.000Z",
+      since24: "2026-12-08T00:00:00.000Z",
+      todayKey: "2026-12-09"
+    }), { KURO_ADMIN_DB: db });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.aggregated, true);
+    assert.equal(result.summary.totals.events_30d, 25000);
+    assert.equal(result.summary.daily[0].active_visitors, 12);
+    assert.equal(result.summary.widgets[0].widget_key, "games");
+    assert.equal(result.summary.apis[0].requests, 82);
+    assert.equal(result.summary.apis[0].errors, 2);
+    assert.equal(result.summary.first_event.created_at, "2026-11-15T10:30:19.937462+00:00");
+  });
+});
+
+test("D1 retention summary calculates cohorts without reading every page-view event into the Edge Function", async () => {
+  await withAuthFetch(async () => {
+    const db = fakeDb({
+      first: async sql => /WITH user_rows AS/i.test(sql)
+        ? { day1_eligible: 20, day1_retained: 4, day7_eligible: 10, day7_retained: 2, day30_eligible: 0, day30_retained: 0 }
+        : null
+    });
+    const response = await handleKuroD1AdminActivity(request("/api/kuro-d1/admin-activity", "usage-retention", {
+      users: [{ id: OTHER_ID, created_at: "2026-11-15T10:00:00.000Z" }],
+      now: "2026-12-09T00:00:00.000Z",
+      trackingStartedAt: "2026-11-15T00:00:00.000Z"
+    }), { KURO_ADMIN_DB: db });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.aggregated, true);
+    assert.equal(result.retention.day1.eligible, 20);
+    assert.equal(result.retention.day1.retained, 4);
+    assert.equal(result.retention.day1.rate, 20);
+    assert.equal(result.retention.day30.rate, null);
+  });
+});
