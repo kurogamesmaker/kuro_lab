@@ -804,13 +804,23 @@ async function route(request,env,u,ctx){
   return json(profile(u));
  }
  if(p==="/posts"&&m==="GET"){
-  const limit=Math.min(50,Math.max(1,Number(url.searchParams.get("limit")||20))),cursor=Math.max(0,Number(url.searchParams.get("cursor")||0)),author=url.searchParams.get("author"),q=String(url.searchParams.get("q")||"").trim(),rawTag=String(url.searchParams.get("tag")||"").trim(),tag=rawTag?normalizeHashtag(rawTag):"";
+  const limit=Math.min(50,Math.max(1,Number(url.searchParams.get("limit")||20))),cursor=Math.max(0,Number(url.searchParams.get("cursor")||0)),author=url.searchParams.get("author"),q=String(url.searchParams.get("q")||"").trim(),rawTag=String(url.searchParams.get("tag")||"").trim(),tag=rawTag?normalizeHashtag(rawTag):"",tab=String(url.searchParams.get("tab")||"");
   if(rawTag&&!tag)return bad("ハッシュタグの形式が正しくありません",400);
+  let followingIds=[];
+  if(tab==="following"){
+   const followed=await getSupabaseFollowingIds(env,u._accessToken,u.id);
+   for(const target of followed){
+    if(target===u.id||await blocked(env,u.id,target))continue;
+    followingIds.push(target);
+   }
+   if(!followingIds.length)return json({items:[],next:null,followingIds:[]});
+  }
+  const followingFilter=followingIds.length?" AND author_id IN ("+followingIds.map(value=>"'"+value+"'").join(",")+")":"";
   let visibleRows=[],next=null;
   if(tag){
    const batchSize=200;let scanOffset=cursor,exhausted=false;const matches=[];
    while(matches.length<=limit&&!exhausted){
-    const candidates=await all(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE parent_id IS NULL AND (?='' OR author_id=?) AND body LIKE ? ORDER BY created_at DESC LIMIT ? OFFSET ?",author||"",author||"","%#"+tag+"%",batchSize,scanOffset));
+    const candidates=await all(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE parent_id IS NULL AND (?='' OR author_id=?) AND body LIKE ?"+followingFilter+" ORDER BY created_at DESC LIMIT ? OFFSET ?",author||"",author||"","%#"+tag+"%",batchSize,scanOffset));
     for(let i=0;i<candidates.length;i++){
      const row=candidates[i];
      if(!extractHashtags(row.body).includes(tag))continue;
@@ -825,7 +835,7 @@ async function route(request,env,u,ctx){
    }
    visibleRows=matches;
   }else{
-   const rows=await all(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE parent_id IS NULL AND (?='' OR author_id=?) AND (?='' OR body LIKE ?) ORDER BY created_at DESC LIMIT ? OFFSET ?",author||"",author||"",q,"%"+q+"%",limit+1,cursor));
+   const rows=await all(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE parent_id IS NULL AND (?='' OR author_id=?) AND (?='' OR body LIKE ?)"+followingFilter+" ORDER BY created_at DESC LIMIT ? OFFSET ?",author||"",author||"",q,"%"+q+"%",limit+1,cursor));
    next=rows.length>limit?String(cursor+limit):null;
    for(const row of rows.slice(0,limit))if(!await blocked(env,u.id,row.author_id))visibleRows.push(row);
   }
@@ -853,7 +863,7 @@ async function route(request,env,u,ctx){
     const media=readPostMedia(row.media_json);
     items.push({id:row.id,uid:row.author_id,name:authorProfile?.name||(row.author_id===u.id?u.name:"ユーザー"),handle:authorProfile?.handle||"",avatar:authorProfile?.avatar||"",bio:authorProfile?.bio||"",text:row.body,media,img:media[0]?.url||"",ts:row.created_at,likes:reactions?.n||0,reposts:Number(repostCount?.n||0),liked:!!await first(stmt(env.DB_LIKES,"SELECT 1 FROM post_reactions WHERE user_id=? AND post_id=? AND reaction='like'",u.id,row.id)),reposted:!!await first(stmt(env.DB_POSTS,"SELECT 1 FROM post_reposts WHERE user_id=? AND post_id=?",u.id,row.id)),saved,mine:row.author_id===u.id,replies:Number(replyCount?.n||0),quoteCount:quoteCountById.get(String(row.id))||0,quotedPost,quoteUnavailable:!!row.quote_post_id&&!quotedPost});
   }
-  return json({items,next});
+  return json({items,next,...(tab==="following"?{followingIds}:{})});
  }
  if(p==="/posts"&&m==="POST"){
   const b=await body(request),postId=id(),ts=now(),text=String(b.text||"").slice(0,10000),quotePostId=String(b.quotePostId||"").trim().slice(0,128);
