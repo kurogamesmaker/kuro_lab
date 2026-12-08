@@ -240,11 +240,12 @@ async function connectRoomPolling(roomData, members, session) {
     async getState() {
       return invoke("room_state_get", { roomId: roomData.id });
     },
-    async updateState(state, expectedUpdatedAt) {
+    async updateState(state, expectedUpdatedAt, options) {
       const result = await invoke("room_state_update", {
         roomId: roomData.id,
         state: state,
         expectedUpdatedAt: expectedUpdatedAt || null,
+        hostOnly: !!(options && options.hostOnly),
       });
       if (!result.conflict) {
         const noticeData = { state: state, updatedAt: result.updatedAt || null };
@@ -586,11 +587,12 @@ async function connectRoomDurable(roomData, members, session, endpoint) {
     async getState() {
       return invoke("room_state_get", { roomId: roomData.id });
     },
-    async updateState(state, expectedUpdatedAt) {
+    async updateState(state, expectedUpdatedAt, options) {
       const result = await invoke("room_state_update", {
         roomId: roomData.id,
         state: state,
         expectedUpdatedAt: expectedUpdatedAt || null,
+        hostOnly: !!(options && options.hostOnly),
       });
       if (!result.conflict) {
         const noticeData = { state: state, updatedAt: result.updatedAt || null };
@@ -622,6 +624,7 @@ async function connectRoomDurable(roomData, members, session, endpoint) {
       const result = await sendRequest("host-state-update", {
         state: state,
         expectedUpdatedAt: expectedUpdatedAt || null,
+        hostOnly: !!(options && options.hostOnly),
       });
       if (result.forbidden) throw new Error("ゲーム状態を更新できるのはルームホストだけです。");
       if (result.invalid) throw new Error("ゲーム状態の形式が正しくありません。");
