@@ -78,12 +78,12 @@ test("Werewolf duplicate concurrent actions cannot overwrite newer private state
 });
 
 test("Manual Daifugo room creation and code joining enter the secure ready/start flow", () => {
-  assert.match(daifugoClient, /createRoom\(\{maxPlayers:2\}\);\s*await enterDaifugoRandomReady\(room,rules\)/);
-  assert.match(daifugoClient, /joinRoom\(code\);\s*await enterDaifugoRandomReady\(room,null\)/);
+  assert.match(daifugoClient, /createRoom\(\{maxPlayers:2\}\);\s*await enterDaifugoRandomReady\(room,rules,true\)/);
+  assert.match(daifugoClient, /joinRoom\(code\);\s*await enterDaifugoRandomReady\(room,null,true\)/);
   assert.match(daifugoClient, /setDaifugoReady\(daifugoOnlineRoom\.room\.id/);
   assert.match(daifugoClient, /startDaifugoGame\(daifugoOnlineRoom\.room\.id/);
-  assert.match(daifugoClient, /readyState\.bothReady&&daifugoOnlineRoom\.room&&daifugoOnlineRoom\.room\.host_user_id===daifugoOnlineUserId/);
-  assert.match(daifugoClient, /phase:'started',[\s\S]{0,160}readyUserIds:readyState\.readyUserIds/);
+  assert.match(daifugoClient, /manualStart&&isHost&&bothReady/);
+  assert.match(daifugoClient, /updateState\(startedState,[\s\S]*?\{hostOnly:true\}\)/);
   assert.ok(daifugoHtml.includes('id="onlineRoomCodeDisplay"'));
   assert.ok(daifugoHtml.includes('id="onlineCopyCode"'));
   assert.ok(daifugoHtml.includes("ルームを作成（2人対戦）"));
@@ -123,7 +123,8 @@ test("Daifugo AI and manual lobbies start automatically after all players are re
   assert.match(addAiSource, /kind: "daifugo-random-match",\s*phase: "ready"/);
   assert.match(addAiSource, /game_daifugo_room_ready/);
   assert.match(daifugoClient, /const bothReady=secureReady\.bothReady===true/);
-  assert.match(daifugoClient, /readyState\.bothReady&&daifugoOnlineRoom\.room&&daifugoOnlineRoom\.room\.host_user_id===daifugoOnlineUserId/);
+  assert.match(daifugoClient, /readyState\.manualStart!==true/);
+  assert.match(daifugoClient, /readyState\.bothReady&&readyState\.manualStart!==true/);
   assert.match(daifugoClient, /phase:'started',[\s\S]{0,160}readyUserIds:readyState\.readyUserIds/);
   assert.match(daifugoClient, /if\(readyState\.phase==='started'\)/);
 });
