@@ -472,6 +472,21 @@ test("auth-gate proxy fails closed when the private signing key or edge visitor 
   assert.equal(upstreamCalled, false);
 });
 
+
+test("KURO SNS opens its composer from a floating action button on desktop and mobile", () => {
+  for (const page of ["../kurosns/index.html", "../kurosns/mobile/index.html"]) {
+    const html = fs.readFileSync(new URL(page, import.meta.url), "utf8");
+    assert.match(html, /id="compose-fab"/, "each app shell must expose the floating compose button");
+    assert.match(html, /id="compose-modal"/, "each app shell must contain the compose modal");
+    assert.match(html, /#view-home \.feedscroll \.composer\{display:none!important\}/,
+      "the legacy composer must stay hidden in the feed");
+    assert.match(html, /composeModalBody\.appendChild\(composerElement\)/,
+      "the existing composer must be moved into the modal when opened");
+    assert.match(html, /toast\('投稿しました'\);closeComposerModal\(\);/,
+      "a successful post must close the modal");
+  }
+});
+
 test("production KURO SNS story tray scrolls with the feed and accepts the API items envelope", () => {
   const html = fs.readFileSync(new URL("../kurosns/index.html", import.meta.url), "utf8");
   const feedHead = html.indexOf('<div class="feedhead">');
