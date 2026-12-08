@@ -82,6 +82,8 @@ test("Manual Daifugo room creation and code joining enter the secure ready/start
   assert.match(daifugoClient, /joinRoom\(code\);\s*await enterDaifugoRandomReady\(room,null\)/);
   assert.match(daifugoClient, /setDaifugoReady\(daifugoOnlineRoom\.room\.id/);
   assert.match(daifugoClient, /startDaifugoGame\(daifugoOnlineRoom\.room\.id/);
+  assert.match(daifugoClient, /readyState\.bothReady&&daifugoOnlineRoom\.room&&daifugoOnlineRoom\.room\.host_user_id===daifugoOnlineUserId/);
+  assert.match(daifugoClient, /phase:'started',[\s\S]{0,160}readyUserIds:readyState\.readyUserIds/);
   assert.ok(daifugoHtml.includes('id="onlineRoomCodeDisplay"'));
   assert.ok(daifugoHtml.includes('id="onlineCopyCode"'));
   assert.ok(daifugoHtml.includes("ルームを作成（2人対戦）"));
