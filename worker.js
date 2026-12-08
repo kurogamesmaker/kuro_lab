@@ -4561,22 +4561,37 @@ async function handleKuroD1GameResult(request, env) {
       const expectedRange = levels[level];
       const startText = String(state.serverStartedAtUs || "");
       const finishText = String(state.serverFinishedAtUs || "");
-      const elapsedUs = /^\d+$/.test(startText) && /^\d+$/.test(finishText)
-        ? Number(finishText) - Number(startText) : NaN;
-      const expectedMode = "number-time-" + level;
       const metadata = body.metadata && typeof body.metadata === "object" ? body.metadata : {};
+      const metadataElapsedText = String(metadata.elapsedUs ?? "");
+      let elapsedUsBigInt = null;
+      let metadataElapsedBigInt = null;
+      try {
+        if (/^\d+$/.test(startText) && /^\d+$/.test(finishText)) {
+          elapsedUsBigInt = BigInt(finishText) - BigInt(startText);
+        }
+        if (/^\d+$/.test(metadataElapsedText)) {
+          metadataElapsedBigInt = BigInt(metadataElapsedText);
+        }
+      } catch (_) {
+        elapsedUsBigInt = null;
+        metadataElapsedBigInt = null;
+      }
+      const validElapsed = elapsedUsBigInt !== null &&
+        elapsedUsBigInt >= 400000n && elapsedUsBigInt <= 3600000000n &&
+        metadataElapsedBigInt !== null && metadataElapsedBigInt === elapsedUsBigInt;
       if (!expectedRange || Number(session.range_max) !== expectedRange ||
           body.mode !== expectedMode || metadata.serverVerified !== "number-guess-v1" ||
           metadata.source !== "number-guess-server" || metadata.metric !== "clear_time_us" ||
           metadata.sessionId !== submissionId || metadata.difficulty !== level ||
           Number(metadata.rangeMax) !== expectedRange || Number(metadata.attempts) !== Number(session.attempts) ||
-          !Number.isSafeInteger(elapsedUs) || elapsedUs < 400000 || elapsedUs > 3600000000 ||
-          Number(metadata.elapsedUs) !== elapsedUs) {
+          !validElapsed) {
         return json({ error: "invalid_verified_number_result" }, 409);
       }
+      // Convert only the bounded duration, never the large epoch-microsecond timestamps.
+      const elapsedUs = Number(elapsedUsBigInt);
       const verifiedMetadata = {
         ...metadata, metric: "time", verifiedRanking: "number-guess-v1",
-        serverVerified: "number-guess-v1", elapsedUs: String(elapsedUs)
+        serverVerified: "number-guess-v1", elapsedUs: elapsedUsBigInt.toString()
       };
       const result = await recordKuroD1GameEvent(env, {
         operation: "submit_number_time", game_id: gameId, user_id: userId, mode: expectedMode,
