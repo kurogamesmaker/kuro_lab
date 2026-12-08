@@ -998,7 +998,7 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
       await prepareDaifugoOnline();
       const rules=daifugoOnlineRulesFromForm();
       const room=await window.KuroGames.multiplayer.createRoom({maxPlayers:2});
-      await enterDaifugoRandomReady(room,rules);
+      await enterDaifugoRandomReady(room,rules,true);
     }catch(error){
       setDaifugoOnlinePane(false);
       setDaifugoOnlineStatus(error&&error.message?error.message:'ルームを作成できませんでした。',true);
@@ -1021,7 +1021,7 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
     try{
       await prepareDaifugoOnline();
       const room=await window.KuroGames.multiplayer.joinRoom(code);
-      await enterDaifugoRandomReady(room,null);
+      await enterDaifugoRandomReady(room,null,true);
     }catch(error){
       setDaifugoOnlinePane(false);
       setDaifugoOnlineStatus(error&&error.message?error.message:'ルームに参加できませんでした。',true);
