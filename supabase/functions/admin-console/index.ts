@@ -5,6 +5,21 @@ const ALLOWED_ORIGINS = new Set([
   "https://admin.kurolab.cc.cd"
 ]);
 
+const ADMIN_ROLE_LEVEL: Record<string, number> = { support: 1, moderator: 2, admin: 3, owner: 4 };
+const SUPPORT_ACTIONS = new Set(["list_suspension_appeals", "reply_suspension_appeal", "set_suspension_appeal_status"]);
+const MODERATOR_ACTIONS = new Set([
+  "list_users", "list_user_reports", "update_user_report",
+  "set_ban", "set_account_suspension", "revoke_account_suspension",
+  "list_suspension_appeals", "reply_suspension_appeal", "set_suspension_appeal_status",
+  "get_realtime_monitor", "get_admin_overview", "get_usage_analytics", "get_user_error_log", "list_audit",
+  "list_ip_bans", "create_ip_ban", "revoke_ip_ban"
+]);
+function minimumRoleForAction(action: string) {
+  if (SUPPORT_ACTIONS.has(action)) return "support";
+  if (MODERATOR_ACTIONS.has(action)) return "moderator";
+  return "admin";
+}
+
 function corsHeaders(origin: string | null) {
   const headers: Record<string, string> = {
     "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -244,6 +259,10 @@ Deno.serve(async (req: Request) => {
 
     const body = await req.json().catch(() => ({}));
     const action = typeof body?.action === "string" ? body.action : "";
+    const requiredRole = minimumRoleForAction(action);
+    if ((ADMIN_ROLE_LEVEL[callerRole.role] || 0) < ADMIN_ROLE_LEVEL[requiredRole]) {
+      return reply({ error: "この操作に必要な管理階級がありません。", required_role: requiredRole, current_role: callerRole.role }, 403, origin);
+    }
 
     const d1AdminContentActions = new Set([
       "list_game_banners", "save_game_banner", "delete_game_banner",
@@ -905,9 +924,11 @@ Deno.serve(async (req: Request) => {
 
 
     if (action === "set_admin_role") {
-      if (callerRole.role !== "owner") return reply({ error: "管理者権限の変更はオーナーのみ実行できます。" }, 403, origin);
+      if (callerRole.role !== "owner") return reply({ error: "階級の変更はOWNERのみ実行できます。" }, 403, origin);
       const targetUserId = typeof body.userId === "string" ? body.userId.trim() : "";
-      const role = body.role === "admin" ? "admin" : "none";
+      const allowedTargetRoles = new Set(["admin", "moderator", "support", "none"]);
+      if (!allowedTargetRoles.has(body.role)) return reply({ error: "指定された階級が正しくありません。" }, 400, origin);
+      const role = body.role as "admin" | "moderator" | "support" | "none";
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(targetUserId) || targetUserId === caller.id) {
         return reply({ error: "対象ユーザーを確認してください。" }, 400, origin);
       }
@@ -918,10 +939,10 @@ Deno.serve(async (req: Request) => {
       if (previousRoleError) throw previousRoleError;
       if (previousRole?.role === "owner") return reply({ error: "オーナー権限はこの画面から変更できません。" }, 409, origin);
 
-      if (role === "admin") {
+      if (role !== "none") {
         const { error } = await admin.from("admin_users").upsert({
           user_id: targetUserId,
-          role: "admin",
+          role,
           added_by: caller.id,
           created_at: previousRole?.created_at || new Date().toISOString()
         }, { onConflict: "user_id" });
@@ -931,7 +952,10 @@ Deno.serve(async (req: Request) => {
           .eq("user_id", targetUserId).neq("role", "owner");
         if (error) throw error;
       }
-      await writeSupabaseAdminAudit(admin, caller.id, role === "admin" ? "admin.role.grant" : "admin.role.revoke", targetUserId, { role });
+      await writeSupabaseAdminAudit(admin, caller.id, role === "none" ? "admin.role.revoke" : "admin.role.change", targetUserId, {
+        previous_role: previousRole?.role || null,
+        role
+      });
       return reply({ ok: true, userId: targetUserId, role, source: "supabase" }, 200, origin);
     }
 
@@ -999,7 +1023,7 @@ Deno.serve(async (req: Request) => {
         };
       });
 
-      return reply({ users: result, page, perPage, total: Number(data.total) || null, hasMore: users.length === perPage, activity_source: activitySource, can_manage_admins: callerRole.role === "owner" }, 200, origin);
+      return reply({ users: result, page, perPage, total: Number(data.total) || null, hasMore: users.length === perPage, activity_source: activitySource, current_role: callerRole.role, can_manage_admins: callerRole.role === "owner" }, 200, origin);
     }
 
     if (action === "set_ban") {
