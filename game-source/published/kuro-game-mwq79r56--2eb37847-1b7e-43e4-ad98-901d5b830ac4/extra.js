@@ -912,11 +912,11 @@ const __kuroSend=(level,args)=>{try{parent.postMessage({type:'kuro-studio-consol
   }
   async function startDaifugoOnlineFromLobby(){
     if(!daifugoOnlineRoom||daifugoOnlineGameStartBusy||daifugoLobbyStartRequestBusy)return;
-    daifugoLobbyStartRequestBusy=true;
     if(!daifugoOnlineRoom.room||daifugoOnlineRoom.room.host_user_id!==daifugoOnlineUserId){
       $('onlineReadyStatus').textContent='対戦を開始できるのはルームホストだけです。';
       return;
     }
+    daifugoLobbyStartRequestBusy=true;
     try{
       const results=await Promise.all([
         daifugoOnlineRoom.getState(),
