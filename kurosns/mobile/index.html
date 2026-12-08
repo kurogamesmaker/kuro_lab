@@ -1700,7 +1700,7 @@ body.kuro-mobile-app .compose-dialog{width:100%;height:100dvh;max-height:100dvh;
 <main class="main" id="main-content" tabindex="-1">
 <section class="view active" id="view-home">
   <div class="feedcol">
-    <div class="feedhead"><h1>ホーム</h1><div class="tabs" id="feedtabs"><button class="on">おすすめ</button><button>フォロー中</button><button>最新</button><button>人気</button><button>保存</button></div><div class="feed-displaybar"><span id="feed-mode-label">おすすめの投稿を表示中</span><select id="saved-collection-filter" aria-label="保存コレクションで絞り込み" hidden><option value="">すべての保存</option></select><button type="button" id="saved-collections-manage" hidden>コレクション管理</button><button type="button" id="feed-density" aria-pressed="false">表示: 標準</button></div></div>
+    <div class="feedhead"><h1>ホーム</h1><div class="tabs" id="feedtabs"><button class="on">最新</button><button>人気</button><button>フォロー中</button><button>保存</button></div><div class="feed-displaybar"><span id="feed-mode-label">最新の投稿を表示中</span><select id="saved-collection-filter" aria-label="保存コレクションで絞り込み" hidden><option value="">すべての保存</option></select><button type="button" id="saved-collections-manage" hidden>コレクション管理</button><button type="button" id="feed-density" aria-pressed="false">表示: 標準</button></div></div>
     <div class="feedscroll" id="feed">
       <div class="stories" id="stories" aria-label="ストーリー一覧" tabindex="0"></div>
       <div class="composer"><span id="myav"></span><div class="box">
@@ -4239,7 +4239,7 @@ window.Kuro={refresh:refreshAll,get api(){return API},get me(){return ME},get re
 addEventListener('storage',e=>{if(e.key===KEY){invalidateDBCache();refreshAll()}});
 
 /* ---------- ホーム ---------- */
-const ta=$('#composer'),pb=$('#postbtn');let pimg='',pvideoFile=null,pvideoPreviewUrl='',feed={q:'',tag:'',cursor:null,tab:''};
+const ta=$('#composer'),pb=$('#postbtn');let pimg='',pvideoFile=null,pvideoPreviewUrl='',feed={q:'',tag:'',cursor:null,tab:'latest'};
 const composeFab=$('#compose-fab'),composeModal=$('#compose-modal'),composeModalBody=$('#compose-modal-body');
 const composerElement=ta.closest('.composer'),composerHomeParent=composerElement.parentNode,composerHomeNextSibling=composerElement.nextSibling;
 let composeReturnFocus=null;
@@ -4347,7 +4347,7 @@ async function loadFeed(reset=true,options={}){
   const anchorId=anchorNode?String(anchorNode.dataset.postId||''):'';
   const anchorTop=anchorNode?anchorNode.getBoundingClientRect().top-scrollRect.top:0;
   const requestId=++feedRequestId,query=feed.q,tag=feed.tag,tab=feed.tab,collectionId=tab==='saved'?savedCollectionFilter:'',cursor=feed.cursor,box=$('#posts'),more=$('#more');
-  const modeLabels={'':'おすすめ','following':'フォロー中','latest':'最新','popular':'人気','saved':'保存'};
+  const modeLabels={'':'最新','latest':'最新','following':'フォロー中','popular':'人気','saved':'保存'};
   const modeLabel=$('#feed-mode-label');if(modeLabel)modeLabel.textContent=(modeLabels[tab]||'おすすめ')+'の投稿を表示中';
   const cacheKey=feedCacheKey(tab,query,tag,collectionId);
   if(reset&&options.forceFetch!==true&&feedViewCache.has(cacheKey)){
@@ -4988,7 +4988,7 @@ $('#tback').onclick=()=>go(lastView);
 $('#rtext').addEventListener('input',e=>{$('#rbtn').disabled=!e.target.value.trim()});
 $('#rbtn').onclick=async()=>{const t=$('#rtext'),text=t.value.trim();if(!text||!tid)return;t.value='';$('#rbtn').disabled=true;const parent=replyParentId||tid;try{await API.createPost({text,parent});replyParentId=null;t.placeholder='返信を投稿';await loadThread()}finally{$('#rbtn').disabled=!t.value.trim()}};
 let savedCollectionFilter='';
-$$('#feedtabs button').forEach((b,i)=>{b.setAttribute('role','tab');b.setAttribute('aria-selected',String(i===0));b.tabIndex=i===0?0:-1;b.addEventListener('click',async()=>{$$('#feedtabs button').forEach(x=>{const active=x===b;x.classList.toggle('on',active);x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});feed.tab=['','following','latest','popular','saved'][i];await refreshSavedCollectionControls();await loadFeed()})});
+$$('#feedtabs button').forEach((b,i)=>{b.setAttribute('role','tab');b.setAttribute('aria-selected',String(i===0));b.tabIndex=i===0?0:-1;b.addEventListener('click',async()=>{$$('#feedtabs button').forEach(x=>{const active=x===b;x.classList.toggle('on',active);x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});feed.tab=['latest','popular','following','saved'][i];await refreshSavedCollectionControls();await loadFeed()})});
 $('#saved-collection-filter').addEventListener('change',()=>{savedCollectionFilter=$('#saved-collection-filter').value;loadFeed()});
 $('#saved-collections-manage').onclick=()=>openSavedCollections();
 const FEED_DENSITY_KEY='kuro-feed-density-v1';let compactFeed=false;
