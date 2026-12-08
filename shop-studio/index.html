@@ -605,11 +605,11 @@ function lineStickerCropNext(){
   lineStickerCropClose();$("lineStickerFiles").value="";lineStickerRenderDraft();lineStickerNotice("スタンプ画像を追加しました。GIFはアニメーションを保持しています。保存するとスタンプパックに反映されます。","success");return;
  }
  const file=lineStickerCropQueue.shift();
- const fileMime=String(file&&file.type||"").toLowerCase(),isGif=fileMime==="image/gif"||/\\.gif$/i.test(String(file&&file.name||""));
+ const fileMime=String(file&&file.type||"").toLowerCase(),isGif=fileMime==="image/gif"||/\.gif$/i.test(String(file&&file.name||""));
  if(isGif){
   if(!file.size||file.size>5*1024*1024){lineStickerNotice(file.name+"：GIFは5MB以下にしてください。","error");lineStickerCropNext();return}
   const gifFile=fileMime==="image/gif"?file:new File([file],file.name||"sticker.gif",{type:"image/gif"});
-  const stickerName=(String(file.name||"スタンプ.gif").replace(/\\.[^.]+$/,"")||"スタンプ").slice(0,30);
+  const stickerName=(String(file.name||"スタンプ.gif").replace(/\.[^.]+$/,"")||"スタンプ").slice(0,30);
   lineStickerDraft.push({id:crypto.randomUUID(),name:stickerName,imageUrl:"",previewUrl:URL.createObjectURL(gifFile),originalFile:gifFile});
   lineStickerCropNext();return;
  }
