@@ -175,6 +175,57 @@ test("public matchmaking config returns only a game-specific wait and safe AI se
   assert.equal("settings" in data, false);
 });
 
+test("public matchmaking config allows the sandboxed opaque iframe origin without credentials", async () => {
+  const saved = {
+    enabled: true,
+    humanWaitSeconds: 30,
+    games: [{ gameId: UNON, enabled: true, humanWaitSeconds: 9, difficulty: "normal" }],
+  };
+  const database = {
+    prepare(query) {
+      return {
+        bind() { return this; },
+        first: async () => String(query).includes("kuro_ai_runtime_settings")
+          ? { settings_json: JSON.stringify(saved) }
+          : { waiting_count: 0 },
+      };
+    },
+  };
+  const result = await handleKuroAiMatchmakingConfig(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/ai-matchmaking-config?gameId=" + UNON, {
+      headers: { Origin: "null" },
+    }),
+    { KURO_GAME_ONLINE_DB: database }
+  );
+  const data = await result.json();
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get("Access-Control-Allow-Origin"), "null");
+  assert.equal(result.headers.get("Vary"), "Origin");
+  assert.equal(data.humanWaitSeconds, 9);
+
+  const preflight = await handleKuroAiMatchmakingConfig(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/ai-matchmaking-config?gameId=" + UNON, {
+      method: "OPTIONS",
+      headers: { Origin: "null" },
+    }),
+    { KURO_GAME_ONLINE_DB: database }
+  );
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), "null");
+  assert.match(preflight.headers.get("Access-Control-Allow-Methods"), /GET/);
+});
+
+test("public matchmaking config rejects unrelated cross-origin callers", async () => {
+  const result = await handleKuroAiMatchmakingConfig(
+    new Request("https://kurolab.cc.cd/api/kuro-d1/ai-matchmaking-config?gameId=" + UNON, {
+      headers: { Origin: "https://untrusted.example" },
+    }),
+    {}
+  );
+  assert.equal(result.status, 403);
+  assert.equal(result.headers.get("Access-Control-Allow-Origin"), null);
+});
+
 test("explicit per-game human wait overrides the global adaptive wait", async () => {
   const saved = {
     enabled: true,
