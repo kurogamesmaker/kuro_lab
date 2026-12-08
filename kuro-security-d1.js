@@ -139,7 +139,8 @@ export async function handleKuroD1AdminActivity(request, env) {
     const publicAccountActions = new Set(["suspension-check", "support-overview", "support-create-appeal", "support-reply", "report-create"]);
     const permission = await getToolRole(db, "admin", auth.user.id, env);
     const permissionLevel = ADMIN_ROLE_LEVEL[String(permission?.role || "").toLowerCase()] || 0;
-    const minimumLevel = action === "admin-role-list" ? 4
+    const minimumLevel = publicAccountActions.has(action) ? 0
+      : action === "admin-role-list" ? 4
       : ["users", "audit", "ip-ban-list", "ip-ban-logs", "ip-ban-create", "ip-ban-revoke"].includes(action) ? 2
       : ["feature-flags-list", "feature-flag-save", "feature-flag-delete"].includes(action) ? 3
       : 3;
