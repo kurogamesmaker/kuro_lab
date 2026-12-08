@@ -817,7 +817,17 @@ async function route(request,env,u,ctx){
   }
   const followingFilter=followingIds.length?" AND author_id IN ("+followingIds.map(value=>"'"+value+"'").join(",")+")":"";
   let visibleRows=[],next=null;
-  if(tag){
+  if(tab==="saved"){
+   const rows=await all(stmt(env.DB_POSTS,
+    "SELECT p.* FROM posts p INNER JOIN post_bookmarks b ON b.post_id=p.id WHERE b.user_id=? AND p.parent_id IS NULL AND (?='' OR p.author_id=?) AND (?='' OR p.body LIKE ?) ORDER BY b.created_at DESC LIMIT ? OFFSET ?",
+    u.id,author||"",author||"",q,q?"%"+q+"%":"%",limit+1,cursor));
+   next=rows.length>limit?String(cursor+limit):null;
+   for(const row of rows.slice(0,limit)){
+    if(tag&&!extractHashtags(row.body).includes(tag))continue;
+    if(await blocked(env,u.id,row.author_id))continue;
+    visibleRows.push(row);
+   }
+  }else if(tag){
    const batchSize=200;let scanOffset=cursor,exhausted=false;const matches=[];
    while(matches.length<=limit&&!exhausted){
     const candidates=await all(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE parent_id IS NULL AND (?='' OR author_id=?) AND body LIKE ?"+followingFilter+" ORDER BY created_at DESC LIMIT ? OFFSET ?",author||"",author||"","%#"+tag+"%",batchSize,scanOffset));
