@@ -488,7 +488,7 @@ async function handleAdmin(action, body, db, user) {
       db.prepare("UPDATE kuro_coin_balances SET balance=balance+?,updated_at=? WHERE user_id=? AND balance+? >= 0").bind(amount, now, userId, amount),
       db.prepare(
         "INSERT INTO kuro_coin_ledger(id,user_id,amount,balance_after,transaction_type,created_by_user_id,description,metadata,created_at) SELECT ?,user_id,?,balance,'admin_adjustment',?,?,?,? FROM kuro_coin_balances WHERE user_id=? AND changes()=1"
-      ).bind(ledgerId, userId, amount, user.id, reason, JSON.stringify({ actorUserId: user.id, reason }), now, userId)
+      ).bind(ledgerId, amount, user.id, reason, JSON.stringify({ actorUserId: user.id, reason }), now, userId)
     ]);
     if (Number(results[1]?.meta?.changes || 0) !== 1) throw new KuroEconomyError(400, "KURO COIN残高が0未満になるため補正できません。");
     const result = await db.prepare("SELECT user_id,balance,updated_at FROM kuro_coin_balances WHERE user_id=?").bind(userId).first();
