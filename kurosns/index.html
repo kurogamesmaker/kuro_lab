@@ -4773,6 +4773,31 @@ function openQuoteComposer(post){
     editor.focus();
   },true,true);
 }
+function syncPostLikeState(postId,liked,likes){
+  const id=String(postId||''),state={liked:!!liked,likes:Math.max(0,Number(likes)||0)};
+  if(!id)return;
+  const postCache=window.KuroPostCache;
+  const cachedPost=postCache&&typeof postCache.get==='function'?postCache.get(id):null;
+  if(cachedPost)Object.assign(cachedPost,state);
+  if(typeof feedViewCache!=='undefined'){
+    feedViewCache.forEach(entry=>{
+      (Array.isArray(entry&&entry.items)?entry.items:[]).forEach(item=>{
+        if(String(item.id)===id)Object.assign(item,state);
+      });
+    });
+  }
+  document.querySelectorAll('#posts .post[data-post-id]').forEach(article=>{
+    if(String(article.dataset.postId)!==id)return;
+    const button=article.querySelector('.act.like');
+    if(!button)return;
+    button.classList.toggle('on',state.liked);
+    button.setAttribute('aria-pressed',String(state.liked));
+    button.setAttribute('aria-label',state.liked?'いいねを解除':'いいね');
+    button.title=state.liked?'いいねを解除':'いいね';
+    const countNode=button.querySelector('.cnt');
+    if(countNode)countNode.textContent=String(state.likes);
+  });
+}
 function syncPostRepostState(postId,reposted,reposts){
   const id=String(postId||''),state={reposted:!!reposted,reposts:Math.max(0,Number(reposts)||0)};
   if(!id)return;
@@ -4895,15 +4920,37 @@ function postEl(p,full){
         }finally{x.disabled=false}
       };
     }else{
-      x.onclick=async()=>{
-        const set=v=>{on=v;n=Math.max(0,n+(v?1:-1));x.classList.toggle('on',on);x.setAttribute('aria-pressed',String(on));const countNode=x.querySelector('.cnt');if(countNode)countNode.textContent=String(n)};
-        set(!on);
-        try{
-          await API.react(p.id,'like',on);
-          if(on&&REMOTE&&UUID_RE.test(String(p.uid||''))&&UUID_RE.test(String(p.id||''))){void sendKuroPushEvent({type:'like',targetUserId:String(p.uid),postId:String(p.id)}).catch(error=>console.warn('KURO like push skipped:',error))}
-        }catch(error){set(!on);toast(error.message||'いいねできませんでした')}
-      };
       x.setAttribute('aria-pressed',String(on));
+      x.setAttribute('aria-label',on?'いいねを解除':'いいね');
+      x.title=on?'いいねを解除':'いいね';
+      x.onclick=async()=>{
+        if(x.disabled)return;
+        const previousOn=on,previousCount=n,next=!on;
+        const optimisticCount=Math.max(0,previousCount+(next?1:-1));
+        const apply=(value,count)=>{
+          on=!!value;n=Math.max(0,Number(count)||0);
+          p.liked=on;p.likes=n;
+          x.classList.toggle('on',on);
+          x.setAttribute('aria-pressed',String(on));
+          x.setAttribute('aria-label',on?'いいねを解除':'いいね');
+          x.title=on?'いいねを解除':'いいね';
+          const countNode=x.querySelector('.cnt');if(countNode)countNode.textContent=String(n);
+          syncPostLikeState(p.id,on,n);
+        };
+        x.disabled=true;
+        apply(next,optimisticCount);
+        try{
+          const result=await API.react(p.id,'like',next);
+          const responseCount=result&&(result.likes??result.like_count);
+          const confirmedCount=responseCount===undefined?optimisticCount:Math.max(0,Number(responseCount)||0);
+          const confirmedOn=result&&typeof result.liked==='boolean'?result.liked:next;
+          apply(confirmedOn,confirmedCount);
+          if(confirmedOn&&REMOTE&&UUID_RE.test(String(p.uid||''))&&UUID_RE.test(String(p.id||''))){void sendKuroPushEvent({type:'like',targetUserId:String(p.uid),postId:String(p.id)}).catch(error=>console.warn('KURO like push skipped:',error))}
+        }catch(error){
+          apply(previousOn,previousCount);
+          toast(error.message||'いいねできませんでした');
+        }finally{x.disabled=false}
+      };
     }
     ac.appendChild(x);
   });
