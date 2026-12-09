@@ -23,6 +23,8 @@ const SYNC_TARGETS = Object.freeze({
     "BACKEND",
     "STORE"
   ],
+  // Supabase is the canonical role source; mirror every grant, role change and revoke into ADMIN D1.
+  // Do not add admin_users to D1_AUTHORITATIVE_TARGETS or its events will be acknowledged without applying.
   "admin_users": [
     "ADMIN",
   ],
