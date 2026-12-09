@@ -1948,8 +1948,8 @@ function renderOpsUserDetail(){
   ["LEVEL","Lv."+levelFormat(currentLevel),level.next_level?("次のLv."+levelFormat(level.next_level)+"まで "+levelFormat(level.xp_to_next_level)+" XP"):"最高設定レベル"],
   ["TOTAL XP",levelFormat(totalXp)+" XP",level.updated_at?"更新 "+date(level.updated_at):"XP記録なし"],
   ["KURO COIN",coinFormat(balance)+" P",coin.updated_at?"更新 "+date(coin.updated_at):"ポイント取引なし"],
-  ["SNS 投稿",levelFormat(social.posts||0)+" 件",social.available===false?"取得不可":"返信 "+levelFormat(social.replies||0)+" 件"],
-  ["SNS メッセージ",levelFormat(Number(social.direct_messages_sent||0)+Number(social.group_messages_sent||0))+" 件","DM・グループ送信合計"],
+  ["SNS 投稿",social.available===false?"取得不可":levelFormat(social.posts||0)+" 件",social.available===false?"取得不可":"返信 "+levelFormat(social.replies||0)+" 件"],
+  ["SNS メッセージ",social.available===false?"取得不可":levelFormat(Number(social.direct_messages_sent||0)+Number(social.group_messages_sent||0))+" 件",social.available===false?"本番SNSデータ未取得":"DM・グループ送信合計"],
   ["ACCOUNT",state,listed.last_activity_at?"最終活動 "+date(listed.last_activity_at):"活動記録なし"]
  ];
  $("#opsUserDetailMetrics").innerHTML=metrics.map(([label,value,note])=>'<div class="ops-user-detail-metric"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong><em>'+esc(note)+'</em></div>').join("");
