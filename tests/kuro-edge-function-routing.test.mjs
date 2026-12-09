@@ -230,6 +230,6 @@ test("KURO COIN manual adjustment binds the exact number of ledger SQL parameter
   const bindEnd = block.indexOf(");", bindStart);
   assert.ok(bindEnd > bindStart, "coin ledger binding list should be complete");
   const bindings = block.slice(bindStart, bindEnd);
-  assert.equal((sql.match(/\\?/g) || []).length, 7, "coin ledger INSERT must have seven placeholders");
+  assert.equal(sql.split("?").length - 1, 7, "coin ledger INSERT must have seven placeholders");
   assert.equal(bindings, "ledgerId, amount, user.id, reason, JSON.stringify({ actorUserId: user.id, reason }), now, userId");
 });
