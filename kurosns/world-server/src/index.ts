@@ -7,8 +7,8 @@ const server = defineServer({
   rooms: {
     kuro_world: defineRoom(WorldRoom),
   },
-  express: (app: import("express").Express) => {
-    app.get("/health", (_req: import("express").Request, res: import("express").Response) => {
+  express: (app) => {
+    app.get("/health", (_req, res) => {
       res.json({ ok: true, service: "kuro-world-colyseus", maxPlayersPerRoom: 100 });
     });
   },
