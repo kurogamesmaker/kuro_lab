@@ -93,8 +93,15 @@ export async function handleKuroD1AdminCheck(request, env) {
   const db = env?.KURO_ADMIN_DB;
   if (!db) return json({ error: "Cloudflare D1に接続できません。" }, 503, origin);
   try {
+    // admin_users is the explicit allowlist. A row with an unknown, empty, or
+    // retired role must never grant entry to the Admin UI.
     const admin = await db.prepare("SELECT user_id, role FROM admin_users WHERE user_id = ? LIMIT 1").bind(auth.user.id).first();
-    return json({ admin: admin || null, isAdmin: Boolean(admin), role: admin?.role || null, userId: auth.user.id, source: "cloudflare-d1" }, 200, origin);
+    const role = String(admin?.role || "").trim().toLowerCase();
+    const isAdmin = Boolean(admin && Object.prototype.hasOwnProperty.call(ADMIN_ROLE_LEVEL, role));
+    if (!isAdmin) {
+      return json({ error: "このアカウントは管理画面へのアクセスを許可されていません。", isAdmin: false, userId: auth.user.id, source: "cloudflare-d1" }, 403, origin);
+    }
+    return json({ admin: { user_id: auth.user.id, role }, isAdmin: true, role, userId: auth.user.id, source: "cloudflare-d1" }, 200, origin);
   } catch (error) {
     console.error("KURO D1 admin check failed", error?.message || error);
     return json({ error: "管理者権限を確認できませんでした。" }, 503, origin);
