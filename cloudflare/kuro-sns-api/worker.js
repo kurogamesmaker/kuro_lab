@@ -2252,6 +2252,105 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   }
  return bad("未対応のAPIルートです: "+m+" "+p,404);
 }
+export async function handleKuroAdminUserSocialStats(request, env = {}) {
+  if (request.method !== "POST") return bad("POST required", 405);
+  const secret = String(env?.KURO_SNS_NOTIFICATION_SECRET || "");
+  if (!secret) return bad("Admin statistics bridge is not configured", 503);
+
+  const raw = await request.text();
+  if (new TextEncoder().encode(raw).byteLength > 4096) return bad("Request too large", 413);
+  const timestamp = String(request.headers.get("x-kuro-sns-timestamp") || "");
+  const signature = String(request.headers.get("x-kuro-sns-signature") || "").toLowerCase();
+  const timestampNumber = Number(timestamp);
+  if (!/^[0-9]{10,16}$/.test(timestamp) ||
+      !Number.isFinite(timestampNumber) ||
+      Math.abs(Date.now() - timestampNumber) > 300000 ||
+      !/^[a-f0-9]{64}$/.test(signature)) {
+    return bad("Invalid bridge signature", 401);
+  }
+  const expected = await hmacSha256Hex(secret, timestamp + "." + raw);
+  if (!safeHexEqual(signature, expected)) return bad("Invalid bridge signature", 401);
+
+  let input;
+  try { input = raw ? JSON.parse(raw) : {}; } catch { return bad("Invalid JSON body", 400); }
+  if (!input || typeof input !== "object" || Array.isArray(input) ||
+      input.action !== "get_user_social_stats" ||
+      !PROFILE_UUID.test(String(input.user_id || ""))) {
+    return bad("Invalid social statistics request", 400);
+  }
+  const userId = String(input.user_id);
+  const requiredBindings = ["DB_POSTS", "DB_COMMENTS", "DB_LIKES", "DB_SOCIAL", "DB_DM", "DB_GROUP"];
+  if (requiredBindings.some(name => !env[name] || typeof env[name].prepare !== "function")) {
+    return bad("SNS statistics database is unavailable", 503);
+  }
+
+  try {
+    const [
+      postsRow, postRepliesRow, commentsRow, postIds, commentIds,
+      likesGivenRow, followRow, directMessagesRow, groupMessagesRow,
+      groupsJoinedRow, conversationsRow
+    ] = await Promise.all([
+      first(stmt(env.DB_POSTS, "SELECT COUNT(*) AS total FROM posts WHERE author_id=? AND parent_id IS NULL", userId)),
+      first(stmt(env.DB_POSTS, "SELECT COUNT(*) AS total FROM posts WHERE author_id=? AND parent_id IS NOT NULL", userId)),
+      first(stmt(env.DB_COMMENTS, "SELECT COUNT(*) AS total FROM comments WHERE author_id=?", userId)),
+      all(stmt(env.DB_POSTS, "SELECT id FROM posts WHERE author_id=? AND parent_id IS NULL", userId)),
+      all(stmt(env.DB_COMMENTS, "SELECT id FROM comments WHERE author_id=?", userId)),
+      first(stmt(env.DB_LIKES,
+        "SELECT (SELECT COUNT(*) FROM post_reactions WHERE user_id=? AND reaction='like') + " +
+        "(SELECT COUNT(*) FROM comment_reactions WHERE user_id=? AND reaction='like') AS total",
+        userId, userId)),
+      first(stmt(env.DB_SOCIAL,
+        "SELECT (SELECT COUNT(*) FROM follows WHERE followed_id=?) AS followers, " +
+        "(SELECT COUNT(*) FROM follows WHERE follower_id=?) AS following",
+        userId, userId)),
+      first(stmt(env.DB_DM,
+        "SELECT COUNT(*) AS total FROM direct_messages WHERE sender_id=? AND deleted_at IS NULL", userId)),
+      first(stmt(env.DB_GROUP,
+        "SELECT COUNT(*) AS total FROM group_messages WHERE sender_id=? AND deleted_at IS NULL " +
+        "AND json_extract(payload,'$.systemEvent') IS NULL", userId)),
+      first(stmt(env.DB_GROUP,
+        "SELECT COUNT(*) AS total FROM group_members WHERE user_id=? AND left_at IS NULL", userId)),
+      first(stmt(env.DB_DM,
+        "SELECT COUNT(DISTINCT conversation_id) AS total FROM direct_participants WHERE user_id=?", userId))
+    ]);
+
+    const countReceivedLikes = async (table, idColumn, rows) => {
+      const ids = rows.map(row => String(row?.id || "")).filter(Boolean);
+      if (!ids.length) return 0;
+      const row = await first(stmt(env.DB_LIKES,
+        "SELECT COUNT(*) AS total FROM " + table + " WHERE reaction='like' " +
+        "AND " + idColumn + " IN (SELECT value FROM json_each(?))",
+        JSON.stringify(ids)));
+      return Number(row?.total || 0);
+    };
+    const [postLikesReceived, commentLikesReceived] = await Promise.all([
+      countReceivedLikes("post_reactions", "post_id", postIds),
+      countReceivedLikes("comment_reactions", "comment_id", commentIds)
+    ]);
+
+    return json({
+      ok: true,
+      social: {
+        available: true,
+        posts: Number(postsRow?.total || 0),
+        replies: Number(postRepliesRow?.total || 0) + Number(commentsRow?.total || 0),
+        likes_given: Number(likesGivenRow?.total || 0),
+        likes_received: postLikesReceived + commentLikesReceived,
+        followers: Number(followRow?.followers || 0),
+        following: Number(followRow?.following || 0),
+        direct_messages_sent: Number(directMessagesRow?.total || 0),
+        group_messages_sent: Number(groupMessagesRow?.total || 0),
+        groups_joined: Number(groupsJoinedRow?.total || 0),
+        direct_conversations: Number(conversationsRow?.total || 0),
+        source: "kurosns-live-d1"
+      }
+    });
+  } catch (error) {
+    console.error("[KURO SNS] admin social statistics query failed", String(error?.message || error).slice(0, 180));
+    return bad("SNS statistics query failed", 503);
+  }
+}
+
 export default {async fetch(request,env,ctx){
  const url=new URL(request.url);
  try{
@@ -2260,6 +2359,7 @@ export default {async fetch(request,env,ctx){
   if(url.pathname==="/api/auth-gate")return cors(await handleAuthGate(request,env),request,env);
   if(url.pathname==="/api/health")return cors(json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"}),request,env);
   if(url.pathname==="/api/notifications/read-sync")return cors(await handleKuroLabReadSync(request,env),request,env);
+  if(url.pathname==="/api/admin/user-social-stats")return cors(await handleKuroAdminUserSocialStats(request,env),request,env);
   const publicProfileMatch=url.pathname.match(/^\/api\/public\/users\/([^/]+)$/);
   if(publicProfileMatch&&request.method==="GET"){
    const target=String(publicProfileMatch[1]||"");
