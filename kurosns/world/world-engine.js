@@ -2,10 +2,11 @@ import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.m
 
 const $ = (selector) => document.querySelector(selector);
 const CONFIG = window.KURO_WORLD_CONFIG || {};
-const COLYSEUS_MODULE = "https://esm.sh/@colyseus/sdk@0.18.10";
 
-let scene, camera, renderer, clock, localAvatar, client, room, currentUser;
-let yaw = 0, pitch = 0.22, cameraDistance = 7.5, lastSend = 0, lastSent = null;\nlet firstPerson = false;
+let scene, camera, renderer, clock, localAvatar, socket, currentUser;
+let socketPlayerId = "";
+let yaw = 0, pitch = 0.22, cameraDistance = 7.5, lastSend = 0, lastSent = null;
+let firstPerson = false;
 let connected = false, animationFrame = 0, disposed = false;
 const keys = new Set();
 const remotes = new Map();
@@ -274,15 +275,22 @@ function bindControls() {
     });
     ["pointerup","pointercancel","pointerleave"].forEach(type=>lookPad.addEventListener(type,()=>last=null));
   }
-  $("#jumpButton")?.addEventListener("click", () => { if (localAvatar.position.y < 0.05) localAvatar.userData.jumpVelocity = 5.4; });\n  $("#viewModeToggle")?.addEventListener("click", () => {\n    firstPerson = !firstPerson;\n    localAvatar.visible = !firstPerson;\n    const button = $("#viewModeToggle");\n    if (button) button.textContent = firstPerson ? "三人称へ" : "一人称へ";\n    toast(firstPerson ? "一人称視点" : "三人称視点");\n  });
+  $("#jumpButton")?.addEventListener("click", () => { if (localAvatar.position.y < 0.05) localAvatar.userData.jumpVelocity = 5.4; });
+  $("#viewModeToggle")?.addEventListener("click", () => {
+    firstPerson = !firstPerson;
+    localAvatar.visible = !firstPerson;
+    const button = $("#viewModeToggle");
+    if (button) button.textContent = firstPerson ? "三人称へ" : "一人称へ";
+    toast(firstPerson ? "一人称視点" : "三人称視点");
+  });
   $("#emoteButton")?.addEventListener("click", () => toast("エモート機能は次の段階で追加します"));
   $("#worldExit")?.addEventListener("click", leaveWorld);
   $("#worldChatForm")?.addEventListener("submit", (e) => {
     e.preventDefault();
     const text = String(chatInput?.value || "").trim().slice(0, 120);
     if (!text) return;
-    if (!connected || !room) { addChatLine("SYSTEM", "ワールドサーバーに接続してからチャットできます。"); return; }
-    room.send("chat", { text });
+    if (!connected || !socket || socket.readyState !== WebSocket.OPEN) { addChatLine("SYSTEM", "ワールドに接続してからチャットできます。"); return; }
+    socket.send(JSON.stringify({ type: "chat", text }));
     addChatLine(currentUser.name, text, true);
     chatInput.value = "";
   });
@@ -335,14 +343,15 @@ function renderRoster() {
   }
 }
 function updateCount() {
-  const count = room?.state?.players?.size ?? (connected ? 1 : 0);
+  const count = connected ? remotes.size + 1 : 0;
   if (countEl) countEl.textContent = String(count);
   const mirror = $("#onlineCountMirror");
   if (mirror) mirror.textContent = String(count);
 }
-function updateRemotePlayer(sessionId, player) {
-  if (sessionId === room?.sessionId) return;
-  const avatar = spawnRemote(sessionId, {
+function updateRemotePlayer(player) {
+  const sessionId = String(player?.id || "");
+  if (!sessionId || sessionId === socketPlayerId) return;
+  spawnRemote(sessionId, {
     name: player.name,
     color: randomColor(player.userId?.length || sessionId.length),
     x: player.x,
@@ -357,72 +366,91 @@ function updateRemotePlayer(sessionId, player) {
     target.updated = performance.now();
   }
 }
-async function connectColyseus() {
-  const endpoint = String(CONFIG.colyseusEndpoint || "").trim();
+function removeRemotePlayer(playerId) {
+  const id = String(playerId || "");
+  const avatar = remotes.get(id);
+  if (avatar) scene.remove(avatar);
+  remotes.delete(id);
+  remoteTargets.delete(id);
+  updateCount();
+  renderRoster();
+}
+function handleRealtimeMessage(raw) {
+  let message;
+  try { message = JSON.parse(raw); } catch (_) { return; }
+  if (!message || typeof message.type !== "string") return;
+  if (message.type === "welcome") {
+    socketPlayerId = String(message.playerId || "");
+    updateCount();
+  } else if (message.type === "snapshot") {
+    (Array.isArray(message.players) ? message.players : []).forEach(updateRemotePlayer);
+    updateCount();
+    renderRoster();
+  } else if (message.type === "player:joined" || message.type === "player:update") {
+    updateRemotePlayer(message.player);
+    updateCount();
+    renderRoster();
+  } else if (message.type === "player:left") {
+    removeRemotePlayer(message.playerId);
+  } else if (message.type === "chat") {
+    if (message.senderId !== socketPlayerId && typeof message.text === "string") {
+      addChatLine(String(message.name || "KURO USER"), message.text.slice(0, 120));
+    }
+  } else if (message.type === "error") {
+    toast(String(message.message || "ワールド通信エラー"));
+  }
+}
+async function connectRealtime() {
+  const endpoint = String(CONFIG.realtimeEndpoint || "").trim();
   if (!endpoint) {
-    setStatus("3Dワールド準備完了・ColyseusサーバーURL設定待ち", "warn");
-    addChatLine("KURO WORLD", "3D表示は利用できます。マルチプレイにはColyseusサーバーのURL設定が必要です。");
+    setStatus("Cloudflareリアルタイム通信のURLが未設定です", "warn");
+    addChatLine("KURO WORLD", "リアルタイム通信の接続先を設定してください。");
     return;
   }
   try {
-    setStatus("KURO WORLDサーバーに接続中…", "pending");
-    const { Client, Callbacks } = await import(COLYSEUS_MODULE);
-    client = new Client(endpoint);
-    room = await client.joinOrCreate(CONFIG.roomName || "kuro_world", {
-      accessToken: currentUser.accessToken,
-      name: currentUser.name
-    });
-    connected = true;
-    const callbacks = Callbacks.get(room);
-    callbacks.onAdd("players", (player, sessionId) => {
-      if (sessionId === room.sessionId) return;
-      spawnRemote(sessionId, { name: player.name, x: player.x, z: player.z, yaw: player.yaw });
-      callbacks.listen(player, "x", value => { const t = remoteTargets.get(sessionId); if (t) { t.x = value; t.updated = performance.now(); } });
-      callbacks.listen(player, "z", value => { const t = remoteTargets.get(sessionId); if (t) { t.z = value; t.updated = performance.now(); } });
-      callbacks.listen(player, "yaw", value => { const t = remoteTargets.get(sessionId); if (t) { t.yaw = value; t.updated = performance.now(); } });
-      callbacks.listen(player, "name", value => {
-        const avatar = remotes.get(sessionId);
-        if (avatar && avatar.userData.name !== value) {
-          scene.remove(avatar); remotes.delete(sessionId); remoteTargets.delete(sessionId);
-          spawnRemote(sessionId, { name: value, x: player.x, z: player.z, yaw: player.yaw });
-        }
-      });
-      updateCount(); renderRoster();
-    });
-    callbacks.onRemove("players", (_player, sessionId) => {
-      const avatar = remotes.get(sessionId);
-      if (avatar) scene.remove(avatar);
-      remotes.delete(sessionId); remoteTargets.delete(sessionId);
-      updateCount(); renderRoster();
-    });
-    room.onMessage("chat", message => {
-      if (!message || typeof message.text !== "string" || message.senderId === room.sessionId) return;
-      addChatLine(String(message.name || "KURO USER"), message.text.slice(0, 120));
-    });
-    room.onError((code, message) => {
-      console.error("Colyseus room error:", code, message);
-      setStatus("ワールド通信エラー: " + (message || code), "error");
-    });
-    room.onLeave((code) => {
-      connected = false;
-      setStatus("ワールドサーバーから切断されました (" + code + ")", "warn");
+    const url = new URL(endpoint);
+    if (url.protocol === "https:") url.protocol = "wss:";
+    if (url.protocol === "http:") url.protocol = "ws:";
+    const basePath = url.pathname.endsWith("/") ? url.pathname.slice(0, -1) : url.pathname;
+    url.pathname = basePath + "/ws";
+    url.searchParams.set("room", CONFIG.roomName || "kuro_world");
+    setStatus("Cloudflare Durable Objectsに接続中…", "pending");
+    socket = new WebSocket(url.toString(), ["kuro-world", currentUser.accessToken]);
+    socket.addEventListener("open", () => {
+      connected = true;
+      setStatus("Cloudflareリアルタイム接続中・KURO PLAZA", "success");
+      renderRoster();
       updateCount();
+      addChatLine("KURO WORLD", "ワールドに参加しました。");
     });
-    setStatus("Colyseus接続中・KURO PLAZA", "success");
-    renderRoster(); updateCount();
-    addChatLine("KURO WORLD", "ワールドに参加しました。");
+    socket.addEventListener("message", (event) => {
+      if (typeof event.data === "string") handleRealtimeMessage(event.data);
+    });
+    socket.addEventListener("error", () => {
+      if (!disposed) setStatus("Cloudflareワールド通信でエラーが発生しました", "error");
+    });
+    socket.addEventListener("close", (event) => {
+      connected = false;
+      socketPlayerId = "";
+      remotes.forEach((avatar) => scene.remove(avatar));
+      remotes.clear();
+      remoteTargets.clear();
+      renderRoster();
+      updateCount();
+      if (!disposed) setStatus("ワールド通信: " + (event.code === 1000 ? "切断されました" : "接続が終了しました"), "warn");
+    });
   } catch (error) {
-    console.error("Colyseus connection failed:", error);
-    setStatus("Colyseus接続に失敗: " + (error?.message || error), "error");
-    addChatLine("SYSTEM", "サーバーURL・Supabase認証・Colyseusサーバーの稼働状態を確認してください。");
+    console.error("Cloudflare realtime connection failed:", error);
+    setStatus("ワールド接続に失敗: " + (error?.message || error), "error");
+    addChatLine("SYSTEM", "KURO SNSログイン状態とCloudflareワールド通信の稼働状態を確認してください。");
   }
 }
 function sendPosition(now) {
-  if (!connected || !room || now - lastSend < 50) return;
+  if (!connected || !socket || socket.readyState !== WebSocket.OPEN || now - lastSend < 100) return;
   const x = localAvatar.position.x, z = localAvatar.position.z, r = localAvatar.rotation.y;
   if (lastSent && Math.abs(x-lastSent.x)<0.012 && Math.abs(z-lastSent.z)<0.012 && Math.abs(r-lastSent.r)<0.018) return;
   lastSend = now; lastSent = {x,z,r};
-  room.send("move", { x, z, yaw: r });
+  socket.send(JSON.stringify({ type: "move", x, z, yaw: r }));
 }
 function updateLocal(dt) {
   const forward = (keys.has("KeyW") || keys.has("ArrowUp") || held.has("forward") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") || held.has("back") ? 1 : 0);
@@ -543,11 +571,10 @@ async function initAuth() {
   };
 }
 async function leaveWorld() {
-  if (room) {
-    try { await room.leave(); } catch (_) {}
-    room = null;
+  if (socket && socket.readyState < WebSocket.CLOSING) {
+    try { socket.close(1000, "leave"); } catch (_) {}
   }
-  client = null;
+  socket = null;
   connected = false;
   window.location.href = "/kurosns/";
 }
@@ -556,9 +583,10 @@ async function start() {
     setStatus("KURO SNSアカウントを確認中…","pending");
     currentUser = await initAuth();
     if (!currentUser) return;
-    $("#worldUserName").textContent = currentUser.name;
+    const userNameEl = $("#worldUserName");
+    if (userNameEl) userNameEl.textContent = currentUser.name;
     createWorld();
-    await connectColyseus();
+    await connectRealtime();
     renderRoster();
   } catch (error) {
     console.error(error);
@@ -569,6 +597,6 @@ async function start() {
 window.addEventListener("pagehide", () => {
   disposed = true;
   cancelAnimationFrame(animationFrame);
-  if (room) { try { room.leave(); } catch (_) {} }
+  if (socket && socket.readyState < WebSocket.CLOSING) { try { socket.close(1000, "pagehide"); } catch (_) {} }
 });
 start();
