@@ -1,7 +1,7 @@
 import { Room, type Client } from "colyseus";
 import { WorldPlayer, WorldState } from "../schema/WorldState.js";
 
-type AuthResult = { userId: string };
+type AuthResult = { name: string };
 type MoveMessage = { x?: unknown; z?: unknown; yaw?: unknown };
 type ChatMessage = { text?: unknown };
 
@@ -60,7 +60,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     } catch (_) {}
 
     const metadataName = String(user.user_metadata?.display_name || user.user_metadata?.name || user.email || "");
-    return { userId: user.id, name: cleanName(profileName || metadataName || "KURO USER") };
+    return { name: cleanName(profileName || metadataName || "KURO USER") };
   }
 
   onCreate() {
@@ -91,7 +91,6 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       this.lastChatAt.set(client.sessionId, now);
       this.broadcast("chat", {
         senderId: client.sessionId,
-        userId: player.userId,
         name: player.name,
         text,
         sentAt: Date.now(),
