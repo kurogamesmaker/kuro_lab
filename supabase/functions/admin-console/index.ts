@@ -11,6 +11,7 @@ const MODERATOR_ACTIONS = new Set([
   "list_users", "list_user_reports", "update_user_report",
   "set_ban", "set_account_suspension", "revoke_account_suspension",
   "list_suspension_appeals", "reply_suspension_appeal", "set_suspension_appeal_status",
+  "get_user_economy_detail",
   "get_realtime_monitor", "get_admin_overview", "get_usage_analytics", "get_user_error_log", "list_audit",
   "list_ip_bans", "create_ip_ban", "revoke_ip_ban"
 ]);
