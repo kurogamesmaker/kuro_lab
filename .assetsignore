@@ -10,6 +10,8 @@ README.md
 kuro-main.zip
 .github/
 node_modules/
+tests/
+test/
 .git/
 .wrangler/
 .env
