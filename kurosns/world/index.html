@@ -35,6 +35,16 @@
 .chat.open{opacity:1;pointer-events:auto;transform:none}.chat-list{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:8px 2px}.chat-line{font-size:11px;line-height:1.5;overflow-wrap:anywhere}.chat-line b{display:block;color:#aebaff;font-size:10px}.chat-line.own b{color:#91e0c4}.chat-form{display:flex;gap:6px}.chat-form input{min-width:0;flex:1;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:#071326;color:#fff;font-size:11px}.chat-form button{padding:0 12px;border-radius:10px;background:#707df0;color:white;font-size:11px;font-weight:800}
 .toast{position:absolute;z-index:10;left:50%;bottom:24px;transform:translate(-50%,16px);padding:10px 16px;border:1px solid var(--line);border-radius:99px;background:#101a2de8;color:#fff;font-size:12px;opacity:0;transition:.2s;pointer-events:none}.toast.show{opacity:1;transform:translate(-50%,0)}
 .login-gate{position:absolute;z-index:20;inset:0;display:none;place-items:center;padding:24px;background:#08111dcc;backdrop-filter:blur(12px)}.login-gate.show{display:grid}.gate-card{width:min(420px,100%);padding:28px;border:1px solid var(--line);border-radius:22px;background:#14233a;text-align:center}.gate-card h2{margin:0 0 8px}.gate-card p{color:var(--muted);font-size:13px;line-height:1.8}.gate-card a{display:inline-flex;margin-top:12px;padding:12px 20px;border-radius:99px;background:#7884f7;color:#fff;text-decoration:none;font-size:13px;font-weight:800}
+.view-mode-btn{height:40px;padding:0 14px;border:1px solid var(--line);border-radius:99px;background:rgba(12,22,39,.78);color:#fff;font-size:12px;backdrop-filter:blur(14px)}
+.touch-controls{display:none;position:absolute;z-index:5;inset:0;pointer-events:none}
+.move-pad{position:absolute;left:14px;bottom:18px;width:132px;height:132px;pointer-events:auto}
+.move-pad button{position:absolute;width:42px;height:42px;border:1px solid #ffffff45;border-radius:13px;background:#0c162acc;color:#fff;font-size:18px;touch-action:none}
+.move-pad button[data-move=forward]{left:45px;top:0}.move-pad button[data-move=back]{left:45px;bottom:0}.move-pad button[data-move=left]{left:0;top:45px}.move-pad button[data-move=right]{right:0;top:45px}
+.move-pad button.pressed{background:#7884f7}
+.look-pad{position:absolute;right:82px;bottom:20px;width:126px;height:126px;border:1px solid #ffffff35;border-radius:50%;background:#0c162a35;pointer-events:auto;touch-action:none}
+.look-pad:after{content:"視点";position:absolute;inset:0;display:grid;place-items:center;color:#fff9;font-size:11px;pointer-events:none}
+.jump-button{position:absolute;right:14px;bottom:82px;width:58px;height:58px;border:1px solid #ffffff55;border-radius:50%;background:#707df0dd;color:#fff;font-size:11px;font-weight:800;pointer-events:auto;touch-action:manipulation}
+@media(max-width:600px){.touch-controls{display:block}.controls-hint{display:none}.top-actions{gap:6px}.view-mode-btn{height:36px;padding:0 9px;font-size:10px}.top-actions button{font-size:10px}}
 @media(max-width:900px){.side-panel{width:205px;right:14px}.topbar{left:14px;right:14px}.status{left:14px;top:76px}.controls-hint{left:14px}.side-panel{top:128px}}
 @media(max-width:600px){.side-panel{display:none}.brand-mark{width:36px;height:36px}.brand-copy strong{font-size:13px}.brand-copy small{font-size:8px}.top-actions .pill{display:none}.top-actions button{height:36px;padding:0 11px}.status{top:70px;font-size:10px}.controls-hint{font-size:9px;bottom:16px}.chat-toggle{right:12px;bottom:12px}.chat{right:10px;bottom:68px;width:min(300px,calc(100vw - 20px))}}
 </style>
@@ -44,7 +54,7 @@
 <canvas id="worldCanvas" aria-label="KURO WORLD 3Dワールド"></canvas>
 <header class="topbar">
   <div class="brand"><div class="brand-mark">K</div><div class="brand-copy"><strong>KURO WORLD</strong><small>ONE SHARED WORLD</small></div></div>
-  <div class="top-actions"><div class="pill glass"><i class="live-dot"></i> <span>KURO PLAZA</span> · <b id="onlineCount">0</b> 人</div><button id="worldExit" type="button">SNSへ戻る</button></div>
+  <div class="top-actions"><div class="pill glass"><i class="live-dot"></i> <span>KURO PLAZA</span> · <b id="onlineCount">0</b> 人</div><button class="view-mode-btn" id="viewModeToggle" type="button" aria-label="カメラ視点を切り替え">一人称へ</button><button id="worldExit" type="button">SNSへ戻る</button></div>
 </header>
 <div class="status" id="worldStatus" data-state="pending">KURO SNSアカウントを確認中…</div>
 <aside class="side-panel glass">
@@ -53,7 +63,7 @@
   <div class="roster" id="worldRoster"></div>
   <div class="panel-hint">WASD / 方向キーで移動<br>マウスドラッグで視点を回転<br>Shiftで走る・Spaceでジャンプ</div>
 </aside>
-<div class="controls-hint"><span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> 移動 <span style="opacity:.65">·</span> ドラッグで視点操作</div>
+<div class="controls-hint"><span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> 移動 <span style="opacity:.65">·</span> ドラッグで視点操作</div><div class="touch-controls" id="touchControls"><div class="move-pad"><button type="button" data-move="forward" aria-label="前進">▲</button><button type="button" data-move="left" aria-label="左">◀</button><button type="button" data-move="right" aria-label="右">▶</button><button type="button" data-move="back" aria-label="後退">▼</button></div><div class="look-pad" id="lookPad" aria-label="ドラッグして視点操作"></div><button class="jump-button" id="jumpButton" type="button">JUMP</button></div>
 <button class="chat-toggle" id="chatToggle" type="button">チャット</button>
 <section class="chat glass" id="worldChat">
   <div class="panel-title">WORLD CHAT <span style="color:#aebaff">GLOBAL</span></div>
