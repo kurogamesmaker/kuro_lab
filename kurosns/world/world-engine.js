@@ -2,13 +2,9 @@ import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.m
 
 const $ = (selector) => document.querySelector(selector);
 const CONFIG = window.KURO_WORLD_CONFIG || {};
-const PHOTON_MODULE = "https://esm.sh/@photonengine/realtime-core@6.0.3";
-const PHOTON_WASM = "https://cdn.jsdelivr.net/npm/@photonengine/realtime-core@6.0.3/realtimecore.wasm";
-const POSITION_EVENT = 1;
-const HELLO_EVENT = 2;
-const CHAT_EVENT = 3;
+const COLYSEUS_MODULE = "https://esm.sh/@colyseus/sdk@0.18.12";
 
-let scene, camera, renderer, clock, localAvatar, photon, room, currentUser;
+let scene, camera, renderer, clock, localAvatar, client, room, currentUser;
 let yaw = 0, pitch = 0.22, cameraDistance = 7.5, lastSend = 0, lastSent = null;
 let connected = false, animationFrame = 0, disposed = false;
 const keys = new Set();
@@ -285,9 +281,8 @@ function bindControls() {
     e.preventDefault();
     const text = String(chatInput?.value || "").trim().slice(0, 120);
     if (!text) return;
-    if (!connected) { addChatLine("SYSTEM", "Photon接続後にチャットを利用できます。"); return; }
-    photon.sendEvent(CHAT_EVENT, { text, name: currentUser.name }, { reliable: true });
-    addChatLine(currentUser.name, text, true);
+    if (!connected || !room) { addChatLine("SYSTEM", "ワールドサーバーに接続してからチャットできます。"); return; }
+    room.send("chat", { text });
     chatInput.value = "";
   });
   $("#chatToggle")?.addEventListener("click", () => $("#worldChat")?.classList.toggle("open"));
@@ -339,104 +334,94 @@ function renderRoster() {
   }
 }
 function updateCount() {
-  const count = photon?.room?.playerCount || (connected ? 1 : 0);
+  const count = room?.state?.players?.size ?? (connected ? 1 : 0);
   if (countEl) countEl.textContent = String(count);
   const mirror = $("#onlineCountMirror");
   if (mirror) mirror.textContent = String(count);
 }
-function handlePosition(senderNumber, data) {
-  if (!(data instanceof Uint8Array) || data.byteLength !== 12) return;
-  const values = new Float32Array(data.slice().buffer);
-  const avatar = spawnRemote(senderNumber);
-  const target = remoteTargets.get(senderNumber);
-  if (!target) return;
-  target.x = values[0]; target.z = values[1]; target.yaw = values[2]; target.updated = performance.now();
-  if (avatar.position.distanceTo(new THREE.Vector3(target.x,0,target.z)) > 28) {
-    avatar.position.set(target.x,0,target.z);
+function updateRemotePlayer(sessionId, player) {
+  if (sessionId === room?.sessionId) return;
+  const avatar = spawnRemote(sessionId, {
+    name: player.name,
+    color: randomColor(player.userId?.length || sessionId.length),
+    x: player.x,
+    z: player.z,
+    yaw: player.yaw
+  });
+  const target = remoteTargets.get(sessionId);
+  if (target) {
+    target.x = Number(player.x) || 0;
+    target.z = Number(player.z) || 0;
+    target.yaw = Number(player.yaw) || 0;
+    target.updated = performance.now();
   }
 }
-async function connectPhoton() {
-  const appId = String(CONFIG.photonAppId || "").trim();
-  if (!appId) {
-    setStatus("3Dワールド準備完了・Photon App ID 設定待ち", "warn");
-    addChatLine("KURO WORLD", "ワールドの3D表示は利用できます。リアルタイム参加にはPhoton App IDの設定が必要です。");
+async function connectColyseus() {
+  const endpoint = String(CONFIG.colyseusEndpoint || "").trim();
+  if (!endpoint) {
+    setStatus("3Dワールド準備完了・ColyseusサーバーURL設定待ち", "warn");
+    addChatLine("KURO WORLD", "3D表示は利用できます。マルチプレイにはColyseusサーバーのURL設定が必要です。");
     return;
   }
   try {
-    setStatus("Photonに接続中…", "pending");
-    const { createRealtimeClient } = await import(PHOTON_MODULE);
-    photon = await createRealtimeClient({ appId, appVersion: CONFIG.appVersion || "0.1.0", wasm: { url: PHOTON_WASM } });
-    photon.on("disconnected", () => {
-      connected = false;
-      setStatus("Photonから切断されました。再接続を待っています…", "warn");
-      updateCount();
-    });
-    photon.on("error", ({code,message}) => {
-      console.error("Photon error:", code, message);
-      setStatus("Photonエラー: " + (message || code), "error");
-    });
-    photon.on("playerJoined", ({player}) => {
-      // Existing users send their current state only to the newly joined player.
-      sendHello(player.number);
-      updateCount();
-    });
-    photon.on("playerLeft", ({playerNumber}) => {
-      const avatar = remotes.get(playerNumber);
-      if (avatar) scene.remove(avatar);
-      remotes.delete(playerNumber);
-      remoteTargets.delete(playerNumber);
-      renderRoster(); updateCount();
-    });
-    photon.onEvent(HELLO_EVENT, ({senderNumber,data}) => {
-      if (!data || typeof data !== "object") return;
-      spawnRemote(senderNumber, data);
-    });
-    photon.onEvent(POSITION_EVENT, ({senderNumber,data}) => handlePosition(senderNumber,data), {asBytes:true});
-    photon.onEvent(CHAT_EVENT, ({senderNumber,data}) => {
-      if (data && typeof data.text === "string") {
-        const player = photon.room?.getPlayer(senderNumber);
-        addChatLine(data.name || player?.name || ("Player " + senderNumber), data.text.slice(0,120));
-      }
-    });
-    await photon.connect();
-    room = await photon.joinOrCreateRoom(CONFIG.roomName || "kuro-world-main", {
-      maxPlayers: Math.min(100, Math.max(2, Number(CONFIG.maxPlayers) || 100)),
-      isVisible: false,
-      isOpen: true,
-      playerTtlMs: 12000,
-      emptyRoomTtlMs: 60000,
-      publishUserId: false
+    setStatus("KURO WORLDサーバーに接続中…", "pending");
+    const { Client, Callbacks } = await import(COLYSEUS_MODULE);
+    client = new Client(endpoint);
+    room = await client.joinOrCreate("kuro_world", {
+      accessToken: currentUser.accessToken,
+      name: currentUser.name
     });
     connected = true;
-    setStatus("Photon接続中・KURO PLAZA", "success");
-    sendHello();
+    const callbacks = Callbacks.get(room);
+    callbacks.onAdd("players", (player, sessionId) => {
+      if (sessionId === room.sessionId) return;
+      spawnRemote(sessionId, { name: player.name, x: player.x, z: player.z, yaw: player.yaw });
+      callbacks.listen(player, "x", value => { const t = remoteTargets.get(sessionId); if (t) { t.x = value; t.updated = performance.now(); } });
+      callbacks.listen(player, "z", value => { const t = remoteTargets.get(sessionId); if (t) { t.z = value; t.updated = performance.now(); } });
+      callbacks.listen(player, "yaw", value => { const t = remoteTargets.get(sessionId); if (t) { t.yaw = value; t.updated = performance.now(); } });
+      callbacks.listen(player, "name", value => {
+        const avatar = remotes.get(sessionId);
+        if (avatar && avatar.userData.name !== value) {
+          scene.remove(avatar); remotes.delete(sessionId); remoteTargets.delete(sessionId);
+          spawnRemote(sessionId, { name: value, x: player.x, z: player.z, yaw: player.yaw });
+        }
+      });
+      updateCount(); renderRoster();
+    });
+    callbacks.onRemove("players", (_player, sessionId) => {
+      const avatar = remotes.get(sessionId);
+      if (avatar) scene.remove(avatar);
+      remotes.delete(sessionId); remoteTargets.delete(sessionId);
+      updateCount(); renderRoster();
+    });
+    room.onMessage("chat", message => {
+      if (!message || typeof message.text !== "string" || message.senderId === room.sessionId) return;
+      addChatLine(String(message.name || "KURO USER"), message.text.slice(0, 120));
+    });
+    room.onError((code, message) => {
+      console.error("Colyseus room error:", code, message);
+      setStatus("ワールド通信エラー: " + (message || code), "error");
+    });
+    room.onLeave((code) => {
+      connected = false;
+      setStatus("ワールドサーバーから切断されました (" + code + ")", "warn");
+      updateCount();
+    });
+    setStatus("Colyseus接続中・KURO PLAZA", "success");
     renderRoster(); updateCount();
     addChatLine("KURO WORLD", "ワールドに参加しました。");
   } catch (error) {
-    console.error("Photon connection failed:", error);
-    setStatus("Photon接続に失敗: " + (error?.message || error), "error");
-    addChatLine("SYSTEM", "Photon接続を確認してください。App ID・Realtimeアプリ設定・SDK通信を確認します。");
+    console.error("Colyseus connection failed:", error);
+    setStatus("Colyseus接続に失敗: " + (error?.message || error), "error");
+    addChatLine("SYSTEM", "サーバーURL・Supabase認証・Colyseusサーバーの稼働状態を確認してください。");
   }
 }
-function sendHello(targetPlayer) {
-  if (!connected || !photon) return;
-  const data = {
-    name: currentUser?.name || "KURO USER",
-    handle: currentUser?.handle || "",
-    color: 0x6875ef,
-    x: localAvatar.position.x,
-    z: localAvatar.position.z,
-    yaw: localAvatar.rotation.y
-  };
-  photon.sendEvent(HELLO_EVENT, data, targetPlayer ? {targetPlayers:[targetPlayer],reliable:true} : {reliable:true});
-}
 function sendPosition(now) {
-  if (!connected || !photon || now - lastSend < 50) return;
+  if (!connected || !room || now - lastSend < 50) return;
   const x = localAvatar.position.x, z = localAvatar.position.z, r = localAvatar.rotation.y;
   if (lastSent && Math.abs(x-lastSent.x)<0.012 && Math.abs(z-lastSent.z)<0.012 && Math.abs(r-lastSent.r)<0.018) return;
   lastSend = now; lastSent = {x,z,r};
-  const bytes = new Uint8Array(new Float32Array([x,z,r]).buffer);
-  photon.sendEvent(POSITION_EVENT, bytes, {reliable:false});
+  room.send("move", { x, z, yaw: r });
 }
 function updateLocal(dt) {
   const forward = (keys.has("KeyW") || keys.has("ArrowUp") || held.has("forward") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") || held.has("back") ? 1 : 0);
@@ -540,17 +525,17 @@ async function initAuth() {
   } catch (_) {}
   return {
     id:user.id,
+    accessToken:data.session.access_token,
     handle:profile?.username || user.user_metadata?.handle || "",
     name:String(profile?.display_name || user.user_metadata?.display_name || user.user_metadata?.name || profile?.username || "KURO USER").slice(0,18)
   };
 }
 async function leaveWorld() {
-  if (photon) {
-    try { if (photon.room) await photon.leaveRoom(); } catch (_) {}
-    try { await photon.disconnect(); } catch (_) {}
-    try { photon.dispose(); } catch (_) {}
-    photon = null;
+  if (room) {
+    try { await room.leave(); } catch (_) {}
+    room = null;
   }
+  client = null;
   connected = false;
   window.location.href = "/kurosns/";
 }
@@ -561,7 +546,7 @@ async function start() {
     if (!currentUser) return;
     $("#worldUserName").textContent = currentUser.name;
     createWorld();
-    await connectPhoton();
+    await connectColyseus();
     renderRoster();
   } catch (error) {
     console.error(error);
@@ -572,6 +557,6 @@ async function start() {
 window.addEventListener("pagehide", () => {
   disposed = true;
   cancelAnimationFrame(animationFrame);
-  if (photon) { try { photon.dispose(); } catch (_) {} }
+  if (room) { try { room.leave(); } catch (_) {} }
 });
 start();
