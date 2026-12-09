@@ -1,32 +1,42 @@
 # KURO WORLD Colyseus server
 
-Standalone Node.js server for the KURO WORLD real-time room.
+Standalone Node.js server for KURO WORLD real-time multiplayer.
 
-## Requirements
+## Deployment
 
-- Node.js 20+
-- A reachable HTTPS Colyseus endpoint in production (WebSocket upgrade enabled)
-- Supabase project URL and anon key configured as server environment variables
+This folder is ready to deploy as a Docker service (including Railway).
 
-## Run locally
+- Set the service root directory to `kurosns/world-server`.
+- Build from the included `Dockerfile`.
+- Expose the service's assigned HTTP port (the process reads `PORT`, default `2567`).
+- Configure the environment variables below.
+- Enable WebSocket upgrades on the public HTTPS endpoint.
+
+Required server-side environment variables:
+
+- `SUPABASE_URL`: KURO SNS Supabase project URL.
+- `SUPABASE_ANON_KEY`: Supabase anon/publishable key. Never use the service-role key here.
+- `PORT`: optional; defaults to `2567`.
+
+The server validates each KURO SNS access token with Supabase Auth and resolves the public display name from the signed-in user's profile. Tokens and Supabase credentials are not stored in this repository.
+
+The health check is available at `/health`.
+
+After deployment, set `colyseusEndpoint` in `kurosns/world/world-config.js` to the public HTTPS origin assigned to this service. The browser SDK upgrades the connection to WebSocket automatically.
+
+## Local development
+
+Requirements: Node.js 20+.
 
 ```sh
 npm install
-SUPABASE_URL="https://YOUR_PROJECT.supabase.co" SUPABASE_ANON_KEY="YOUR_SUPABASE_ANON_KEY" npm run dev
+cp .env.example .env
+# Fill the local values in .env; do not commit it.
+npm run dev
 ```
 
-The server listens on port 2567. Health check: `http://localhost:2567/health`.
+## Capacity
 
-## Production environment
+The initial room cap is 100 concurrent players. This is a software-side ceiling, not a performance guarantee. The actual safe capacity depends on the selected host's CPU, memory, network, region, and message rates. Run staged load tests before opening the world publicly.
 
-Set these server-side environment variables:
-
-- `PORT` (optional; defaults to 2567)
-- `SUPABASE_URL`
-- `SUPABASE_ANON_KEY`
-
-Do not commit credentials or Supabase service-role keys. The server validates the KURO SNS access token against Supabase Auth before admitting a client.
-
-Deploy this folder to a Node.js hosting service that supports persistent WebSocket connections. The static KURO SNS site and existing Cloudflare/Supabase services remain separate. After deployment, set `colyseusEndpoint` in `world-config.js` to the server's HTTPS origin.
-
-The room accepts up to 100 clients per instance. Capacity and latency must be load-tested on the selected host before public launch; this setting is not a guarantee that a given host can sustain 100 users.
+For multiple server processes, add a shared Colyseus presence/driver and a load balancer; a single in-memory process is the first deployment stage, not the final horizontal-scaling architecture.
