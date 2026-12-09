@@ -8,6 +8,7 @@ type ChatMessage = { text?: unknown };
 const MAX_COORDINATE = 38;
 const MOVE_INTERVAL_MS = 40;
 const CHAT_MAX_LENGTH = 120;
+const CHAT_INTERVAL_MS = 900;
 
 function clampNumber(value: unknown, min: number, max: number): number | null {
   const number = Number(value);
@@ -24,6 +25,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
   maxClients = 100;
   state = new WorldState();
   private lastMoveAt = new Map<string, number>();
+  private lastChatAt = new Map<string, number>();
 
   async onAuth(_client: Client, options: { accessToken?: string }): Promise<AuthResult> {
     const token = String(options?.accessToken || "");
@@ -40,9 +42,25 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       },
     });
     if (!response.ok) throw new Error("KURO SNS login is invalid or expired.");
-    const user = await response.json() as { id?: string };
+    const user = await response.json() as { id?: string; user_metadata?: Record<string, unknown>; email?: string };
     if (!user.id) throw new Error("KURO SNS user could not be verified.");
-    return { userId: user.id };
+
+    let profileName = "";
+    try {
+      const profileUrl = new URL("/rest/v1/profiles", supabaseUrl);
+      profileUrl.searchParams.set("id", "eq." + user.id);
+      profileUrl.searchParams.set("select", "display_name,username");
+      const profileResponse = await fetch(profileUrl, {
+        headers: { apikey: anonKey, Authorization: `Bearer ${token}` },
+      });
+      if (profileResponse.ok) {
+        const rows = await profileResponse.json() as Array<{ display_name?: string; username?: string }>;
+        profileName = String(rows[0]?.display_name || rows[0]?.username || "");
+      }
+    } catch (_) {}
+
+    const metadataName = String(user.user_metadata?.display_name || user.user_metadata?.name || user.email || "");
+    return { userId: user.id, name: cleanName(profileName || metadataName || "KURO USER") };
   }
 
   onCreate() {
@@ -70,6 +88,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       if (!player) return;
       const text = String(message?.text || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, CHAT_MAX_LENGTH);
       if (!text) return;
+      this.lastChatAt.set(client.sessionId, now);
       this.broadcast("chat", {
         senderId: client.sessionId,
         userId: player.userId,
@@ -80,10 +99,9 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     });
   }
 
-  onJoin(client: Client, options: { name?: string }, auth: AuthResult) {
+  onJoin(client: Client, _options: { name?: string }, auth: AuthResult) {
     const player = new WorldPlayer();
-    player.userId = auth.userId;
-    player.name = cleanName(options?.name);
+    player.name = auth.name;
     player.x = 0;
     player.z = 8;
     player.yaw = 0;
@@ -96,5 +114,6 @@ export class WorldRoom extends Room<{ state: WorldState }> {
     if (player) this.broadcast("system", { type: "leave", name: player.name });
     this.state.players.delete(client.sessionId);
     this.lastMoveAt.delete(client.sessionId);
+    this.lastChatAt.delete(client.sessionId);
   }
 }
