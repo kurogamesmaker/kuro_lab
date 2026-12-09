@@ -2,7 +2,7 @@ import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.m
 
 const $ = (selector) => document.querySelector(selector);
 const CONFIG = window.KURO_WORLD_CONFIG || {};
-const COLYSEUS_MODULE = "https://esm.sh/@colyseus/sdk@0.18.12";
+const COLYSEUS_MODULE = "https://esm.sh/@colyseus/sdk@0.18.10";
 
 let scene, camera, renderer, clock, localAvatar, client, room, currentUser;
 let yaw = 0, pitch = 0.22, cameraDistance = 7.5, lastSend = 0, lastSent = null;
