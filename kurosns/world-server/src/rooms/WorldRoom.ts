@@ -42,7 +42,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       },
     });
     if (!response.ok) throw new Error("KURO SNS login is invalid or expired.");
-    const user = await response.json() as { id?: string; user_metadata?: Record<string, unknown>; email?: string };
+    const user = await response.json() as { id?: string; user_metadata?: Record<string, unknown> };
     if (!user.id) throw new Error("KURO SNS user could not be verified.");
 
     let profileName = "";
@@ -59,7 +59,7 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       }
     } catch (_) {}
 
-    const metadataName = String(user.user_metadata?.display_name || user.user_metadata?.name || user.email || "");
+    const metadataName = String(user.user_metadata?.display_name || user.user_metadata?.name || "");
     return { name: cleanName(profileName || metadataName || "KURO USER") };
   }
 
