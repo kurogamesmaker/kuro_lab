@@ -177,7 +177,7 @@ const D1_ALWAYS_AUTHORITATIVE_TABLES = new Set([
 ]);
 
 const D1_AUTHORITATIVE_TARGETS = Object.freeze({
-  "admin_users": new Set(["ADMIN"]),
+  // Account and admin roles are provisioned in Supabase and must be mirrored to ADMIN D1.
   "account_suspensions": new Set(["ADMIN"]),
   "admin_messages": new Set(["ADMIN"]),
   "account_suspension_appeals": new Set(["ADMIN"]),
