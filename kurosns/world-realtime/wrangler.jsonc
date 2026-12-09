@@ -1,0 +1,36 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kuro-world-realtime",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-09",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true,
+      "persist": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "persist": true,
+      "head_sampling_rate": 0.05
+    }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "WORLD_ROOMS",
+        "class_name": "KuroWorldRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["KuroWorldRoom"]
+    }
+  ]
+}
