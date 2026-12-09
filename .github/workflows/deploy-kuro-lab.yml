@@ -112,6 +112,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
 
+      # Custom host routes are managed directly in Cloudflare; wrangler.jsonc intentionally omits routes.
       - name: Deploy to Cloudflare
         run: npx --yes wrangler@4 deploy --config wrangler.jsonc
         env:
