@@ -1,0 +1,572 @@
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js";
+
+const $ = (selector) => document.querySelector(selector);
+const CONFIG = window.KURO_WORLD_CONFIG || {};
+const PHOTON_MODULE = "https://esm.sh/@photonengine/realtime-core@6.0.3";
+const PHOTON_WASM = "https://cdn.jsdelivr.net/npm/@photonengine/realtime-core@6.0.3/realtimecore.wasm";
+const POSITION_EVENT = 1;
+const HELLO_EVENT = 2;
+const CHAT_EVENT = 3;
+
+let scene, camera, renderer, clock, localAvatar, photon, room, currentUser;
+let yaw = 0, pitch = 0.22, cameraDistance = 7.5, lastSend = 0, lastSent = null;
+let connected = false, animationFrame = 0, disposed = false;
+const keys = new Set();
+const remotes = new Map();
+const remoteTargets = new Map();
+const movement = new THREE.Vector3();
+const cameraTarget = new THREE.Vector3();
+const lookTarget = new THREE.Vector3();
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+const held = new Set();
+const clockDelta = { value: 0 };
+const statusEl = $("#worldStatus");
+const countEl = $("#onlineCount");
+const rosterEl = $("#worldRoster");
+const toastEl = $("#worldToast");
+const chatList = $("#worldChatList");
+const chatInput = $("#worldChatInput");
+
+function setStatus(message, state = "neutral") {
+  if (!statusEl) return;
+  statusEl.textContent = message;
+  statusEl.dataset.state = state;
+}
+function toast(message) {
+  if (!toastEl) return;
+  toastEl.textContent = message;
+  toastEl.classList.add("show");
+  clearTimeout(toast._timer);
+  toast._timer = setTimeout(() => toastEl.classList.remove("show"), 2600);
+}
+function randomColor(seed) {
+  const palette = [0x7c83ff, 0x43b9a4, 0xf3a65b, 0xd77aa8, 0x65a9e8, 0x9b83d8];
+  return palette[Math.abs(Number(seed) || 0) % palette.length];
+}
+function makeMaterial(color, roughness = 0.8) {
+  return new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.02 });
+}
+function box(parent, x, y, z, w, h, d, color, opts = {}) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), makeMaterial(color, opts.roughness ?? 0.85));
+  mesh.position.set(x, y, z);
+  mesh.castShadow = !!opts.shadow;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+function cylinder(parent, x, y, z, rt, rb, h, color, segments = 12) {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, segments), makeMaterial(color));
+  mesh.position.set(x, y, z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+function sphere(parent, x, y, z, radius, color, segments = 12) {
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, segments, Math.max(8, segments - 2)), makeMaterial(color));
+  mesh.position.set(x, y, z);
+  mesh.castShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+function makeNameTag(name, accent = "#dbeafe") {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "rgba(13,20,36,.78)";
+  ctx.beginPath();
+  ctx.roundRect(12, 12, 488, 104, 48);
+  ctx.fill();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.fillStyle = "#fff";
+  ctx.font = "700 42px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(String(name || "KURO USER").slice(0, 18), 256, 65);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
+  sprite.scale.set(2.35, 0.59, 1);
+  sprite.position.y = 2.45;
+  return sprite;
+}
+function makeAvatar(name, color, isLocal = false) {
+  const group = new THREE.Group();
+  const mainColor = color || randomColor(name?.length || 0);
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 0.78, 4, 8), makeMaterial(mainColor));
+  body.position.y = 0.9;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  group.add(body);
+  const head = sphere(group, 0, 1.72, 0, 0.31, 0xffd9b5, 14);
+  head.material.roughness = 0.92;
+  const hair = sphere(group, 0, 1.91, -0.035, 0.315, isLocal ? 0x27344d : 0x35405c, 12);
+  hair.scale.set(1, 0.52, 1);
+  const face = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.045, 0.025), makeMaterial(0x27344d));
+  face.position.set(0, 1.69, 0.29);
+  group.add(face);
+  group.add(makeNameTag(name, isLocal ? "#9ba3ff" : "#83d8c7"));
+  group.userData.body = body;
+  group.userData.name = name;
+  return group;
+}
+function addTree(x, z, scale = 1) {
+  const g = new THREE.Group();
+  cylinder(g, 0, 0.65 * scale, 0, 0.12 * scale, 0.17 * scale, 1.3 * scale, 0x8d6549, 8);
+  sphere(g, 0, 1.55 * scale, 0, 0.82 * scale, 0x4e987c, 9);
+  sphere(g, -0.38 * scale, 1.36 * scale, 0.08 * scale, 0.55 * scale, 0x69ad86, 9);
+  sphere(g, 0.35 * scale, 1.43 * scale, -0.08 * scale, 0.58 * scale, 0x397f6a, 9);
+  g.position.set(x, 0, z);
+  scene.add(g);
+}
+function addBuilding(x, z, width, depth, height, color, roofColor) {
+  const g = new THREE.Group();
+  box(g, 0, height / 2, 0, width, height, depth, color, { shadow: true });
+  box(g, 0, height + 0.12, 0, width + 0.3, 0.24, depth + 0.3, roofColor, { shadow: true });
+  box(g, 0, 1.35, depth / 2 + 0.012, width * 0.55, 1.7, 0.08, 0x9bd5dc);
+  box(g, -width * 0.28, height * 0.55, depth / 2 + 0.07, 0.09, 0.95, 0.08, 0x4a5b72);
+  box(g, width * 0.28, height * 0.55, depth / 2 + 0.07, 0.09, 0.95, 0.08, 0x4a5b72);
+  g.position.set(x, 0, z);
+  scene.add(g);
+}
+function createWorld() {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x9bc9dc);
+  scene.fog = new THREE.Fog(0x9bc9dc, 36, 105);
+  camera = new THREE.PerspectiveCamera(58, 1, 0.1, 180);
+  renderer = new THREE.WebGLRenderer({ canvas: $("#worldCanvas"), antialias: true, alpha: false, powerPreference: "high-performance" });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, matchMedia("(max-width: 760px)").matches ? 1.35 : 1.8));
+  renderer.shadowMap.enabled = !matchMedia("(max-width: 760px)").matches;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  clock = new THREE.Clock();
+
+  scene.add(new THREE.HemisphereLight(0xe6f6ff, 0x54705e, 2.05));
+  const sun = new THREE.DirectionalLight(0xfff1d6, 2.25);
+  sun.position.set(-18, 32, 12);
+  sun.castShadow = renderer.shadowMap.enabled;
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.camera.left = -34;
+  sun.shadow.camera.right = 34;
+  sun.shadow.camera.top = 34;
+  sun.shadow.camera.bottom = -34;
+  scene.add(sun);
+
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(150, 150), makeMaterial(0x8eb99b));
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  // Central plaza and paths.
+  cylinder(scene, 0, 0.07, 0, 17, 17, 0.14, 0xd6d5c7, 48);
+  cylinder(scene, 0, 0.13, 0, 8.5, 8.5, 0.12, 0xe8e2cf, 40);
+  box(scene, 0, 0.08, -23, 7, 0.16, 30, 0xd8d4c7);
+  box(scene, 0, 0.08, 23, 7, 0.16, 30, 0xd8d4c7);
+  box(scene, -23, 0.08, 0, 30, 0.16, 7, 0xd8d4c7);
+  box(scene, 23, 0.08, 0, 30, 0.16, 7, 0xd8d4c7);
+
+  // Fountain.
+  cylinder(scene, 0, 0.28, 0, 3.4, 3.7, 0.42, 0x9daeb0, 32);
+  cylinder(scene, 0, 0.51, 0, 2.8, 2.8, 0.08, 0x6db9d0, 32);
+  cylinder(scene, 0, 0.9, 0, 0.48, 0.68, 0.82, 0xd8d5c9, 16);
+  sphere(scene, 0, 1.48, 0, 0.38, 0x77cbe0, 12);
+
+  // Low-poly civic buildings around the plaza.
+  addBuilding(-21, -21, 10, 8, 7, 0xe7d6bd, 0x8d9da2);
+  addBuilding(21, -21, 10, 8, 9, 0xd7e2e4, 0x697f96);
+  addBuilding(-21, 21, 10, 8, 6, 0xf0d2c4, 0xb47d75);
+  addBuilding(21, 21, 10, 8, 8, 0xe4e3ce, 0x779b83);
+  addBuilding(0, -34, 14, 8, 8, 0xe6e4d9, 0x647d9a);
+
+  // Gardens, lamps and benches.
+  for (const [x, z] of [[-12,-12],[12,-12],[-12,12],[12,12],[-30,0],[30,0],[0,30]]) {
+    addTree(x, z, 0.9 + (Math.abs(x + z) % 3) * 0.06);
+    cylinder(scene, x + 2.3, 1.5, z + 1.8, 0.08, 0.1, 3, 0x59677a, 8);
+    sphere(scene, x + 2.3, 3.05, z + 1.8, 0.22, 0xffe7a3, 10);
+  }
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4;
+    const x = Math.cos(a) * 13.4, z = Math.sin(a) * 13.4;
+    const bench = new THREE.Group();
+    box(bench, 0, 0.55, 0, 2.2, 0.18, 0.65, 0x8a6349);
+    box(bench, 0, 0.93, -0.25, 2.2, 0.65, 0.16, 0x8a6349);
+    box(bench, -0.8, 0.28, 0, 0.14, 0.55, 0.14, 0x465367);
+    box(bench, 0.8, 0.28, 0, 0.14, 0.55, 0.14, 0x465367);
+    bench.position.set(x, 0, z);
+    bench.rotation.y = -a;
+    scene.add(bench);
+  }
+
+  // Soft cloud-like sky decorations.
+  for (let i = 0; i < 9; i++) {
+    const cloud = new THREE.Group();
+    const x = ((i * 19) % 70) - 35;
+    const z = ((i * 27) % 70) - 35;
+    sphere(cloud, 0, 0, 0, 2.3, 0xf3fbff, 10);
+    sphere(cloud, 1.6, 0.2, 0.3, 1.55, 0xf3fbff, 10);
+    sphere(cloud, -1.5, 0.1, -0.2, 1.45, 0xf3fbff, 10);
+    cloud.position.set(x, 20 + (i % 3) * 2, z);
+    scene.add(cloud);
+  }
+
+  localAvatar = makeAvatar("YOU", 0x6875ef, true);
+  localAvatar.position.set(0, 0, 8);
+  scene.add(localAvatar);
+  resize();
+  window.addEventListener("resize", resize, { passive: true });
+  bindControls();
+  animate();
+}
+function resize() {
+  if (!renderer || !camera) return;
+  const canvas = renderer.domElement;
+  const rect = canvas.getBoundingClientRect();
+  const width = Math.max(1, rect.width), height = Math.max(1, rect.height);
+  renderer.setSize(width, height, false);
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+}
+function bindControls() {
+  window.addEventListener("keydown", (e) => {
+    if (["KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space"].includes(e.code)) {
+      if (!/INPUT|TEXTAREA/.test(document.activeElement?.tagName || "")) e.preventDefault();
+      keys.add(e.code);
+    }
+  });
+  window.addEventListener("keyup", (e) => keys.delete(e.code));
+  window.addEventListener("blur", () => { keys.clear(); held.clear(); });
+  const canvas = renderer.domElement;
+  let dragging = false, lastX = 0, lastY = 0;
+  canvas.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") return;
+    dragging = true; lastX = e.clientX; lastY = e.clientY;
+    canvas.setPointerCapture?.(e.pointerId);
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    yaw -= (e.clientX - lastX) * 0.006;
+    pitch = THREE.MathUtils.clamp(pitch + (e.clientY - lastY) * 0.003, -0.08, 0.75);
+    lastX = e.clientX; lastY = e.clientY;
+  });
+  canvas.addEventListener("pointerup", () => dragging = false);
+  canvas.addEventListener("pointercancel", () => dragging = false);
+
+  document.querySelectorAll("[data-move]").forEach((button) => {
+    const key = button.dataset.move;
+    const start = (e) => { e.preventDefault(); held.add(key); button.classList.add("pressed"); };
+    const stop = (e) => { e.preventDefault(); held.delete(key); button.classList.remove("pressed"); };
+    button.addEventListener("pointerdown", start);
+    button.addEventListener("pointerup", stop);
+    button.addEventListener("pointerleave", stop);
+    button.addEventListener("pointercancel", stop);
+  });
+  const lookPad = $("#lookPad");
+  if (lookPad) {
+    let last = null;
+    lookPad.addEventListener("pointerdown", (e) => { last = {x:e.clientX,y:e.clientY}; lookPad.setPointerCapture?.(e.pointerId); });
+    lookPad.addEventListener("pointermove", (e) => {
+      if (!last) return;
+      yaw -= (e.clientX-last.x)*0.009;
+      pitch = THREE.MathUtils.clamp(pitch+(e.clientY-last.y)*0.005,-0.08,0.75);
+      last = {x:e.clientX,y:e.clientY};
+    });
+    ["pointerup","pointercancel","pointerleave"].forEach(type=>lookPad.addEventListener(type,()=>last=null));
+  }
+  $("#jumpButton")?.addEventListener("click", () => { if (localAvatar.position.y < 0.05) localAvatar.userData.jumpVelocity = 5.4; });
+  $("#emoteButton")?.addEventListener("click", () => toast("エモート機能は次の段階で追加します"));
+  $("#worldExit")?.addEventListener("click", leaveWorld);
+  $("#worldChatForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = String(chatInput?.value || "").trim().slice(0, 120);
+    if (!text) return;
+    if (!connected) { addChatLine("SYSTEM", "Photon接続後にチャットを利用できます。"); return; }
+    photon.sendEvent(CHAT_EVENT, { text, name: currentUser.name }, { reliable: true });
+    addChatLine(currentUser.name, text, true);
+    chatInput.value = "";
+  });
+  $("#chatToggle")?.addEventListener("click", () => $("#worldChat")?.classList.toggle("open"));
+}
+function addChatLine(name, text, own = false) {
+  if (!chatList) return;
+  const line = document.createElement("div");
+  line.className = "chat-line" + (own ? " own" : "");
+  const label = document.createElement("b"); label.textContent = name;
+  const body = document.createElement("span"); body.textContent = text;
+  line.append(label, body); chatList.append(line);
+  while (chatList.children.length > 40) chatList.firstElementChild.remove();
+  chatList.scrollTop = chatList.scrollHeight;
+}
+function spawnRemote(number, data = {}) {
+  if (remotes.has(number)) {
+    const old = remotes.get(number);
+    if (data.name && old.userData.name !== data.name) {
+      scene.remove(old);
+      remotes.delete(number);
+    } else return old;
+  }
+  const name = String(data.name || ("Player " + number)).slice(0, 18);
+  const avatar = makeAvatar(name, Number(data.color) || randomColor(number));
+  avatar.position.set(Number(data.x) || 0, 0, Number(data.z) || 0);
+  avatar.rotation.y = Number(data.yaw) || 0;
+  scene.add(avatar);
+  remotes.set(number, avatar);
+  remoteTargets.set(number, {x:avatar.position.x,z:avatar.position.z,yaw:avatar.rotation.y,updated:performance.now()});
+  renderRoster();
+  return avatar;
+}
+function renderRoster() {
+  if (!rosterEl) return;
+  const people = [{name:currentUser?.name || "YOU", self:true}, ...[...remotes.values()].map(a=>({name:a.userData.name}))];
+  rosterEl.replaceChildren();
+  people.slice(0, 12).forEach(person => {
+    const row = document.createElement("div");
+    row.className = "roster-person";
+    const dot = document.createElement("i");
+    const name = document.createElement("span");
+    name.textContent = person.name;
+    row.append(dot,name);
+    if (person.self) { const you=document.createElement("small"); you.textContent="YOU"; row.append(you); }
+    rosterEl.append(row);
+  });
+  if (people.length > 12) {
+    const more = document.createElement("small"); more.textContent = "ほか " + (people.length - 12) + " 人"; rosterEl.append(more);
+  }
+}
+function updateCount() {
+  const count = photon?.room?.playerCount || (connected ? 1 : 0);
+  if (countEl) countEl.textContent = String(count);
+}
+function handlePosition(senderNumber, data) {
+  if (!(data instanceof Uint8Array) || data.byteLength !== 12) return;
+  const values = new Float32Array(data.slice().buffer);
+  const avatar = spawnRemote(senderNumber);
+  const target = remoteTargets.get(senderNumber);
+  if (!target) return;
+  target.x = values[0]; target.z = values[1]; target.yaw = values[2]; target.updated = performance.now();
+  if (avatar.position.distanceTo(new THREE.Vector3(target.x,0,target.z)) > 28) {
+    avatar.position.set(target.x,0,target.z);
+  }
+}
+async function connectPhoton() {
+  const appId = String(CONFIG.photonAppId || "").trim();
+  if (!appId) {
+    setStatus("3Dワールド準備完了・Photon App ID 設定待ち", "warn");
+    addChatLine("KURO WORLD", "ワールドの3D表示は利用できます。リアルタイム参加にはPhoton App IDの設定が必要です。");
+    return;
+  }
+  try {
+    setStatus("Photonに接続中…", "pending");
+    const { createRealtimeClient } = await import(PHOTON_MODULE);
+    photon = await createRealtimeClient({ appId, appVersion: CONFIG.appVersion || "0.1.0", wasm: { url: PHOTON_WASM } });
+    photon.on("disconnected", () => {
+      connected = false;
+      setStatus("Photonから切断されました。再接続を待っています…", "warn");
+      updateCount();
+    });
+    photon.on("error", ({code,message}) => {
+      console.error("Photon error:", code, message);
+      setStatus("Photonエラー: " + (message || code), "error");
+    });
+    photon.on("playerJoined", ({player}) => {
+      // Existing users send their current state only to the newly joined player.
+      sendHello(player.number);
+      updateCount();
+    });
+    photon.on("playerLeft", ({playerNumber}) => {
+      const avatar = remotes.get(playerNumber);
+      if (avatar) scene.remove(avatar);
+      remotes.delete(playerNumber);
+      remoteTargets.delete(playerNumber);
+      renderRoster(); updateCount();
+    });
+    photon.onEvent(HELLO_EVENT, ({senderNumber,data}) => {
+      if (!data || typeof data !== "object") return;
+      spawnRemote(senderNumber, data);
+    });
+    photon.onEvent(POSITION_EVENT, ({senderNumber,data}) => handlePosition(senderNumber,data), {asBytes:true});
+    photon.onEvent(CHAT_EVENT, ({senderNumber,data}) => {
+      if (data && typeof data.text === "string") {
+        const player = photon.room?.getPlayer(senderNumber);
+        addChatLine(data.name || player?.name || ("Player " + senderNumber), data.text.slice(0,120));
+      }
+    });
+    await photon.connect();
+    room = await photon.joinOrCreateRoom(CONFIG.roomName || "kuro-world-main", {
+      maxPlayers: Math.min(100, Math.max(2, Number(CONFIG.maxPlayers) || 100)),
+      isVisible: false,
+      isOpen: true,
+      playerTtlMs: 12000,
+      emptyRoomTtlMs: 60000,
+      publishUserId: false
+    });
+    connected = true;
+    setStatus("Photon接続中・KURO PLAZA", "success");
+    sendHello();
+    renderRoster(); updateCount();
+    addChatLine("KURO WORLD", "ワールドに参加しました。");
+  } catch (error) {
+    console.error("Photon connection failed:", error);
+    setStatus("Photon接続に失敗: " + (error?.message || error), "error");
+    addChatLine("SYSTEM", "Photon接続を確認してください。App ID・Realtimeアプリ設定・SDK通信を確認します。");
+  }
+}
+function sendHello(targetPlayer) {
+  if (!connected || !photon) return;
+  const data = {
+    name: currentUser?.name || "KURO USER",
+    handle: currentUser?.handle || "",
+    color: 0x6875ef,
+    x: localAvatar.position.x,
+    z: localAvatar.position.z,
+    yaw: localAvatar.rotation.y
+  };
+  photon.sendEvent(HELLO_EVENT, data, targetPlayer ? {targetPlayers:[targetPlayer],reliable:true} : {reliable:true});
+}
+function sendPosition(now) {
+  if (!connected || !photon || now - lastSend < 50) return;
+  const x = localAvatar.position.x, z = localAvatar.position.z, r = localAvatar.rotation.y;
+  if (lastSent && Math.abs(x-lastSent.x)<0.012 && Math.abs(z-lastSent.z)<0.012 && Math.abs(r-lastSent.r)<0.018) return;
+  lastSend = now; lastSent = {x,z,r};
+  const bytes = new Uint8Array(new Float32Array([x,z,r]).buffer);
+  photon.sendEvent(POSITION_EVENT, bytes, {reliable:false});
+}
+function updateLocal(dt) {
+  const forward = (keys.has("KeyW") || keys.has("ArrowUp") || held.has("forward") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") || held.has("back") ? 1 : 0);
+  const side = (keys.has("KeyD") || keys.has("ArrowRight") || held.has("right") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") || held.has("left") ? 1 : 0);
+  movement.set(side,0,forward);
+  if (movement.lengthSq() > 0) {
+    movement.normalize();
+    const angle = Math.atan2(movement.x, movement.z) + yaw;
+    const speed = (keys.has("ShiftLeft") || keys.has("ShiftRight") ? 7.2 : 4.3);
+    localAvatar.position.x += Math.sin(angle) * speed * dt;
+    localAvatar.position.z += Math.cos(angle) * speed * dt;
+    localAvatar.rotation.y = Math.atan2(Math.sin(angle), Math.cos(angle));
+    localAvatar.userData.body.position.y = 0.9 + Math.sin(performance.now()*0.012)*0.035;
+  } else {
+    localAvatar.userData.body.position.y = THREE.MathUtils.damp(localAvatar.userData.body.position.y,0.9,10,dt);
+  }
+  localAvatar.position.x = THREE.MathUtils.clamp(localAvatar.position.x,-38,38);
+  localAvatar.position.z = THREE.MathUtils.clamp(localAvatar.position.z,-38,38);
+  if (keys.has("Space") && localAvatar.position.y < 0.04) localAvatar.userData.jumpVelocity = 5.4;
+  if (localAvatar.userData.jumpVelocity) {
+    localAvatar.position.y += localAvatar.userData.jumpVelocity * dt;
+    localAvatar.userData.jumpVelocity -= 14 * dt;
+    if (localAvatar.position.y <= 0) { localAvatar.position.y = 0; localAvatar.userData.jumpVelocity = 0; }
+  }
+}
+function updateCamera(dt) {
+  const focus = localAvatar.position.clone().add(new THREE.Vector3(0,1.35,0));
+  const horizontal = Math.cos(pitch) * cameraDistance;
+  const desired = new THREE.Vector3(
+    focus.x + Math.sin(yaw) * horizontal,
+    focus.y + Math.sin(pitch) * cameraDistance + 1.1,
+    focus.z + Math.cos(yaw) * horizontal
+  );
+  camera.position.lerp(desired, 1 - Math.exp(-7.5 * dt));
+  camera.lookAt(focus);
+}
+function animate() {
+  if (disposed) return;
+  animationFrame = requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const now = performance.now();
+  updateLocal(dt);
+  for (const [number, avatar] of remotes) {
+    const target = remoteTargets.get(number);
+    if (!target) continue;
+    const alpha = 1 - Math.exp(-13 * dt);
+    avatar.position.x = THREE.MathUtils.lerp(avatar.position.x,target.x,alpha);
+    avatar.position.z = THREE.MathUtils.lerp(avatar.position.z,target.z,alpha);
+    const delta = THREE.MathUtils.euclideanModulo(target.yaw-avatar.rotation.y+Math.PI,Math.PI*2)-Math.PI;
+    avatar.rotation.y += delta * alpha;
+    if (now - target.updated > 8000) {
+      scene.remove(avatar); remotes.delete(number); remoteTargets.delete(number); renderRoster();
+    }
+  }
+  updateCamera(dt);
+  sendPosition(now);
+  updateCount();
+  renderer.render(scene,camera);
+}
+async function initAuth() {
+  const configScript = document.createElement("script");
+  configScript.src = "/kurosns/kuro-sns-config.js?v=20261207-sameorigin1";
+  document.head.append(configScript);
+  await new Promise((resolve,reject)=>{configScript.onload=resolve;configScript.onerror=reject;});
+  await new Promise((resolve,reject)=>{
+    const script=document.createElement("script");
+    script.src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0";
+    script.onload=resolve;script.onerror=reject;document.head.append(script);
+  });
+  const cfg = window.KURO_SNS_CONFIG;
+  if (!cfg?.supabaseUrl || !cfg?.supabaseAnonKey) throw new Error("KURO SNSの認証設定を読み込めません。");
+  const supabaseProxyFetch = async (input, init) => {
+    const source = new Request(input, init);
+    const sourceUrl = new URL(source.url);
+    const proxyBase = new URL(cfg.supabaseUrl).pathname.replace(/\/$/, "");
+    const relativePath = sourceUrl.pathname.startsWith(proxyBase) ? sourceUrl.pathname.slice(proxyBase.length) : sourceUrl.pathname;
+    const target = cfg.apiBase + "/supabase-proxy" + relativePath + sourceUrl.search;
+    const headers = new Headers(source.headers);
+    const body = ["GET","HEAD"].includes(source.method) ? undefined : await source.arrayBuffer();
+    return fetch(target,{method:source.method,headers,body,redirect:"manual"});
+  };
+  const db = window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey,{
+    global:{fetch:supabaseProxyFetch},
+    auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}
+  });
+  const {data,error} = await db.auth.getSession();
+  if (error) throw error;
+  const user = data?.session?.user;
+  if (!user || user.is_anonymous) {
+    $("#worldLoginGate")?.classList.add("show");
+    setStatus("ログインが必要です","warn");
+    return null;
+  }
+  let profile = null;
+  try {
+    const result = await db.from("profiles").select("username,display_name,avatar_url").eq("id",user.id).maybeSingle();
+    if (!result.error) profile = result.data;
+  } catch (_) {}
+  return {
+    id:user.id,
+    handle:profile?.username || user.user_metadata?.handle || "",
+    name:String(profile?.display_name || user.user_metadata?.display_name || user.user_metadata?.name || profile?.username || "KURO USER").slice(0,18)
+  };
+}
+async function leaveWorld() {
+  if (photon) {
+    try { if (photon.room) await photon.leaveRoom(); } catch (_) {}
+    try { await photon.disconnect(); } catch (_) {}
+    try { photon.dispose(); } catch (_) {}
+    photon = null;
+  }
+  connected = false;
+  window.location.href = "/kurosns/";
+}
+async function start() {
+  try {
+    setStatus("KURO SNSアカウントを確認中…","pending");
+    currentUser = await initAuth();
+    if (!currentUser) return;
+    $("#worldUserName").textContent = currentUser.name;
+    createWorld();
+    await connectPhoton();
+    renderRoster();
+  } catch (error) {
+    console.error(error);
+    setStatus("初期化エラー: " + (error?.message || error),"error");
+    toast("KURO WORLDを初期化できませんでした。");
+  }
+}
+window.addEventListener("pagehide", () => {
+  disposed = true;
+  cancelAnimationFrame(animationFrame);
+  if (photon) { try { photon.dispose(); } catch (_) {} }
+});
+start();
