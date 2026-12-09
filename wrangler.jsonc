@@ -2,18 +2,16 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "kuro-lab",
   "main": "./worker.js",
-  "routes": [
-    "kurolab.cc.cd/kurosns-api/*",
-    "kurolab.cc.cd/api/kuro-d1/*",
-    "kurolab.cc.cd/api/kuro-economy/admin*"
-  ],
   "compatibility_date": "2026-11-15",
   "vars": {
     "KURO_AI_ENABLED": "true",
     "VAPID_SUBJECT": "mailto:admin@kurolab.cc.cd"
   },
   "triggers": {
-    "crons": ["* * * * *", "0 * * * *"]
+    "crons": [
+      "* * * * *",
+      "0 * * * *"
+    ]
   },
   "assets": {
     "directory": ".",
@@ -121,5 +119,6 @@
       "head_sampling_rate": 1,
       "persist": true
     }
-  }
+  },
+  "workers_dev": false
 }
