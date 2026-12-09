@@ -209,6 +209,22 @@ test("D1 admin-check and security gate both authorize through mirrored admin_use
   });
 });
 
+test("D1 admin-check rejects accounts missing from the allowlist or holding an invalid role", async () => {
+  await withAuthFetch(async () => {
+    const authRequest = () => new Request("https://kurolab.cc.cd/api/kuro-d1/admin-check", {
+      method: "GET",
+      headers: { "Authorization": "Bearer " + tokenFor(), "Origin": ORIGIN }
+    });
+    const missing = await handleKuroD1AdminCheck(authRequest(), { KURO_ADMIN_DB: fakeDb({ admin: false }) });
+    assert.equal(missing.status, 403);
+    assert.equal((await missing.json()).isAdmin, false);
+
+    const invalidRole = await handleKuroD1AdminCheck(authRequest(), { KURO_ADMIN_DB: fakeDb({ admin: true, adminRole: "user" }) });
+    assert.equal(invalidRole.status, 403);
+    assert.equal((await invalidRole.json()).isAdmin, false);
+  });
+});
+
 
 test("D1 admin audit writer records the verified actor and bounded metadata", async () => {
   await withAuthFetch(async () => {
