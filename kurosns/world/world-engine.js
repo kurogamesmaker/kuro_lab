@@ -215,7 +215,7 @@ function createWorld() {
     scene.add(cloud);
   }
 
-  localAvatar = makeAvatar("YOU", 0x6875ef, true);
+  localAvatar = makeAvatar(currentUser?.name || "YOU", 0x6875ef, true);
   localAvatar.position.set(0, 0, 8);
   scene.add(localAvatar);
   resize();
