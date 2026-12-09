@@ -1,8 +1,8 @@
-// Photon App ID is intentionally kept out of this public repository.
-// Set it through the deployment's private runtime configuration before enabling multiplayer.
+// Colyseus endpoint is intentionally blank until the standalone Node.js server is deployed.
+// Set this to the server HTTPS origin (for example, https://world-api.example.com).
+// Never place Supabase service-role credentials or private server secrets in this public file.
 window.KURO_WORLD_CONFIG = Object.freeze({
-  photonAppId: "",
-  appVersion: "0.1.0",
-  roomName: "kuro-world-main",
+  colyseusEndpoint: "",
+  roomName: "kuro_world",
   maxPlayers: 100
 });
