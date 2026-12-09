@@ -222,8 +222,14 @@ test("KURO COIN manual adjustment binds the exact number of ledger SQL parameter
   const end = economy.indexOf('throw new KuroEconomyError(400, "経済管理操作が正しくありません。")', start);
   assert.ok(start >= 0 && end > start, "coin adjustment handler should exist");
   const block = economy.slice(start, end);
-  const sqlMatch = block.match(/"INSERT INTO kuro_coin_ledger\\([\\s\\S]*?\\)"\\s*\\)\\.bind\\(([^)]*)\\)/);
-  assert.ok(sqlMatch, "coin ledger insert and bindings should exist");
-  assert.equal((sqlMatch[0].match(/\\?/g) || []).length, 7, "coin ledger INSERT must have seven placeholders");
-  assert.equal(sqlMatch[1], "ledgerId, amount, user.id, reason, JSON.stringify({ actorUserId: user.id, reason }), now, userId");
+  const sqlStart = block.indexOf('"INSERT INTO kuro_coin_ledger(');
+  const sqlEnd = block.indexOf('").bind(', sqlStart);
+  assert.ok(sqlStart >= 0 && sqlEnd > sqlStart, "coin ledger INSERT should have bindings");
+  const sql = block.slice(sqlStart + 1, sqlEnd + 1);
+  const bindStart = sqlEnd + '").bind('.length;
+  const bindEnd = block.indexOf(");", bindStart);
+  assert.ok(bindEnd > bindStart, "coin ledger binding list should be complete");
+  const bindings = block.slice(bindStart, bindEnd);
+  assert.equal((sql.match(/\\?/g) || []).length, 7, "coin ledger INSERT must have seven placeholders");
+  assert.equal(bindings, "ledgerId, amount, user.id, reason, JSON.stringify({ actorUserId: user.id, reason }), now, userId");
 });
