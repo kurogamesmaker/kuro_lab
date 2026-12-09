@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101a2d">
+<title>KURO WORLD｜KURO SNS Mobile</title>
+<style>
+:root{color-scheme:dark;--panel:rgba(12,22,39,.78);--line:rgba(210,231,255,.17);--muted:#afc0d2;--accent:#8993ff}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101a2d;color:#fff;font-family:system-ui,"Noto Sans JP",sans-serif;overscroll-behavior:none}button,input{font:inherit}button{touch-action:none}
+.world-shell{position:relative;width:100%;height:100dvh;min-height:100%;background:#8db9cf}
+#worldCanvas{display:block;width:100%;height:100%;touch-action:none;outline:none}
+.topbar{position:absolute;z-index:5;top:calc(env(safe-area-inset-top) + 10px);left:10px;right:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;pointer-events:none}
+.brand{display:flex;align-items:center;gap:8px;pointer-events:auto}.brand-mark{width:34px;height:34px;display:grid;place-items:center;border-radius:11px;background:linear-gradient(145deg,#7785ff,#4e5ed6);font-weight:900}.brand-copy strong{display:block;font-size:12px;letter-spacing:.1em}.brand-copy small{display:block;color:#d5e3f3;font-size:8px;letter-spacing:.16em}
+.top-actions{display:flex;align-items:center;gap:6px;pointer-events:auto}.pill,.top-actions button{height:34px;padding:0 10px;border:1px solid var(--line);border-radius:99px;background:var(--panel);color:#fff;backdrop-filter:blur(14px);font-size:10px}.pill{display:flex;align-items:center;gap:6px}.live-dot{width:7px;height:7px;border-radius:50%;background:#57d6a0}
+.status{position:absolute;z-index:5;top:calc(env(safe-area-inset-top) + 54px);left:10px;right:10px;padding:8px 10px;border:1px solid var(--line);border-radius:11px;background:rgba(12,22,39,.65);backdrop-filter:blur(14px);color:#d6e4f5;font-size:10px;line-height:1.5}.status[data-state=success]{color:#a5f3cf}.status[data-state=warn]{color:#ffe2a6}.status[data-state=error]{color:#ffb6b6}
+.mobile-roster{position:absolute;z-index:5;right:10px;top:calc(env(safe-area-inset-top) + 104px);max-width:145px;padding:9px 11px;border:1px solid var(--line);border-radius:13px;background:var(--panel);backdrop-filter:blur(14px)}.roster-title{font-size:9px;color:#b9c7d8;font-weight:800;letter-spacing:.08em;margin-bottom:6px}.roster{display:grid;gap:5px;max-height:90px;overflow:hidden}.roster-person{display:flex;align-items:center;gap:6px;font-size:9px;color:#f0f4fa}.roster-person i{width:6px;height:6px;border-radius:50%;background:#5cdaa4}.roster-person small{margin-left:auto;color:#aebdce;font-size:8px}
+.mobile-controls{position:absolute;z-index:6;left:14px;bottom:calc(env(safe-area-inset-bottom) + 20px);width:146px;height:146px;pointer-events:none}
+.move-key{position:absolute;width:46px;height:46px;display:grid;place-items:center;border:1px solid #ffffff40;border-radius:14px;background:#0c162a99;color:#fff;font-size:20px;backdrop-filter:blur(12px);pointer-events:auto;user-select:none}.move-key.pressed{background:#6d79e8cc}.move-key.up{left:50px;top:0}.move-key.left{left:0;top:50px}.move-key.down{left:50px;top:50px}.move-key.right{right:0;top:50px}
+.action-controls{position:absolute;z-index:6;right:15px;bottom:calc(env(safe-area-inset-bottom) + 27px);display:flex;flex-direction:column;gap:10px}.action-controls button{width:58px;height:58px;border:1px solid #ffffff45;border-radius:50%;background:#111d36b8;color:#fff;backdrop-filter:blur(12px);font-size:11px;font-weight:800}.action-controls button:active{background:#7180e5}
+.look-pad{position:absolute;z-index:4;right:0;top:34%;width:46%;height:36%;touch-action:none}
+.chat-toggle{position:absolute;z-index:8;left:50%;bottom:calc(env(safe-area-inset-bottom) + 12px);transform:translateX(-50%);height:36px;padding:0 16px;border:1px solid var(--line);border-radius:99px;background:var(--panel);color:#fff;font-size:11px;backdrop-filter:blur(14px)}
+.chat{position:absolute;z-index:9;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom) + 60px);height:245px;display:flex;flex-direction:column;padding:11px;border:1px solid var(--line);border-radius:16px;background:rgba(12,22,39,.92);backdrop-filter:blur(18px);opacity:0;pointer-events:none;transform:translateY(8px);transition:.2s}.chat.open{opacity:1;pointer-events:auto;transform:none}.panel-title{display:flex;justify-content:space-between;font-size:11px;font-weight:800}.chat-list{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:8px 0}.chat-line{font-size:10px;line-height:1.5}.chat-line b{display:block;color:#aebaff;font-size:9px}.chat-line.own b{color:#91e0c4}.chat-form{display:flex;gap:6px}.chat-form input{min-width:0;flex:1;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:#071326;color:#fff;font-size:11px}.chat-form button{padding:0 12px;border-radius:10px;background:#707df0;color:white;font-size:11px;font-weight:800}
+.toast{position:absolute;z-index:12;left:50%;top:calc(env(safe-area-inset-top) + 104px);transform:translate(-50%,-10px);padding:9px 13px;border:1px solid var(--line);border-radius:99px;background:#101a2de8;color:#fff;font-size:10px;opacity:0;transition:.2s;pointer-events:none;white-space:nowrap}.toast.show{opacity:1;transform:translate(-50%,0)}
+.login-gate{position:absolute;z-index:20;inset:0;display:none;place-items:center;padding:22px;background:#08111dcc;backdrop-filter:blur(12px)}.login-gate.show{display:grid}.gate-card{width:100%;padding:24px;border:1px solid var(--line);border-radius:20px;background:#14233a;text-align:center}.gate-card h2{font-size:19px;margin:0 0 8px}.gate-card p{color:var(--muted);font-size:12px;line-height:1.8}.gate-card a{display:inline-flex;margin-top:10px;padding:11px 18px;border-radius:99px;background:#7884f7;color:#fff;text-decoration:none;font-size:12px;font-weight:800}
+</style>
+</head>
+<body>
+<div class="world-shell">
+<canvas id="worldCanvas" aria-label="KURO WORLD 3Dワールド"></canvas>
+<header class="topbar">
+  <div class="brand"><div class="brand-mark">K</div><div class="brand-copy"><strong>KURO WORLD</strong><small>ONE SHARED WORLD</small></div></div>
+  <div class="top-actions"><div class="pill"><i class="live-dot"></i><span>PLAZA</span> <b id="onlineCount">0</b></div><button id="worldExit" type="button">戻る</button></div>
+</header>
+<div class="status" id="worldStatus" data-state="pending">KURO SNSアカウントを確認中…</div>
+<aside class="mobile-roster"><div class="roster-title">WORLD MEMBERS · <span id="onlineCountMirror">—</span></div><div class="roster" id="worldRoster"></div></aside>
+<div class="look-pad" id="lookPad" aria-label="視点操作"></div>
+<div class="mobile-controls" aria-label="移動操作">
+  <button class="move-key up" data-move="forward" aria-label="前進">▲</button>
+  <button class="move-key left" data-move="left" aria-label="左">◀</button>
+  <button class="move-key down" data-move="back" aria-label="後退">▼</button>
+  <button class="move-key right" data-move="right" aria-label="右">▶</button>
+</div>
+<div class="action-controls"><button id="jumpButton" type="button">JUMP</button><button id="emoteButton" type="button">EMOTE</button></div>
+<button class="chat-toggle" id="chatToggle" type="button">チャット</button>
+<section class="chat" id="worldChat">
+  <div class="panel-title">WORLD CHAT <span style="color:#aebaff">GLOBAL</span></div>
+  <div class="chat-list" id="worldChatList"></div>
+  <form class="chat-form" id="worldChatForm"><input id="worldChatInput" maxlength="120" placeholder="メッセージ…" autocomplete="off"><button type="submit">送信</button></form>
+</section>
+<div class="toast" id="worldToast" role="status" aria-live="polite"></div>
+<div class="login-gate" id="worldLoginGate"><div class="gate-card"><h2>KURO SNSにログイン</h2><p>KURO WORLDに参加するには、KURO SNSのアカウントでログインしてください。</p><a href="/kurosns/mobile/">ログイン画面へ</a></div></div>
+</div>
+<script src="/kurosns/world/world-config.js"></script>
+<script type="module" src="/kurosns/world/world-engine.js"></script>
+</body>
+</html>
