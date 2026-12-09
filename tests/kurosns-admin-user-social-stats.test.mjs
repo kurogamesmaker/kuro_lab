@@ -58,7 +58,7 @@ class FakeD1 {
           },
           async all() {
             owner.calls.push({ method: "all", sql, args });
-            if (sql.includes("FROM posts WHERE author_id=? AND parent_id IS NULL")) {
+            if (sql.includes("SELECT id FROM posts WHERE author_id=?")) {
               return { results: [{ id: POST_1 }, { id: POST_2 }] };
             }
             if (sql.includes("FROM comments WHERE author_id=?")) {
