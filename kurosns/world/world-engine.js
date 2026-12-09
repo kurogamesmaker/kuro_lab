@@ -5,7 +5,7 @@ const CONFIG = window.KURO_WORLD_CONFIG || {};
 const COLYSEUS_MODULE = "https://esm.sh/@colyseus/sdk@0.18.10";
 
 let scene, camera, renderer, clock, localAvatar, client, room, currentUser;
-let yaw = 0, pitch = 0.22, cameraDistance = 7.5, lastSend = 0, lastSent = null;
+let yaw = 0, pitch = 0.22, cameraDistance = 7.5, lastSend = 0, lastSent = null;\nlet firstPerson = false;
 let connected = false, animationFrame = 0, disposed = false;
 const keys = new Set();
 const remotes = new Map();
@@ -274,7 +274,7 @@ function bindControls() {
     });
     ["pointerup","pointercancel","pointerleave"].forEach(type=>lookPad.addEventListener(type,()=>last=null));
   }
-  $("#jumpButton")?.addEventListener("click", () => { if (localAvatar.position.y < 0.05) localAvatar.userData.jumpVelocity = 5.4; });
+  $("#jumpButton")?.addEventListener("click", () => { if (localAvatar.position.y < 0.05) localAvatar.userData.jumpVelocity = 5.4; });\n  $("#viewModeToggle")?.addEventListener("click", () => {\n    firstPerson = !firstPerson;\n    localAvatar.visible = !firstPerson;\n    const button = $("#viewModeToggle");\n    if (button) button.textContent = firstPerson ? "三人称へ" : "一人称へ";\n    toast(firstPerson ? "一人称視点" : "三人称視点");\n  });
   $("#emoteButton")?.addEventListener("click", () => toast("エモート機能は次の段階で追加します"));
   $("#worldExit")?.addEventListener("click", leaveWorld);
   $("#worldChatForm")?.addEventListener("submit", (e) => {
@@ -452,7 +452,18 @@ function updateLocal(dt) {
   }
 }
 function updateCamera(dt) {
-  const focus = localAvatar.position.clone().add(new THREE.Vector3(0,1.35,0));
+  const focus = localAvatar.position.clone().add(new THREE.Vector3(0, firstPerson ? 1.62 : 1.35, 0));
+  if (firstPerson) {
+    const direction = new THREE.Vector3(
+      -Math.sin(yaw) * Math.cos(pitch),
+      Math.sin(pitch),
+      -Math.cos(yaw) * Math.cos(pitch)
+    );
+    const desired = focus.clone();
+    camera.position.lerp(desired, 1 - Math.exp(-14 * dt));
+    camera.lookAt(focus.clone().add(direction.multiplyScalar(12)));
+    return;
+  }
   const horizontal = Math.cos(pitch) * cameraDistance;
   const desired = new THREE.Vector3(
     focus.x + Math.sin(yaw) * horizontal,
