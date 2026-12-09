@@ -399,9 +399,11 @@ async function runSync(env, scheduledAt) {
   const storeDb = databases.STORE;
   await ensureStateTable(stateDb);
   await ensureEconomySchema(storeDb);
-  // Keep the ADMIN D1 mirror schema compatible with canonical Supabase profiles.
+  // Keep every routed D1 profile mirror compatible with canonical Supabase profiles.
   // This must run before pulling events so one schema mismatch cannot stall the whole ordered queue.
-  await ensureProfilesMirrorSchema(stateDb);
+  for (const db of Object.values(databases)) {
+    await ensureProfilesMirrorSchema(db);
+  }
   if (!env.KURO_SYNC_SECRET || env.KURO_SYNC_SECRET.length < 40) {
     console.warn("KURO mirror sync is not activated: KURO_SYNC_SECRET is missing");
     return { skipped: true, reason: "secret_not_configured" };
