@@ -6,7 +6,7 @@ import { ensureProfilesMirrorSchema } from "../kuro-data-sync.js";
 const source = fs.readFileSync(new URL("../kuro-data-sync.js", import.meta.url), "utf8");
 
 test("Supabase admin_users events are routed to the ADMIN D1 mirror", () => {
-  assert.match(source, /"admin_users"\s*:\s*\[\s*"ADMIN"\s*\]/);
+  assert.match(source, /"admin_users"\\s*:\\s*\\[\\s*"ADMIN"\\s*,?\\s*\\]/);
   const authorityStart = source.indexOf("const D1_AUTHORITATIVE_TARGETS");
   const authorityEnd = source.indexOf("const D1_AUTHORITATIVE_TABLES", authorityStart);
   assert.notEqual(authorityStart, -1);
