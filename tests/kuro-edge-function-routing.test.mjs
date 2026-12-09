@@ -202,3 +202,11 @@ test("KURO Admin economy API is routed only to the Worker admin endpoint", () =>
   assert.ok(economy.includes('const isAdmin = url.pathname === "/api/kuro-economy/admin"'));
   assert.ok(edge.includes('fetch("https://kurolab.cc.cd/api/kuro-economy/admin"'));
 });
+
+
+test("KURO Admin user detail read is available to moderators without granting coin adjustment rights", () => {
+  const edge = read("supabase/functions/admin-console/index.ts");
+  const moderatorBlock = edge.match(/const MODERATOR_ACTIONS = new Set\\(\\[([\\s\\S]*?)\\]\\);/)?.[1] || "";
+  assert.ok(moderatorBlock.includes('"get_user_economy_detail"'));
+  assert.doesNotMatch(moderatorBlock, /"get_coin_user_detail"|"adjust_coin_balance"|"adjust_level_xp"/);
+});
