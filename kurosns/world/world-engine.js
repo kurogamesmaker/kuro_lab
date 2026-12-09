@@ -341,6 +341,8 @@ function renderRoster() {
 function updateCount() {
   const count = photon?.room?.playerCount || (connected ? 1 : 0);
   if (countEl) countEl.textContent = String(count);
+  const mirror = $("#onlineCountMirror");
+  if (mirror) mirror.textContent = String(count);
 }
 function handlePosition(senderNumber, data) {
   if (!(data instanceof Uint8Array) || data.byteLength !== 12) return;
@@ -442,11 +444,14 @@ function updateLocal(dt) {
   movement.set(side,0,forward);
   if (movement.lengthSq() > 0) {
     movement.normalize();
-    const angle = Math.atan2(movement.x, movement.z) + yaw;
+    const side = movement.x, forward = movement.z;
+    const worldX = Math.cos(yaw) * side - Math.sin(yaw) * forward;
+    const worldZ = -Math.sin(yaw) * side - Math.cos(yaw) * forward;
+    const angle = Math.atan2(worldX, worldZ);
     const speed = (keys.has("ShiftLeft") || keys.has("ShiftRight") ? 7.2 : 4.3);
-    localAvatar.position.x += Math.sin(angle) * speed * dt;
-    localAvatar.position.z += Math.cos(angle) * speed * dt;
-    localAvatar.rotation.y = Math.atan2(Math.sin(angle), Math.cos(angle));
+    localAvatar.position.x += worldX * speed * dt;
+    localAvatar.position.z += worldZ * speed * dt;
+    localAvatar.rotation.y = angle;
     localAvatar.userData.body.position.y = 0.9 + Math.sin(performance.now()*0.012)*0.035;
   } else {
     localAvatar.userData.body.position.y = THREE.MathUtils.damp(localAvatar.userData.body.position.y,0.9,10,dt);
