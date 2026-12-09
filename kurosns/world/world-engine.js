@@ -283,6 +283,7 @@ function bindControls() {
     if (!text) return;
     if (!connected || !room) { addChatLine("SYSTEM", "ワールドサーバーに接続してからチャットできます。"); return; }
     room.send("chat", { text });
+    addChatLine(currentUser.name, text, true);
     chatInput.value = "";
   });
   $("#chatToggle")?.addEventListener("click", () => $("#worldChat")?.classList.toggle("open"));
@@ -367,7 +368,7 @@ async function connectColyseus() {
     setStatus("KURO WORLDサーバーに接続中…", "pending");
     const { Client, Callbacks } = await import(COLYSEUS_MODULE);
     client = new Client(endpoint);
-    room = await client.joinOrCreate("kuro_world", {
+    room = await client.joinOrCreate(CONFIG.roomName || "kuro_world", {
       accessToken: currentUser.accessToken,
       name: currentUser.name
     });
