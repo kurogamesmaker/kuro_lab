@@ -730,6 +730,37 @@ async function syncSnsReadState(env, userId, action, ids = []) {
     throw new KuroEconomyError(503, "KURO SNSへの既読同期に接続できません。再度お試しください。");
   }
 }
+async function fetchKuroSnsAdminUserStats(env, userId) {
+  const secret = String(env?.KURO_SNS_NOTIFICATION_SECRET || "");
+  if (!secret) throw new Error("KURO SNSの集計用署名設定がありません。");
+  if (!UUID_RE.test(String(userId || ""))) throw new Error("ユーザーIDが正しくありません。");
+
+  const raw = JSON.stringify({ action: "get_user_social_stats", user_id: userId });
+  const timestamp = String(Date.now());
+  const signature = await kuroHmacHex(secret, timestamp + "." + raw);
+  let upstream;
+  try {
+    upstream = await fetch("https://api.kurosns.cc.cd/api/admin/user-social-stats", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-kuro-sns-timestamp": timestamp,
+        "x-kuro-sns-signature": signature
+      },
+      body: raw,
+      signal: AbortSignal.timeout(7000)
+    });
+  } catch (error) {
+    throw new Error("KURO SNSの本番集計APIに接続できません: " + String(error?.message || error).slice(0, 120));
+  }
+
+  const result = await upstream.json().catch(() => ({}));
+  if (!upstream.ok || result?.ok !== true || result?.social?.available !== true) {
+    throw new Error(String(result?.error || "KURO SNSの本番集計APIが利用できません。").slice(0, 180));
+  }
+  return result.social;
+}
+
 export async function handleKuroSnsNotificationBridge(request, env = {}) {
   if (request.method !== "POST") return response({ error: "POST required" }, 405);
   const secret = String(env?.KURO_SNS_NOTIFICATION_SECRET || "");
@@ -893,7 +924,6 @@ export async function handleNotifications(request, db, user, mirrorDbs = [], env
 
 async function readKuroAdminUserDetailExtras(env, userId) {
   const gameDb = env?.KURO_GAME_DATA_DB;
-  const snsDb = env?.KURO_SNS_DB;
   let gameStatsAvailable = false;
   let gameStats = [];
   if (gameDb) {
@@ -936,30 +966,14 @@ async function readKuroAdminUserDetailExtras(env, userId) {
     total_wins:gameSummary.total_wins,total_losses:gameSummary.total_losses,total_draws:gameSummary.total_draws,
     total_time_ms:gameSummary.total_time_ms,last_played_at:gameSummary.last_played_at
   };
-  const social = {
+  let social = {
     available:false,posts:0,replies:0,likes_given:0,likes_received:0,followers:0,following:0,
     direct_messages_sent:0,group_messages_sent:0,groups_joined:0,direct_conversations:0
   };
-  if (snsDb) {
-    try {
-      const socialRows = await getAll(snsDb.prepare(
-        "SELECT (SELECT COUNT(*) FROM posts WHERE user_id=?) AS posts," +
-        "(SELECT COUNT(*) FROM post_replies WHERE user_id=? AND deleted_at IS NULL) AS replies," +
-        "(SELECT COUNT(*) FROM post_likes WHERE user_id=?) AS likes_given," +
-        "(SELECT COUNT(*) FROM post_likes l JOIN posts p ON p.id=l.post_id WHERE p.user_id=?) AS likes_received," +
-        "(SELECT COUNT(*) FROM follows WHERE following_id=?) AS followers," +
-        "(SELECT COUNT(*) FROM follows WHERE follower_id=?) AS following," +
-        "(SELECT COUNT(*) FROM chat_messages WHERE sender_id=?) AS direct_messages_sent," +
-        "(SELECT COUNT(*) FROM group_chat_messages WHERE sender_id=?) AS group_messages_sent," +
-        "(SELECT COUNT(*) FROM group_chat_members WHERE user_id=?) AS groups_joined," +
-        "(SELECT COUNT(*) FROM chat_conversations WHERE user_a=? OR user_b=?) AS direct_conversations"
-      ).bind(userId,userId,userId,userId,userId,userId,userId,userId,userId,userId,userId));
-      const socialTotals = socialRows[0] || {};
-      for (const key of Object.keys(social)) if (key !== "available") social[key] = Number(socialTotals[key] || 0);
-      social.available=true;
-    } catch (error) {
-      console.error("KURO Admin user social statistics read failed", String(error?.message || error).slice(0, 180));
-    }
+  try {
+    social = await fetchKuroSnsAdminUserStats(env, userId);
+  } catch (error) {
+    console.error("KURO Admin live SNS statistics read failed", String(error?.message || error).slice(0, 180));
   }
   return { game_summary, game_stats:gameStats, game_stats_available:gameStatsAvailable, social };
 }
