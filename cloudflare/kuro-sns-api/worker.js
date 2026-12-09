@@ -2293,7 +2293,7 @@ export async function handleKuroAdminUserSocialStats(request, env = {}) {
       first(stmt(env.DB_POSTS, "SELECT COUNT(*) AS total FROM posts WHERE author_id=? AND parent_id IS NULL", userId)),
       first(stmt(env.DB_POSTS, "SELECT COUNT(*) AS total FROM posts WHERE author_id=? AND parent_id IS NOT NULL", userId)),
       first(stmt(env.DB_COMMENTS, "SELECT COUNT(*) AS total FROM comments WHERE author_id=?", userId)),
-      all(stmt(env.DB_POSTS, "SELECT id FROM posts WHERE author_id=? AND parent_id IS NULL", userId)),
+      all(stmt(env.DB_POSTS, "SELECT id FROM posts WHERE author_id=?", userId)),
       all(stmt(env.DB_COMMENTS, "SELECT id FROM comments WHERE author_id=?", userId)),
       first(stmt(env.DB_LIKES,
         "SELECT (SELECT COUNT(*) FROM post_reactions WHERE user_id=? AND reaction='like') + " +
