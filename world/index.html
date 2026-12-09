@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Blank World</title>
-<meta name="claude:search" content="A bright white 3D server-world in four areas, in the style of a clean cyber world: an entrance hub plaza with a giant status ring and hologram panels around a glass core tower, a server farm of 25 light towers that change color by status, a data archive of floating islands with file cards and cubes arranged as a folder tree, and a control deck with translucent windows for logs, deploys and restarts. Status colors are cyan for normal, green for fast, amber for high load, magenta for errors. Walk a blocky character with WASD, jump between areas with keys 1 to 4, press Space to surge traffic.">
+<meta name="claude:search" content="A bright white 3D server-world in four areas, in the style of a clean cyber world: an entrance hub plaza with a giant status ring and hologram panels around a glass core tower in three layers (intake lines, gyroscope core, health band), a server farm of 25 light towers that change color by status, a data archive of floating islands with file cards and cubes arranged as a folder tree, and a load segment ring, CPU and memory gauge bars, load-based color bands and pulse speed, a threshold flash, a proximity readout, a 250-unit spire, a three-level emergency mode (dark red takeover, warning rings, floor shockwaves, sparks, containment cages, failover countdown), and a control deck with translucent windows for logs, deploys and restarts. Status colors are cyan for normal, green for fast, amber for high load, magenta for errors. Walk a blocky character with WASD, jump between areas with keys 1 to 4, press Space to surge traffic.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
   /* Layout: full-bleed 3D canvas. Hint top-left, area jump list right, traffic readout bottom-right, touch stick bottom-left on phones. */
@@ -76,7 +76,7 @@
 
 <canvas id="view" aria-label="3D server world with an entrance hub, a server farm, a data archive and a control deck"></canvas>
 <div class="top">
-  <p><b>WASD</b> to walk, <b>Shift</b> to run. Drag to look around, scroll to zoom. <b>1</b> to <b>4</b> jump between areas. <b>Space</b> surges the traffic.</p>
+  <p><b>WASD</b> to walk, <b>Shift</b> to run. Drag to look around, scroll to zoom. <b>1</b> to <b>4</b> jump between areas. <b>Space</b> surges the traffic (hold it to reach red alert). <b>M</b> mutes the alarm.</p>
   <p id="ctx" hidden>Control deck: press <b>E</b> to restart failed servers.</p>
 </div>
 <div class="nav" role="group" aria-label="Jump to an area">
@@ -106,9 +106,9 @@
   var HORIZON = 0xeaf4ff;
   var scene = new THREE.Scene();
   scene.background = new THREE.Color(HORIZON);
-  scene.fog = new THREE.Fog(HORIZON, 60, 230);
+  scene.fog = new THREE.Fog(HORIZON, 60, 300);
 
-  var camera = new THREE.PerspectiveCamera(50, 1, 0.1, 400);
+  var camera = new THREE.PerspectiveCamera(50, 1, 0.1, 900);
 
   // Sky: pale horizon blending up to a clear blue, centered on the camera
   function makeSky(radius) {
@@ -269,7 +269,7 @@
   var dep = { patch: 1, p: 0.35, hold: 0 };
 
   // ---- Traffic load: drives the color, speed and amount of light ---------------------------
-  var STOPS = [[0, 0x19c3d9], [0.5, 0x3a86ff], [0.8, 0xffa21a], [1, 0xff7a1a]].map(function (s) { return { t: s[0], c: new THREE.Color(s[1]) }; });
+  var STOPS = [[0, 0xb4e4f4], [0.2, 0x7fd6ee], [0.35, 0x19c3d9], [0.5, 0x1fd6b0], [0.62, 0x6fdc5a], [0.75, 0xffc21a], [0.85, 0xff7a3a], [0.92, 0xf0204f], [1, 0xd4157f]].map(function (s) { return { t: s[0], c: new THREE.Color(s[1]) }; });
   var LC = new THREE.Color(0x3a86ff);
   function loadColor(l, out) {
     for (var i = 0; i < STOPS.length - 1; i++) {
@@ -280,7 +280,7 @@
     }
     return out.copy(STOPS[STOPS.length - 1].c);
   }
-  var load = 0.45, burst = 0, speedMul = 1;
+  var load = 0.45, burst = 0, speedMul = 1, emT = 0, EMRED = new THREE.Color(0xff1f3a);
 
   var lcEmissive = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x3a86ff, emissiveIntensity: 0.8, roughness: 0.3 });
   var lcBasic = new THREE.MeshBasicMaterial({ color: 0x3a86ff });
@@ -300,6 +300,7 @@
 
   function applyLoad() {
     loadColor(load, LC);
+    if (emT > 0.01) LC.lerp(EMRED, emT * 0.75);
     lcEmissive.emissive.copy(LC); lcEmissive.emissiveIntensity = 0.6 + load * 0.8;
     lcBasic.color.copy(LC); lcStrip.color.copy(LC); lcPulse.color.copy(LC); lcHalo.color.copy(LC);
     lcLine.color.copy(LC); beamCore.color.copy(LC); beamGlow.color.copy(LC);
@@ -416,6 +417,423 @@
       var f = (i + 0.5) / SEG * N, c = 0, cum = counts[0];
       while (f >= cum && c < 3) { c++; cum += counts[c]; }
       segs[i].material = stMats[c];
+    }
+  }
+
+
+  // ---- Central tower detail: pedestal, intake (lower), gyro core (middle), status band (upper) ----
+  var ped1 = new THREE.Mesh(new THREE.CylinderGeometry(11.4, 12, 0.6, 48), white); ped1.position.y = 0.45; net.add(ped1);
+  var ped2 = new THREE.Mesh(new THREE.CylinderGeometry(10.2, 11.2, 0.6, 48), white); ped2.position.y = 1.05; net.add(ped2);
+  var pedTrim = new THREE.Mesh(new THREE.TorusGeometry(11.3, 0.07, 8, 96), lcEmissive);
+  pedTrim.rotation.x = Math.PI / 2; pedTrim.position.y = 0.76; net.add(pedTrim);
+  // lower layer: light lines drawn from the outer rim into the tower
+  var spokeGeo = new THREE.BoxGeometry(12, 0.04, 0.1);
+  for (var sk = 0; sk < 24; sk++) {
+    var ska = sk / 24 * Math.PI * 2, spoke = new THREE.Mesh(spokeGeo, lcStrip);
+    spoke.position.set(Math.cos(ska) * 16.5, 0.22, Math.sin(ska) * 16.5); spoke.rotation.y = -ska; net.add(spoke);
+  }
+  var intake = [], intakeGeo = new THREE.SphereGeometry(0.16, 8, 6);
+  for (var ip = 0; ip < 56; ip++) {
+    var im = new THREE.Mesh(intakeGeo, lcBasic); net.add(im);
+    intake.push({ m: im, a: Math.floor(ip / 56 * 24) / 24 * Math.PI * 2 + 0.05, p: (ip * 0.618) % 1 });
+  }
+  // middle layer: gyroscope rings + CPU/memory gauge bars around the core
+  var GY_Y = 20, gyros = [];
+  [[9.0, 0, 0, 0.35], [10.2, 1.05, 0.3, -0.27], [11.4, -0.4, 1.05, 0.22]].forEach(function (c) {
+    var tilt = new THREE.Group(); tilt.position.y = GY_Y; tilt.rotation.set(c[1], 0, c[2]);
+    var spin = new THREE.Group();
+    var gr = new THREE.Mesh(new THREE.TorusGeometry(c[0], 0.12, 10, 96), lcEmissive); gr.rotation.x = Math.PI / 2;
+    var gh = new THREE.Mesh(new THREE.TorusGeometry(c[0], 0.34, 10, 96), lcHalo); gh.rotation.x = Math.PI / 2;
+    spin.add(gr); spin.add(gh);
+    [0, Math.PI].forEach(function (na) {
+      var nd = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), white); nd.position.set(Math.cos(na) * c[0], 0, Math.sin(na) * c[0]); spin.add(nd);
+    });
+    tilt.add(spin); net.add(tilt); gyros.push({ g: spin, speed: c[3], t: tilt, bx: c[1], bz: c[2] });
+  });
+  var barGeo = new THREE.BoxGeometry(0.5, 1, 0.5); barGeo.translate(0, 0.5, 0);
+  var gbars = [];
+  for (var gb = 0; gb < 8; gb++) {
+    var gba = gb / 8 * Math.PI * 2, gbm = new THREE.Mesh(barGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x19c3d9, emissiveIntensity: 1, roughness: 0.3 }));
+    gbm.position.set(Math.cos(gba) * 2.7, 14, Math.sin(gba) * 2.7); net.add(gbm); gbars.push({ m: gbm, ph: gb * 0.9, cpu: gb % 2 === 0 });
+  }
+  // upper layer: whole-system health band. pale cyan/white when calm, orange under load, red on errors
+  var bandCol = new THREE.Color(0xcfefff), bandTarget = new THREE.Color(0xcfefff), alertLv = 0;
+  var bandMat = new THREE.MeshBasicMaterial({ color: 0xcfefff, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false });
+  var bandMesh = new THREE.Mesh(new THREE.CylinderGeometry(6.45, 6.45, 3, 48, 1, true), bandMat);
+  bandMesh.position.y = 36.5; bandMesh.renderOrder = 3; net.add(bandMesh);
+  var bandBarMat = new THREE.MeshBasicMaterial({ color: 0xcfefff, transparent: true, opacity: 0.8 });
+  var bandBarGeo = new THREE.BoxGeometry(0.22, 2.4, 0.22), bandBars = [];
+  for (var bb = 0; bb < 24; bb++) {
+    var bba = bb / 24 * Math.PI * 2, bbm = new THREE.Mesh(bandBarGeo, bandBarMat);
+    bbm.position.set(Math.cos(bba) * 6.55, 36.5, Math.sin(bba) * 6.55); net.add(bbm); bandBars.push(bbm);
+  }
+  [35, 38].forEach(function (by) {
+    var br = new THREE.Mesh(new THREE.TorusGeometry(6.5, 0.07, 8, 72), bandBarMat); br.rotation.x = Math.PI / 2; br.position.y = by; net.add(br);
+  });
+  var sweep = new THREE.Group(); sweep.position.y = 36.5; net.add(sweep);
+  var sweepMat = new THREE.MeshBasicMaterial({ color: 0xff8a1a, transparent: true, opacity: 0 });
+  [0, Math.PI].forEach(function (sa) {
+    var sw = new THREE.Mesh(new THREE.BoxGeometry(0.5, 2.9, 2.2), sweepMat); sw.position.set(Math.cos(sa) * 6.7, 0, Math.sin(sa) * 6.7); sw.rotation.y = -sa; sweep.add(sw);
+  });
+  var ORANGE = new THREE.Color(0xff8a1a), REDC = new THREE.Color(0xff2d6f), CALM = new THREE.Color(0xcfefff);
+
+
+  // ---- Grand spire + emergency engine -------------------------------------------------------
+  var spireRings = [];
+  var spireGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 3.2, 200, 8, 1, true), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.05, transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false, flatShading: true }));
+  spireGlass.position.y = 150; net.add(spireGlass);
+  var spireCore = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.5, 200, 8), lcBasic); spireCore.position.y = 150; net.add(spireCore);
+  var spireHalo = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.8, 200, 12, 1, true), lcHalo); spireHalo.position.y = 150; net.add(spireHalo);
+  [[0, 110, 50], [Math.PI / 4, 70, 120]].forEach(function (c) {
+    for (var k = 0; k < 4; k++) {
+      var fh = new THREE.Group(); fh.rotation.y = c[0] + k * Math.PI / 2; fh.position.y = c[2];
+      var fx = (3.2 - (c[2] - 50) * 0.0115) + 1.1;
+      var fm = new THREE.Mesh(new THREE.BoxGeometry(2.4, c[1], 0.35), white); fm.position.set(fx, c[1] / 2, 0); fh.add(fm);
+      var fs = new THREE.Mesh(new THREE.BoxGeometry(0.08, c[1], 0.42), lcBasic); fs.position.set(fx + 1.2, c[1] / 2, 0); fh.add(fs); net.add(fh);
+    }
+  });
+  [[58, 22, 0.5, 0], [66, 28, -0.4, 0.35], [80, 15, 0.9, 0.6], [112, 12, -0.7, 0.3], [146, 9.5, 0.9, -0.5], [184, 7, -0.8, 0.4], [222, 4.8, 1, -0.3]].forEach(function (c, i) {
+    var bz = i % 2 ? 0.5 : -0.5, tilt = new THREE.Group(), sp = new THREE.Group();
+    tilt.position.y = c[0]; tilt.rotation.set(c[3], 0, bz);
+    var r1 = new THREE.Mesh(new THREE.TorusGeometry(c[1], 0.16 + c[1] * 0.006, 10, 96), lcEmissive); r1.rotation.x = Math.PI / 2;
+    var r2 = new THREE.Mesh(new THREE.TorusGeometry(c[1], 0.5, 10, 96), lcHalo); r2.rotation.x = Math.PI / 2;
+    sp.add(r1); sp.add(r2);
+    for (var n = 0; n < 3; n++) { var nd = new THREE.Mesh(new THREE.SphereGeometry(0.5 + c[1] * 0.03, 12, 10), white); nd.position.set(Math.cos(n * 2.094) * c[1], 0, Math.sin(n * 2.094) * c[1]); sp.add(nd); }
+    tilt.add(sp); net.add(tilt); spireRings.push({ g: sp, t: tilt, s: c[2], bx: c[3], bz: bz });
+  });
+  var spirePin = new THREE.Mesh(new THREE.SphereGeometry(1.6, 20, 16), crownMat); spirePin.position.y = 252; net.add(spirePin);
+  var pinGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x3a86ff, transparent: true, opacity: 0.8, depthWrite: false, fog: false }));
+  pinGlow.scale.setScalar(26); pinGlow.position.y = 252; net.add(pinGlow);
+  for (var bf = 0; bf < 6; bf++) {
+    var bh = new THREE.Group(); bh.rotation.y = bf / 6 * Math.PI * 2 + 0.26;
+    var bm = new THREE.Mesh(new THREE.BoxGeometry(1.3, 38, 5), white); bm.position.set(10.8, 19, 0); bm.rotation.z = 0.1; bh.add(bm);
+    var bsx = new THREE.Mesh(new THREE.BoxGeometry(0.1, 36, 0.5), lcBasic); bsx.position.set(10.1, 19, 0); bsx.rotation.z = 0.1; bh.add(bsx); net.add(bh);
+  }
+
+  var emLv = 0, emHold = 0, failTimer = 45, beatPh = 0, beatV = 0, beatN = 0, muted = false, actx = null;
+  var ripples = [], sparks = [], guide = [], eTarget = new THREE.Vector3(0, 22, 13), hasErr = false, errIdx = -1;
+  var BG0 = new THREE.Color(HORIZON), BGDARK = new THREE.Color(0x090a10), EMTINT = new THREE.Color(0x2a040a);
+  var SKYTOP0 = sky.material.uniforms.top.value.clone(), W0 = white.color.clone(), M0 = matteMat.color.clone(), F0 = floor.material.color.clone();
+  var Wd = new THREE.Color(0x30343f), Md = new THREE.Color(0x20232c), Fd = new THREE.Color(0x2a2e3a);
+  var hemi = scene.children.filter(function (o) { return o.isHemisphereLight; })[0], hemi0 = hemi.intensity;
+  var emLight = new THREE.PointLight(0xff1a2a, 0, 120); emLight.position.set(0, 26, 0); scene.add(emLight);
+  var errLight = new THREE.PointLight(0xff2030, 0, 45); scene.add(errLight);
+  var v3 = new THREE.Vector3(), tmpB = new THREE.Color(), sparkAcc = 0, heatT0 = 0, heatState = false;
+  function smooth01(x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }
+  function fmtT(t) { return pad2(Math.floor(t / 60)) + ':' + pad2(t % 60); }
+
+  // giant warning rings (text scrolls around them)
+  function stripeTex() {
+    var c = document.createElement('canvas'); c.width = 1024; c.height = 96; var g = c.getContext('2d');
+    g.fillStyle = 'rgba(40,0,6,0.55)'; g.fillRect(0, 0, 1024, 96); g.fillStyle = '#ff2a3d';
+    for (var x = -96; x < 1100; x += 48) {
+      g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 24, 0); g.lineTo(x + 10, 14); g.lineTo(x - 14, 14); g.fill();
+      g.beginPath(); g.moveTo(x, 96); g.lineTo(x + 24, 96); g.lineTo(x + 10, 82); g.lineTo(x - 14, 82); g.fill();
+    }
+    g.font = '700 40px system-ui, sans-serif'; g.textBaseline = 'middle'; g.fillStyle = '#ffd5d8';
+    g.fillText('CRITICAL  \u25C6  OVERLOAD  \u25C6  SYSTEM ALERT  \u25C6', 16, 50, 990);
+    var t = new THREE.CanvasTexture(c); t.wrapS = THREE.RepeatWrapping; return t;
+  }
+  var emWarn = [];
+  [[34, 78, 5, 0.5], [44, 96, 6, -0.4], [26, 62, 4.5, -0.7]].forEach(function (c) {
+    var tx = stripeTex(); tx.repeat.set(Math.round(c[0] / 7), 1);
+    var m = new THREE.MeshBasicMaterial({ map: tx, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, fog: false });
+    var cy = new THREE.Mesh(new THREE.CylinderGeometry(c[0], c[0], c[2], 72, 1, true), m); cy.position.y = c[1]; cy.visible = false; net.add(cy);
+    emWarn.push({ m: cy, mat: m, s: c[3] });
+  });
+  var ripGeo = new THREE.RingGeometry(0.97, 1, 96);
+  for (var ri = 0; ri < 12; ri++) {
+    var rm = new THREE.Mesh(ripGeo, new THREE.MeshBasicMaterial({ color: 0xff2a3d, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
+    rm.rotation.x = -Math.PI / 2; rm.position.y = 0.3; rm.visible = false; net.add(rm); ripples.push({ m: rm, r: 0, on: false });
+  }
+  function spawnRip(x, z) {
+    for (var i = 0; i < ripples.length; i++) if (!ripples[i].on) { var o = ripples[i]; o.on = true; o.r = 1; o.m.position.x = x; o.m.position.z = z; o.m.visible = true; return; }
+  }
+  var spGeo = new THREE.BoxGeometry(0.18, 0.18, 0.5);
+  for (var si3 = 0; si3 < 90; si3++) {
+    var spm = new THREE.Mesh(spGeo, new THREE.MeshBasicMaterial({ color: 0xffc23a })); spm.visible = false; net.add(spm);
+    sparks.push({ m: spm, v: new THREE.Vector3(), life: 0 });
+  }
+  function emitSpark(x, y, z, sp) {
+    for (var i = 0; i < sparks.length; i++) {
+      var o = sparks[i]; if (o.life > 0) continue;
+      o.life = 0.6 + Math.random() * 0.9; o.m.position.set(x, y, z); o.m.visible = true;
+      o.v.set(Math.random() - 0.5, Math.random() * 0.8 + 0.2, Math.random() - 0.5).normalize().multiplyScalar(sp * (0.5 + Math.random()));
+      o.m.material.color.setHex(Math.random() < 0.5 ? 0xffc23a : 0xff3a2a); return;
+    }
+  }
+  var gGeo = new THREE.BoxGeometry(0.45, 0.05, 1.1), gMat = new THREE.MeshBasicMaterial({ color: 0xff3040, transparent: true, opacity: 0.9 });
+  for (var gi2 = 0; gi2 < 40; gi2++) { var gmm = new THREE.Mesh(gGeo, gMat); gmm.visible = false; net.add(gmm); guide.push(gmm); }
+  function mkWin() {
+    var c = document.createElement('canvas'); c.width = 320; c.height = 110; var t = new THREE.CanvasTexture(c);
+    var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, opacity: 0.95 }));
+    sp.scale.set(8, 2.75, 1); sp.renderOrder = 10; sp.visible = false; net.add(sp); return { sp: sp, c: c, t: t, txt: '' };
+  }
+  function drawWin(w, title, line, hot) {
+    var key = title + line + hot; if (w.txt === key) return; w.txt = key;
+    var g = w.c.getContext('2d'); g.clearRect(0, 0, 320, 110);
+    g.fillStyle = 'rgba(60,0,8,0.85)'; g.fillRect(0, 0, 320, 110);
+    g.strokeStyle = hot ? '#ff3a4a' : '#ffb21a'; g.lineWidth = 4; g.strokeRect(2, 2, 316, 106);
+    g.fillStyle = g.strokeStyle; g.fillRect(0, 0, 320, 28);
+    g.fillStyle = '#1a0004'; g.font = '700 18px system-ui, sans-serif'; g.fillText('\u26A0 ' + title, 10, 20);
+    g.fillStyle = '#ffe0e2'; g.font = '700 26px system-ui, sans-serif'; g.fillText(line, 10, 72, 300);
+    w.t.needsUpdate = true;
+  }
+  var wins = [mkWin(), mkWin(), mkWin()];
+  var wc = document.createElement('canvas'); wc.width = wc.height = 128; var wg = wc.getContext('2d');
+  wg.fillStyle = '#ffb21a'; wg.beginPath(); wg.moveTo(64, 8); wg.lineTo(120, 112); wg.lineTo(8, 112); wg.closePath(); wg.fill();
+  wg.fillStyle = '#3a1a00'; wg.font = '700 70px system-ui, sans-serif'; wg.textAlign = 'center'; wg.fillText('!', 64, 98);
+  var warnIcon = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(wc), transparent: true, depthTest: false, fog: false }));
+  warnIcon.scale.setScalar(7); warnIcon.position.set(0, 56, 0); warnIcon.renderOrder = 10; warnIcon.visible = false; net.add(warnIcon);
+
+  // screen overlays: pulsing red frame, level bar, target lock, off-screen arrow, heat haze
+  function mkDiv(css, parent) { var d = document.createElement('div'); d.style.cssText = css; (parent || document.body).appendChild(d); return d; }
+  var emEdge = mkDiv('position:fixed;inset:0;pointer-events:none;opacity:0;box-shadow:inset 0 0 90px 22px rgba(255,20,50,.8)');
+  ['top:10px;left:10px;border-width:4px 0 0 4px', 'top:10px;right:10px;border-width:4px 4px 0 0', 'bottom:10px;left:10px;border-width:0 0 4px 4px', 'bottom:10px;right:10px;border-width:0 4px 4px 0'].forEach(function (c) {
+    mkDiv('position:absolute;width:56px;height:56px;border:solid #ff3347;' + c, emEdge);
+  });
+  var emBar = mkDiv('position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 52px);padding:6px 16px;border-radius:999px;font:700 13px/1.4 system-ui,sans-serif;letter-spacing:.08em;color:#fff;pointer-events:none;display:none;font-variant-numeric:tabular-nums;white-space:nowrap;max-width:94vw;overflow:hidden');
+  var lockEl = mkDiv('position:fixed;left:0;top:0;pointer-events:none;display:none;color:#ff3347;font:700 12px system-ui,sans-serif;text-align:center;width:90px;margin:-30px 0 0 -45px;text-shadow:0 0 6px #000');
+  lockEl.innerHTML = '<div style="width:44px;height:44px;margin:0 auto;border:3px solid #ff3347;border-radius:50%;box-shadow:0 0 12px #ff3347"></div><div></div>';
+  var lockLbl = lockEl.lastChild;
+  var arrowEl = mkDiv('position:fixed;left:0;top:0;pointer-events:none;display:none;color:#ff3347;font:700 28px/36px system-ui,sans-serif;width:28px;margin:-18px 0 0 -14px;text-align:center;text-shadow:0 0 8px #ff3347', document.body);
+  arrowEl.textContent = '\u25B2';
+  var heatBox = mkDiv('');
+  heatBox.innerHTML = '<svg width="0" height="0" style="position:absolute"><filter id="heat" x="0" y="0" width="100%" height="100%"><feTurbulence id="heatT" type="fractalNoise" baseFrequency="0.008 0.02" numOctaves="1" result="n"/><feDisplacementMap id="heatD" in="SourceGraphic" in2="n" scale="0" xChannelSelector="R" yChannelSelector="G"/></filter></svg>';
+  var heatTurb = document.getElementById('heatT'), heatDisp = document.getElementById('heatD');
+
+  // alarm sound (needs a key press or tap first; M mutes)
+  function ensureAudio() {
+    if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { actx = null; } }
+    if (actx && actx.state === 'suspended') actx.resume();
+  }
+  window.addEventListener('keydown', function (e) { ensureAudio(); if (e.code === 'KeyM') muted = !muted; });
+  window.addEventListener('pointerdown', ensureAudio);
+  function tone(f, d, v, type) {
+    if (!actx || muted) return;
+    var o = actx.createOscillator(), g = actx.createGain(), t0 = actx.currentTime;
+    o.type = type; o.frequency.value = f; g.gain.setValueAtTime(v, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+    o.connect(g); g.connect(actx.destination); o.start(); o.stop(t0 + d);
+  }
+  function onBeat() {
+    tone(emLv >= 3 ? 90 : 70, 0.18, 0.12, 'sine');
+    if (emLv >= 2 && (emLv === 3 || beatN % 2 === 0)) spawnRip(hasErr ? eTarget.x : 0, hasErr ? eTarget.z : 0);
+    if (emLv >= 3 && beatN % 2 === 1) tone(880, 0.09, 0.04, 'square');
+    else if (emLv === 1 && beatN % 4 === 0) tone(660, 0.08, 0.03, 'triangle');
+  }
+  var EM_NAMES = ['', 'LEVEL 1  YELLOW ALERT  高負荷の予兆', 'LEVEL 2  ORANGE ALERT  遅延発生', 'LEVEL 3  RED ALERT  CRITICAL'], EM_COL = ['', '#d99a00', '#e8590c', '#d4072a'], barTxt = '';
+
+  function updateEmergency(dt, time, heroPos) {
+    // --- level (rises at once, falls after a short hold) ---
+    var nErr = counts[3], nHi = counts[2];
+    var want = (nErr >= 3 || load > 0.96) ? 3 : (nErr >= 1 || load > 0.86) ? 2 : (load > 0.72 || nHi >= 3) ? 1 : 0;
+    if (want > emLv) { emLv = want; emHold = 2.5; pushLog(emLv >= 3 ? 'err' : 'warn', 'ALERT LEVEL ' + emLv); }
+    else if (want < emLv) { emHold -= dt; if (emHold <= 0) { emLv--; emHold = 2.5; } } else emHold = 2.5;
+    var tgt = [0, 0.3, 0.65, 1][emLv];
+    emT += (tgt - emT) * Math.min(1, dt * (tgt > emT ? 2.2 : 0.7));
+    hasErr = false;
+    for (var i = 0; i < servers.length; i++) if (servers[i].state === 3) { hasErr = true; errIdx = i; break; }
+    if (hasErr) eTarget.set(FARM.x + ((errIdx % 5) - 2) * 11, farmTowers[errIdx].H + 3, FARM.z + (Math.floor(errIdx / 5) - 2) * 10); else eTarget.set(0, 22, 13);
+    if (emLv === 3) {
+      failTimer -= dt;
+      if (failTimer <= 0) { restartFailed(); burst = 0; failTimer = 45; emHold = 0; pushLog('ok', 'auto failover complete'); }
+    } else failTimer = Math.min(45, failTimer + dt * 4);
+    // --- heartbeat: 80 BPM rising to 180 BPM, everything pulses to it ---
+    var bpm = 80 + 100 * emT * (0.4 + 0.6 * load);
+    if (emLv > 0) {
+      beatPh += dt * bpm / 60 * 6.2832; var bn = Math.floor(beatPh / 6.2832);
+      if (bn !== beatN) { beatN = bn; onBeat(); }
+      beatV = Math.min(1.2, Math.pow(Math.max(0, Math.sin(beatPh)), 6) + 0.5 * Math.pow(Math.max(0, Math.sin(beatPh - 1.1)), 8));
+    } else beatV *= 0.9;
+    // --- the world goes dark, red lights take over ---
+    var d = smooth01(emT * 1.05);
+    tmpB.copy(BG0).lerp(BGDARK, d).lerp(EMTINT, beatV * emT * 0.5);
+    scene.background.copy(tmpB); scene.fog.color.copy(tmpB); scene.fog.far = 300 - 60 * d;
+    sky.material.uniforms.hor.value.copy(tmpB); sky.material.uniforms.top.value.copy(SKYTOP0).lerp(BGDARK, d);
+    white.color.copy(W0).lerp(Wd, d); matteMat.color.copy(M0).lerp(Md, d); floor.material.color.copy(F0).lerp(Fd, d);
+    hemi.intensity = hemi0 * (1 - 0.8 * d); hemi.color.setHex(0xffffff).lerp(EMRED, d * 0.7); sun.intensity = 0.65 * (1 - 0.8 * d);
+    emLight.intensity = emT * (1.2 + 3 * beatV);
+    errLight.intensity = hasErr ? (2 + 5 * beatV) * Math.max(emT, 0.3) : 0; if (hasErr) errLight.position.set(eTarget.x, 8, eTarget.z);
+    // --- tower: white-hot pulse, spire rings spin up and wobble, pinnacle glows ---
+    coreMat.emissiveIntensity += emT * beatV * 2.2; crownMat.emissiveIntensity = 0.5 + emT * beatV * 3;
+    lcEmissive.emissiveIntensity *= 1 + emT * beatV * 1.5; lcHalo.opacity = Math.min(0.7, lcHalo.opacity + emT * beatV * 0.3);
+    beamGlow.opacity = 0.16 + 0.3 * emT; pinGlow.material.color.copy(LC); pinGlow.material.opacity = 0.6 + 0.4 * beatV;
+    var gs = 0.6 + load * 3 + emT * 5;
+    for (i = 0; i < spireRings.length; i++) {
+      var q = spireRings[i];
+      q.g.rotation.y += dt * q.s * gs * (i % 2 === 0 && emLv === 3 ? -1 : 1);
+      q.t.rotation.x = q.bx + Math.sin(time * (3 + i)) * 0.09 * emT; q.t.rotation.z = q.bz + Math.cos(time * (4 + i)) * 0.09 * emT;
+    }
+    for (i = 0; i < gyros.length; i++) {
+      gyros[i].t.rotation.x = gyros[i].bx + Math.sin(time * (11 + i * 3)) * 0.07 * emT; gyros[i].t.rotation.z = gyros[i].bz + Math.cos(time * (13 + i * 3)) * 0.07 * emT;
+    }
+    // --- hub: warning rings and icon ---
+    var wv = smooth01((emT - 0.3) / 0.7);
+    for (i = 0; i < emWarn.length; i++) {
+      var w = emWarn[i]; w.m.visible = wv > 0.01; w.mat.opacity = wv * (0.55 + 0.45 * beatV); w.m.rotation.y += dt * w.s * (1 + emT * 3);
+    }
+    warnIcon.visible = emLv >= 1; warnIcon.material.opacity = 0.55 + 0.45 * Math.min(1, beatV); warnIcon.scale.setScalar(7 * (1 + 0.2 * beatV));
+    // --- bridges: red, thick, stuttering, sometimes flowing backwards ---
+    for (i = 0; i < pulses.length; i++) {
+      var pl = pulses[i]; pl.core.visible = !(emT > 0.5 && Math.random() < 0.3 * emT); pl.halo.scale.setScalar(1 + emT * 1.2);
+      if (emT > 0.85 && Math.random() < dt * 0.6) pl.dir *= -1;
+    }
+    // --- servers: fins open, shake, isolation cages ---
+    for (i = 0; i < farmTowers.length; i++) {
+      var ft = farmTowers[i], st = servers[ft.idx].state;
+      ft.open += ((st === 3 ? 1 : st === 2 ? 0.6 : st === 1 ? 0.15 : 0.04) - ft.open) * Math.min(1, dt * 3);
+      for (var k = 0; k < ft.fins.length; k++) ft.fins[k].rotation.z = -ft.open;
+      var sh = st === 3 ? 0.22 : st === 2 ? 0.05 * emT : 0;
+      ft.g.position.x = ft.x + (sh ? (Math.random() - 0.5) * sh : 0); ft.g.position.z = ft.z + (sh ? (Math.random() - 0.5) * sh : 0);
+      ft.cs += ((st === 3 ? 1 : 0) - ft.cs) * Math.min(1, dt * 5); ft.cage.visible = ft.cs > 0.02; ft.cage.scale.setScalar(Math.max(0.01, ft.cs));
+      ft.cage.rotation.y += dt * 0.6; ft.cageMat.opacity = 0.12 + 0.25 * beatV;
+    }
+    // --- floor shockwaves ---
+    for (i = 0; i < ripples.length; i++) {
+      var o = ripples[i]; if (!o.on) continue;
+      o.r += dt * (26 + 22 * emT); o.m.scale.setScalar(o.r); o.m.material.opacity = 0.85 * Math.max(0, 1 - o.r / 100);
+      if (o.r > 100) { o.on = false; o.m.visible = false; }
+    }
+    // --- sparks ---
+    if (emLv >= 2) {
+      sparkAcc += dt * (8 + 40 * emT);
+      while (sparkAcc > 1) { sparkAcc--; if (hasErr && Math.random() < 0.6) emitSpark(eTarget.x, eTarget.y, eTarget.z, 12); else emitSpark(0, 48, 0, 18); }
+    }
+    for (i = 0; i < sparks.length; i++) {
+      var sp = sparks[i]; if (sp.life <= 0) continue;
+      sp.life -= dt; sp.v.y -= 16 * dt; sp.m.position.addScaledVector(sp.v, dt); sp.m.scale.setScalar(Math.max(0.2, sp.life));
+      if (sp.life <= 0 || sp.m.position.y < 0.2) { sp.life = 0; sp.m.visible = false; }
+    }
+    // --- guide line from the character to the trouble spot ---
+    var gx = eTarget.x - heroPos.x, gz = eTarget.z - heroPos.z, gn = emLv >= 2 ? Math.min(40, Math.floor(Math.hypot(gx, gz) / 3)) : 0;
+    for (i = 0; i < guide.length; i++) {
+      var gm = guide[i];
+      if (i < gn) { var tt = (i / gn + time * 0.6) % 1; gm.visible = true; gm.position.set(heroPos.x + gx * tt, 0.35, heroPos.z + gz * tt); gm.rotation.y = Math.atan2(gx, gz); } else gm.visible = false;
+    }
+    gMat.opacity = 0.35 + 0.6 * Math.min(1, beatV);
+    // --- floating warning windows with countdown ---
+    var nw = emLv >= 3 ? 3 : emLv >= 2 ? 2 : 0, sid = hasErr ? 'srv-' + pad2(servers[errIdx].id) : 'HUB', tsec = Math.max(0, Math.ceil(failTimer));
+    var tx2 = [['SYSTEM ALERT', hasErr ? sid + ' HEALTH FAIL' : 'LOAD ' + Math.round(load * 100) + '%'], ['MEMORY', 'EXHAUST ETA ' + fmtT(Math.ceil(failTimer * 1.4))], ['AUTO FAILOVER', emLv === 3 ? 'IN ' + fmtT(tsec) : 'STANDBY']], ofs = [[-4.5, 0], [4.5, 3.2], [0, 6.4]];
+    for (i = 0; i < wins.length; i++) {
+      wins[i].sp.visible = i < nw;
+      if (i < nw) { wins[i].sp.position.set(eTarget.x + ofs[i][0], eTarget.y + 4 + ofs[i][1], eTarget.z); wins[i].sp.material.opacity = 0.75 + 0.25 * Math.min(1, beatV); drawWin(wins[i], tx2[i][0], tx2[i][1], emLv === 3); }
+    }
+    // --- screen overlays ---
+    emEdge.style.opacity = emLv >= 2 ? Math.min(1, emT) * (0.25 + 0.75 * Math.min(1, beatV)) : (emLv === 1 ? 0.15 * Math.min(1, beatV) : 0);
+    var bt = emLv ? EM_NAMES[emLv] + (emLv === 3 ? '  /  FAILOVER ' + fmtT(tsec) : '') : '';
+    if (bt !== barTxt) { barTxt = bt; emBar.style.display = bt ? 'block' : 'none'; emBar.textContent = bt; emBar.style.background = EM_COL[emLv]; }
+    if (emLv >= 2) {
+      v3.set(eTarget.x, eTarget.y, eTarget.z).project(camera);
+      var W = innerWidth, H2 = innerHeight, behind = v3.z > 1, sx = (v3.x * 0.5 + 0.5) * W, sy = (-v3.y * 0.5 + 0.5) * H2;
+      if (behind) { sx = W - sx; sy = H2 - sy; }
+      if (!behind && sx > 40 && sx < W - 40 && sy > 80 && sy < H2 - 50) {
+        lockEl.style.display = 'block'; arrowEl.style.display = 'none';
+        lockEl.style.transform = 'translate(' + sx + 'px,' + sy + 'px) scale(' + (1 + 0.15 * Math.min(1, beatV)) + ')';
+        lockLbl.textContent = sid + ' ' + Math.round(Math.hypot(gx, gz)) + 'm';
+      } else {
+        var cx = W / 2, cy = H2 / 2, dx = sx - cx, dy = sy - cy, kk = Math.min((W / 2 - 40) / Math.max(1e-3, Math.abs(dx)), (H2 / 2 - 80) / Math.max(1e-3, Math.abs(dy)));
+        lockEl.style.display = 'none'; arrowEl.style.display = 'block';
+        arrowEl.style.transform = 'translate(' + (cx + dx * kk) + 'px,' + (cy + dy * kk) + 'px) rotate(' + (Math.atan2(dx, -dy) * 57.3) + 'deg) scale(' + (1 + 0.25 * Math.min(1, beatV)) + ')';
+      }
+    } else { lockEl.style.display = 'none'; arrowEl.style.display = 'none'; }
+    // --- camera shake and heat haze at level 3 ---
+    if (emLv >= 2) { var am = 0.05 + 0.18 * Math.max(0, (emT - 0.65) / 0.35); camera.position.x += (Math.random() - 0.5) * am; camera.position.y += (Math.random() - 0.5) * am; camera.position.z += (Math.random() - 0.5) * am; }
+    var heatOn = emLv >= 3;
+    if (heatOn !== heatState) { heatState = heatOn; canvas.style.filter = heatOn ? 'url(#heat)' : ''; }
+    if (heatOn) {
+      heatT0 -= dt;
+      if (heatT0 <= 0) { heatT0 = 0.08; heatTurb.setAttribute('baseFrequency', (0.006 + 0.004 * Math.sin(time * 2)).toFixed(4) + ' ' + (0.018 + 0.006 * Math.cos(time * 3)).toFixed(4)); heatDisp.setAttribute('scale', (5 + 4 * beatV).toFixed(1)); }
+    }
+  }
+
+  // ---- Operating-status visuals: load segments, CPU/MEM bars, pulse, flash, glitch, proximity readout ----
+  var SEGN = 20, lseg = [];
+  var lsegGeo = new THREE.BoxGeometry(0.5, 0.5, 2.0);
+  for (var ls = 0; ls < SEGN; ls++) {
+    var lh = new THREE.Group(); lh.rotation.y = -ls / SEGN * Math.PI * 2; lh.position.y = 31;
+    var lm = new THREE.Mesh(lsegGeo, new THREE.MeshBasicMaterial({ color: 0xc9d8ea, transparent: true, opacity: 0.35 }));
+    lm.position.x = 9.6; lh.add(lm); net.add(lh); lseg.push(lm);
+  }
+  var flashMat = new THREE.MeshBasicMaterial({ color: 0xffa21a, transparent: true, opacity: 0, depthWrite: false });
+  var flashRing = new THREE.Mesh(new THREE.TorusGeometry(8, 0.18, 8, 96), flashMat);
+  flashRing.rotation.x = Math.PI / 2; flashRing.position.y = 20; flashRing.visible = false; net.add(flashRing);
+  var flashT = -1, prevLoad = load, pulsePh = 0, cpuV = 0.4, memV = 0.5, tmpC = new THREE.Color(), barC = new THREE.Color(), detTimer = 0;
+  function grad3(a, b, c, v, out) {
+    return v < 0.5 ? out.setHex(a).lerp(tmpC.setHex(b), v * 2) : out.setHex(b).lerp(tmpC.setHex(c), (v - 0.5) * 2);
+  }
+  var det = document.createElement('div');
+  det.setAttribute('aria-live', 'off');
+  det.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 16px);padding:8px 14px;border-radius:14px;background:var(--panel);color:var(--ink);font:600 12px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums;text-align:center;pointer-events:none;display:none;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)';
+  document.body.appendChild(det);
+  function bandName(l) { return l < 0.2 ? 'IDLE 待機' : l < 0.5 ? 'NORMAL 通常' : l < 0.75 ? 'BUSY 処理増加' : l < 0.9 ? 'HIGH 高負荷' : 'OVERLOAD 過負荷'; }
+  function updateStatusViz(dt, time, heroPos) {
+    // simulated CPU / memory: CPU follows traffic, memory drifts slowly
+    cpuV = Math.max(0.03, Math.min(1, load * 0.92 + 0.05 * Math.sin(time * 1.7)));
+    memV += ((0.38 + 0.22 * Math.sin(time * 0.11) + 0.3 * load) - memV) * Math.min(1, dt * 0.4);
+    // breathing (4 s) at idle, double-pulse heartbeat (0.5 s) near the limit, flicker above 90%
+    var per = 4 - 3.5 * Math.pow(load, 1.5); pulsePh += dt * 6.2832 / per;
+    var pv = 0.5 + 0.5 * Math.sin(pulsePh);
+    if (load > 0.8) pv = Math.max(pv, 0.5 + 0.5 * Math.sin(pulsePh * 2 + 1.2));
+    var fk = (load > 0.9 && Math.random() < 0.03 + (load - 0.9) * 0.6) ? 0.25 : 1;
+    lcEmissive.emissiveIntensity = (0.45 + load * 1.0) * (0.6 + 0.4 * pv) * fk;
+    lcHalo.opacity = 0.1 + 0.28 * load * (0.6 + 0.4 * pv);
+    colHalo.scale.set(0.5 + load * 1.4, 1, 0.5 + load * 1.4);
+    crownCore.scale.setScalar((0.8 + load * 0.55) * (1 + 0.04 * Math.sin(pulsePh)));
+    // light spreads as load rises: intake particle count
+    for (var k = 0; k < intake.length; k++) intake[k].m.visible = k < 14 + load * 42;
+    // CPU (cyan > orange > red) and MEM (aqua > violet > magenta) bars
+    for (var b = 0; b < gbars.length; b++) {
+      var gv = gbars[b].cpu ? cpuV : memV, jit = 0.9 + 0.1 * Math.sin(time * (1.5 + load * 5) + gbars[b].ph);
+      gbars[b].m.scale.y = Math.max(0.4, gv * jit * 12);
+      (gbars[b].cpu ? grad3(0x19c3d9, 0xff8a1a, 0xff2d3a, gv, barC) : grad3(0x2fb8ff, 0x8a5cff, 0xe0239a, gv, barC));
+      gbars[b].m.material.emissive.copy(barC);
+    }
+    // load segment ring: lights clockwise, one block per 5%
+    var lit = Math.round(load * SEGN);
+    for (var q = 0; q < SEGN; q++) {
+      var on = q < lit, sm = lseg[q].material;
+      if (on) { loadColor(q / (SEGN - 1), sm.color); sm.opacity = 0.95; } else { sm.color.setHex(0xc9d8ea); sm.opacity = 0.3; }
+    }
+    // one-shot flash when load crosses 80% / 90% upward
+    if ((prevLoad < 0.8 && load >= 0.8) || (prevLoad < 0.9 && load >= 0.9)) flashT = 0;
+    prevLoad = load;
+    if (flashT >= 0) {
+      flashT += dt; var fp = flashT / 0.9;
+      if (fp >= 1) { flashT = -1; flashRing.visible = false; }
+      else { flashRing.visible = true; flashRing.scale.setScalar(1 + fp * 1.6); flashMat.opacity = 0.9 * (1 - fp); flashMat.color.copy(LC); }
+    }
+    // near the tower: numbers + sparkline appear
+    var near = heroPos && (heroPos.x * heroPos.x + heroPos.z * heroPos.z) < 26 * 26;
+    det.style.display = near ? 'block' : 'none';
+    detTimer -= dt;
+    if (near && detTimer <= 0) {
+      detTimer = 0.25;
+      var pts = trafficHist.map(function (v, i) { return (i * 3.5).toFixed(1) + ',' + (22 - Math.max(0, Math.min(1.2, v)) / 1.2 * 20).toFixed(1); }).join(' ');
+      det.innerHTML = '<div style="color:#' + LC.getHexString() + '">' + bandName(load) + '</div><div>CPU ' + Math.round(cpuV * 100) + '% / MEM ' + Math.round(memV * 100) + '% / Load ' + (load * 4).toFixed(2) + '</div><svg width="140" height="24" viewBox="0 0 140 24" style="display:block;margin:2px auto 0"><polyline fill="none" stroke="#' + LC.getHexString() + '" stroke-width="2" points="' + pts + '"/></svg>';
+    }
+  }
+
+  function updateTowerDetail(dt, time) {
+    alertLv = (counts[3] > 0 || load > 0.9) ? 2 : ((load > 0.76 || counts[2] >= 5) ? 1 : 0);
+    bandTarget.copy(alertLv === 2 ? REDC : (alertLv === 1 ? ORANGE : CALM));
+    bandCol.lerp(bandTarget, Math.min(1, dt * 3));
+    bandMat.color.copy(bandCol); bandBarMat.color.copy(bandCol); sweepMat.color.copy(bandCol);
+    bandMat.opacity = 0.32 + 0.12 * alertLv;
+    sweepMat.opacity += ((alertLv ? 0.85 : 0) - sweepMat.opacity) * Math.min(1, dt * 4);
+    sweep.rotation.y += dt * (1 + alertLv * 2.5);
+    for (var b1 = 0; b1 < bandBars.length; b1++) {
+      bandBars[b1].scale.y = 0.55 + 0.45 * Math.sin(time * (1.5 + alertLv * 5) + b1 * 0.5);
+    }
+    for (var g1 = 0; g1 < gyros.length; g1++) gyros[g1].g.rotation.y += dt * gyros[g1].speed * (0.6 + load * 3 + emT * 6) * (g1 === 1 ? 1 - 2 * Math.max(0, Math.min(1, (load - 0.88) / 0.07)) : 1);
+    coreMat.emissiveIntensity = 0.55 + load * 0.6 + 0.3 * Math.sin(time * (2 + load * 6));
+    for (var i1 = 0; i1 < intake.length; i1++) {
+      var it = intake[i1];
+      it.p = (it.p + dt * (0.08 + load * 0.16)) % 1;
+      var q = it.p, rr, yy;
+      if (q < 0.7) { var e = q / 0.7; e = e * e * (3 - 2 * e); rr = 22 - 13.5 * e; yy = 0.3 + e * 2.4; }
+      else { yy = 3 + (q - 0.7) / 0.3 * 10; rr = towerR(yy) + 0.4; }
+      var aa = it.a + q * 1.6;
+      var jj = emT * 1.4; it.m.position.set(Math.cos(aa) * rr + (Math.random() - 0.5) * jj, yy + (Math.random() - 0.5) * jj, Math.sin(aa) * rr + (Math.random() - 0.5) * jj);
     }
   }
 
@@ -681,8 +1099,18 @@
       var tlight = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 16, 8), tbeam); tlight.position.y = 0.5 + H + 8.5; tg.add(tlight);
       var scan = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.07, 8, 6), tbeam);
       scan.rotation.x = Math.PI / 2; tg.add(scan);
+      var fins = [];
+      for (var fk2 = 0; fk2 < 6; fk2++) {
+        var fhd = new THREE.Group(); fhd.rotation.y = fk2 / 6 * Math.PI * 2; fhd.position.y = 0.6;
+        var fgeo = new THREE.BoxGeometry(0.08, H * 0.8, 1.0); fgeo.translate(0, H * 0.4, 0);
+        var fpl = new THREE.Mesh(fgeo, white); fpl.position.x = 1.9; fhd.add(fpl); tg.add(fhd); fins.push(fpl);
+      }
+      var cgm = new THREE.MeshBasicMaterial({ color: 0xff2a3d, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false });
+      var cgeo = new THREE.CylinderGeometry(3.6, 3.6, H + 6, 6, 1, true), cage = new THREE.Group();
+      cage.add(new THREE.Mesh(cgeo, cgm)); cage.add(new THREE.LineSegments(new THREE.EdgesGeometry(cgeo), new THREE.LineBasicMaterial({ color: 0xff5566 })));
+      cage.position.y = 0.5 + (H + 6) / 2 - 1; cage.visible = false; tg.add(cage);
       net.add(tg);
-      farmTowers.push({ mat: lightMat, beam: tbeam, scan: scan, H: H, ph: Math.random() * 6.28, idx: idx });
+      farmTowers.push({ g: tg, x: tx2, z: tz2, fins: fins, cage: cage, cageMat: cgm, open: 0.04, cs: 0, mat: lightMat, beam: tbeam, scan: scan, H: H, ph: Math.random() * 6.28, idx: idx });
       colliders.push({ x: tx2, z: tz2, r: 2.5 });
     }
   }
@@ -983,6 +1411,9 @@
     }
     for (var h = 0; h < crownRings.length; h++) crownRings[h].g.rotation.y += dt * crownRings[h].speed * (0.5 + load * 2);
     crownCore.scale.setScalar(1 + 0.05 * Math.sin(time * 2));
+    updateTowerDetail(dt, time);
+    updateStatusViz(dt, time, heroPos);
+    updateEmergency(dt, time, heroPos);
     statusRing.rotation.y += dt * 0.05;
     pointer.rotation.y -= dt * (0.3 + traffic * 0.25);
     pointerGlow.material.color.copy(LC);
@@ -997,6 +1428,7 @@
       gt.portal.material.opacity = 0.2 + 0.08 * Math.sin(time * 2 + gt.ph);
       gt.beacon.scale.setScalar(1 + 0.15 * Math.sin(time * 3 + gt.ph));
     }
+
     // data particles on the gateway paths
     var active = Math.floor(40 + load * (PACKETS - 40));
     for (var j = 0; j < packets.length; j++) {
@@ -1036,7 +1468,7 @@
     // archive: files orbit their island and face the camera
     for (var f = 0; f < fileItems.length; f++) {
       var fi2 = fileItems[f], a2 = fi2.th + time * fi2.w;
-      fi2.g.position.set(fi2.cx + Math.cos(a2) * fi2.R, fi2.y + Math.sin(time * 1.1 + fi2.ph) * 0.25, fi2.cz + Math.sin(a2) * fi2.R);
+      fi2.g.position.set(fi2.cx + Math.cos(a2) * fi2.R + (Math.random() - 0.5) * emT * 0.4, fi2.y + Math.sin(time * 1.1 + fi2.ph) * 0.25 + (Math.random() - 0.5) * emT * 0.4, fi2.cz + Math.sin(a2) * fi2.R + (Math.random() - 0.5) * emT * 0.4);
       if (fi2.kind === '3d') { fi2.g.rotation.y += dt * 0.8; fi2.g.rotation.x += dt * 0.4; }
       else fi2.g.rotation.y = Math.atan2(camera.position.x - fi2.g.position.x, camera.position.z - fi2.g.position.z);
     }
