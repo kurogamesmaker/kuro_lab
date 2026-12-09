@@ -223,12 +223,12 @@ test("KURO COIN manual adjustment binds the exact number of ledger SQL parameter
   assert.ok(start >= 0 && end > start, "coin adjustment handler should exist");
   const block = economy.slice(start, end);
   const sqlStart = block.indexOf('"INSERT INTO kuro_coin_ledger(');
-  const sqlEnd = block.indexOf('").bind(', sqlStart);
-  assert.ok(sqlStart >= 0 && sqlEnd > sqlStart, "coin ledger INSERT should have bindings");
-  const sql = block.slice(sqlStart + 1, sqlEnd + 1);
-  const bindStart = sqlEnd + '").bind('.length;
+  const sqlEnd = block.indexOf('"', sqlStart + 1);
+  const bindStart = block.indexOf(".bind(", sqlEnd) + ".bind(".length;
   const bindEnd = block.indexOf(");", bindStart);
-  assert.ok(bindEnd > bindStart, "coin ledger binding list should be complete");
+  assert.ok(sqlStart >= 0 && sqlEnd > sqlStart && bindStart >= ".bind(".length && bindEnd > bindStart,
+    "coin ledger INSERT should have a complete binding list");
+  const sql = block.slice(sqlStart + 1, sqlEnd);
   const bindings = block.slice(bindStart, bindEnd);
   assert.equal(sql.split("?").length - 1, 7, "coin ledger INSERT must have seven placeholders");
   assert.equal(bindings, "ledgerId, amount, user.id, reason, JSON.stringify({ actorUserId: user.id, reason }), now, userId");
