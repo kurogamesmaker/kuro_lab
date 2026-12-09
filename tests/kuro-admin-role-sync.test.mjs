@@ -24,6 +24,10 @@ test("admin_users is not excluded by the D1-only write-authority skip list", () 
 });
 
 
+test("all D1 destinations receive the profile schema preflight before sync", () => {
+  assert.match(source, /for \(const db of Object\.values\(databases\)\)\s*\{\s*await ensureProfilesMirrorSchema\(db\);/);
+});
+
 test("ADMIN D1 profile mirror adds missing Supabase social columns idempotently", async () => {
   const columns = new Set(["id", "username", "display_name", "bio", "avatar_url", "created_at", "updated_at", "official_follow_initialized", "kuro_id"]);
   const statements = [];
