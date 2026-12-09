@@ -1,8 +1,6 @@
-// Public Colyseus WebSocket endpoint for KURO WORLD.
-// Use wss:// so browser clients connect over TLS.
-// Never place Supabase service-role credentials or private server secrets in this public file.
+// KURO WORLD realtime service. The Worker is hosted separately from the SNS API gateway.
 window.KURO_WORLD_CONFIG = Object.freeze({
-  colyseusEndpoint: "wss://kuro-world-server-production.up.railway.app",
+  realtimeEndpoint: "wss://kuro-world-realtime.kurogamesmaker.workers.dev",
   roomName: "kuro_world",
   maxPlayers: 100
 });
