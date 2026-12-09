@@ -359,6 +359,30 @@ async function updateSyncState(db, values) {
   ).run();
 }
 
+export async function ensureProfilesMirrorSchema(db) {
+  if (!db) throw new Error("ADMIN D1 database is required for profiles schema checks");
+  const readColumns = async () => {
+    const result = await db.prepare("PRAGMA table_info(profiles)").all();
+    return new Set((Array.isArray(result?.results) ? result.results : []).map(column => String(column.name || "")));
+  };
+  let columns = await readColumns();
+  const missingColumns = [
+    ["website", "ALTER TABLE profiles ADD COLUMN website TEXT NOT NULL DEFAULT ''"],
+    ["social_links", "ALTER TABLE profiles ADD COLUMN social_links TEXT NOT NULL DEFAULT '{}'"]
+  ];
+  for (const [name, statement] of missingColumns) {
+    if (columns.has(name)) continue;
+    try {
+      await db.prepare(statement).run();
+      columns.add(name);
+    } catch (error) {
+      // A concurrent scheduled invocation may have added the same column.
+      columns = await readColumns();
+      if (!columns.has(name)) throw error;
+    }
+  }
+}
+
 async function runSync(env, scheduledAt) {
   const databases = {
     ADMIN: env?.KURO_ADMIN_DB,
@@ -373,6 +397,9 @@ async function runSync(env, scheduledAt) {
   const storeDb = databases.STORE;
   await ensureStateTable(stateDb);
   await ensureEconomySchema(storeDb);
+  // Keep the ADMIN D1 mirror schema compatible with canonical Supabase profiles.
+  // This must run before pulling events so one schema mismatch cannot stall the whole ordered queue.
+  await ensureProfilesMirrorSchema(stateDb);
   if (!env.KURO_SYNC_SECRET || env.KURO_SYNC_SECRET.length < 40) {
     console.warn("KURO mirror sync is not activated: KURO_SYNC_SECRET is missing");
     return { skipped: true, reason: "secret_not_configured" };
