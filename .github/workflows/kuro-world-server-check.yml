@@ -1,0 +1,27 @@
+name: KURO WORLD server check
+
+on:
+  push:
+    paths:
+      - "kurosns/world-server/**"
+      - ".github/workflows/kuro-world-server-check.yml"
+  pull_request:
+    paths:
+      - "kurosns/world-server/**"
+      - ".github/workflows/kuro-world-server-check.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: kurosns/world-server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: kurosns/world-server/package.json
+      - run: npm install
+      - run: npm run build
