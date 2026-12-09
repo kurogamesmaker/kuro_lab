@@ -88,6 +88,9 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       if (!player) return;
       const text = String(message?.text || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, CHAT_MAX_LENGTH);
       if (!text) return;
+      const now = Date.now();
+      const previous = this.lastChatAt.get(client.sessionId) || 0;
+      if (now - previous < CHAT_INTERVAL_MS) return;
       this.lastChatAt.set(client.sessionId, now);
       this.broadcast("chat", {
         senderId: client.sessionId,
