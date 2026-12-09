@@ -112,6 +112,7 @@ test("signed KURO Admin request reads all user statistics from the live SNS D1 b
 
   const dmQuery = env.DB_DM.calls.find(call => call.sql.includes("FROM direct_messages"));
   assert.match(dmQuery.sql, /deleted_at IS NULL/);
+  assert.ok(dmQuery.sql.includes("json_extract(payload,'$.callHistory') IS NULL"));
   const groupQuery = env.DB_GROUP.calls.find(call => call.sql.includes("FROM group_messages"));
   assert.match(groupQuery.sql, /deleted_at IS NULL/);
   assert.match(groupQuery.sql, /json_extract\(payload,'\$.systemEvent'\) IS NULL/);
