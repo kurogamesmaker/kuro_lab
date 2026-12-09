@@ -189,15 +189,18 @@ test("username-auth remains reachable before login without weakening other prote
 });
 
 
-test("KURO Admin economy API is routed only to the Worker admin endpoint", () => {
+test("KURO Admin economy API is restricted to the Worker admin endpoint with Cloudflare-managed routes", () => {
   const config = JSON.parse(read("wrangler.jsonc"));
+  const deployWorkflow = read(".github/workflows/deploy-kuro-lab.yml");
   const worker = read("worker.js");
   const economy = read("kuro-economy-d1.js");
   const edge = read("supabase/functions/admin-console/index.ts");
 
-  assert.ok(config.routes.includes("kurolab.cc.cd/api/kuro-economy/admin*"));
-  assert.ok(!config.routes.includes("kurolab.cc.cd/api/kuro-economy/*"),
-    "Do not reroute Store, notifications, cosmetics, or other economy endpoints as part of the admin-only fix");
+  assert.equal(config.workers_dev, false,
+    "Production Workers routes are managed directly in Cloudflare");
+  assert.equal(Object.hasOwn(config, "routes"), false,
+    "Do not require GitHub Actions to sync zone routes");
+  assert.ok(deployWorkflow.includes("Custom host routes are managed directly in Cloudflare"));
   assert.ok(worker.includes('url.pathname === "/api/kuro-economy/admin"'));
   assert.ok(economy.includes('const isAdmin = url.pathname === "/api/kuro-economy/admin"'));
   assert.ok(edge.includes('fetch("https://kurolab.cc.cd/api/kuro-economy/admin"'));
