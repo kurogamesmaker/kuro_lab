@@ -215,3 +215,15 @@ test("KURO Admin user detail read is available to moderators without granting co
   assert.equal(moderatorBlock.includes('"adjust_coin_balance"'), false);
   assert.equal(moderatorBlock.includes('"adjust_level_xp"'), false);
 });
+
+test("KURO COIN manual adjustment binds the exact number of ledger SQL parameters", () => {
+  const economy = read("kuro-economy-d1.js");
+  const start = economy.indexOf('if (action === "adjust_coin_balance")');
+  const end = economy.indexOf('throw new KuroEconomyError(400, "経済管理操作が正しくありません。")', start);
+  assert.ok(start >= 0 && end > start, "coin adjustment handler should exist");
+  const block = economy.slice(start, end);
+  const sqlMatch = block.match(/"INSERT INTO kuro_coin_ledger\\([\\s\\S]*?\\)"\\s*\\)\\.bind\\(([^)]*)\\)/);
+  assert.ok(sqlMatch, "coin ledger insert and bindings should exist");
+  assert.equal((sqlMatch[0].match(/\\?/g) || []).length, 7, "coin ledger INSERT must have seven placeholders");
+  assert.equal(sqlMatch[1], "ledgerId, amount, user.id, reason, JSON.stringify({ actorUserId: user.id, reason }), now, userId");
+});
