@@ -206,7 +206,12 @@ test("KURO Admin economy API is routed only to the Worker admin endpoint", () =>
 
 test("KURO Admin user detail read is available to moderators without granting coin adjustment rights", () => {
   const edge = read("supabase/functions/admin-console/index.ts");
-  const moderatorBlock = edge.match(/const MODERATOR_ACTIONS = new Set\\(\\[([\\s\\S]*?)\\]\\);/)?.[1] || "";
+  const start = edge.indexOf("const MODERATOR_ACTIONS = new Set([");
+  const end = edge.indexOf("]);", start);
+  assert.ok(start >= 0 && end > start, "moderator action set should exist");
+  const moderatorBlock = edge.slice(start, end);
   assert.ok(moderatorBlock.includes('"get_user_economy_detail"'));
-  assert.doesNotMatch(moderatorBlock, /"get_coin_user_detail"|"adjust_coin_balance"|"adjust_level_xp"/);
+  assert.equal(moderatorBlock.includes('"get_coin_user_detail"'), false);
+  assert.equal(moderatorBlock.includes('"adjust_coin_balance"'), false);
+  assert.equal(moderatorBlock.includes('"adjust_level_xp"'), false);
 });
