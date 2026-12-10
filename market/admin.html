@@ -315,7 +315,12 @@ function ask(o){return new Promise(res=>{const m=$('md');
  if(o.word){const w=$('mw');w.oninput=()=>{$('mo').disabled=w.value.trim()!==o.word};w.focus()}else $('mx').focus()})}
 const SAFE='※ この変更は市場画面にただちに反映され、元に戻せない場合があります。';
 async function go(o,fn){if(!need())return;o.lines=[...(o.lines||[]),SAFE];if(o.danger&&!o.word)o.word='実行';if(await ask(o))fn()}
-function addLog(a){const s=rd();if(!s)return;s.log.unshift({t:new Date().toLocaleString('ja-JP'),a});s.log=s.log.slice(0,300);try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){}S=s}
+async function addLog(a){
+ try{
+  await window.marketAdminApi('POST',{action:'audit',message:String(a||'管理操作'),targetUserId:marketTargetUserId||null});
+  await loadAdminData(marketTargetUserId);
+ }catch(error){console.warn('KURO MARKET admin audit failed:',error);toast(error?.message||'監査ログの保存に失敗しました',1)}
+}
 const mmss=()=>{const r=Math.max(0,editEnd-Date.now()),m=Math.floor(r/6e4),s=Math.floor(r%6e4/1e3);return m+':'+String(s).padStart(2,'0')};
 function tickEdit(){if(Date.now()>=editEnd)return endEdit('時間切れのため介入モードを終了しました');const b=$('iv');if(b)b.textContent='介入中 '+mmss()+' ・終了'}
 function endEdit(m){edit=false;clearInterval(editTimer);addLog('介入モード終了');render();toast(m)}
