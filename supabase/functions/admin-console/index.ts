@@ -6,7 +6,7 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 
 const ADMIN_ROLE_LEVEL: Record<string, number> = { support: 1, moderator: 2, admin: 3, owner: 4 };
-const SUPPORT_ACTIONS = new Set(["list_suspension_appeals", "reply_suspension_appeal", "set_suspension_appeal_status"]);
+const SUPPORT_ACTIONS = new Set(["check_admin_access", "list_suspension_appeals", "reply_suspension_appeal", "set_suspension_appeal_status"]);
 const MODERATOR_ACTIONS = new Set([
   "list_users", "list_user_reports", "update_user_report",
   "set_ban", "set_account_suspension", "revoke_account_suspension",
@@ -263,6 +263,9 @@ Deno.serve(async (req: Request) => {
     const requiredRole = minimumRoleForAction(action);
     if ((ADMIN_ROLE_LEVEL[callerRole.role] || 0) < ADMIN_ROLE_LEVEL[requiredRole]) {
       return reply({ error: "この操作に必要な管理階級がありません。", required_role: requiredRole, current_role: callerRole.role }, 403, origin);
+    }
+    if (action === "check_admin_access") {
+      return reply({ isAdmin: true, userId: callerId, role: callerRole.role, source: "supabase" }, 200, origin);
     }
 
     const d1AdminContentActions = new Set([
