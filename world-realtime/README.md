@@ -1,24 +1,34 @@
 # KURO WORLD Realtime
 
-Cloudflare Worker + Durable Object for the shared KURO WORLD room. All KURO WORLD realtime and browser-facing auth-gateway traffic is routed through the **Kurogamesmaker Cloudflare account**.
+Cloudflare Worker + Durable Object for the shared KURO WORLD room.
 
-## Network path
+## Network architecture
 
-1. The browser requests a short-lived, one-use WebSocket ticket from `kuro-world-realtime`. The KURO SNS access token is sent only in the HTTPS request body, not in a URL or WebSocket header.
-2. The `kuro-world-realtime` Worker calls the `kuro-lab` Worker directly through the `KURO_LAB_GATEWAY` Service Binding. The request keeps the approved `https://kurolab.cc.cd` Origin and uses the `/kurosns-api/api/supabase-proxy` route internally; it does not traverse the public `kurolab.cc.cd` hostname or rely on a public workers.dev endpoint.
-3. The `kuro-world-realtime` Worker stores a 30-second, single-use ticket in a dedicated Durable Object instance in the Kurogamesmaker account.
-4. The browser connects to the same Worker with the one-use ticket. The room Durable Object consumes it atomically, then accepts the WebSocket connection.
-5. Position updates and world chat are relayed by the room Durable Object. The browser does not connect directly to Supabase for world realtime.
+- Browser (PC / mobile) → **Kurogamesmaker / `kuro-world-realtime`**: the only browser-facing communication entry point for world auth, profile lookups, and real-time transport.
+- World Worker → **Kurovideomaker / `kuro-sns-api`** (`https://api.kurosns.cc.cd`): server-to-server HTTPS relay for Supabase Auth and the shared `profiles` table.
+- Kurovideomaker `kuro-sns-api` → **Supabase**: the production identity and profile-data service.
+- Real-time movement and world chat stay in the Kurogamesmaker Durable Object room.
 
-Supabase remains the underlying account/profile data service. Browser world transport enters the Kurogamesmaker Cloudflare account, and server-side auth/profile requests stay inside the same account through a Worker Service Binding before the Kuro Lab Worker reaches Supabase.
+The browser does not call Supabase or the Kurovideomaker API directly. The Supabase SDK's fetch adapter rewrites its requests to `/supabase-proxy` on the World Worker. The World Worker validates the page Origin and a strict path/method allowlist before forwarding the user's Bearer token to the Kurovideomaker API. The Kurovideomaker API validates the same allowed Origin and applies Supabase authentication/RLS.
+
+## Network flow
+
+1. The browser loads the KURO SNS public configuration and creates a Supabase client, but all Supabase SDK HTTP requests use the World Worker's `/supabase-proxy` endpoint.
+2. The World Worker relays those requests server-to-server to `https://api.kurosns.cc.cd/api/supabase-proxy`; the user's session token remains in the HTTPS Authorization header and is never placed in a URL.
+3. For multiplayer, the browser sends the session access token in the HTTPS body of `POST /ticket`. The Worker validates it through Kurovideomaker's `kuro-sns-api`.
+4. The Worker stores a 30-second, single-use ticket in a dedicated Durable Object instance in Kurogamesmaker.
+5. The browser connects to `/ws` with the one-use ticket. The room Durable Object consumes it atomically, then accepts the WebSocket connection.
+6. Position updates and world chat are relayed by the room Durable Object. No browser-to-Supabase WebSocket connection is used.
 
 ## Routes
 
-- `GET /health` — health response.
+- `GET /health` — Worker health response.
 - `POST /ticket` — validates the signed-in session and issues a short-lived one-use ticket.
+- `OPTIONS /supabase-proxy/...` — validates CORS preflight for approved origins and headers.
+- `GET|POST|PATCH|PUT|DELETE|HEAD /supabase-proxy/...` — allowlisted Supabase Auth, profile, username-auth, and avatar requests relayed to Kurovideomaker.
 - `GET /ws?room=kuro_world&ticket=...` — consumes the ticket and opens the authenticated WebSocket room.
 
-Query strings are redacted in Worker observability. The long-lived access token is not put in WebSocket headers or URLs.
+Query strings are redacted in Worker observability. The long-lived access token is not placed in a WebSocket header or URL.
 
 ## Deployment
 
@@ -28,7 +38,7 @@ Account: **Kurogamesmaker**
 
 Config: `world-realtime/wrangler.jsonc`
 
-The `WORLD_ROOMS` Durable Object binding reuses the existing namespace and SQLite-backed class. The reserved internal ticket-store name `__world_auth_tickets__` is not a public room.
+The Worker has no cross-account Service Binding. It uses a fixed HTTPS origin for the Kurovideomaker production API. The `WORLD_ROOMS` Durable Object binding reuses the existing SQLite-backed namespace. The reserved internal ticket-store name `__world_auth_tickets__` is not a public room.
 
 ## Room behavior
 
