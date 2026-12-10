@@ -1137,6 +1137,16 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 .message-link-preview b{font-size:12px;color:var(--accent)}
 .message-link-preview small{font-size:11px;color:var(--muted)}
 .message-inline-link,.chat-mention,.community-mention{color:var(--accent);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
+
+.kuro-mention-picker{position:fixed;z-index:13000;display:flex;flex-direction:column;gap:2px;width:min(320px,calc(100vw - 20px));max-height:min(280px,45vh);overflow:auto;padding:6px;border:1px solid var(--line);border-radius:13px;background:var(--card);color:var(--ink);box-shadow:0 12px 32px rgba(20,20,43,.2)}
+.kuro-mention-option{display:flex;align-items:center;gap:9px;width:100%;min-height:46px;padding:6px 9px;border:0;border-radius:9px;background:transparent;color:var(--ink);text-align:left;cursor:pointer}
+.kuro-mention-option:hover,.kuro-mention-option.active{background:var(--accent-soft);color:var(--accent)}
+.kuro-mention-option .avatar{width:32px;height:32px;flex:none}
+.kuro-mention-person{display:flex;flex:1;flex-direction:column;min-width:0;gap:1px}
+.kuro-mention-person b{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kuro-mention-person small{font-size:10px;color:var(--muted)}
+.kuro-mention-all{display:grid;place-items:center;width:32px;height:32px;flex:none;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-size:14px;font-weight:900}
+
 .community-media-video{display:block;width:min(380px,75vw);max-height:320px;margin-top:8px;border-radius:12px;background:#111}
 .community-poll-card,.community-event-card{display:flex;flex-direction:column;gap:8px;min-width:0;max-width:min(420px,78vw);margin-top:9px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}
 .community-poll-option{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:13px}
@@ -4472,7 +4482,7 @@ function handleRealtimeEvent(raw){
     if(selectedGroupId&&selectedGroupId===String(event.groupId)){
       API.groupInfo(selectedGroupId).then(info=>{
         if(!conv||String(conv.id)!==selectedGroupId)return;
-        conv={...conv,name:info.name||conv.name,avatar:info.avatar||'',description:info.description||'',muted:!!info.muted,participants:info.participants||[]};
+        conv={...conv,name:info.name||conv.name,avatar:info.avatar||'',description:info.description||'',muted:!!info.muted,members:Array.isArray(info.members)?info.members:conv.members||[],participants:info.participants||[]};
         $('#chname').textContent=conv.name;$('#chav').replaceChildren(av(conv.name,44,conv.avatar));
         syncChatHeader();
         loadMsgs({silent:true}).catch(error=>console.warn('グループメッセージの更新に失敗しました',error));
@@ -5872,8 +5882,13 @@ function openCommunityMessageMenu(message,event,ch){
 document.addEventListener('click',event=>{const menu=$('#communitymessagemenu');if(menu&&!menu.hidden&&!menu.contains(event.target)&&!event.target.closest('.cm'))closeCommunityMessageMenu()});
 document.addEventListener('keydown',event=>{if(event.key==='Escape')closeCommunityMessageMenu()});
 function highlightCommunityMentions(container,text){
-  const value=String(text||''),pattern=/@[A-Za-z0-9_.\u3040-\u30ff\u4e00-\u9fff]+/g;
-  let cursor=0,match;while((match=pattern.exec(value))){if(match.index>cursor)container.appendChild(document.createTextNode(value.slice(cursor,match.index)));container.appendChild(h('span','community-mention',match[0]));cursor=pattern.lastIndex}
+  const value=String(text||''),pattern=/@(?:everyone|[A-Za-z0-9_]{3,24})/g;
+  let cursor=0,match;while((match=pattern.exec(value))){
+    if(match.index>cursor)container.appendChild(document.createTextNode(value.slice(cursor,match.index)));
+    const token=match[0],handle=token.slice(1),mention=h('span','community-mention',token);
+    if(handle.toLowerCase()!=='everyone'){mention.title='@'+handle;mention.style.cursor='pointer';mention.addEventListener('click',event=>{event.stopPropagation();openUser(handle)})}
+    container.appendChild(mention);cursor=pattern.lastIndex;
+  }
   if(cursor<value.length)container.appendChild(document.createTextNode(value.slice(cursor)));
 }
 async function jumpToCommunityMessage(messageId){
@@ -6008,7 +6023,8 @@ const communityMessageSeenIds=new Map();
 let communityMessageDisplayCount=100,communityMessageDisplayKey='',communityLastMessageKey='',communityLastMessageSignature='',communityMessagesCache=[],communityMessageNext=null,communityOlderBusy=false;
 function communityMessageMentionsMe(text){
   if(!ME||!ME.handle)return false;
-  const value=String(text||'').toLowerCase(),mention='@'+String(ME.handle).toLowerCase();
+  const value=String(text||'').toLowerCase();if(/(^|\s)@everyone(?=\s|$)/i.test(value))return true;
+  const mention='@'+String(ME.handle).toLowerCase();
   let index=value.indexOf(mention);
   while(index>=0){
     const following=value[index+mention.length]||'';
@@ -6229,10 +6245,11 @@ async function cSend(payload){
   sendPendingCommunityMessage(clientId).catch(error=>console.warn('Optimistic community send failed:',error));
   return true;
 }
-$('#cinput').addEventListener('input',()=>updateCommunityComposer());
+$('#cinput').addEventListener('input',()=>{updateCommunityComposer();void updateKuroMentionPicker($('#cinput'))});
+$('#cinput').addEventListener('keydown',handleKuroMentionKeydown);
 $('#csticker').onclick=()=>{if(C.chid&&!communitySendBusy)openKuroStickerPicker(sticker=>cSend({sticker}))};
 $('#chsticker').onclick=()=>{if(conv)openKuroStickerPicker(sticker=>sendChat({sticker}))};
-sub('#cform',async()=>{const input=$('#cinput'),text=input.value.trim();if(!text||!C.chid||communitySendBusy)return;input.value='';updateCommunityComposer();const sent=await cSend({text});if(!sent){input.value=text;updateCommunityComposer()}});
+sub('#cform',async()=>{const input=$('#cinput'),text=input.value.trim();if(!text||!C.chid||communitySendBusy)return;input.value='';closeKuroMentionPicker();updateCommunityComposer();const sent=await cSend({text});if(!sent){input.value=text;updateCommunityComposer()}});
 $('#cimg').onclick=()=>{
   if(!C.chid||communitySendBusy)return;
   const input=h('input');input.type='file';input.multiple=true;input.accept='image/*,video/mp4,video/webm,video/quicktime';input.style.display='none';document.body.appendChild(input);
@@ -7203,7 +7220,7 @@ async function selectConv(c){
     try{
       const info=await API.groupInfo(c.id);
       if(conv&&String(conv.id)===String(c.id)){
-        conv={...conv,name:info.name||conv.name,avatar:info.avatar||'',description:info.description||'',muted:!!info.muted,participants:info.participants||conv.participants||[]};
+        conv={...conv,name:info.name||conv.name,avatar:info.avatar||'',description:info.description||'',muted:!!info.muted,members:Array.isArray(info.members)?info.members:conv.members||[],participants:info.participants||conv.participants||[]};
         c=conv;$('#chname').textContent=c.name;$('#chav').replaceChildren(av(c.name,44,c.avatar));syncChatHeader();
       }
     }catch(error){console.warn('グループ情報の読み込みに失敗しました',error)}
@@ -7257,6 +7274,112 @@ async function loadConvs(options={}){
     box.prepend(note);
   }
 }
+let kuroMentionPickerState=null,kuroMentionRequest=0;
+function closeKuroMentionPicker(){
+  kuroMentionRequest++;
+  document.getElementById('kuro-mention-picker')?.remove();
+  kuroMentionPickerState=null;
+}
+function normalizeKuroMentionPeople(people){
+  return (Array.isArray(people)?people:[]).map(person=>{
+    const handle=String(person&& (person.handle||person.username||person.user_name)||'').replace(/^@/,'');
+    return{id:String(person&& (person.id||person.user_id)||''),name:String(person&&(person.name||person.display_name||person.username)||'ユーザー'),handle,avatar:String(person&&(person.avatar||person.avatar_url)||'')};
+  }).filter(person=>/^[A-Za-z0-9_]{3,24}$/.test(person.handle)&&person.handle.toLowerCase()!==String(ME&&ME.handle||'').toLowerCase()&&person.id!==String(ME&&ME.id||''));
+}
+async function loadKuroMentionPeople(input){
+  if(input.id==='cinput')return{people:normalizeKuroMentionPeople(C&&C.mem),everyone:true};
+  if(!conv)return{people:[],everyone:false};
+  if(conv.group){
+    let members=Array.isArray(conv.members)?conv.members:[];
+    if(!members.length&&REMOTE&&typeof API.groupInfo==='function'){
+      try{
+        const targetId=String(conv.id),info=await API.groupInfo(targetId);
+        if(conv&&String(conv.id)===targetId){
+          conv.members=Array.isArray(info.members)?info.members:[];
+          conv.participants=Array.isArray(info.participants)?info.participants:conv.participants||[];
+          members=conv.members;
+        }
+      }catch(error){console.warn('メンション候補のグループメンバー取得に失敗しました',error)}
+    }
+    if(!members.length&&Array.isArray(conv.participants)&&conv.participants.some(person=>person&&typeof person==='object'))members=conv.participants;
+    return{people:normalizeKuroMentionPeople(members),everyone:true};
+  }
+  return{people:normalizeKuroMentionPeople([conv]),everyone:false};
+}
+function positionKuroMentionPicker(){
+  const state=kuroMentionPickerState,picker=document.getElementById('kuro-mention-picker');
+  if(!state||!picker||!state.input.isConnected)return;
+  const rect=state.input.getBoundingClientRect(),height=picker.offsetHeight||180,width=picker.offsetWidth||320;
+  const left=Math.max(10,Math.min(rect.left,window.innerWidth-width-10));
+  const below=window.innerHeight-rect.bottom;
+  const top=below>=height+12?rect.bottom+6:Math.max(8,rect.top-height-6);
+  picker.style.left=left+'px';picker.style.top=top+'px';
+}
+function chooseKuroMention(option){
+  const state=kuroMentionPickerState;if(!state||!option)return;
+  const input=state.input,insert='@'+String(option.handle||'')+' ';
+  const before=input.value.slice(0,state.start),after=input.value.slice(state.end);
+  input.value=before+insert+after;
+  const caret=(before+insert).length;
+  input.setSelectionRange(caret,caret);
+  closeKuroMentionPicker();
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  input.focus();
+}
+function renderKuroMentionPicker(state,options){
+  document.getElementById('kuro-mention-picker')?.remove();
+  const picker=h('div','kuro-mention-picker');picker.id='kuro-mention-picker';
+  picker.setAttribute('role','listbox');picker.setAttribute('aria-label','メンション候補');
+  picker.addEventListener('pointerdown',event=>event.preventDefault());
+  options.forEach((option,index)=>{
+    const button=h('button','kuro-mention-option'+(index===0?' active':''));button.type='button';button.setAttribute('role','option');button.setAttribute('aria-selected',String(index===0));
+    if(option.everyone)button.appendChild(h('span','kuro-mention-all','@'));
+    else button.appendChild(av(option.name,32,option.avatar||''));
+    const label=h('span','kuro-mention-person');label.append(h('b',null,option.everyone?'全員にメンション':option.name),h('small',null,'@'+option.handle));
+    button.appendChild(label);button.onclick=()=>chooseKuroMention(option);picker.appendChild(button);
+  });
+  document.body.appendChild(picker);
+  state.options=options;state.activeIndex=0;kuroMentionPickerState=state;
+  positionKuroMentionPicker();
+}
+async function updateKuroMentionPicker(input){
+  const request=++kuroMentionRequest;
+  const cursor=Number.isInteger(input.selectionStart)?input.selectionStart:input.value.length;
+  const before=input.value.slice(0,cursor),match=before.match(/(^|[\s([{「『])@([A-Za-z0-9_]{0,24})$/);
+  document.getElementById('kuro-mention-picker')?.remove();
+  kuroMentionPickerState=null;
+  if(!match)return;
+  const start=cursor-match[0].length+match[1].length,query=String(match[2]||'').toLowerCase(),context=input.id;
+  const scopeId=context==='cinput'?String(C&&C.cid||''):String(conv&&conv.id||'');
+  let source;
+  try{source=await loadKuroMentionPeople(input)}catch(error){console.warn('メンション候補を読み込めませんでした',error);source={people:[],everyone:false}}
+  if(request!==kuroMentionRequest||!input.isConnected||context==='msg'&&(!conv||String(conv.id)!==scopeId)||context==='cinput'&&String(C&&C.cid||'')!==scopeId)return;
+  const options=[];
+  if(source.everyone&&(!query||'everyone'.startsWith(query)||'全員'.includes(query)))options.push({id:'',name:'全員',handle:'everyone',avatar:'',everyone:true});
+  (source.people||[]).filter(person=>person.handle.toLowerCase().startsWith(query)||person.name.toLowerCase().includes(query)).slice(0,8).forEach(person=>options.push(person));
+  if(!options.length)return;
+  renderKuroMentionPicker({input,start,end:cursor,query,context,scopeId,options,activeIndex:0},options);
+}
+function handleKuroMentionKeydown(event){
+  const state=kuroMentionPickerState;if(!state||state.input!==event.currentTarget||event.isComposing)return;
+  if(event.key==='Escape'){event.preventDefault();closeKuroMentionPicker();return}
+  if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+    event.preventDefault();state.activeIndex=(state.activeIndex+(event.key==='ArrowDown'?1:-1)+state.options.length)%state.options.length;
+    const picker=document.getElementById('kuro-mention-picker');
+    if(picker)Array.from(picker.children).forEach((node,index)=>{node.classList.toggle('active',index===state.activeIndex);node.setAttribute('aria-selected',String(index===state.activeIndex))});
+    return;
+  }
+  if(event.key==='Enter'||event.key==='Tab'){
+    const option=state.options[state.activeIndex];if(option){event.preventDefault();chooseKuroMention(option)}
+  }
+}
+document.addEventListener('pointerdown',event=>{
+  const state=kuroMentionPickerState,picker=document.getElementById('kuro-mention-picker');
+  if(state&&event.target!==state.input&&!(picker&&picker.contains(event.target)))closeKuroMentionPicker();
+});
+window.addEventListener('resize',positionKuroMentionPicker);
+window.addEventListener('scroll',positionKuroMentionPicker,true);
+
 function appendChatText(target,text,query){
   const value=String(text||'');
   const lower=value.toLocaleLowerCase(),needle=String(query||'').toLocaleLowerCase();
@@ -7271,7 +7394,7 @@ function appendChatText(target,text,query){
     }
     if(from<part.length)target.appendChild(document.createTextNode(part.slice(from)));
   };
-  const pattern=/(https?:\/\/[^\s<>"']+|@[A-Za-z0-9_.-]{2,32})/g;let cursor=0,match;
+  const pattern=/(https?:\/\/[^\s<>"']+|@(?:everyone|[A-Za-z0-9_]{3,24}))/g;let cursor=0,match;
   while((match=pattern.exec(value))){
     appendPlain(value.slice(cursor,match.index));
     const token=match[0];
@@ -7889,9 +8012,11 @@ $('#newconv').onclick=async()=>{
   try{const c=await API.createConv(hd);if(!REMOTE)toast('ローカルモードのため、相手には届きません');selectConv(c)}
   catch(error){toast(error.message||'トークを開始できませんでした')}
 };
+$('#msg').addEventListener('input',()=>void updateKuroMentionPicker($('#msg')));
+$('#msg').addEventListener('keydown',handleKuroMentionKeydown);
 sub('#chatform',async()=>{
   const input=$('#msg'),text=input.value.trim();if(!text||!conv)return;
-  input.value='';
+  input.value='';closeKuroMentionPicker();
   try{await sendChat({text})}catch(error){input.value=text;toast(error.message||'送信できませんでした')}
 });
 $('#chimg').onclick=()=>{
