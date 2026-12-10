@@ -1505,7 +1505,7 @@
   }
 
   // ---- Input ------------------------------------------------------------------------------
-  var keys = {};
+  var keys = {}, flying = false;
   var map = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
   var AREAS = {
     hub: { x: 0, z: 18, face: Math.PI }, farm: { x: 0, z: -62, face: Math.PI },
@@ -1522,11 +1522,12 @@
   window.addEventListener('keydown', function (e) {
     keys.run = e.shiftKey;
     if (map[e.code]) { keys[map[e.code]] = true; e.preventDefault(); }
-    else if (e.code === 'Space') { burst = 1; e.preventDefault(); }
+    else if (e.code === 'Space') { if (flying) keys.flyUp = true; else burst = 1; e.preventDefault(); }
+    else if (e.code === 'ControlLeft' || e.code === 'ControlRight') { if (flying) keys.flyDown = true; }
     else if (AREA_KEYS[e.code]) jump(AREA_KEYS[e.code]);
     else if (e.code === 'KeyE' && nearDeck) restartFailed();
   });
-  window.addEventListener('keyup', function (e) { keys.run = e.shiftKey; if (map[e.code]) keys[map[e.code]] = false; });
+  window.addEventListener('keyup', function (e) { keys.run = e.shiftKey; if (map[e.code]) keys[map[e.code]] = false; if (e.code === 'Space') keys.flyUp = false; if (e.code === 'ControlLeft' || e.code === 'ControlRight') keys.flyDown = false; });
   window.addEventListener('blur', function () { keys = {}; });
   document.getElementById('surge').addEventListener('click', function () { burst = 1; });
   document.getElementById('restart').addEventListener('click', restartFailed);
@@ -1551,6 +1552,36 @@
   function stickEnd(e) { if (e.pointerId !== stickId) return; stickId = null; sv.x = sv.y = 0; knob.style.transform = ''; }
   stick.addEventListener('pointerup', stickEnd);
   stick.addEventListener('pointercancel', stickEnd);
+
+  // Flight controls are mounted on this actual world page (not the separate world-engine module).
+  var flightPanel = document.createElement('div');
+  flightPanel.id = 'worldFlightControls';
+  flightPanel.style.cssText = 'position:fixed;z-index:30;right:max(16px,env(safe-area-inset-right));bottom:max(22px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;align-items:stretch;';
+  function flightButton(id, label, color) {
+    var b = document.createElement('button'); b.id = id; b.type = 'button'; b.textContent = label;
+    b.style.cssText = 'min-width:112px;padding:11px 14px;border:0;border-radius:12px;background:'+color+';color:#fff;font:700 14px system-ui,sans-serif;box-shadow:0 3px 12px #0004;touch-action:none;cursor:pointer;';
+    flightPanel.appendChild(b); return b;
+  }
+  var flightToggle = flightButton('worldFlyToggle', '✈ 飛行する', '#5367d8');
+  var flightUp = flightButton('worldFlyUp', '▲ 上昇', '#34445f');
+  var flightDown = flightButton('worldFlyDown', '▼ 下降', '#34445f');
+  flightUp.hidden = flightDown.hidden = true;
+  flightToggle.addEventListener('click', function () {
+    flying = !flying; keys.flyUp = keys.flyDown = false;
+    if (!flying) hero.position.y = 0;
+    flightToggle.textContent = flying ? '飛行をやめる' : '✈ 飛行する';
+    flightToggle.style.background = flying ? '#278b69' : '#5367d8';
+    flightToggle.setAttribute('aria-pressed', String(flying));
+    flightUp.hidden = flightDown.hidden = !flying;
+  });
+  function bindFlightHold(button, key) {
+    function start(e) { e.preventDefault(); if (flying) keys[key] = true; }
+    function stop(e) { e.preventDefault(); keys[key] = false; }
+    button.addEventListener('pointerdown', start);
+    ['pointerup','pointercancel','pointerleave'].forEach(function (name) { button.addEventListener(name, stop); });
+  }
+  bindFlightHold(flightUp, 'flyUp'); bindFlightHold(flightDown, 'flyDown');
+  document.body.appendChild(flightPanel);
 
   // Orbit camera: drag to rotate, scroll to zoom
   var dragging = false, lx = 0, ly = 0;
@@ -1586,6 +1617,10 @@
     var ix = (keys.r ? 1 : 0) - (keys.l ? 1 : 0) + sv.x;
     var iz = (keys.b ? 1 : 0) - (keys.f ? 1 : 0) + sv.y;
     var mag = Math.min(1, Math.hypot(ix, iz));
+    if (flying) {
+      var vertical = (keys.flyUp ? 1 : 0) - (keys.flyDown ? 1 : 0);
+      hero.position.y = Math.max(0, Math.min(80, hero.position.y + vertical * 5.5 * dt));
+    }
     if (mag > 0.05) {
       var sin = Math.sin(yaw), cos = Math.cos(yaw);
       var dx = ix * cos + iz * sin;
@@ -1620,10 +1655,10 @@
     var cp = Math.max(pitch, 0.05), up = Math.max(0, -pitch);
     camera.position.set(
       hero.position.x + Math.sin(yaw) * Math.cos(cp) * dist,
-      1.5 + Math.sin(cp) * dist,
+      hero.position.y + 1.5 + Math.sin(cp) * dist,
       hero.position.z + Math.cos(yaw) * Math.cos(cp) * dist
     );
-    camera.lookAt(hero.position.x, 1.5 + up * dist * 1.6, hero.position.z);
+    camera.lookAt(hero.position.x, hero.position.y + 1.5 + up * dist * 1.6, hero.position.z);
     sky.position.copy(camera.position);
 
     sun.position.set(hero.position.x + 6, 12, hero.position.z + 4);
