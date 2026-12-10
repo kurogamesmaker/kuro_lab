@@ -2222,11 +2222,27 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   }
   return json(visible);
  }
- if(p==="/trends"&&m==="GET"){
-  const rows=await all(stmt(env.DB_POSTS,"SELECT body,created_at FROM posts WHERE parent_id IS NULL ORDER BY created_at DESC LIMIT 1000"));
+ if(p==="/hashtags/suggest"&&m==="GET"){
+  const query=normalizeHashtag(url.searchParams.get("q")||"").slice(0,30);
+  const rows=await all(stmt(env.DB_POSTS,"SELECT body FROM posts WHERE parent_id IS NULL ORDER BY created_at DESC LIMIT 1500"));
   const counts=new Map();
-  for(const row of rows)for(const tag of extractHashtags(row.body))counts.set(tag,(counts.get(tag)||0)+1);
-  return json([...counts.entries()].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([tag,count])=>({tag:"#"+tag,count})));
+  for(const row of rows)for(const tag of extractHashtags(row.body)){
+   if(query&&!tag.startsWith(query))continue;
+   counts.set(tag,(counts.get(tag)||0)+1);
+  }
+  return json([...counts.entries()].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,8).map(([tag,count])=>({tag,count})));
+ }
+ if(p==="/trends"&&m==="GET"){
+  const rows=await all(stmt(env.DB_POSTS,"SELECT body,created_at FROM posts WHERE parent_id IS NULL ORDER BY created_at DESC LIMIT 1500"));
+  const counts=new Map(),recentCounts=new Map(),dayAgo=Date.now()-86400000;
+  for(const row of rows){
+   const stamp=Date.parse(String(row.created_at||""))||Number(row.created_at)||0;
+   for(const tag of extractHashtags(row.body)){
+    counts.set(tag,(counts.get(tag)||0)+1);
+    if(stamp>=dayAgo)recentCounts.set(tag,(recentCounts.get(tag)||0)+1);
+   }
+  }
+  return json([...counts.entries()].sort((a,b)=>(recentCounts.get(b[0])||0)-(recentCounts.get(a[0])||0)||b[1]-a[1]).slice(0,10).map(([tag,count])=>({tag:"#"+tag,count,recentCount:recentCounts.get(tag)||0})));
  }
  if(p==="/blocked-users"&&m==="GET"){
   const rows=await all(stmt(env.DB_SOCIAL,"SELECT blocked_id FROM blocks WHERE blocker_id=? ORDER BY created_at DESC",u.id));
