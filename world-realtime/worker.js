@@ -310,11 +310,10 @@ export class KuroWorldRoom extends DurableObject {
       }));
       if (!consumed.ok) return json({ error: "AUTH_TICKET_INVALID_OR_EXPIRED" }, 401);
       const result = await consumed.json();
-      request = new Request(request, {
-        headers: new Headers(request.headers)
-      });
-      request.headers.set("X-Kuro-World-User-Id", String(result.user?.id || ""));
-      request.headers.set("X-Kuro-World-User-Name", String(result.user?.name || "KURO USER"));
+      const roomHeaders = new Headers(request.headers);
+      roomHeaders.set("X-Kuro-World-User-Id", String(result.user?.id || ""));
+      roomHeaders.set("X-Kuro-World-User-Name", String(result.user?.name || "KURO USER"));
+      request = new Request(request, { headers: roomHeaders });
     } catch (error) {
       console.error("world auth ticket consume failed", String(error?.message || error));
       return json({ error: "AUTH_TICKET_UNAVAILABLE" }, 503);
