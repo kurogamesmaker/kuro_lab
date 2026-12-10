@@ -2915,15 +2915,11 @@
       worldOnlineEl.addEventListener('click',function(){location.href='/kurosns/';},{once:true});
       return false;
     }
-    var user=result.data.session.user, profile=null;
-    try {
-      var p=await worldDb.from('profiles').select('username,display_name').eq('id',user.id).maybeSingle();
-      if(!p.error) profile=p.data;
-    } catch (_) {}
-    currentWorldUser={id:user.id,name:String(profile&& (profile.display_name||profile.username) || user.user_metadata?.display_name || user.user_metadata?.name || 'KURO USER').slice(0,18)};
+    // The ticket endpoint resolves the profile name through Kurovideomaker.
+    // Do not repeat the profiles REST request from the browser; it is redundant
+    // and causes an unnecessary cross-origin preflight before realtime connects.
     return true;
   }
-  var currentWorldUser = null;
   var worldConnecting = false;
   function scheduleWorldReconnect() {
     if (document.hidden || worldRetryTimer) return;
