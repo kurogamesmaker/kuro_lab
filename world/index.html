@@ -2841,7 +2841,12 @@
     if (!Number.isFinite(angle)) return null;
     return Math.atan2(Math.sin(angle), Math.cos(angle));
   }
-  // Use the same world heading locally and remotely; the face is on the +Z side.
+  // Keep the local hero untouched. The replicated model needs the opposite visual basis
+  // so other players see the avatar's face in the intended direction.
+  function remoteDisplayYaw(value) {
+    var angle = normalizeWorldYaw(value);
+    return angle === null ? null : normalizeWorldYaw(angle + Math.PI);
+  }
   function worldStatus(text, online) {
     worldOnlineText.textContent = text;
     worldOnlineEl.classList.toggle('online', !!online);
@@ -2868,7 +2873,7 @@
   function createWorldRemote(player) {
     var avatar = hero.clone(true);
     avatar.position.set(Number(player.x)||0,Number(player.y)||0,Number(player.z)||0);
-    var initialYaw = normalizeWorldYaw(player.yaw);
+    var initialYaw = remoteDisplayYaw(player.yaw);
     avatar.rotation.y = initialYaw === null ? 0 : initialYaw;
     avatar.scale.setScalar(Math.max(0.2,Math.min(1,Number(player.scale)||1)));
     avatar.add(makeWorldNameTag(player.name));
@@ -2930,7 +2935,7 @@
       target.speed = 0;
     }
     target.x = nextX; target.y = nextY; target.z = nextZ;
-    var nextYaw = normalizeWorldYaw(player.yaw);
+    var nextYaw = remoteDisplayYaw(player.yaw);
     if (nextYaw !== null) target.yaw = nextYaw;
     target.scale = Math.max(0.2,Math.min(1,Number(player.scale)||1));
     target.updated = now;
