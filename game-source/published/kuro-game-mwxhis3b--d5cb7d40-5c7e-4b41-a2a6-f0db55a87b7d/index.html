@@ -183,7 +183,12 @@ button:active{transform:translateY(2px)}
 #hmsg{flex:none;min-height:18px;text-align:center;color:#fff;background:#2b2b33cc;font-size:13px;padding:2px 8px}
 #hmsg:empty{display:none}
 #prev{box-shadow:0 0 0 3px #000,6px 6px 0 #0006}
-@media (max-width:520px){#hcube{display:none}.wrow .wn{font-size:15px}.wrow button{min-width:60px}}</style><script>window.KURO_GAMES_PLATFORM="pc";</script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><!-- CSSをstyle.cssへ分離 --></head><body>
+@media (max-width:520px){#hcube{display:none}.wrow .wn{font-size:15px}.wrow button{min-width:60px}}
+/* KURO mobile control layering fix */
+/* Menus and modal panels must receive taps before the in-game controls. */
+#title,#home{z-index:50!important}
+#settings,#editor,#palette,#chestUI,#chatform{z-index:40!important}
+</style><script>window.KURO_GAMES_PLATFORM="pc";</script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><!-- CSSをstyle.cssへ分離 --></head><body>
 <title>ブロック島たんけん</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <!-- CSSをstyle.cssへ分離 -->
