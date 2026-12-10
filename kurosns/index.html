@@ -6021,8 +6021,8 @@ async function runDialogAction(button,pendingLabel,action){
 }
 function openJoinDlg(){
   dlg('コミュニティ',(b,close)=>{
-    const name=inp('',30,'例: ゲーム部'),description=inp('',200,'説明(任意)'),welcome=inp('',200,'例: 参加ありがとうございます！');
-    welcome.maxLength=500;
+    const name=inp('',30,'例: ゲーム部'),description=inp('',200,'説明(任意)');
+    const welcome=document.createElement('textarea');welcome.className='tool-textarea';welcome.rows=4;welcome.maxLength=500;welcome.placeholder='参加ありがとうございます！コミュニティの案内などを入力できます';
     const iconFile=document.createElement('input');iconFile.type='file';iconFile.accept='image/*';iconFile.hidden=true;
     const iconPreview=document.createElement('div');iconPreview.style.cssText='width:88px;height:88px;border-radius:22px;border:1px dashed var(--line);background:var(--bg);display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:30px;color:var(--muted);font-weight:800;flex:none';iconPreview.textContent='＋';
     const iconButton=bx('アイコン画像を選択','ghost',()=>iconFile.click());
@@ -6039,7 +6039,9 @@ function openJoinDlg(){
         close();C.cid=community&&community.id;C.chid=null;await loadComms();toast('コミュニティを作成しました')
       });
     });
-    b.append(sec('新しく作る'),fld('アイコン',row(iconPreview,col(iconButton,iconClear))),iconFile,fld('名前',name),fld('説明',description),fld('参加時のウェルカムメッセージ',welcome),row(approvalLabel),row(create));
+    b.append(sec('新しく作る'),fld('アイコン',row(iconPreview,col(iconButton,iconClear))),iconFile,fld('名前',name),fld('説明',description));
+    b.append(sec('参加設定'),row(approvalLabel),fld('ウェルカムメッセージ',welcome));
+    b.append(row(create));
     const invite=inp('',40,'招待コードを貼り付け');
     const join=bx('参加','ghost',async()=>{
       if(!invite.value.trim())return toast('招待コードを入力してください');
