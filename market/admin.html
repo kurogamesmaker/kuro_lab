@@ -414,30 +414,68 @@ function setNotice(){const t=txt('nt_t');if(!t)return toast('メッセージを�
 function clearNotice(){go({title:'お知らせを撤去します',ok:'撤去する',lines:['市場画面のお知らせバナーを消します。']},()=>mut(s=>{s.notice=null;return{m:'お知らせを撤去'}}))}
 function addNews(){const t=txt('nw_t'),w=val('nw_w');if(!t)return toast('見出しを入力してください',1);go({title:'ニュースを追加します',ok:'追加する',lines:[`${w}　${t}`]},()=>mut(s=>{s.news.unshift([w,t]);s.news=s.news.slice(0,20);return{m:'ニュースを追加：'+t}}))}
 function delNews(i){const x=S.news[i];go({title:'ニュースを削除します',ok:'削除する',lines:[x?x[1]:'']},()=>mut(s=>{const y=s.news.splice(i,1)[0];return{m:'ニュースを削除：'+(y?y[1]:'')}}))}
-function clearLog(){go({title:'操作ログを消去します',danger:1,ok:'消去する',lines:['管理操作の記録がすべて消えます。']},()=>{const s=rd();if(!s)return;s.log=[];localStorage.setItem(KEY,JSON.stringify(s));S=s;toast('ログを消去しました');render()})}
+function clearLog(){toast('監査ログはサーバー側で保護されているため、管理画面から削除できません。',1)}
 function exportData(){const s=rd();if(!s)return toast('書き出すデータがありません',1);
  const a=document.createElement('a'),d=new Date(),p=n=>String(n).padStart(2,'0');a.href=URL.createObjectURL(new Blob([JSON.stringify({app:'kuro_market',v:2,state:s},null,1)],{type:'application/json'}));
  a.download=`kuro_market_backup_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);toast('バックアップを書き出しました')}
-function importData(el){if(!need()){el.value='';return}const file=el.files[0];if(!file)return;const r=new FileReader();
- r.onload=()=>{el.value='';try{const j=JSON.parse(r.result),st=j.state||j;if(!st||!Array.isArray(st.cos)||typeof st.cash!=='number')throw 0;
-  go({title:'バックアップで全データを上書きします',danger:1,ok:'上書きして復元',lines:[`企業 ${st.cos.length}社 ／ KCO残高 ${f(st.cash)} のデータで、現在の市場データ全体を置き換えます。`]},
-   ()=>{st.log=[{t:new Date().toLocaleString('ja-JP'),a:'バックアップから復元'},...(st.log||[])];localStorage.setItem(KEY,JSON.stringify(st));S=rd();toast('復元しました');render()})}catch(e){toast('読み込めないファイルです',1)}};
- r.readAsText(file)}
-function changePw(){const p=val('npw');if(p.length<4)return toast('4文字以上で入力してください',1);go({title:'管理者パスコードを変更します',danger:1,ok:'変更する',lines:['次回から新しいパスコードでログインします。']},()=>{localStorage.setItem(PWK,String(hash(p)));$('npw').value='';addLog('管理者パスコードを変更');toast('パスコードを変更しました')})}
+function importData(el){
+ if(!need()){el.value='';return}
+ const file=el.files[0];if(!file)return;
+ const reader=new FileReader();
+ reader.onload=()=>{
+  el.value='';
+  try{
+   const parsed=JSON.parse(reader.result),state=parsed.state||parsed;
+   if(!state||!Array.isArray(state.cos)||typeof state.cash!=='number')throw new Error('バックアップ形式が正しくありません');
+   go({title:'バックアップからサーバーデータを復元します',danger:1,ok:'復元する',lines:[
+    '市場の企業・相場・為替設定をサーバー上で置き換えます。',
+    '選択中ユーザーのKCO残高・保有資産・注文履歴も置き換えます。'
+   ]},()=>{
+    (async()=>{
+     try{
+      const shared=await window.marketAdminApi('POST',{action:'save',state:pickFields(state,SHARED_FIELDS),stateVersion:marketStateVersion});
+      marketStateVersion=Number(shared.version)||marketStateVersion+1;
+      await window.marketAdminApi('POST',{
+       action:'save',targetUserId:marketTargetUserId,
+       account:pickFields(state,ACCOUNT_FIELDS),accountVersion:marketAccountVersion
+      });
+      marketAccountVersion++;
+      await loadAdminData(marketTargetUserId);
+      toast('バックアップをサーバーへ復元しました');render();
+     }catch(error){toast(error?.message||'復元に失敗しました',1)}
+    })();
+   });
+  }catch(error){toast(error?.message||'読み込めないファイルです',1)}
+ };
+ reader.readAsText(file);
+}
+function changePw(){toast('管理画面のログインはKURO共通アカウントで管理しています。パスワードはKURO Labのアカウント設定から変更してください。',1)}
 /* ===== 描画 ===== */
 function setTab(t){tab=t;render();scrollTo(0,0)}
-function render(){const ok=authed();$('lo').hidden=!ok;$('iv').hidden=!ok;$('nav').hidden=!ok;const bn=$('bn');
+function render(){
+ const ok=authed();$('lo').hidden=!ok;$('iv').hidden=!ok;$('nav').hidden=!ok;const bn=$('bn');
  if(!ok){$('hl').innerHTML='';bn.hidden=true;$('view').innerHTML=lockView();return}
- $('navin').innerHTML=TABS.map(([k,l])=>`<button role="tab" aria-selected="${k===tab}" onclick="setTab('${k}')">${l}</button>`).join('');
+ const selector=$('marketUserSelect');
+ if(selector)selector.value=marketTargetUserId;
+ $('navin').innerHTML=TABS.map(([k,l])=>'<button role="tab" aria-selected="'+(k===tab)+'" onclick="setTab(\''+k+'\')">'+l+'</button>').join('');
  $('hl').innerHTML=S&&S.halt?'<div class="halt">市場の取引を停止中です</div>':'';
- bn.hidden=false;bn.className='bn'+(edit?' on':'');bn.textContent=edit?'介入モード中：変更はただちに市場へ反映されます。すべての操作はログに記録されます。':'閲覧モード：変更はできません。変更するには右上の「介入」を押してください。';
+ bn.hidden=false;bn.className='bn'+(edit?' on':'');
+ bn.textContent=edit?'介入モード中：変更はサーバーへ保存されます。操作は監査ログに記録されます。':'閲覧モード：変更するには右上の「介入」を押してください。';
  const iv=$('iv');iv.className='hb int'+(edit?' on':'');iv.textContent=edit?'介入中 '+mmss()+' ・終了':'介入';
- $('view').innerHTML=S?views[tab]():'<div class="card body">市場データがまだありません。先に <a href="index.html">index.html</a> を開いてから、この画面を更新してください。</div>';
+ $('view').innerHTML=S?views[tab]():'<div class="card body">市場データを読み込んでいます…</div>';
  if(tab==='co'&&S)fillDirect();
- if(!edit)$('view').querySelectorAll('input,select,button').forEach(e=>{e.disabled=true})}
-/* 市場画面が価格を保存するたびに、ダッシュボードと注文画面だけ自動更新（入力中の画面は壊さない） */
-addEventListener('storage',e=>{if(e.key===KEY&&authed()&&(tab==='dash'||tab==='ord')){S=rd();render()}});
-window.marketAdminAuthReady.then(ok=>{if(ok)render();});
+ if(!edit)$('view').querySelectorAll('input,select,button').forEach(e=>{e.disabled=true});
+}
+$('marketUserSelect').addEventListener('change',async event=>{
+ const selected=event.target.value;
+ try{await loadAdminData(selected);render();toast('管理対象ユーザーを切り替えました')}
+ catch(error){toast(error?.message||'ユーザー情報の読み込みに失敗しました',1)}
+});
+window.marketAdminAuthReady.then(async ok=>{
+ if(!ok)return;
+ try{await loadAdminData();render();}
+ catch(error){console.error('KURO MARKET admin D1 load failed:',error);toast(error?.message||'市場データを読み込めませんでした',1);}
+});
 </script>
 </body>
 </html>
