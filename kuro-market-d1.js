@@ -169,6 +169,54 @@ async function ensureUserAccount(db, userId) {
 function clampPrice(company, price) {
   return Math.min(company.o * (1 + MARKET_LIMIT), Math.max(company.o * (1 - MARKET_LIMIT), Math.max(0.01, price)));
 }
+async function maybeRefreshFx(db, row) {
+  if (!row) return row;
+  const state = normalizeMarketState(parseJson(row.state_json, {}));
+  const now = Date.now();
+  if (now - Number(state.fxUpdatedAt || 0) < 30 * 60 * 1000) return row;
+  const currencies = ["EUR", "JPY", "GBP", "AUD", "CAD", "CHF", "CNY", "KRW"];
+  const symbols = currencies.join(",");
+  let currentRates = null;
+  let previousRates = null;
+  let sourceDate = null;
+  try {
+    const latestResponse = await fetch("https://api.frankfurter.dev/v1/latest?base=USD&symbols=" + encodeURIComponent(symbols), {
+      headers: { Accept: "application/json" }, signal: AbortSignal.timeout(6000)
+    });
+    if (!latestResponse.ok) throw new Error("FX provider returned " + latestResponse.status);
+    const latest = await latestResponse.json();
+    currentRates = { USD: 1, ...(latest.rates || {}) };
+    sourceDate = latest.date || null;
+    previousRates = currentRates;
+    if (sourceDate) {
+      const start = new Date(now - 14 * 86400000).toISOString().slice(0, 10);
+      const historyResponse = await fetch("https://api.frankfurter.dev/v1/" + start + ".." + sourceDate + "?base=USD&symbols=" + encodeURIComponent(symbols), {
+        headers: { Accept: "application/json" }, signal: AbortSignal.timeout(6000)
+      });
+      if (historyResponse.ok) {
+        const history = await historyResponse.json();
+        const dates = Object.keys(history.rates || {}).filter(date => date < sourceDate).sort();
+        if (dates.length) previousRates = { USD: 1, ...history.rates[dates[dates.length - 1]] };
+      }
+    }
+    const baseNow = Number(currentRates[state.peg.c]) || 1;
+    const basePrior = Number(previousRates[state.peg.c]) || baseNow;
+    state.fx = ["USD", ...currencies].map(currency => ({
+      k: "KCO/" + currency,
+      v: state.peg.n * (Number(currentRates[currency]) || 1) / baseNow,
+      o: state.peg.n * (Number(previousRates[currency]) || Number(currentRates[currency]) || 1) / basePrior
+    }));
+    state.fxSourceDate = sourceDate;
+    state.fxUpdatedAt = now;
+  } catch (error) {
+    console.warn("[KURO MARKET FX]", String(error?.message || error).slice(0, 160));
+    state.fxUpdatedAt = now - 25 * 60 * 1000;
+  }
+  const result = await db.prepare(
+    "UPDATE market_shared_state SET state_json=?,version=version+1,updated_at=? WHERE id=1 AND version=?"
+  ).bind(JSON.stringify(state), new Date(now).toISOString(), Number(row.version)).run();
+  return Number(result?.meta?.changes || 0) > 0 ? await getSharedRow(db) : await getSharedRow(db);
+}
 async function maybeTick(db, row) {
   const now = Date.now();
   if (!row || now - Number(row.last_tick_ms || 0) < MARKET_TICK_MS) return row;
@@ -281,6 +329,7 @@ export async function handleKuroMarketRequest(request, env) {
       let auth = await authenticate(request, env, { optional: true });
       let shared = await ensureSharedState(db);
       shared = await maybeTick(db, shared);
+      shared = await maybeRefreshFx(db, shared);
       const state = sharedStateForClient(shared);
       let account = null;
       if (auth.user) {
@@ -291,7 +340,8 @@ export async function handleKuroMarketRequest(request, env) {
     }
     if (url.pathname === "/api/kuro-market/admin" && request.method === "GET") {
       const auth = await requireMarketAdmin(request, env);
-      const shared = await ensureSharedState(db);
+      let shared = await ensureSharedState(db);
+      shared = await maybeRefreshFx(db, shared);
       const state = sharedStateForClient(shared);
       const accountRows = await getAll(db.prepare("SELECT * FROM market_user_accounts ORDER BY updated_at DESC LIMIT 500"));
       const profiles = await getAll(db.prepare("SELECT id,username,display_name FROM profiles WHERE id IN (SELECT user_id FROM market_user_accounts)"));
