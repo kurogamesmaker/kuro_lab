@@ -346,9 +346,21 @@ function addCo(){const n=txt('an'),code=txt('as').toUpperCase(),sec=txt('ac')||'
  if(S.cos.some(c=>c.s===code))return toast('そのコードは既に使われています',1);
  go({title:'新しい企業を上場します',ok:'上場する',lines:[`${n}（${code}）／ ${sec}`,`初値：${f(p)} KCO ／ 発行済株式数：${f(sh,0)}株`]},
   ()=>mut(s=>{if(s.cos.some(c=>c.s===code))return{e:'そのコードは既に使われています'};s.cos.push({s:code,n,sec,p,o:p,op:p,h:p,l:p,vol:0,sh});return{m:`新規上場：${n}（${code}）初値 ${f(p)}`}}))}
-function delCo(i){const c=S.cos[i],hs=S.hold[c.s],pend=S.ord.filter(o=>o.sym===c.s).length;
- go({title:'企業を上場廃止にします',danger:1,ok:'上場廃止にする',lines:[`${c.n}（${c.s}）`,...(hs?[`保有株 ${f(hs.q,0)}株は消滅します。`]:[]),...(pend?[`注文中の指値 ${pend}件は取り消されます。`]:[]),'上場廃止した企業は元に戻せません。']},
-  ()=>mut(s=>{const k=s.cos.findIndex(x=>x.s===c.s);if(k<0)return{e:'企業が見つかりません'};s.cos.splice(k,1);delete s.hold[c.s];s.ord=s.ord.filter(o=>o.sym!==c.s);return{m:`上場廃止：${c.n}（${c.s}）`}}))}
+async function runMarketAdminAction(action,payload,message){
+ try{
+  await window.marketAdminApi('POST',{action,...payload,stateVersion:marketStateVersion});
+  await loadAdminData(marketTargetUserId);
+  toast(message);render();
+ }catch(error){toast(error?.message||'サーバー操作に失敗しました',1)}
+}
+function delCo(i){
+ const c=S.cos[i];if(!c)return;
+ go({title:'企業を上場廃止にします',danger:1,ok:'上場廃止にする',lines:[
+  `${c.n}（${c.s}）`,
+  '全ユーザーの保有株や指値注文が残っている場合、資産保護のため処理は拒否されます。',
+  '上場廃止した企業は元に戻せません。'
+ ]},()=>{void runMarketAdminAction('remove_company',{symbol:c.s},`上場廃止：${c.n}（${c.s}）`)});
+}
 function shock(){const t=val('sk_t'),v=inp('sk_p'),u=val('sk_u'),mo=$('sk_o').checked;
  if(!isFinite(v)||!v)return toast('変動量を入れてください（例：+5 または -3）',1);
  if(u==='%'&&v<=-95)return toast('％は -95 より大きい値にしてください',1);
@@ -361,10 +373,16 @@ function shock(){const t=val('sk_t'),v=inp('sk_p'),u=val('sk_u'),mo=$('sk_o').ch
 function resetDay(){const t=val('rs_t'),L=pick(S,t);if(!L.length)return toast('対象の銘柄がありません',1);
  go({title:'日次リセットを行います',danger:1,ok:'リセットする',lines:[`対象：${tName(t)}（${L.length}銘柄）`,'前日終値を現在の株価に置き換え、始値・高値・安値・出来高をリセットします。','現在の騰落率はすべて0%になります。']},
   ()=>mut(s=>{const M=pick(s,t);if(!M.length)return{e:'対象の銘柄がありません'};M.forEach(c=>{c.o=c.p;c.op=c.p;c.h=c.p;c.l=c.p;c.vol=0});return{m:`日次リセット：${tName(t)}（${M.length}銘柄）`}}))}
-function split(){const t=val('sp_t'),n=Math.floor(inp('sp_n')),c=S.cos.find(x=>x.s===t);if(!c||!(n>=2))return toast('銘柄と、2以上の整数の倍率を入力してください',1);
- go({title:'株式分割を実行します',danger:1,ok:'分割する',lines:[`${c.n}（${t}）1株 → ${n}株`,`株価：${f(c.p)} → ${f(c.p/n)} KCO`,`発行済株式数：${f(c.sh,0)} → ${f(c.sh*n,0)}`,'保有数量・注文数量も倍率倍になります。']},
-  ()=>mut(s=>{const k=s.cos.find(x=>x.s===t);if(!k)return{e:'銘柄が見つかりません'};['p','o','op','h','l'].forEach(q=>k[q]/=n);k.sh*=n;k.vol*=n;
-   const h=s.hold[t];if(h){h.q*=n;h.a/=n}s.ord.forEach(o=>{if(o.sym===t){o.q*=n;o.lp/=n}});return{m:`株式分割：${k.n}（${t}）1株→${n}株`}}))}
+function split(){
+ const t=val('sp_t'),n=Math.floor(inp('sp_n')),c=S.cos.find(x=>x.s===t);
+ if(!c||!(n>=2&&n<=1000))return toast('銘柄と、2〜1000の整数の倍率を入力してください',1);
+ go({title:'株式分割を実行します',danger:1,ok:'分割する',lines:[
+  `${c.n}（${t}）1株 → ${n}株`,
+  `株価：${f(c.p)} → ${f(c.p/n)} KCO`,
+  `発行済株式数：${f(c.sh,0)} → ${f(c.sh*n,0)}株`,
+  '全ユーザーの保有株または指値注文が残っている場合、資産保護のため処理は拒否されます。'
+ ]},()=>{void runMarketAdminAction('split_company',{symbol:t,multiplier:n},`株式分割：${c.n}（${t}）1株→${n}株`)});
+}
 function capital(){const t=val('cp_t'),v=inp('cp_v'),u=val('cp_u'),c=S.cos.find(x=>x.s===t);if(!c||!isFinite(v)||!v)return toast('銘柄と増減（例：+1000 / -10）を入力してください',1);
  const ns=u==='%'?Math.round(c.sh*(1+v/100)):c.sh+Math.trunc(v);if(!(ns>=1))return toast('発行済株式数が1未満になります',1);
  go({title:(ns>c.sh?'増資':'減資')+'を行います',danger:Math.abs(ns/c.sh-1)>=.5,ok:'実行する',lines:[`${c.n}（${t}）`,`発行済株式数：${f(c.sh,0)} → ${f(ns,0)}（${sg(ns-c.sh).replace(/\.00$/,'')}株）`,'株価は変わらず、時価総額が増減します。']},
