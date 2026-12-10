@@ -2879,6 +2879,7 @@
       target.vz = target.vz * 0.25 + rawVz * 0.75;
       target.speed = Math.min(14, sampleDistance / sampleSeconds);
     } else {
+      target.vx *= 0.12; target.vy *= 0.12; target.vz *= 0.12;
       target.speed = 0;
     }
     target.x = nextX; target.y = nextY; target.z = nextZ;
