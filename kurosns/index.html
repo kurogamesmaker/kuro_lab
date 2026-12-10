@@ -2935,7 +2935,7 @@ const RemoteAPI={
   inviteGroupMembers:(id,handles,message='')=>R('POST','/groups/'+id+'/invites',{handles,message}),
   groupInvites:()=>R('GET','/group-invites'),
   respondGroupInvite:(id,action)=>R('POST','/group-invites/'+id,{action}),
-  inviteCommunityMembers:(id,userIds,message='')=>R('POST','/communities/'+id+'/member-invites',{userIds,message}),
+  inviteCommunityMembers:(id,handles,message='')=>R('POST','/communities/'+id+'/member-invites',{handles,message}),
   respondCommunityInvite:(id,action)=>R('POST','/community-invites/'+id,{action}),
   groupPins:id=>R('GET','/groups/'+id+'/pins'),
   pinGroupMessage:(id,messageId)=>R('POST','/groups/'+id+'/pins',{messageId}),
@@ -6408,16 +6408,17 @@ function openCommSettings(){
           const note=h('textarea','tool-field');note.maxLength=300;note.rows=3;note.placeholder='招待メッセージ（任意）';
           const form=h('div','group-settings-add');
           const submit=bx('選択した人に招待をDMで送る','',async()=>{
-            const userIds=picker.getSelected().map(user=>String(user.id||'')).filter(Boolean);if(!userIds.length)return toast('招待するユーザーを選んでください');
+            const handles=picker.getHandles();if(!handles.length)return toast('招待するユーザーを選んでください');
             if(!await ask('選択した'+userIds.length+'人に、コミュニティ招待をDMで送信しますか？',false))return;
             await runDialogAction(submit,'DMを送信中…',async()=>{
-              const result=await API.inviteCommunityMembers(c.id,userIds,note.value.trim());sendKuroPushNotificationsFromResponse(result);
+              const result=await API.inviteCommunityMembers(c.id,handles,note.value.trim());sendKuroPushNotificationsFromResponse(result);
               const sent=(result.invited||[]).length;
               const skipped=(result.alreadyMember||[]).length+(result.alreadyInvited||[]).length+(result.notFollowing||[]).length;
               const failed=(result.failed||[]).length;
               recordCommunityAudit(c,'メンバーをDMで招待',sent+'人に送信');
               form.remove();invite.hidden=false;
-              toast(sent+'人にDMで招待を送りました'+(skipped?'（'+skipped+'人は対象外または招待済み）':'')+(failed?'（'+failed+'人は送信失敗。対象を確認して再試行してください）':''));
+              const failureReasons=[...new Set((result.failed||[]).map(item=>String(item&&item.reason||'')).filter(Boolean))];
+              toast((sent?sent+'人にDMで招待を送りました':'招待を送信できませんでした')+(skipped?'（'+skipped+'人は対象外または招待済み）':'')+(failed?'（'+failed+'人：'+(failureReasons.slice(0,2).join('、')||'送信失敗')+'）':''));
             });
           });
           submit.disabled=true;picker.onChange(chosen=>{submit.disabled=!chosen.length});
