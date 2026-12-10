@@ -38,10 +38,12 @@ test("browser sends and interpolates normalized yaw values", () => {
   assert.match(pageSource, /avatar\.rotation\.y = normalizeWorldYaw\(avatar\.rotation\.y \+ delta\*rotationAlpha\)/);
 });
 
-test("remote avatars use the same yaw as the local avatar without a facing offset", () => {
-  assert.match(pageSource, /var initialYaw = normalizeWorldYaw\(player\.yaw\)/);
+test("remote avatars apply the face-forward correction consistently", () => {
+  assert.match(pageSource, /var WORLD_REMOTE_YAW_OFFSET = Math\.PI/);
+  assert.match(pageSource, /function remoteDisplayYaw\(value\)/);
+  assert.match(pageSource, /var initialYaw = remoteDisplayYaw\(player\.yaw\)/);
+  assert.match(pageSource, /var nextYaw = remoteDisplayYaw\(player\.yaw\)/);
   assert.match(pageSource, /if \(nextYaw !== null\) target\.yaw = nextYaw;/);
-  assert.doesNotMatch(pageSource, /WORLD_REMOTE_YAW_OFFSET/);
 });
 
 test("remote avatars animate arms and legs from received movement speed", () => {
@@ -53,10 +55,18 @@ test("remote avatars animate arms and legs from received movement speed", () => 
   assert.match(pageSource, /var sampleFresh = now - target\.updated < 260/);
 });
 
-test("remote position interpolation compensates for network delay without drifting at idle", () => {
-  assert.match(pageSource, /target\.vx = target\.vx \* 0\.25 \+ rawVx \* 0\.75/);
-  assert.match(pageSource, /var leadSeconds = Math\.min\(0\.075, ageSeconds \+ 0\.025\) \* predictionFade/);
-  assert.match(pageSource, /var positionAlpha = 1 - Math\.exp\(-28 \* dt\)/);
+test("remote positions follow authoritative coordinates without predictive overshoot", () => {
+  assert.match(pageSource, /var aimX = target\.x, aimY = target\.y, aimZ = target\.z/);
+  assert.match(pageSource, /var positionAlpha = 1 - Math\.exp\(-52 \* dt\)/);
+  assert.doesNotMatch(pageSource, /var leadSeconds =/);
   assert.match(pageSource, /target\.vx \*= 0\.12/);
   assert.match(pageSource, /if\(now-worldLastSend<55\) return;/);
+});
+
+test("remote scale interpolation does not abort the walk-animation frame", () => {
+  assert.match(pageSource, /var scaleAlpha = 1 - Math\.exp\(-20 \* dt\)/);
+  assert.match(pageSource, /var scale = avatar\.scale\.x \+ \(target\.scale-avatar\.scale\.x\)\*scaleAlpha/);
+  assert.doesNotMatch(pageSource, /target\.scale-avatar\.scale\.x\)\*alpha/);
+  assert.match(pageSource, /animation\.armL\.rotation\.x = swing/);
+  assert.match(pageSource, /animation\.legL\.rotation\.x = -swing/);
 });
