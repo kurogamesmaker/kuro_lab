@@ -36,3 +36,17 @@ test("browser sends and interpolates normalized yaw values", () => {
   assert.match(pageSource, /Math\.atan2\(Math\.sin\(r-worldLastSent\.r\),Math\.cos\(r-worldLastSent\.r\)\)/);
   assert.match(pageSource, /avatar\.rotation\.y = normalizeWorldYaw\(avatar\.rotation\.y \+ delta\*alpha\)/);
 });
+
+test("remote avatars apply the visible front-facing yaw correction", () => {
+  assert.match(pageSource, /var WORLD_REMOTE_YAW_OFFSET = Math\.PI/);
+  assert.match(pageSource, /normalizeWorldYaw\(receivedYaw \+ WORLD_REMOTE_YAW_OFFSET\)/);
+  assert.match(pageSource, /target\.yaw = normalizeWorldYaw\(nextYaw \+ WORLD_REMOTE_YAW_OFFSET\)/);
+});
+
+test("remote avatars animate arms and legs from received movement speed", () => {
+  assert.match(pageSource, /target\.speed = sampleDistance > 0\.012/);
+  assert.match(pageSource, /var desiredBlend = speedRatio > 0\.06/);
+  assert.match(pageSource, /animation\.armL\.rotation\.x = swing/);
+  assert.match(pageSource, /animation\.legL\.rotation\.x = -swing/);
+  assert.match(pageSource, /var sampleFresh = now - target\.updated < 260/);
+});
