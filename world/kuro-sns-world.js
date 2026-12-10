@@ -1,150 +1,111 @@
-/* KURO SNS bridge for the KURO WORLD page.
- * Keeps the existing SNS page intact and opens it in a same-origin overlay,
- * so its existing sign-in/localStorage session and layout are reused.
- */
+/* KURO SNS — interactive 3D world display */
 (function () {
   'use strict';
+  if (window.__KURO_SNS_3D_SCREEN__) return;
+  window.__KURO_SNS_3D_SCREEN__ = true;
 
-  if (document.getElementById('kuroSnsWorldLaunch')) return;
+  var world = window.KuroWorld3D;
+  if (!world || !window.THREE || !THREE.CSS3DRenderer || !THREE.CSS3DObject) {
+    console.error('[KURO SNS] 3D screen could not start: world or CSS3DRenderer unavailable.');
+    return;
+  }
 
-  var currentScript = document.currentScript;
-  var scriptUrl = currentScript && currentScript.src ? currentScript.src : window.location.href;
-  var snsUrl = new URL('../kurosns/', scriptUrl).href;
+  var snsUrl = new URL('../kurosns/', document.currentScript.src).href;
+  var cssScene = new THREE.Scene();
+  var cssRenderer = new THREE.CSS3DRenderer();
+  cssRenderer.setSize(window.innerWidth, window.innerHeight);
+  cssRenderer.domElement.id = 'kuroSns3DLayer';
+  cssRenderer.domElement.style.cssText = 'position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:5;';
+  document.body.appendChild(cssRenderer.domElement);
 
   var style = document.createElement('style');
-  style.id = 'kuroSnsWorldStyles';
   style.textContent = [
-    '#kuroSnsWorldLaunch{position:fixed;left:max(16px,env(safe-area-inset-left,0px));top:calc(env(safe-area-inset-top,0px) + 62px);z-index:120;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:0 16px;border:1px solid rgba(255,255,255,.95);border-radius:999px;background:linear-gradient(135deg,#087ec2,#22b8df);color:#fff;font:800 12px/1 system-ui,-apple-system,sans-serif;letter-spacing:.045em;box-shadow:0 5px 18px rgba(0,70,130,.25);cursor:pointer;-webkit-tap-highlight-color:transparent}',
-    '#kuroSnsWorldLaunch:hover{filter:brightness(1.06);transform:translateY(-1px)}',
-    '#kuroSnsWorldLaunch:active{transform:scale(.97)}',
-    '#kuroSnsWorldLaunch:focus-visible{outline:3px solid #fff;outline-offset:3px}',
-    '#kuroSnsWorldOverlay{position:fixed;inset:0;z-index:2147483647;background:#fff;overflow:hidden;isolation:isolate}',
-    '#kuroSnsWorldOverlay[hidden]{display:none!important}',
-    '#kuroSnsWorldFrame{position:absolute;inset:0;width:100%;height:100%;border:0;margin:0;padding:0;background:#fff}',
-    '#kuroSnsWorldClose{position:absolute;top:max(10px,env(safe-area-inset-top,0px));right:max(10px,env(safe-area-inset-right,0px));z-index:2;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:0 14px;border:1px solid rgba(15,23,42,.14);border-radius:999px;background:rgba(255,255,255,.94);color:#172033;font:750 12px/1 system-ui,-apple-system,sans-serif;box-shadow:0 4px 18px rgba(15,23,42,.18);cursor:pointer;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}',
-    '#kuroSnsWorldClose:focus-visible{outline:3px solid #0ea5e9;outline-offset:2px}',
-    '@media(max-width:520px){#kuroSnsWorldLaunch{min-height:40px;padding:0 13px;font-size:11px}#kuroSnsWorldClose{min-height:40px;padding:0 12px}}',
-    '@media(prefers-reduced-motion:reduce){#kuroSnsWorldLaunch{transition:none}}'
+    '#kuroSns3DFrame{display:block;width:1000px;height:640px;border:0;background:#fff;border-radius:10px;pointer-events:auto;box-shadow:0 0 0 1px rgba(255,255,255,.75),0 16px 48px rgba(4,22,46,.32)}',
+    '#kuroSns3DFrameWrap{width:1000px;height:640px;overflow:hidden;border-radius:10px;background:#fff;pointer-events:auto;transform:translateZ(0)}',
+    '#kuroSns3DFrameWrap:after{content:"";position:absolute;inset:0;pointer-events:none;border:1px solid rgba(255,255,255,.3);border-radius:10px}',
+    '#kuroSns3DLayer iframe{pointer-events:auto}',
+    '@media(prefers-reduced-motion:reduce){#kuroSns3DLayer{scroll-behavior:auto}}'
   ].join('');
   document.head.appendChild(style);
 
-  var launch = document.createElement('button');
-  launch.type = 'button';
-  launch.id = 'kuroSnsWorldLaunch';
-  launch.textContent = '💬  KURO SNS';
-  launch.setAttribute('aria-haspopup', 'dialog');
-  launch.setAttribute('aria-controls', 'kuroSnsWorldOverlay');
-  launch.setAttribute('aria-expanded', 'false');
-  launch.setAttribute('aria-label', 'ワールド内でKURO SNSを開く');
-
-  var overlay = document.createElement('section');
-  overlay.id = 'kuroSnsWorldOverlay';
-  overlay.setAttribute('role', 'dialog');
-  overlay.setAttribute('aria-modal', 'true');
-  overlay.setAttribute('aria-label', 'KURO SNS');
-  overlay.hidden = true;
-
-  var frame = document.createElement('iframe');
-  frame.id = 'kuroSnsWorldFrame';
-  frame.title = 'KURO SNS';
-  frame.loading = 'eager';
-  frame.referrerPolicy = 'strict-origin-when-cross-origin';
-  frame.allow = 'camera; microphone; autoplay; clipboard-read; clipboard-write; encrypted-media; fullscreen; display-capture; notifications';
-  frame.setAttribute('allowfullscreen', '');
-
-  var close = document.createElement('button');
-  close.type = 'button';
-  close.id = 'kuroSnsWorldClose';
-  close.innerHTML = '<span aria-hidden="true">←</span><span>ワールドへ戻る</span>';
-  close.setAttribute('aria-label', 'KURO SNSを閉じてワールドへ戻る');
-
-  overlay.appendChild(frame);
-  overlay.appendChild(close);
-  document.body.appendChild(launch);
-  document.body.appendChild(overlay);
-
-  var loaded = false;
-  var returnFocus = launch;
-
-  function releaseMovementKeys() {
-    var keys = [
-      ['KeyW', 'w'], ['KeyA', 'a'], ['KeyS', 's'], ['KeyD', 'd'],
-      ['ArrowUp', 'ArrowUp'], ['ArrowDown', 'ArrowDown'],
-      ['ArrowLeft', 'ArrowLeft'], ['ArrowRight', 'ArrowRight'],
-      ['Space', ' '], ['ShiftLeft', 'Shift'], ['ShiftRight', 'Shift'],
-      ['KeyE', 'e'], ['KeyT', 't']
-    ];
-    keys.forEach(function (item) {
-      try {
-        window.dispatchEvent(new KeyboardEvent('keyup', {
-          key: item[1], code: item[0], bubbles: true, cancelable: true
-        }));
-      } catch (_) {}
-    });
-  }
-
-  function openSns() {
-    returnFocus = document.activeElement && document.activeElement.focus ? document.activeElement : launch;
-    releaseMovementKeys();
-    overlay.hidden = false;
-    launch.setAttribute('aria-expanded', 'true');
-    if (!loaded) {
-      loaded = true;
-      frame.src = snsUrl;
-    } else {
-      try { frame.contentWindow.focus(); } catch (_) {}
-    }
-  }
-
-  function closeSns() {
-    if (overlay.hidden) return;
-    overlay.hidden = true;
-    launch.setAttribute('aria-expanded', 'false');
-    if (returnFocus && typeof returnFocus.focus === 'function') {
-      try { returnFocus.focus({ preventScroll: true }); } catch (_) { returnFocus.focus(); }
-    } else {
-      launch.focus();
-    }
-  }
-
-  function handleEscape(event) {
-    if (event.key !== 'Escape' || overlay.hidden) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.stopImmediatePropagation) event.stopImmediatePropagation();
-    closeSns();
-  }
-
-  launch.addEventListener('click', openSns);
-  close.addEventListener('click', closeSns);
-  document.addEventListener('keydown', handleEscape, true);
-  document.addEventListener('keyup', function (event) {
-    if (overlay.hidden) return;
-    if (/^(Key[WASD]|Arrow(Up|Down|Left|Right)|Space|ShiftLeft|ShiftRight)$/.test(event.code || '')) {
-      event.stopPropagation();
-      if (event.stopImmediatePropagation) event.stopImmediatePropagation();
-    }
-  }, true);
-
-  frame.addEventListener('load', function () {
-    try {
-      frame.contentWindow.addEventListener('keydown', handleEscape, true);
-      frame.contentWindow.focus();
-    } catch (_) {
-      // The external login provider can temporarily navigate the frame cross-origin.
-    }
+  // Physical monitor body in the WebGL world.
+  var frameMat = new THREE.MeshStandardMaterial({
+    color: 0x10243c, metalness: 0.72, roughness: 0.28,
+    emissive: 0x06233d, emissiveIntensity: 0.5
   });
+  var trimMat = new THREE.MeshStandardMaterial({
+    color: 0x20bde8, metalness: 0.45, roughness: 0.25,
+    emissive: 0x087eaf, emissiveIntensity: 1.2
+  });
+  var screenBody = new THREE.Mesh(new THREE.BoxGeometry(10.7, 7.15, 0.58), frameMat);
+  screenBody.position.set(0, 5.25, 69.78);
+  screenBody.castShadow = true;
+  screenBody.receiveShadow = true;
+  world.scene.add(screenBody);
 
-  // Prevent the 3D world from receiving movement keys while focus is on the parent UI.
-  document.addEventListener('keydown', function (event) {
-    if (overlay.hidden) return;
-    if (event.key === 'Escape') return;
-    if (event.target === close || event.target === launch) {
-      if (/^(Key[WASD]|Arrow(Up|Down|Left|Right)|Space|ShiftLeft|ShiftRight)$/.test(event.code || '')) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (event.stopImmediatePropagation) event.stopImmediatePropagation();
-      }
+  var topLight = new THREE.Mesh(new THREE.BoxGeometry(10.25, 0.055, 0.035), trimMat);
+  topLight.position.set(0, 8.79, 70.09);
+  world.scene.add(topLight);
+  var bottomLight = topLight.clone();
+  bottomLight.position.y = 1.71;
+  world.scene.add(bottomLight);
+
+  var stand = new THREE.Mesh(
+    new THREE.BoxGeometry(0.55, 1.2, 0.5),
+    new THREE.MeshStandardMaterial({ color: 0x183653, metalness: 0.7, roughness: 0.35 })
+  );
+  stand.position.set(0, 1.15, 69.78);
+  world.scene.add(stand);
+  var base = new THREE.Mesh(
+    new THREE.BoxGeometry(2.8, 0.18, 1.1),
+    frameMat
+  );
+  base.position.set(0, 0.54, 69.78);
+  world.scene.add(base);
+
+  var wrap = document.createElement('div');
+  wrap.id = 'kuroSns3DFrameWrap';
+  var iframe = document.createElement('iframe');
+  iframe.id = 'kuroSns3DFrame';
+  iframe.title = 'KURO SNS';
+  iframe.loading = 'eager';
+  iframe.referrerPolicy = 'strict-origin-when-cross-origin';
+  iframe.allow = 'camera; microphone; autoplay; clipboard-read; clipboard-write; encrypted-media; fullscreen; display-capture; notifications';
+  iframe.setAttribute('allowfullscreen', '');
+  iframe.src = snsUrl;
+  wrap.appendChild(iframe);
+
+  var screen = new THREE.CSS3DObject(wrap);
+  screen.position.set(0, 5.25, 70.09);
+  screen.scale.set(0.01, 0.01, 0.01);
+  cssScene.add(screen);
+
+  // Start screen rendering with the same camera as the 3D world.
+  function resize() {
+    cssRenderer.setSize(window.innerWidth, window.innerHeight);
+  }
+  window.addEventListener('resize', resize);
+  var alive = true;
+  function renderScreen() {
+    if (!alive) return;
+    requestAnimationFrame(renderScreen);
+    cssRenderer.render(cssScene, world.camera);
+  }
+  renderScreen();
+
+  // Expose a tiny diagnostic handle without changing the SNS application.
+  window.KuroSnsWorldScreen = {
+    iframe: iframe,
+    object: screen,
+    close: function () { wrap.style.visibility = 'hidden'; },
+    show: function () { wrap.style.visibility = 'visible'; },
+    destroy: function () {
+      alive = false;
+      window.removeEventListener('resize', resize);
+      world.scene.remove(screenBody, topLight, bottomLight, stand, base);
+      cssScene.remove(screen);
+      cssRenderer.domElement.remove();
+      style.remove();
     }
-  }, true);
+  };
 })();
