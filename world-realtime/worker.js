@@ -226,7 +226,7 @@ export class KuroWorldRoom extends DurableObject {
 
     const now = Date.now();
     if (data?.type === "move") {
-      if (now - player.lastMoveAt < 95) return;
+      if (now - player.lastMoveAt < 45) return;
       const x = Number(data.x);
       const z = Number(data.z);
       const yaw = Number(data.yaw);
