@@ -1,0 +1,434 @@
+const SUPABASE_URL = "https://cprvpphlfpmiegjiutjn.supabase.co";
+const SUPABASE_KEY = "sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
+const MARKET_FEE = 0.001;
+const FX_SPREAD = 0.0004;
+const MARKET_TICK_MS = 3000;
+const MARKET_LIMIT = 0.2;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const ALLOWED_ORIGINS = new Set([
+  "https://kurolab.cc.cd", "https://www.kurolab.cc.cd", "https://admin.kurolab.cc.cd"
+]);
+const DEFAULT_NEWS = [
+  ["本日", "KURO TECH、新型サーバー事業の黒字化を発表"],
+  ["本日", "KURO市場の景況感指数が3か月ぶりに上昇"],
+  ["昨日", "KURO ENERGY、第3四半期は減益見通し"],
+  ["昨日", "KURO BANK、KCO預金の金利引き上げを検討"],
+  ["2日前", "KURO MOTORS、新工場の建設を承認"]
+];
+const DEFAULT_FX = [
+  ["USD", 1], ["EUR", 0.86], ["JPY", 155], ["GBP", 0.75],
+  ["AUD", 1.52], ["CAD", 1.38], ["CHF", 0.8], ["CNY", 7.2], ["KRW", 1400]
+];
+const SEED_COMPANIES = [
+  { s: "KRTC", n: "KURO TECH", sec: "テクノロジー", p: 120.5, o: 114.55 },
+  { s: "KREN", n: "KURO ENERGY", sec: "エネルギー", p: 85.2, o: 86.4 },
+  { s: "KRBK", n: "KURO BANK", sec: "金融", p: 210, o: 205.7 },
+  { s: "KRFD", n: "KURO FOODS", sec: "食品", p: 48.9, o: 48.1 },
+  { s: "KRMT", n: "KURO MOTORS", sec: "輸送機器", p: 156.3, o: 160.2 }
+];
+
+function json(body, status = 200, origin = null) {
+  const headers = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Vary": "Origin" };
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+    headers["Access-Control-Allow-Headers"] = "authorization, content-type, accept";
+    headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
+  }
+  return new Response(JSON.stringify(body), { status, headers });
+}
+function parseJson(value, fallback) {
+  try { return typeof value === "string" ? JSON.parse(value) : fallback; } catch (_) { return fallback; }
+}
+function hash(value) {
+  let h = 7;
+  for (const c of String(value)) h = (h * 31 + c.charCodeAt(0)) | 0;
+  return h;
+}
+function initCompany(company) {
+  const c = { ...company };
+  c.sh = Number(c.sh) || (300000 + Math.abs(hash(c.s)) % 4700000);
+  c.op = Number(c.op) || c.o * (1 + ((Math.abs(hash(c.s)) % 100) - 50) / 5000);
+  c.h = Math.max(Number(c.h) || 0, c.p, c.op);
+  c.l = Math.min(Number(c.l) || 1e9, c.p, c.op);
+  c.vol = Number(c.vol) || (20000 + Math.abs(hash(c.n)) % 80000);
+  return c;
+}
+function defaultMarketState() {
+  return {
+    cos: SEED_COMPANIES.map(initCompany),
+    fx: DEFAULT_FX.map(([currency, value]) => ({ k: "KCO/" + currency, v: value, o: value })),
+    news: [],
+    notice: null,
+    halt: false,
+    peg: { c: "USD", n: 1 },
+    corp: {},
+    fxUpdatedAt: 0
+  };
+}
+function normalizeMarketState(value) {
+  const fallback = defaultMarketState();
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const cos = Array.isArray(source.cos) ? source.cos.slice(0, 500).map(c => initCompany(c)) : fallback.cos;
+  const fx = Array.isArray(source.fx) ? source.fx.slice(0, 30).filter(x =>
+    x && typeof x.k === "string" && /^KCO\/[A-Z]{3}$/.test(x.k) && Number(x.v) > 0 && Number(x.o) > 0
+  ).map(x => ({ k: x.k, v: Number(x.v), o: Number(x.o) })) : fallback.fx;
+  const news = Array.isArray(source.news) ? source.news.slice(0, 100).map(item =>
+    Array.isArray(item) ? [String(item[0] || "").slice(0, 40), String(item[1] || "").slice(0, 240)] : null
+  ).filter(Boolean) : [];
+  let notice = null;
+  if (source.notice && typeof source.notice === "object") {
+    const text = String(source.notice.text || "").trim().slice(0, 500);
+    if (text) notice = { text, lv: source.notice.lv === "warn" ? "warn" : "info" };
+  }
+  const peg = source.peg && typeof source.peg === "object" ? source.peg : fallback.peg;
+  const pegCurrency = /^[A-Z]{3}$/.test(String(peg.c || "")) ? String(peg.c) : "USD";
+  const pegNumber = Number(peg.n);
+  return {
+    cos, fx, news, notice, halt: Boolean(source.halt),
+    peg: { c: pegCurrency, n: Number.isFinite(pegNumber) && pegNumber > 0 && pegNumber < 1e9 ? pegNumber : 1 },
+    corp: source.corp && typeof source.corp === "object" && !Array.isArray(source.corp) ? source.corp : {},
+    fxUpdatedAt: Number(source.fxUpdatedAt) || 0
+  };
+}
+function accountFromRow(row) {
+  return {
+    cash: Number(row?.cash ?? 10000),
+    hold: parseJson(row?.holdings_json, {}),
+    wal: parseJson(row?.wallets_json, {}),
+    ord: parseJson(row?.orders_json, []),
+    hist: parseJson(row?.history_json, []),
+    fxh: parseJson(row?.fx_history_json, []),
+    version: Number(row?.version || 1),
+    updatedAt: row?.updated_at || null
+  };
+}
+function accountColumns(account) {
+  return [
+    Number(account.cash), JSON.stringify(account.hold || {}), JSON.stringify(account.wal || {}),
+    JSON.stringify(account.ord || []), JSON.stringify(account.hist || []), JSON.stringify(account.fxh || [])
+  ];
+}
+async function getAll(statement) {
+  const result = await statement.all();
+  return Array.isArray(result?.results) ? result.results : [];
+}
+async function authenticate(request, env, { optional = false } = {}) {
+  const token = (request.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || "";
+  if (!token && optional) return { user: null, token: "" };
+  if (!token || token.length > 8192 || token.split(".").length !== 3) throw Object.assign(new Error("ログイン状態を確認できません。再ログインしてください。"), { status: 401 });
+  let response;
+  try {
+    response = await fetch(SUPABASE_URL + "/auth/v1/user", {
+      headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + token, Accept: "application/json" },
+      signal: AbortSignal.timeout(8000)
+    });
+  } catch (_) {
+    throw Object.assign(new Error("認証サービスに接続できません。"), { status: 503 });
+  }
+  if (!response.ok) throw Object.assign(new Error("ログイン状態を確認できません。再ログインしてください。"), { status: 401 });
+  const user = await response.json();
+  if (!user || !UUID_RE.test(String(user.id || "")) || user.is_anonymous === true) {
+    throw Object.assign(new Error("KUROアカウントでログインしてください。"), { status: 401 });
+  }
+  const db = env?.KURO_BACKEND_DB;
+  if (!db) throw Object.assign(new Error("市場データベースに接続できません。"), { status: 503 });
+  const now = new Date().toISOString();
+  const suspension = await db.prepare(
+    "SELECT id FROM account_suspensions WHERE user_id=? AND revoked_at IS NULL AND starts_at<=? AND ends_at>? LIMIT 1"
+  ).bind(user.id, now, now).first();
+  if (suspension) throw Object.assign(new Error("このアカウントは一時停止中のため、市場を利用できません。"), { status: 403 });
+  return { user, token };
+}
+async function requireMarketAdmin(request, env) {
+  const auth = await authenticate(request, env);
+  const adminDb = env?.KURO_ADMIN_DB;
+  if (!adminDb) throw Object.assign(new Error("管理者権限データベースに接続できません。"), { status: 503 });
+  const role = await adminDb.prepare("SELECT user_id,role FROM admin_users WHERE user_id=? LIMIT 1").bind(auth.user.id).first();
+  const level = ({ support: 1, moderator: 2, admin: 3, owner: 4 })[String(role?.role || "").toLowerCase()] || 0;
+  if (level < 3) throw Object.assign(new Error("KURO MARKETの管理権限がありません。"), { status: 403 });
+  return auth;
+}
+async function getSharedRow(db) {
+  return await db.prepare("SELECT id,state_json,version,last_tick_ms,updated_at,updated_by FROM market_shared_state WHERE id=1").first();
+}
+async function ensureSharedState(db) {
+  const initial = defaultMarketState();
+  const now = new Date().toISOString();
+  await db.prepare(
+    "INSERT OR IGNORE INTO market_shared_state(id,state_json,version,last_tick_ms,updated_at,updated_by) VALUES(1,?,1,0,?,NULL)"
+  ).bind(JSON.stringify(initial), now).run();
+  return await getSharedRow(db);
+}
+async function ensureUserAccount(db, userId) {
+  const now = new Date().toISOString();
+  await db.prepare(
+    "INSERT OR IGNORE INTO market_user_accounts(user_id,cash,holdings_json,wallets_json,orders_json,history_json,fx_history_json,version,created_at,updated_at) VALUES(?,10000,'{}','{}','[]','[]','[]',1,?,?)"
+  ).bind(userId, now, now).run();
+  return await db.prepare("SELECT * FROM market_user_accounts WHERE user_id=? LIMIT 1").bind(userId).first();
+}
+function clampPrice(company, price) {
+  return Math.min(company.o * (1 + MARKET_LIMIT), Math.max(company.o * (1 - MARKET_LIMIT), Math.max(0.01, price)));
+}
+async function maybeTick(db, row) {
+  const now = Date.now();
+  if (!row || now - Number(row.last_tick_ms || 0) < MARKET_TICK_MS) return row;
+  const state = normalizeMarketState(parseJson(row.state_json, {}));
+  if (state.halt) {
+    await db.prepare("UPDATE market_shared_state SET last_tick_ms=?,updated_at=? WHERE id=1 AND version=?")
+      .bind(now, new Date(now).toISOString(), row.version).run();
+    return await getSharedRow(db);
+  }
+  for (const company of state.cos) {
+    const change = (Math.random() - 0.5) * 0.006 + (Math.random() - 0.5) * 0.002;
+    company.p = clampPrice(company, company.p * (1 + change));
+    company.h = Math.max(company.h, company.p);
+    company.l = Math.min(company.l, company.p);
+    company.vol += Math.round(Math.random() * 900);
+  }
+  const result = await db.prepare(
+    "UPDATE market_shared_state SET state_json=?,version=version+1,last_tick_ms=?,updated_at=? WHERE id=1 AND version=? AND last_tick_ms<=?"
+  ).bind(JSON.stringify(state), now, new Date(now).toISOString(), Number(row.version), now - MARKET_TICK_MS).run();
+  if (Number(result?.meta?.changes || 0) > 0) {
+    await executePendingOrders(db, state);
+  }
+  return await getSharedRow(db);
+}
+async function executePendingOrders(db, state) {
+  const rows = await getAll(db.prepare("SELECT * FROM market_user_accounts WHERE orders_json<>'[]'"));
+  for (const row of rows) {
+    const account = accountFromRow(row);
+    const remaining = [];
+    let changed = false;
+    for (const order of account.ord) {
+      const company = state.cos.find(item => item.s === order.sym);
+      const matched = company && !state.halt && (
+        (order.side === "buy" && company.p <= Number(order.lp)) ||
+        (order.side === "sell" && company.p >= Number(order.lp))
+      );
+      if (!matched) { remaining.push(order); continue; }
+      const result = applyStockTrade(account, state, order.side, order.sym, Number(order.q), Number(order.lp));
+      changed = true;
+      if (result.error) continue;
+    }
+    if (!changed) continue;
+    account.ord = remaining;
+    await saveAccount(db, row.user_id, account, Number(row.version));
+  }
+}
+function applyStockTrade(account, state, side, symbol, quantity, price) {
+  const q = Math.floor(quantity);
+  const company = state.cos.find(item => item.s === symbol);
+  if (state.halt) return { error: "現在、取引は停止されています。" };
+  if (!company || !(q > 0) || !Number.isFinite(price) || price <= 0) return { error: "注文内容が正しくありません。" };
+  const amount = price * q;
+  const fee = amount * MARKET_FEE;
+  if (side === "buy") {
+    if (amount + fee > account.cash) return { error: "KCO残高が不足しています。" };
+    const holding = account.hold[symbol] || { q: 0, a: 0 };
+    holding.a = (holding.a * holding.q + amount) / (holding.q + q);
+    holding.q += q;
+    account.hold[symbol] = holding;
+    account.cash -= amount + fee;
+  } else if (side === "sell") {
+    const holding = account.hold[symbol];
+    if (!holding || holding.q < q) return { error: "保有数量が不足しています。" };
+    holding.q -= q;
+    if (!holding.q) delete account.hold[symbol];
+    account.cash += amount - fee;
+  } else {
+    return { error: "売買区分が正しくありません。" };
+  }
+  account.hist.unshift({
+    t: new Date().toLocaleString("ja-JP"), side, sym: symbol, n: company.n, q, p: price, fee
+  });
+  account.hist = account.hist.slice(0, 100);
+  company.vol += q;
+  return { error: null };
+}
+async function saveAccount(db, userId, account, expectedVersion) {
+  const now = new Date().toISOString();
+  const values = accountColumns(account);
+  const result = await db.prepare(
+    "UPDATE market_user_accounts SET cash=?,holdings_json=?,wallets_json=?,orders_json=?,history_json=?,fx_history_json=?,version=version+1,updated_at=? WHERE user_id=? AND version=?"
+  ).bind(...values, now, userId, expectedVersion).run();
+  return Number(result?.meta?.changes || 0) > 0;
+}
+async function adminAudit(db, actor, action, target, metadata) {
+  await db.prepare(
+    "INSERT INTO market_admin_audit(id,actor_user_id,action,target_user_id,metadata_json,created_at) VALUES(?,?,?,?,?,?)"
+  ).bind(crypto.randomUUID(), actor, action, target || null, JSON.stringify(metadata || {}), new Date().toISOString()).run();
+}
+function safeAccountForClient(row) {
+  const account = accountFromRow(row);
+  return { userId: row.user_id, ...account };
+}
+function sharedStateForClient(row) {
+  return { state: normalizeMarketState(parseJson(row?.state_json, {})), version: Number(row?.version || 1), updatedAt: row?.updated_at || null };
+}
+
+export async function handleKuroMarketRequest(request, env) {
+  const origin = request.headers.get("Origin") || null;
+  if (request.method === "OPTIONS") {
+    const headers = { "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "authorization, content-type, accept", "Access-Control-Max-Age": "600", "Vary": "Origin" };
+    if (origin && ALLOWED_ORIGINS.has(origin)) headers["Access-Control-Allow-Origin"] = origin;
+    return new Response(null, { status: 204, headers });
+  }
+  const url = new URL(request.url);
+  const db = env?.KURO_BACKEND_DB;
+  if (!db) return json({ error: "市場データベースに接続できません。" }, 503, origin);
+  try {
+    if (url.pathname === "/api/kuro-market/state" && request.method === "GET") {
+      let auth = await authenticate(request, env, { optional: true });
+      let shared = await ensureSharedState(db);
+      shared = await maybeTick(db, shared);
+      const state = sharedStateForClient(shared);
+      let account = null;
+      if (auth.user) {
+        const row = await ensureUserAccount(db, auth.user.id);
+        account = safeAccountForClient(row);
+      }
+      return json({ ...state, account, userId: auth.user?.id || null, source: "cloudflare-d1" }, 200, origin);
+    }
+    if (url.pathname === "/api/kuro-market/admin" && request.method === "GET") {
+      const auth = await requireMarketAdmin(request, env);
+      const shared = await ensureSharedState(db);
+      const state = sharedStateForClient(shared);
+      const accountRows = await getAll(db.prepare("SELECT * FROM market_user_accounts ORDER BY updated_at DESC LIMIT 500"));
+      const profiles = await getAll(db.prepare("SELECT id,username,display_name FROM profiles WHERE id IN (SELECT user_id FROM market_user_accounts)"));
+      const profileById = new Map(profiles.map(item => [item.id, item]));
+      const accounts = accountRows.map(row => ({
+        ...safeAccountForClient(row),
+        username: profileById.get(row.user_id)?.username || "",
+        displayName: profileById.get(row.user_id)?.display_name || ""
+      }));
+      const audit = await getAll(db.prepare("SELECT id,actor_user_id,action,target_user_id,metadata_json,created_at FROM market_admin_audit ORDER BY created_at DESC LIMIT 200"));
+      return json({ ...state, accounts, audit: audit.map(row => ({ ...row, metadata: parseJson(row.metadata_json, {}) })), actorUserId: auth.user.id, source: "cloudflare-d1" }, 200, origin);
+    }
+    if (url.pathname === "/api/kuro-market/trade" && request.method === "POST") {
+      const auth = await authenticate(request, env);
+      const raw = await request.text();
+      if (new TextEncoder().encode(raw).byteLength > 12000) throw Object.assign(new Error("リクエストが大きすぎます。"), { status: 413 });
+      let body;
+      try { body = raw ? JSON.parse(raw) : {}; } catch (_) { throw Object.assign(new Error("JSONが正しくありません。"), { status: 400 }); }
+      const sharedRow = await ensureSharedState(db);
+      const state = normalizeMarketState(parseJson(sharedRow.state_json, {}));
+      const userRow = await ensureUserAccount(db, auth.user.id);
+      const account = accountFromRow(userRow);
+      const action = String(body.action || "");
+      if (action === "stock_trade" || action === "place_limit_order") {
+        const symbol = String(body.symbol || "").toUpperCase();
+        const side = String(body.side || "");
+        const q = Math.floor(Number(body.quantity));
+        const company = state.cos.find(item => item.s === symbol);
+        if (!company || !["buy", "sell"].includes(side) || !(q > 0) || q > 100000000) {
+          throw Object.assign(new Error("銘柄・売買区分・数量を確認してください。"), { status: 400 });
+        }
+        const price = action === "place_limit_order" ? Number(body.limitPrice) : company.p;
+        if (!(price > 0) || !Number.isFinite(price)) throw Object.assign(new Error("価格を確認してください。"), { status: 400 });
+        if (action === "place_limit_order" && !state.halt &&
+          ((side === "buy" && company.p <= price) || (side === "sell" && company.p >= price))) {
+          const result = applyStockTrade(account, state, side, symbol, q, company.p);
+          if (result.error) throw Object.assign(new Error(result.error), { status: 400 });
+        } else if (action === "place_limit_order") {
+          if (state.halt) throw Object.assign(new Error("市場が停止中のため注文できません。"), { status: 423 });
+          account.ord.push({ id: crypto.randomUUID(), side, sym: symbol, q, lp: price });
+          account.ord = account.ord.slice(-100);
+        } else {
+          const result = applyStockTrade(account, state, side, symbol, q, price);
+          if (result.error) throw Object.assign(new Error(result.error), { status: state.halt ? 423 : 400 });
+        }
+      } else if (action === "cancel_order") {
+        const orderId = String(body.orderId || "");
+        const before = account.ord.length;
+        account.ord = account.ord.filter(item => String(item.id) !== orderId);
+        if (before === account.ord.length) throw Object.assign(new Error("注文が見つかりません。"), { status: 404 });
+      } else if (action === "fx_trade") {
+        const currency = String(body.currency || "").toUpperCase();
+        const side = String(body.side || "");
+        const quantity = Number(body.quantity);
+        const pair = state.fx.find(item => item.k === "KCO/" + currency);
+        if (!pair || !["buy", "sell"].includes(side) || !(quantity > 0) || quantity > 1e12) {
+          throw Object.assign(new Error("通貨・売買区分・数量を確認してください。"), { status: 400 });
+        }
+        const buyRate = pair.v * (1 - FX_SPREAD / 2);
+        const sellRate = pair.v * (1 + FX_SPREAD / 2);
+        const now = new Date().toLocaleString("ja-JP");
+        const wallet = account.wal[currency] || { q: 0, c: 0 };
+        let kcoAmount, rate, profit = null;
+        if (side === "buy") {
+          rate = buyRate;
+          kcoAmount = quantity / rate;
+          if (kcoAmount > account.cash) throw Object.assign(new Error("KCO残高が不足しています。"), { status: 400 });
+          account.cash -= kcoAmount;
+          wallet.q += quantity;
+          wallet.c += kcoAmount;
+          account.wal[currency] = wallet;
+        } else {
+          if (!wallet.q || wallet.q < quantity - 1e-9) throw Object.assign(new Error("保有数量が不足しています。"), { status: 400 });
+          rate = sellRate;
+          kcoAmount = quantity / rate;
+          const cost = wallet.c * (quantity / wallet.q);
+          wallet.q -= quantity;
+          wallet.c -= cost;
+          account.cash += kcoAmount;
+          if (wallet.q < 1e-6) delete account.wal[currency]; else account.wal[currency] = wallet;
+          profit = kcoAmount - cost;
+        }
+        account.fxh.unshift({ t: now, side, k: "KCO/" + currency, u: quantity, r: rate, kc: kcoAmount, pl: profit });
+        account.fxh = account.fxh.slice(0, 100);
+      } else {
+        throw Object.assign(new Error("未対応の操作です。"), { status: 400 });
+      }
+      const saved = await saveAccount(db, auth.user.id, account, Number(userRow.version));
+      if (!saved) throw Object.assign(new Error("同時に別の取引が行われました。残高を更新してから再試行してください。"), { status: 409 });
+      const updated = await db.prepare("SELECT * FROM market_user_accounts WHERE user_id=? LIMIT 1").bind(auth.user.id).first();
+      return json({ ok: true, account: safeAccountForClient(updated), source: "cloudflare-d1" }, 200, origin);
+    }
+    if (url.pathname === "/api/kuro-market/admin" && request.method === "POST") {
+      const auth = await requireMarketAdmin(request, env);
+      const raw = await request.text();
+      if (new TextEncoder().encode(raw).byteLength > 100000) throw Object.assign(new Error("リクエストが大きすぎます。"), { status: 413 });
+      let body;
+      try { body = raw ? JSON.parse(raw) : {}; } catch (_) { throw Object.assign(new Error("JSONが正しくありません。"), { status: 400 }); }
+      if (body.action !== "save") throw Object.assign(new Error("未対応の管理操作です。"), { status: 400 });
+      const sharedRow = await ensureSharedState(db);
+      const currentState = normalizeMarketState(parseJson(sharedRow.state_json, {}));
+      const nextState = normalizeMarketState(body.state);
+      const globalUpdate = await db.prepare(
+        "UPDATE market_shared_state SET state_json=?,version=version+1,updated_at=?,updated_by=? WHERE id=1 AND version=?"
+      ).bind(JSON.stringify(nextState), new Date().toISOString(), auth.user.id, Number(body.stateVersion || sharedRow.version)).run();
+      if (Number(globalUpdate?.meta?.changes || 0) === 0) {
+        throw Object.assign(new Error("市場データが別の管理操作で更新されました。最新データを読み込み直してください。"), { status: 409 });
+      }
+      let targetUserId = null;
+      if (body.account && body.targetUserId) {
+        targetUserId = String(body.targetUserId);
+        if (!UUID_RE.test(targetUserId)) throw Object.assign(new Error("対象ユーザーIDが正しくありません。"), { status: 400 });
+        const accountRow = await ensureUserAccount(db, targetUserId);
+        const nextAccount = {
+          cash: Number(body.account.cash),
+          hold: body.account.hold && typeof body.account.hold === "object" ? body.account.hold : {},
+          wal: body.account.wal && typeof body.account.wal === "object" ? body.account.wal : {},
+          ord: Array.isArray(body.account.ord) ? body.account.ord.slice(0, 100) : [],
+          hist: Array.isArray(body.account.hist) ? body.account.hist.slice(0, 100) : [],
+          fxh: Array.isArray(body.account.fxh) ? body.account.fxh.slice(0, 100) : []
+        };
+        if (!Number.isFinite(nextAccount.cash) || nextAccount.cash < 0 || nextAccount.cash > 1e15) {
+          throw Object.assign(new Error("KCO残高が正しくありません。"), { status: 400 });
+        }
+        const saved = await saveAccount(db, targetUserId, nextAccount, Number(body.accountVersion || accountRow.version));
+        if (!saved) throw Object.assign(new Error("対象ユーザーの資産が別の操作で更新されました。最新データを読み込んでください。"), { status: 409 });
+      }
+      await adminAudit(db, auth.user.id, "save_market_state", targetUserId, {
+        companyCount: nextState.cos.length, halt: nextState.halt, targetUserId
+      });
+      const resultRow = await getSharedRow(db);
+      return json({ ok: true, ...sharedStateForClient(resultRow), targetUserId, source: "cloudflare-d1" }, 200, origin);
+    }
+    return json({ error: "not_found" }, 404, origin);
+  } catch (error) {
+    const status = Number(error?.status) || 500;
+    if (status >= 500) console.error("[KURO MARKET D1]", String(error?.message || error).slice(0, 240));
+    return json({ error: error?.message || "市場処理に失敗しました。" }, status, origin);
+  }
+}
