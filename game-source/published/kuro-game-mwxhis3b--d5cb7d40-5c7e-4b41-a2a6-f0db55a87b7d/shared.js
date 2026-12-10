@@ -598,7 +598,8 @@ function villagerReply(t){
 $('chatBtn').onclick=()=>{openChat();$('chatBtn').blur()};
 $('chatCancel').onclick=closeChat;
 $('chatform').onsubmit=e=>{
-  e.preventDefault();const t=$('chatText').value.trim();closeChat();if(!t)return;
+  e.preventDefault();const input=$('chatText'),t=input.value.trim();if(!t){input.focus();return}
+  input.value='';input.focus();
   if(t[0]==='/'){runCmd(t);return}
   if(first)addChat(me.name+': '+t);else say(player,t);
   if(net.chat)net.chat(t);
