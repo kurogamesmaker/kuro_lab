@@ -21,7 +21,7 @@ header{background:var(--brand);color:#fff}
 .bar{max-width:1180px;margin:0 auto;padding:0 16px;display:flex;align-items:center;gap:16px;height:54px}
 .logo{font-weight:700;font-size:18px;letter-spacing:.04em;white-space:nowrap}.logo b{color:var(--gold)}
 .badge{font-size:11px;background:var(--gold);color:#fff;padding:2px 8px;border-radius:2px;font-weight:500}
-.sp{margin-left:auto;display:flex;gap:8px;align-items:center}
+.sp{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.account-select{width:auto;min-width:150px;max-width:220px;padding:6px 9px;border:1px solid #ffffff55;background:#ffffff15;color:#fff;border-radius:3px;font:inherit;font-size:12px}.account-select option{color:#141a24;background:#fff}@media(max-width:700px){.bar{height:auto;min-height:54px;flex-wrap:wrap;padding-top:8px;padding-bottom:8px}.sp{margin-left:0;width:100%}.account-select{flex:1;max-width:none}}
 .hb{border:1px solid #ffffff55;background:none;color:#fff;border-radius:3px;padding:6px 12px;font:inherit;font-size:12px;cursor:pointer;text-decoration:none}
 .hb:hover{background:#ffffff1f}
 nav{background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
@@ -79,7 +79,7 @@ details.card summary.dt{padding:12px 16px;cursor:pointer;font-weight:700;font-si
 </head>
 <body>
 <header><div class="bar"><div class="logo">KURO <b>MARKET</b></div><span class="badge">管理コンソール</span>
-<div class="sp"><button class="hb" onclick="reload()">最新に更新</button><a class="hb" href="/admin-center/">管理センター</a><a class="hb" href="index.html">市場画面へ</a><button class="hb" id="lo" onclick="logout()" hidden>ロック</button><button class="hb int" id="iv" onclick="toggleEdit()" hidden>介入</button></div></div></header>
+<div class="sp"><select id="marketUserSelect" class="account-select" aria-label="資産管理対象ユーザー"><option value="">ユーザーを読み込み中…</option></select><button class="hb" onclick="reload()">最新に更新</button><a class="hb" href="/admin-center/">管理センター</a><a class="hb" href="index.html">市場画面へ</a><button class="hb" id="lo" onclick="logout()" hidden>ロック</button><button class="hb int" id="iv" onclick="toggleEdit()" hidden>介入</button></div></div></header>
 <div id="bn" class="bn" hidden></div>
 <div id="hl"></div>
 <nav id="nav"><div class="in" id="navin" role="tablist"></div></nav>
