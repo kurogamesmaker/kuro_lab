@@ -6,12 +6,21 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const html = fs.readFileSync(path.join(root, "kurosns", "index.html"), "utf8");
+const worker = fs.readFileSync(path.join(root, "cloudflare", "kuro-sns-api", "worker.js"), "utf8");
 
-test("community invitations send selected handles to the member-invites API", () => {
-  assert.match(html, /inviteCommunityMembers:\(id,handles,message=''\)=>R\('POST','\/communities\/'\+id\+'\/member-invites',\{handles,message\}\)/);
-  assert.match(html, /const handles=picker\.getHandles\(\);if\(!handles\.length\)return toast\('招待するユーザーを選んでください'\)/);
-  assert.match(html, /API\.inviteCommunityMembers\(c\.id,handles,note\.value\.trim\(\)\)/);
-  assert.doesNotMatch(html, /API\.inviteCommunityMembers\(c\.id,userIds,/);
+test("community invitations send all selected profile IDs to the member-invites API", () => {
+  assert.match(html, /inviteCommunityMembers:\(id,userIds,message=''\)=>R\('POST','\/communities\/'\+id\+'\/member-invites',\{userIds,message\}\)/);
+  assert.match(html, /const selectedUsers=picker\.getSelected\(\)\.filter\(user=>user&&user\.id\)/);
+  assert.match(html, /const userIds=\[\.\.\.new Set\(selectedUsers\.map\(user=>String\(user\.id\|\|' '\)\.filter\(Boolean\)\)\)\]/);
+  assert.match(html, /API\.inviteCommunityMembers\(c\.id,userIds,note\.value\.trim\(\)\)/);
+  assert.match(html, /if\(userIds\.length>50\)return toast\('一度に招待できるのは50人までです/);
+  assert.doesNotMatch(html, /API\.inviteCommunityMembers\(c\.id,handles,/);
+});
+
+test("community member-invites API validates multiple IDs as one batch", () => {
+  assert.match(worker, /rawIds=Array\.isArray\(b\.userIds\)\?b\.userIds\.slice\(0,50\):\[\]/);
+  assert.match(worker, /getSupabaseProfiles\(env,u\._accessToken,validIds\)/);
+  assert.match(worker, /for\(const target of targets\)/);
 });
 
 test("community invite failures display returned server-side reasons", () => {
