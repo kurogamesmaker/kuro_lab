@@ -2956,7 +2956,9 @@
       worldStatus('Cloudflare認証チケットを確認中…', false);
       var ticketResponse = await fetch(ticketUrl.toString(), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        // text/plain is CORS-safelisted, so the cross-origin workers.dev ticket request
+        // does not trigger an OPTIONS preflight. The Worker still parses the body as JSON.
+        headers: { 'Content-Type': 'text/plain' },
         body: JSON.stringify({ accessToken: session.access_token }),
         cache: 'no-store',
         credentials: 'omit'
