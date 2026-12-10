@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { normalizeWorldYaw } from "./heading.js";
 
 // Browser traffic enters this Worker in Kurogamesmaker, then is relayed to the
 // production KURO SNS API in Kurovideomaker. No browser request targets Supabase directly.
@@ -412,7 +413,7 @@ export class KuroWorldRoom extends DurableObject {
       x: player.x,
       y: player.y,
       z: player.z,
-      yaw: player.yaw,
+      yaw: normalizeWorldYaw(player.yaw) ?? 0,
       scale: player.scale
     };
   }
@@ -564,14 +565,14 @@ export class KuroWorldRoom extends DurableObject {
       const x = Number(data.x);
       const y = Number(data.y ?? 0);
       const z = Number(data.z);
-      const yaw = Number(data.yaw);
+      const yaw = normalizeWorldYaw(data.yaw);
       const scale = Number(data.scale ?? 1);
-      if (![x, y, z, yaw, scale].every(Number.isFinite)) return;
+      if (![x, y, z, scale].every(Number.isFinite) || yaw === null) return;
 
       player.x = Math.max(-260, Math.min(260, x));
       player.y = Math.max(-100, Math.min(120, y));
       player.z = Math.max(-260, Math.min(260, z));
-      player.yaw = Math.max(-Math.PI, Math.min(Math.PI, yaw));
+      player.yaw = yaw;
       player.scale = Math.max(0.2, Math.min(1, scale));
       player.lastMoveAt = now;
       ws.serializeAttachment(player);
