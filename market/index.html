@@ -25,10 +25,19 @@ header{background:var(--brand);color:#fff}
 .sr button{display:flex;justify-content:space-between;width:100%;border:0;background:none;color:inherit;font:inherit;text-align:left;padding:9px 12px;cursor:pointer;border-bottom:1px solid var(--line)}
 .sr button:hover,.sr button:focus{background:var(--hover)}.sr small{color:var(--sub);display:block}.sr .e{padding:12px;color:var(--sub)}
 .bal{margin-left:auto;text-align:right;font-size:12px;opacity:.9;white-space:nowrap}.bal .num{font-size:15px}
-.market-profile{display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;padding:0;overflow:hidden;border:1px solid #ffffff55;border-radius:50%;background:#ffffff18;color:#fff;text-decoration:none;cursor:pointer;transition:background .15s,border-color .15s}
+.market-profile{position:relative;display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;padding:0;overflow:visible;border:1px solid #ffffff55;border-radius:50%;background:#ffffff18;color:#fff;text-decoration:none;cursor:pointer;transition:background .15s,border-color .15s}
 .market-profile:hover{background:#ffffff2b;border-color:var(--gold)}
 .market-profile svg{display:block;width:21px;height:21px}
-.market-profile img{display:block;width:100%;height:100%;object-fit:cover;border-radius:50%}
+.market-profile img{position:relative;z-index:1;display:block;width:100%;height:100%;object-fit:cover;border-radius:50%}
+.market-profile-cosmetic-icon{position:relative;z-index:1;display:grid;place-items:center;width:100%;height:100%;font-size:22px;line-height:1}
+.market-profile.has-frame{border-color:transparent;background:transparent}
+.market-profile.has-frame::after{content:"";position:absolute;inset:-6px;z-index:3;pointer-events:none;background-image:var(--market-profile-frame);background-position:center;background-repeat:no-repeat;background-size:contain}
+.market-profile.frame-under::after{z-index:0}
+.market-profile.frame-under img,.market-profile.frame-under .market-profile-cosmetic-icon{z-index:1}
+.market-profile.frame-common:not(.has-frame){border:2px solid #c5cedb}
+.market-profile.frame-rare:not(.has-frame){border:2px solid #64a8ff;box-shadow:0 0 0 3px #64a8ff26}
+.market-profile.frame-epic:not(.has-frame){border:2px solid #bd83ff;box-shadow:0 0 0 3px #bd83ff26}
+.market-profile.frame-legendary:not(.has-frame){border:2px solid #ffc45e;box-shadow:0 0 0 3px #ffc45e26}
 .market-profile:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 .market-profile[hidden]{display:none!important}
 
@@ -434,6 +443,7 @@ rebuildFx();buildTape();render();setInterval(tick,3000);fxLoad();setInterval(fxL
 </script>
 </body>
 
+<script src="/kuro-store-public.js?v=20261128d1cosmetics"></script>
 <script id="kuro-market-common-account">
 (function(){
  "use strict";
@@ -443,7 +453,19 @@ rebuildFx();buildTape();render();setInterval(tick,3000);fxLoad();setInterval(fxL
  if(!link)return;
 
  const fallback='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.2"></circle><path d="M5.2 20c.6-3.2 3-5.2 6.8-5.2s6.2 2 6.8 5.2"></path></svg>';
- function showFallback(){link.innerHTML=fallback;link.setAttribute("aria-label","KURO共通アカウント");}
+ function showFallback(avatarIcon){
+  clearFrame();
+  if(avatarIcon){
+   const icon=document.createElement("span");
+   icon.className="market-profile-cosmetic-icon";
+   icon.textContent=String(avatarIcon);
+   link.replaceChildren(icon);
+  }else link.innerHTML=fallback;
+ }
+ function clearFrame(){
+  link.classList.remove("has-frame","frame-under","frame-common","frame-rare","frame-epic","frame-legendary");
+  link.style.removeProperty("--market-profile-frame");
+ }
  function safeAvatarUrl(value){
   if(!value)return "";
   try{
@@ -485,8 +507,34 @@ rebuildFx();buildTape();render();setInterval(tick,3000);fxLoad();setInterval(fxL
   return new Response(body,{status:result.status,headers:result.headers||{"Content-Type":"application/json"}});
  }
 
- showFallback();
+ function renderAvatar(imageUrl,avatarIcon,frameItem){
+  clearFrame();
+  const rarity=String(frameItem&&frameItem.rarity||"").toLowerCase();
+  if(["common","rare","epic","legendary"].includes(rarity))link.classList.add("frame-"+rarity);
+  const frameUrl=safeAvatarUrl(frameItem&&frameItem.imageUrl);
+  if(frameUrl){
+   link.classList.add("has-frame");
+   if(String(frameItem.frameLayerMode||"over")==="under")link.classList.add("frame-under");
+   link.style.setProperty("--market-profile-frame",'url("'+frameUrl.replace(/["\\\\]/g,"\\\\$&")+'")');
+  }
+  const src=safeAvatarUrl(imageUrl);
+  if(src){
+   const img=document.createElement("img");
+   img.src=src;img.alt="";img.referrerPolicy="no-referrer";
+   img.onerror=()=>{if(img.parentNode===link)showFallback(avatarIcon);};
+   link.replaceChildren(img);
+   return;
+  }
+  showFallback(avatarIcon);
+  if(frameUrl){
+   link.classList.add("has-frame");
+   if(String(frameItem.frameLayerMode||"over")==="under")link.classList.add("frame-under");
+   link.style.setProperty("--market-profile-frame",'url("'+frameUrl.replace(/["\\\\]/g,"\\\\$&")+'")');
+  }
+ }
+
  if(!window.supabase||typeof window.supabase.createClient!=="function"){
+  showFallback();
   link.title="KURO共通アカウントを開く";
   return;
  }
@@ -496,9 +544,11 @@ rebuildFx();buildTape();render();setInterval(tick,3000);fxLoad();setInterval(fxL
  });
  window.kuroGamesDB=db;
 
+ let accountRequest=0;
  async function updateAccount(user){
-  showFallback();
+  const request=++accountRequest;
   if(!user||user.is_anonymous){
+   showFallback();
    link.removeAttribute("data-kuro-profile-self");
    link.href="/games/?account=1";
    link.title="ログイン / KURO共通アカウント";
@@ -509,21 +559,28 @@ rebuildFx();buildTape();render();setInterval(tick,3000);fxLoad();setInterval(fxL
   link.title="KURO共通アカウント・プロフィール設定";
   link.setAttribute("aria-label","KURO共通アカウント・プロフィール設定");
   try{
-   const result=await db.from("profiles").select("username,display_name,avatar_url").eq("id",user.id).maybeSingle();
-   if(result.error)throw result.error;
-   const profile=result.data||{};
+   const [profileResult,cosmeticResult]=await Promise.all([
+    db.from("profiles").select("username,display_name,avatar_url").eq("id",user.id).maybeSingle(),
+    typeof window.kuroLoadPublicStoreCosmetics==="function"
+     ?window.kuroLoadPublicStoreCosmetics(user.id).then(data=>({data,error:null}),error=>({data:{},error}))
+     :Promise.resolve({data:{},error:null})
+   ]);
+   if(request!==accountRequest)return;
+   if(profileResult.error)throw profileResult.error;
+   const profile=profileResult.data||{},cosmetics=cosmeticResult.data||{};
+   const avatarItem=cosmetics.avatar&&typeof cosmetics.avatar==="object"?cosmetics.avatar:null;
+   const frameItem=cosmetics.frame&&typeof cosmetics.frame==="object"?cosmetics.frame:null;
+   const cosmeticAvatarUrl=String(avatarItem&&avatarItem.imageUrl||"");
+   const visibleAvatarUrl=cosmeticAvatarUrl||((avatarItem&&avatarItem.icon)?"":String(profile.avatar_url||""));
+   const avatarIcon=String(avatarItem&&avatarItem.icon||"");
    const name=profile.display_name||profile.username||user.user_metadata?.display_name||user.user_metadata?.username||"KUROアカウント";
    link.title=name+" · KURO共通アカウント";
    link.setAttribute("aria-label",name+" · KURO共通アカウント");
-   const src=safeAvatarUrl(profile.avatar_url);
-   if(src){
-    const img=document.createElement("img");
-    img.src=src;img.alt="";img.referrerPolicy="no-referrer";
-    img.onerror=showFallback;
-    link.replaceChildren(img);
-   }
+   renderAvatar(visibleAvatarUrl,avatarIcon,frameItem);
   }catch(error){
+   if(request!==accountRequest)return;
    console.warn("KURO MARKET common profile avatar load failed:",error);
+   showFallback();
   }
  }
  db.auth.getSession().then(({data,error})=>{
