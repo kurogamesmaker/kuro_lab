@@ -4,6 +4,7 @@ import { handleKuroD1Push } from "./kuro-push-d1.js";
 import { findKuroIpBan } from "./kuro-ip-utils.js";
 import { handleKuroD1AdminActivity, handleKuroD1AdminCheck, handleKuroD1SecurityGate } from "./kuro-security-d1.js";
 import { handleKuroMarketCompanyAuth } from "./kuro-market-company-auth-d1.js";
+import { handleKuroMarketRequest } from "./kuro-market-d1.js";
 import { handleKuroD1AdminContent } from "./kuro-admin-content-d1.js";
 import { handleKuroD1PortalAnnouncements } from "./kuro-portal-announcements-d1.js";
 import { handleKuroD1UsageEvents } from "./kuro-usage-events-d1.js";
@@ -5668,6 +5669,15 @@ export default {
       } catch (error) {
         console.error("KURO Market company authentication failed", error?.message || error);
         return json({ error: "会社ログインを処理できませんでした。" }, 503);
+      }
+    }
+
+    if (["/api/kuro-market/state", "/api/kuro-market/trade", "/api/kuro-market/admin"].includes(url.pathname)) {
+      try {
+        return await handleKuroMarketRequest(request, env);
+      } catch (error) {
+        console.error("KURO Market D1 API failed", error?.message || error);
+        return json({ error: "市場APIを処理できませんでした。" }, 503);
       }
     }
 
