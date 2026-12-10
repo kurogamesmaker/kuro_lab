@@ -2935,7 +2935,7 @@ const RemoteAPI={
   inviteGroupMembers:(id,handles,message='')=>R('POST','/groups/'+id+'/invites',{handles,message}),
   groupInvites:()=>R('GET','/group-invites'),
   respondGroupInvite:(id,action)=>R('POST','/group-invites/'+id,{action}),
-  inviteCommunityMembers:(id,userIds,message='')=>R('POST','/communities/'+id+'/member-invites',{userIds,message}),
+  inviteCommunityMembers:(id,userIds,handles,message='')=>R('POST','/communities/'+id+'/member-invites',{userIds,handles,message}),
   respondCommunityInvite:(id,action)=>R('POST','/community-invites/'+id,{action}),
   groupPins:id=>R('GET','/groups/'+id+'/pins'),
   pinGroupMessage:(id,messageId)=>R('POST','/groups/'+id+'/pins',{messageId}),
@@ -6412,11 +6412,12 @@ function openCommSettings(){
           const submit=bx('選択した人に招待をDMで送る','',async()=>{
             const selectedUsers=picker.getSelected().filter(user=>user&&user.id);
             const userIds=[...new Set(selectedUsers.map(user=>String(user.id||'')).filter(Boolean))];
-            if(!userIds.length)return toast('招待するユーザーを選んでください');
+            const handles=[...new Set(selectedUsers.map(user=>String(user.handle||'').replace(/^@/,'').trim()).filter(Boolean))];
+            if(!userIds.length&&!handles.length)return toast('招待するユーザーを選んでください');
             if(userIds.length>50)return toast('一度に招待できるのは50人までです。人数を分けて送信してください');
             if(!await ask('選択した'+userIds.length+'人に、コミュニティ招待をDMで送信しますか？',false))return;
             await runDialogAction(submit,'DMを送信中…',async()=>{
-              const result=await API.inviteCommunityMembers(c.id,userIds,note.value.trim());sendKuroPushNotificationsFromResponse(result);
+              const result=await API.inviteCommunityMembers(c.id,userIds,handles,note.value.trim());sendKuroPushNotificationsFromResponse(result);
               const sent=(result.invited||[]).length;
               const alreadyMember=(result.alreadyMember||[]).length;
               const alreadyInvited=(result.alreadyInvited||[]).length;
