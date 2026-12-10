@@ -156,10 +156,8 @@ window.marketAdminAuthReady=(async()=>{
 })();
 </script>
 <script>
-/* ===== デモ用：この画面は index.html と同じブラウザの localStorage を直接編集します。
-   パスコードはブラウザ内だけの簡易ロックで、セキュリティ機能ではありません。
-   本番ではサーバー側で管理者認証・権限検証を行い、全操作を台帳に記録してください。 ===== */
-const KEY='kuro_market_v2',PWK='kuro_admin_pw',SK='kuro_admin_ok',LIMIT=.2;
+/* 市場設定・ユーザー資産・監査ログはCloudflare D1を正本として扱います。 */
+const LIMIT=.2;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const f=(n,d=2)=>Number(n).toLocaleString('ja-JP',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -236,13 +234,7 @@ async function reload(){
 /* ===== ロック ===== */
 const authed=()=>window.marketAdminAuthorized===true;
 function logout(){edit=false;clearInterval(editTimer);window.marketAdminLogout?.()}
-function unlock(){const p=val('pw'),h=localStorage.getItem(PWK);
- if(!h){if(p.length<4)return toast('4文字以上のパスコードを設定してください',1);localStorage.setItem(PWK,String(hash(p)))}
- else if(String(hash(p))!==h)return toast('パスコードが違います',1);
- sessionStorage.setItem(SK,'1');render()}
-function lockView(){const first=!localStorage.getItem(PWK);
- return`<div class="lock"><div class="card"><h2>${first?'パスコードを設定':'管理者ログイン'}</h2><div class="body"><label for="pw" style="font-size:12px;color:var(--sub)">パスコード${first?'（4文字以上）':''}</label><input id="pw" type="password" autocomplete="off" onkeydown="if(event.key==='Enter')unlock()"><button class="btn" style="width:100%;margin-top:14px" onclick="unlock()">${first?'設定して開く':'開く'}</button>
- <p class="note">デモ用の簡易ロックです。パスコードはこのブラウザにだけ保存され、安全な認証ではありません。</p></div></div></div>`}
+function lockView(){return '<div class="card body">管理者認証が必要です。<a href="/admin-center/">管理センターへ戻る</a></div>'}
 /* ===== 共通部品 ===== */
 const coOpts=(all)=>(all?'<option value="ALL">すべての銘柄</option>':'')+(all?[...new Set(S.cos.map(c=>c.sec))].map(x=>`<option value="sec:${esc(x)}">業種：${esc(x)}</option>`).join(''):'')+S.cos.map(c=>`<option value="${esc(c.s)}">${esc(c.n)}（${esc(c.s)}）</option>`).join('');
 const pick=(s,t)=>t==='ALL'?s.cos:t.startsWith('sec:')?s.cos.filter(c=>c.sec===t.slice(4)):s.cos.filter(c=>c.s===t);
@@ -415,7 +407,7 @@ function clearNotice(){go({title:'お知らせを撤去します',ok:'撤去す�
 function addNews(){const t=txt('nw_t'),w=val('nw_w');if(!t)return toast('見出しを入力してください',1);go({title:'ニュースを追加します',ok:'追加する',lines:[`${w}　${t}`]},()=>mut(s=>{s.news.unshift([w,t]);s.news=s.news.slice(0,20);return{m:'ニュースを追加：'+t}}))}
 function delNews(i){const x=S.news[i];go({title:'ニュースを削除します',ok:'削除する',lines:[x?x[1]:'']},()=>mut(s=>{const y=s.news.splice(i,1)[0];return{m:'ニュースを削除：'+(y?y[1]:'')}}))}
 function clearLog(){toast('監査ログはサーバー側で保護されているため、管理画面から削除できません。',1)}
-function exportData(){const s=rd();if(!s)return toast('書き出すデータがありません',1);
+function exportData(){const s=S;if(!s)return toast('書き出すデータがありません',1);
  const a=document.createElement('a'),d=new Date(),p=n=>String(n).padStart(2,'0');a.href=URL.createObjectURL(new Blob([JSON.stringify({app:'kuro_market',v:2,state:s},null,1)],{type:'application/json'}));
  a.download=`kuro_market_backup_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);toast('バックアップを書き出しました')}
 function importData(el){
