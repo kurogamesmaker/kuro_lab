@@ -68,13 +68,18 @@ async function authenticateAccessToken(env, accessToken) {
     headers
   }));
   if (!authResponse.ok) {
-    // Invalid/expired sessions are normal 401s. A 403 or 5xx usually means
-    // the Kurogamesmaker gateway rejected or could not reach its auth upstream.
+    // Supabase returns HTTP 403 with error_code=bad_jwt for malformed or
+    // invalid JWTs. That is a normal authentication rejection, not a gateway outage.
+    const errorBody = await authResponse.clone().json().catch(() => ({}));
+    if (authResponse.status === 403 && errorBody?.error_code === "bad_jwt") {
+      return null;
+    }
+
+    // A different 403 or any 5xx means the gateway itself is rejecting/failing.
     if (authResponse.status === 403 || authResponse.status >= 500) {
-      const detail = await authResponse.clone().text().catch(() => "");
       console.error("world auth gateway rejected upstream request", {
         status: authResponse.status,
-        response: detail.slice(0, 240)
+        code: String(errorBody?.error_code || errorBody?.error || errorBody?.code || "unknown")
       });
       throw new Error("AUTH_PROXY_UNAVAILABLE");
     }
