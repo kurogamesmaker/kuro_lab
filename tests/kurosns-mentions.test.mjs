@@ -26,7 +26,7 @@ for (const [label, html] of clients) {
 
   test(label + " chat and community messages render mentions as profile links", () => {
     assert.match(html, /function appendChatText\(target,text,query\)/);
-    assert.match(html, /@\(\?:everyone\|\[A-Za-z0-9_\]\{3,24\}\)/);
+    assert.ok(html.includes("@(?:everyone|[A-Za-z0-9_]{3,24})"));
     assert.match(html, /function highlightCommunityMentions\(container,text\)/);
     assert.match(html, /openUser\(handle\)/);
   });
@@ -42,5 +42,5 @@ test("group and community mentions keep their existing participant-scoped notifi
 });
 
 test("@everyone is reserved for group and community contexts", () => {
-  assert.match(worker, /if\(!extra\.direct&&\/\(\^\|\\s\)@everyone/);
+  assert.ok(worker.includes("if(!extra.direct&&/(^|\\s)@everyone"));
 });
