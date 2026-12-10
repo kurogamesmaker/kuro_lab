@@ -82,6 +82,7 @@ details.card summary.dt{padding:12px 16px;cursor:pointer;font-weight:700;font-si
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="/security/kuro-security-gate.js?v=20261128gate3"></script>
+<script src="/kuro-store-public.js?v=20261211-company-avatar1" defer></script>
 <style>
 .auth-screen{min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--bg)}
 .auth-card{width:min(440px,100%);padding:30px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 18px 55px #0002}
@@ -95,6 +96,19 @@ details.card summary.dt{padding:12px 16px;cursor:pointer;font-weight:700;font-si
 .auth-error{min-height:22px;margin:10px 0 0;color:var(--up);font-size:12px}
 .auth-foot{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 #companyApp[hidden],#loginView[hidden]{display:none!important}
+.common-account{display:flex;align-items:center;gap:8px;min-width:0;color:#fff;text-decoration:none;border:1px solid #ffffff33;border-radius:24px;padding:3px 9px 3px 4px;background:#ffffff0b}
+.common-account:hover{background:#ffffff1b}.common-account-name{max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+.common-avatar{position:relative;display:grid;place-items:center;width:34px;height:34px;flex:0 0 34px;overflow:visible;border:1px solid #ffffff77;border-radius:50%;background:#ffffff1b;color:#fff}
+.common-avatar img{position:relative;z-index:1;width:100%;height:100%;border-radius:50%;object-fit:cover}.common-avatar .fallback{font-size:18px;line-height:1}
+.common-avatar.has-frame:after{content:"";position:absolute;z-index:3;inset:-5px;pointer-events:none;background-image:var(--common-avatar-frame);background-position:center;background-repeat:no-repeat;background-size:contain}
+.company-gate{position:fixed;inset:0;z-index:180;background:#000a;display:grid;place-items:center;padding:16px}.company-gate[hidden]{display:none!important}
+.company-gate-card{width:min(440px,100%);background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;box-shadow:0 20px 70px #0007;overflow:hidden}
+.company-gate-head{padding:18px 20px;border-bottom:1px solid var(--line)}.company-gate-head strong{font-size:17px}
+.company-gate-head p{margin:5px 0 0;color:var(--sub);font-size:12px;line-height:1.7}
+.company-gate-form{padding:18px 20px;display:grid;gap:12px}.company-gate-form label{display:grid;gap:5px;color:var(--sub);font-size:12px}
+.company-gate-form input{min-height:42px}.company-gate-actions{display:flex;gap:8px;justify-content:flex-end}
+.company-gate-error{min-height:18px;color:var(--up);font-size:12px;margin:0}
+@media(max-width:560px){.common-account-name{display:none}.common-account{padding-right:4px}.common-avatar{width:32px;height:32px;flex-basis:32px}.sp{gap:5px}.hb{padding:6px 8px;font-size:10px}}
 </style>
 </head>
 <body>
@@ -118,13 +132,16 @@ details.card summary.dt{padding:12px 16px;cursor:pointer;font-weight:700;font-si
 </div>
 <div id="companyApp" hidden>
 <header><div class="bar"><div class="logo">KURO <b>MARKET</b></div><span class="badge">企業管理</span><span class="who" id="who"></span>
-<div class="sp"><button class="hb" onclick="reload()">最新に更新</button><a class="hb" href="index.html">市場画面へ</a><button class="hb" id="lo" onclick="logout()" hidden>企業一覧へ戻る</button><button class="hb int" id="iv" onclick="toggleEdit()" hidden>経営操作</button><button class="hb" id="companySignout" type="button" onclick="companyAdminLogout()">ログアウト</button></div></div></header>
+<div class="sp"><a class="common-account" id="commonAccountLink" href="/games/mypage/" title="KUROLAB共通アカウント"><span class="common-account-name" id="commonAccountName">KUROアカウント</span><span class="common-avatar" id="commonAccountAvatarWrap"><img id="commonAccountAvatar" alt="" hidden><span class="fallback" id="commonAccountFallback">👤</span></span></a><button class="hb" onclick="reload()">最新に更新</button><a class="hb" href="index.html">市場画面へ</a><button class="hb" id="lo" onclick="logout()" hidden>企業一覧へ戻る</button><button class="hb int" id="iv" onclick="toggleEdit()" hidden>経営操作</button><button class="hb" id="companySignout" type="button" onclick="companyAdminLogout()">ログアウト</button></div></div></header>
 <div id="bn" class="bn" hidden></div>
 <div id="hl"></div>
 <nav id="nav" hidden><div class="in" id="navin" role="tablist"></div></nav>
 <main id="view"></main>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="md" hidden></div>
+<div class="company-gate" id="companyGateOverlay" hidden><section class="company-gate-card" role="dialog" aria-modal="true" aria-labelledby="companyGateTitle">
+<div class="company-gate-head"><strong id="companyGateTitle">会社ログイン</strong><p id="companyGateDescription">KUROLAB共通アカウント認証に続けて、会社専用パスワードを入力してください。</p></div>
+<form class="company-gate-form" id="companyGateForm"></form></section></div>
 </div><!-- /#companyApp -->
 
 <script>
@@ -145,13 +162,13 @@ function ens(s,sym){const c=s.cos.find(x=>x.s===sym);if(!c)return null;let k=s.c
  if(!k)k=s.corp[sym]={info:{legal:c.n+' 株式会社',ceo:'',founded:'',hq:'',biz:'',emp:100,url:''},policy:{vision:'',mid:'',div:'stable',payout:30,ret:''},cash:Math.round(c.p*c.sh*.05),treasury:0,auth:c.sh*4,fin:[],ir:[],log:[]};
  k.info=k.info||{};k.policy=k.policy||{};k.fin=k.fin||[];k.ir=k.ir||[];k.log=k.log||[];k.treasury=k.treasury||0;k.auth=Math.max(k.auth||0,c.sh);return k}
 let S=rd(),SYM=sessionStorage.getItem(SKS)||'',tab='dash';
-const authed=()=>window.companyAdminVerified===true&&sessionStorage.getItem(SKO)==='1'&&!!S&&S.cos.some(c=>c.s===SYM);
+const authed=()=>window.companyAdminVerified===true&&window.companySessionVerified===true&&window.companySessionSymbol===SYM&&sessionStorage.getItem(SKO)==='1'&&!!S&&S.cos.some(c=>c.s===SYM);
 const cur=()=>S.cos.find(c=>c.s===SYM),K=()=>ens(S,SYM);
-const TABS=[['dash','概要'],['info','会社情報'],['policy','経営方針'],['shares','株式管理'],['fin','財務・決算'],['holders','株主'],['ir','IR発表'],['log','操作ログ']];
+const TABS=[['dash','概要'],['info','会社情報'],['policy','経営方針'],['shares','株式管理'],['fin','財務・決算'],['holders','株主'],['ir','IR発表'],['security','会社ログイン設定'],['log','操作ログ']];
 function toast(m,err){const t=$('toast');t.textContent=m;t.className='show'+(err?' err':'');clearTimeout(toast.h);toast.h=setTimeout(()=>t.className='',3400)}
 /* ===== 経営操作モード・確認ダイアログ ===== */
 let edit=false,editEnd=0,editTimer=null;const EDIT_MS=10*60*1000;
-const need=()=>window.companyAdminVerified===true&&edit||(toast(window.companyAdminVerified===true?'閲覧モードです。右上の「経営操作」を押すと変更できます':'KUROADMINの管理者認証が必要です',1),false);
+const need=()=>authed()&&edit||(toast(authed()?'閲覧モードです。右上の「経営操作」を押すと変更できます':'KUROLABと会社の両方にログインしてください',1),false);
 function ask(o){return new Promise(res=>{const m=$('md');
  m.innerHTML=`<div class="mb" role="alertdialog" aria-modal="true" aria-labelledby="mt"><div class="mh ${o.danger?'dg':''}" id="mt">${o.danger?'⚠ ':''}${esc(o.title)}</div><div class="mc">${(o.lines||[]).map(l=>`<p>${esc(l)}</p>`).join('')}${o.word?`<p class="mw">続行するには「<b>${esc(o.word)}</b>」と入力してください。</p><input id="mw" autocomplete="off" aria-label="確認入力">`:''}</div><div class="mf"><button class="btn o" id="mx">キャンセル</button><button class="btn ${o.danger?'r':''}" id="mo" ${o.word?'disabled':''}>${esc(o.ok||'実行する')}</button></div></div>`;
  m.hidden=false;const kd=e=>{if(e.key==='Escape')done(false)};
@@ -164,7 +181,7 @@ function save(s,a){const t=new Date().toLocaleString('ja-JP'),k=ens(s,SYM);if(k)
  s.log.unshift({t,a:`[企業 ${SYM}] ${a}`});s.log=s.log.slice(0,300);try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){return false}S=s;return true}
 function addLog(a){const s=rd();if(s&&save(s,a))S=s}
 /* 変更は必ず最新の保存データを読み直して適用する。fn(s,k,c) は {e}（失敗）か {m}（ログ文）を返す */
-function mut(fn){if(window.companyAdminVerified!==true){toast('KUROADMINの管理者認証が必要です',1);return false}if(!edit){toast('閲覧モードです。右上の「経営操作」を押すと変更できます',1);return false}
+function mut(fn){if(!authed()){toast('KUROLABと会社の両方にログインしてください',1);return false}if(!edit){toast('閲覧モードです。右上の「経営操作」を押すと変更できます',1);return false}
  const s=rd();if(!s){toast('市場データがありません',1);return false}const c=s.cos.find(x=>x.s===SYM),k=ens(s,SYM);if(!c){toast('この企業は上場廃止になっています',1);return false}
  const r=fn(s,k,c)||{};if(r.e){toast(r.e,1);return false}
  if(!save(s,r.m||'更新')){toast('保存に失敗しました（容量超過の可能性）',1);return false}
@@ -172,7 +189,7 @@ function mut(fn){if(window.companyAdminVerified!==true){toast('KUROADMINの管�
 const mmss=()=>{const r=Math.max(0,editEnd-Date.now()),m=Math.floor(r/6e4),s=Math.floor(r%6e4/1e3);return m+':'+String(s).padStart(2,'0')};
 function tickEdit(){if(Date.now()>=editEnd)return endEdit('時間切れのため経営操作モードを終了しました');const b=$('iv');if(b)b.textContent='操作中 '+mmss()+' ・終了'}
 function endEdit(m){edit=false;clearInterval(editTimer);addLog('経営操作モード終了');render();toast(m)}
-async function toggleEdit(){if(window.companyAdminVerified!==true)return toast('KUROADMINの管理者認証が必要です',1);if(edit)return endEdit('経営操作モードを終了しました');
+async function toggleEdit(){if(!authed())return toast('KUROLABと会社の両方にログインしてください',1);if(edit)return endEdit('経営操作モードを終了しました');
  const ok=await ask({title:'経営操作モードを開始します',danger:1,word:'操作',ok:'操作を開始する',lines:[`${cur().n} の会社情報・方針・株式・財務を変更できる状態になります。`,'増資・自社株買い・分割・配当などは、株価や株主の資産に直接影響します。','すべての操作は操作ログに記録されます。','10分で自動的に終了します。']});
  if(!ok)return;edit=true;editEnd=Date.now()+EDIT_MS;clearInterval(editTimer);editTimer=setInterval(tickEdit,1000);addLog('経営操作モード開始');render();toast('経営操作モードを開始しました（10分間）')}
 function reload(){S=rd();render();toast('最新の状態に更新しました')}
@@ -215,32 +232,37 @@ function updLanding(){if(!$('lk')||!S)return;const L=S.cos,n=L.length||1,ap=L.re
 function initLanding(){const cv=$('lcv');if(cv){cv.onpointermove=e=>{LS.hov=e.clientX-cv.getBoundingClientRect().left;paintLanding()};cv.onpointerleave=()=>{LS.hov=null;paintLanding()}}updLanding()}
 addEventListener('resize',()=>paintLanding());
 /* ===== ログイン ===== */
-function openLogin(sym){const c=S&&S.cos.find(x=>x.s===sym);if(!c)return;login(sym)}
-function login(sym){SYM=sym;sessionStorage.setItem(SKS,sym);sessionStorage.setItem(SKO,'1');tab='dash';render();scrollTo(0,0)}
-function logout(){sessionStorage.removeItem(SKO);sessionStorage.removeItem(SKS);SYM='';edit=false;clearInterval(editTimer);render()}
+const COMPANY_SESSION_PREFIX='kuro_market_company_session_';
+function openLogin(sym){const c=S&&S.cos.find(x=>x.s===sym);if(!c)return;if(window.companyAdminVerified!==true)return toast('先にKUROLAB共通アカウントでログインしてください',1);(async()=>{try{const status=await window.kuroCompanyAuthAction('status',{symbol:sym});showCompanyGate(sym,Boolean(status.configured));}catch(error){toast(error.message||'会社ログインを確認できませんでした',1)}})();}
+function login(sym,token){if(window.companyAdminVerified!==true||!token)return toast('KUROLAB共通アカウント認証が必要です',1);SYM=sym;window.companySessionVerified=true;window.companySessionSymbol=sym;sessionStorage.setItem(SKS,sym);sessionStorage.setItem(SKO,'1');sessionStorage.setItem(COMPANY_SESSION_PREFIX+sym,token);tab='dash';render();scrollTo(0,0)}
+async function logout(){const sym=SYM,token=sessionStorage.getItem(COMPANY_SESSION_PREFIX+sym)||'';try{if(sym&&token&&window.companyAdminVerified===true)await window.kuroCompanyAuthAction('logout',{symbol:sym,companySessionToken:token});}catch(error){console.warn('Company session revoke failed',error)}sessionStorage.removeItem(SKO);sessionStorage.removeItem(SKS);sessionStorage.removeItem(COMPANY_SESSION_PREFIX+sym);SYM='';window.companySessionVerified=false;window.companySessionSymbol='';edit=false;clearInterval(editTimer);render()}
 function lockView(){if(!S)return'<div class="lock"><div class="card body">市場データがまだありません。先に <a href="index.html">index.html</a> を開いてから更新してください。</div></div>';
  return`<div id="lk" class="grid g4"></div>
  <div class="card mt"><h2>KURO平均株価チャート<span class="tabs" id="lr"></span></h2><div class="body"><canvas id="lcv" aria-label="KURO平均株価チャート"></canvas><div class="hint">カーソルを重ねると各時点の平均株価を表示します</div></div></div>
  <div class="card mt"><h2>上場企業一覧<span class="hint">企業を選ぶと、その会社の管理画面が開きます</span></h2><div class="scroll"><table><thead><tr><th class="l">企業</th><th>株価 (KCO)</th><th>前日比</th><th>時価総額 (百万)</th><th class="l">代表者</th><th></th></tr></thead><tbody id="lt"></tbody></table></div></div>
- <details class="card mt" id="fd"><summary class="dt">＋ 新しく会社を設立する<span class="hint"> ※ 設立すると市場に新規上場されます</span></summary><div class="body"><div class="frm">${field('企業名','<input id="nf_n" maxlength="40" placeholder="例：KURO AIR">')}${field('コード（英数字2〜6）','<input id="nf_c" maxlength="6" placeholder="例：KRAR" style="text-transform:uppercase">')}${field('業種','<input id="nf_s" maxlength="20" placeholder="例：運輸">')}${field('代表者（創業者）','<input id="nf_ceo" maxlength="40">')}${field('初値 (KCO)','<input id="nf_p" type="number" min="0.01" step="0.01">')}${field('発行済株式数（1,000株以上）','<input id="nf_h" type="number" min="1000" step="1" value="1000000">')}${field('創業者の出資額 (KCO)','<input id="nf_cap" type="number" min="0" step="0.01" placeholder="0＝出資しない">')}</div>
- <p class="note">出資額はあなたのKCO残高（現在 <b class="num" id="nf_bal">-</b> KCO）から支払われ、そのまま会社資金になります。出資額 ÷ 初値 の株数があなたの持株になります（取得単価は初値）。残りの株式は市場に流通する分として扱われます。</p>
+ <details class="card mt" id="fd"><summary class="dt">＋ 新しく会社を設立する<span class="hint"> ※ 設立すると市場に新規上場されます</span></summary><div class="body"><div class="frm">${field('企業名','<input id="nf_n" maxlength="40" placeholder="例：KURO AIR">')}${field('コード（英数字2〜6）','<input id="nf_c" maxlength="6" placeholder="例：KRAR" style="text-transform:uppercase">')}${field('業種','<input id="nf_s" maxlength="20" placeholder="例：運輸">')}${field('代表者（創業者）','<input id="nf_ceo" maxlength="40">')}${field('初値 (KCO)','<input id="nf_p" type="number" min="0.01" step="0.01">')}${field('発行済株式数（1,000株以上）','<input id="nf_h" type="number" min="1000" step="1" value="1000000">')}${field('創業者の出資額 (KCO)','<input id="nf_cap" type="number" min="0" step="0.01" placeholder="0＝出資しない">')}${field('会社ログインパスワード（10文字以上）','<input id="nf_cpw" type="password" minlength="10" maxlength="128" autocomplete="new-password">')}${field('会社ログインパスワード（確認）','<input id="nf_cpw2" type="password" minlength="10" maxlength="128" autocomplete="new-password">')}</div>
+ <p class="note">会社ログイン用パスワードは、KUROLAB共通アカウントでログインした後に必要になります。管理者であっても会社パスワードを知らなければ会社管理に入れません。<br>出資額はあなたのKCO残高（現在 <b class="num" id="nf_bal">-</b> KCO）から支払われ、そのまま会社資金になります。出資額 ÷ 初値 の株数があなたの持株になります（取得単価は初値）。残りの株式は市場に流通する分として扱われます。</p>
  <button class="btn mt" onclick="foundCo()">確認へ進む</button></div></details>`}
 /* ===== 会社設立 ===== */
-async function foundCo(){if(window.companyAdminVerified!==true)return toast('KUROADMINの管理者認証が必要です',1);if(!S)return;const n=txt('nf_n'),code=txt('nf_c').toUpperCase(),sec=txt('nf_s')||'その他',ceo=txt('nf_ceo'),p=inp('nf_p'),sh=Math.floor(inp('nf_h')),cap=$('nf_cap').value.trim()===''?0:+$('nf_cap').value;
+async function foundCo(){if(window.companyAdminVerified!==true)return toast('KUROLAB共通アカウント認証が必要です',1);if(!S)return;const n=txt('nf_n'),code=txt('nf_c').toUpperCase(),sec=txt('nf_s')||'その他',ceo=txt('nf_ceo'),p=inp('nf_p'),sh=Math.floor(inp('nf_h')),cap=$('nf_cap').value.trim()===''?0:+$('nf_cap').value,companyPassword=val('nf_cpw');
  if(!n||!(p>0)||!(sh>=1000))return toast('企業名・初値・発行済株式数（1,000株以上）を入力してください',1);
  if(!/^[A-Z0-9]{2,6}$/.test(code))return toast('コードは英数字2〜6文字で入力してください',1);
  if(S.cos.some(c=>c.s===code))return toast('そのコードは既に使われています',1);
  if(!(cap>=0))return toast('出資額は0以上で入力してください',1);
  const q=cap>0?Math.floor(cap/p):0;if(cap>0&&q<1)return toast('出資額が初値より小さいため、株を引き受けられません',1);if(q>sh)return toast('出資額が発行総額を超えています',1);
  const inv=q*p;if(inv>S.cash)return toast('KCO残高が不足しています',1);
+ if(companyPassword.length<10||companyPassword.length>128)return toast('会社ログインパスワードは10〜128文字で入力してください',1);
+ if(companyPassword!==val('nf_cpw2'))return toast('会社ログインパスワードが一致しません',1);
  const danger=inv>0&&inv>=S.cash*.5,o={title:'新しい会社を設立・上場します',danger,ok:'設立する',lines:[`${n}（${code}）／ ${sec}`,`初値 ${f(p)} KCO ／ 発行済株式数 ${f(sh,0)}株 ／ 時価総額 ${f(p*sh/1e6,1)}百万KCO`,inv>0?`創業者の出資：${f(inv)} KCO（KCO残高 ${f(S.cash)} → ${f(S.cash-inv)}）。会社資金になり、持株は ${f(q,0)}株です。`:'創業者の出資はありません（持株なし・会社資金0）。','設立するとただちに市場に上場され、ニュースにも載ります。上場廃止は市場管理者が行います。']};
  if(danger)o.word='実行';if(!await ask(o))return;
  const s=rd();if(!s)return toast('市場データがありません',1);if(s.cos.some(c=>c.s===code))return toast('そのコードは既に使われています',1);if(inv>s.cash)return toast('KCO残高が不足しています',1);
- const t=new Date().toLocaleString('ja-JP');s.cash-=inv;s.cos.push({s:code,n,sec,p,o:p,op:p,h:p,l:p,vol:0,sh});if(q>0)s.hold[code]={q,a:p};
+ const previousMarketState=localStorage.getItem(KEY),t=new Date().toLocaleString('ja-JP');s.cash-=inv;s.cos.push({s:code,n,sec,p,o:p,op:p,h:p,l:p,vol:0,sh});if(q>0)s.hold[code]={q,a:p};
  s.corp[code]={info:{legal:n+' 株式会社',ceo,founded:new Date().toISOString().slice(0,10),hq:'',biz:'',emp:1,url:''},policy:{vision:'',mid:'',div:'stable',payout:30,ret:''},cash:inv,treasury:0,auth:sh*4,fin:[],ir:[],log:[{t,a:`会社を設立・上場（初値 ${f(p)} KCO ／ 発行済 ${f(sh,0)}株 ／ 創業者出資 ${f(inv)} KCO）`}]};
  s.news.unshift(['本日',`${n}（${code}）が新規上場しました`]);s.news=s.news.slice(0,20);s.log.unshift({t,a:`[企業 ${code}] 会社を設立・上場（初値 ${f(p)}、出資 ${f(inv)} KCO）`});s.log=s.log.slice(0,300);
  try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){return toast('保存に失敗しました（容量超過の可能性）',1)}
- S=s;login(code);toast(`${n} を設立・上場しました`)}
+ try{const provision=await window.kuroCompanyAuthAction('initialize',{symbol:code,password:companyPassword});S=s;login(code,provision.companySessionToken);toast(`${n} を設立・上場しました`);}
+ catch(error){try{if(previousMarketState===null)localStorage.removeItem(KEY);else localStorage.setItem(KEY,previousMarketState);}catch(_){}S=rd();toast('会社パスワードを安全に登録できなかったため、会社設立を取り消しました。'+(error.message||''),1);}
+}
 /* ===== 共通部品 ===== */
 const field=(l,h,c)=>`<div${c?` class="${c}"`:''}><label>${l}</label>${h}</div>`;
 const trow=(rows,span,msg)=>rows||`<tr><td colspan="${span}" class="empty">${msg}</td></tr>`;
@@ -291,7 +313,25 @@ ir(){const k=K();
  return`<div class="card"><h2>IRを発表する<span class="hint">投資家向けのお知らせです</span></h2><div class="body"><div class="frm">${field('見出し','<input id="n_t" maxlength="80" placeholder="例：新工場の建設を決定">','full')}${field('本文','<textarea id="n_b" maxlength="500"></textarea>','full')}</div>
  <label class="chk" style="margin-top:12px"><input type="checkbox" id="n_p" checked>市場のニュースにも掲載する</label><button class="btn mt" onclick="postIr()">確認へ進む</button></div></div>
  <div class="card mt"><h2>発表履歴</h2><div class="scroll"><table><tbody>${trow(k.ir.map((x,i)=>`<tr><td class="l w"><small style="color:var(--sub)">${esc(x.t)}</small><br><b>${esc(x.title)}</b>${x.body?`<div class="txt">${esc(x.body)}</div>`:''}</td><td style="vertical-align:top"><button class="btn sm r" onclick="delIr(${i})">削除</button></td></tr>`).join(''),2,'発表はまだありません')}</tbody></table></div></div>`},
+security(){return`<div class="card"><h2>会社ログインパスワード</h2><div class="body">
+<p class="note" style="margin:0 0 14px">この会社にログイン済みの場合のみ変更できます。変更には現在の会社パスワードが必要です。KUROLAB共通アカウントの管理者権限だけでは変更できません。</p>
+<form id="companyPasswordChangeForm" onsubmit="return changeCompanyPassword(event)"><div class="frm">
+${field('現在の会社パスワード','<input data-company-auth-control id="cc_current" type="password" autocomplete="current-password" required>')}
+${field('新しい会社パスワード（10文字以上）','<input data-company-auth-control id="cc_new" type="password" minlength="10" maxlength="128" autocomplete="new-password" required>')}
+${field('新しい会社パスワード（確認）','<input data-company-auth-control id="cc_confirm" type="password" minlength="10" maxlength="128" autocomplete="new-password" required>')}
+</div><button data-company-auth-control class="btn mt" type="submit">会社パスワードを変更</button><p class="note">変更後は、この会社の他の会社ログインセッションをすべて無効化します。</p></form></div></div>`},
 log(){const k=K();return`<div class="card"><h2>操作ログ（直近${k.log.length}件）</h2><div class="scroll"><table><thead><tr><th class="l">日時</th><th class="l">内容</th></tr></thead><tbody>${trow(k.log.map(x=>`<tr><td class="l">${esc(x.t)}</td><td class="l w">${esc(x.a)}</td></tr>`).join(''),2,'操作ログはありません')}</tbody></table></div><p class="note" style="padding:0 16px 14px">この記録は市場管理者（admin）の操作ログにも残ります。</p></div>`}};
+async function changeCompanyPassword(event){if(event)event.preventDefault();if(!authed())return toast('KUROLABと会社の両方にログインしてください',1);
+ const currentPassword=val('cc_current'),newPassword=val('cc_new'),confirmPassword=val('cc_confirm');
+ if(newPassword.length<10||newPassword.length>128)return toast('新しい会社パスワードは10〜128文字で入力してください',1);
+ if(newPassword!==confirmPassword)return toast('新しい会社パスワードが一致しません',1);
+ if(newPassword===currentPassword)return toast('現在と異なるパスワードを設定してください',1);
+ const button=$('companyPasswordChangeForm')?.querySelector('button[type=submit]');if(button){button.disabled=true;button.textContent='変更中…';}
+ try{const result=await window.kuroCompanyAuthAction('change',{symbol:SYM,companySessionToken:sessionStorage.getItem(COMPANY_SESSION_PREFIX+SYM)||'',currentPassword,newPassword});
+ sessionStorage.setItem(COMPANY_SESSION_PREFIX+SYM,result.companySessionToken);$('cc_current').value='';$('cc_new').value='';$('cc_confirm').value='';addLog('会社ログインパスワードを変更');toast('会社ログインパスワードを変更しました。他の会社ログインは無効になりました。');}
+ catch(error){toast(error.message||'会社パスワードを変更できませんでした',1)}
+ finally{if(button){button.disabled=false;button.textContent='会社パスワードを変更';}}
+}
 /* ===== 操作：会社情報・方針 ===== */
 function saveInfo(){const c=cur(),i=K().info,v={legal:txt('i_legal'),ceo:txt('i_ceo'),founded:val('i_found'),hq:txt('i_hq'),biz:txt('i_biz'),url:txt('i_url')},sec=txt('i_sec')||'その他';
  if(!v.legal)return toast('正式名称を入力してください',1);if(v.url&&!/^https?:\/\/\S+$/.test(v.url))return toast('公式サイトは https:// から始まるURLを入力してください',1);
@@ -352,7 +392,7 @@ function render(){const ok=authed();$('lo').hidden=!ok;$('iv').hidden=!ok;$('nav
  bn.hidden=false;bn.className='bn'+(edit?' on':'');bn.textContent=edit?'経営操作モード中：変更はただちに市場へ反映されます。すべての操作はログに記録されます。':'閲覧モード：変更はできません。変更するには右上の「経営操作」を押してください。';
  const iv=$('iv');iv.className='hb int'+(edit?' on':'');iv.textContent=edit?'操作中 '+mmss()+' ・終了':'経営操作';
  $('view').innerHTML=views[tab]();
- if(!edit)$('view').querySelectorAll('input,select,textarea,button').forEach(e=>{e.disabled=true})}
+ if(!edit)$('view').querySelectorAll('input:not([data-company-auth-control]),select,textarea,button:not([data-company-auth-control])').forEach(e=>{e.disabled=true})}
 /* 市場画面が価格を保存するたびに、入力欄のない画面だけ自動更新 */
 addEventListener('storage',e=>{if(e.key!==KEY)return;if(authed()){if(tab==='dash'||tab==='holders'||tab==='log'){S=rd();render()}}else{S=rd();if(S&&$('lk'))updLanding();else render()}});
 render();
@@ -361,155 +401,26 @@ render();
 <script>
 (() => {
  "use strict";
- const SUPABASE_URL="https://cprvpphlfpmiegjiutjn.supabase.co";
- const PUBLISHABLE_KEY="sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
- const loginView=document.getElementById("loginView");
- const companyApp=document.getElementById("companyApp");
- const loginForm=document.getElementById("companyLoginForm");
- const identityField=document.getElementById("companyIdentity");
- const passwordField=document.getElementById("companyPassword");
- const loginButton=document.getElementById("companyLoginButton");
- const loginError=document.getElementById("companyLoginError");
- window.companyAdminVerified=false;
-
- async function cloudflareFetch(input,init={}){
-  const request=new Request(input,init),target=new URL(request.url);
-  if(target.origin!==SUPABASE_URL)return fetch(request);
-  const bodyBuffer=["GET","HEAD"].includes(request.method)?new ArrayBuffer(0):await request.clone().arrayBuffer();
-  const bytes=new Uint8Array(bodyBuffer);let binary="";
-  for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
-  const headers=Object.fromEntries(request.headers.entries());
-  const response=await fetch("/api/cloudflare-relay",{
-   method:"POST",headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({path:target.pathname+target.search,method:request.method,headers,bodyBase64:bytes.length?btoa(binary):"",clientId:"admin-console"})
-  });
-  const result=await response.json().catch(()=>null);
-  if(!response.ok||!result||typeof result.status!=="number")throw new Error(result?.error||"Cloudflare経由の認証通信に失敗しました。");
-  let body=result.bodyText??"";
-  if(result.isBinary&&result.bodyBase64){
-   const raw=atob(result.bodyBase64),out=new Uint8Array(raw.length);
-   for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);
-   body=out;
-  }
-  return new Response([204,205,304].includes(result.status)?null:body,{status:result.status,headers:result.headers||{}});
- }
-
- let authDb=null;
- function showLogin(message=""){
-  window.companyAdminVerified=false;
-  companyApp.hidden=true;
-  loginView.hidden=false;
-  identityField.value="";
-  passwordField.value="";
-  loginError.textContent=message;
-  loginButton.disabled=false;
-  loginButton.textContent="ログイン";
- }
- function showCompanyApp(user){
-  loginView.hidden=true;
-  companyApp.hidden=false;
-  loginError.textContent="";
-  // 古いブラウザ内の企業選択状態を引き継がず、必ず企業一覧から開始する。
-  sessionStorage.removeItem("kuro_corp_ok");
-  sessionStorage.removeItem("kuro_corp_sym");
-  if(typeof SYM!=="undefined")SYM="";
-  if(typeof S!=="undefined")S=rd();
-  window.companyAdminVerified=true;
-  render();
-  const account=document.getElementById("companySignout");
-  if(account)account.title=user?.email||user?.user_metadata?.username||"KUROADMIN管理者";
- }
- async function checkAdmin(user){
-  const {data:sessionData,error:sessionError}=await authDb.auth.getSession();
-  if(sessionError)throw sessionError;
-  const accessToken=sessionData.session?.access_token;
-  if(!accessToken)throw new Error("ログイン状態を確認できません。再ログインしてください。");
-  const response=await fetch("/api/kuro-d1/admin-check",{
-   method:"GET",
-   headers:{"Authorization":"Bearer "+accessToken,"Accept":"application/json"},
-   credentials:"same-origin",cache:"no-store"
-  });
-  const result=await response.json().catch(()=>null);
-  if(!response.ok)throw new Error(result?.error||"KUROADMINの管理者権限を確認できませんでした。");
-  if(result?.isAdmin!==true||result.userId!==user.id)throw new Error("このアカウントはKUROADMINで管理者に設定されていません。");
- }
- async function enterCompanyAdmin(user){
-  try{
-   if(!window.KuroSecurityGate)throw new Error("KURO Security Gateを読み込めませんでした。");
-   await window.KuroSecurityGate.verify(authDb,"center");
-   await checkAdmin(user);
-   showCompanyApp(user);
-  }catch(error){
-   try{await authDb.auth.signOut({scope:"local"});}catch(signOutError){console.warn("Company admin local sign-out failed",signOutError?.message||signOutError);}
-   showLogin(error?.message||"管理者認証に失敗しました。");
-   throw error;
-  }
- }
- async function signInWithKuroD1(identity,password){
-  const gateResponse=await fetch("/api/kuro-auth/gate",{
-   method:"POST",headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({operation:"issue",authAction:"login",identity})
-  });
-  const gate=await gateResponse.json().catch(()=>({}));
-  if(!gateResponse.ok||!gate.success||!gate.token)throw new Error(gate.message||"認証保護サービスで確認できませんでした。再度お試しください。");
-  const {data,error}=await authDb.functions.invoke("username-auth",{
-   body:{action:"login",identity,username:identity,password,gateToken:gate.token}
-  });
-  if(error){
-   let message=data?.error||error.message||"ログインに失敗しました。";
-   try{if(error.context?.clone){const detail=await error.context.clone().json();if(detail?.error)message=detail.error;}}catch(_){}
-   throw new Error(message);
-  }
-  if(!data?.session?.access_token||!data?.session?.refresh_token)throw new Error(data?.error||"ログインセッションを作成できませんでした。");
-  const applied=await authDb.auth.setSession({access_token:data.session.access_token,refresh_token:data.session.refresh_token});
-  if(applied.error)throw applied.error;
-  return applied.data.user;
- }
- loginForm.addEventListener("submit",async event=>{
-  event.preventDefault();
-  const identity=identityField.value.trim(),password=passwordField.value;
-  if(!identity||!password){loginError.textContent="ユーザーIDまたはメールアドレスとパスワードを入力してください。";return;}
-  loginButton.disabled=true;loginButton.textContent="認証中…";loginError.textContent="";
-  try{
-   const user=await signInWithKuroD1(identity,password);
-   await enterCompanyAdmin(user);
-  }catch(error){
-   loginError.textContent=error?.message||"ログインできませんでした。";
-   passwordField.value="";
-  }finally{
-   loginButton.disabled=false;loginButton.textContent="ログイン";
-  }
- });
- window.companyAdminLogout=async function(){
-  window.companyAdminVerified=false;
-  try{if(authDb)await authDb.auth.signOut({scope:"local"});}catch(error){console.warn("Company admin sign-out failed",error?.message||error);}
-  sessionStorage.removeItem("kuro_corp_ok");
-  sessionStorage.removeItem("kuro_corp_sym");
-  if(typeof edit!=="undefined"){edit=false;clearInterval(editTimer);}
-  if(typeof SYM!=="undefined")SYM="";
-  showLogin("ログアウトしました。");
- };
- async function initialize(){
-  try{
-   if(!window.supabase||!window.KuroSecurityGate)throw new Error("認証モジュールを読み込めませんでした。ページを再読み込みしてください。");
-   authDb=window.supabase.createClient(SUPABASE_URL,PUBLISHABLE_KEY,{
-    auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true},
-    global:{fetch:cloudflareFetch}
-   });
-   loginButton.disabled=true;loginButton.textContent="セッション確認中…";
-   const {data,error}=await authDb.auth.getSession();
-   if(error)throw error;
-   if(data.session?.user){
-    try{await enterCompanyAdmin(data.session.user);}catch(_){}
-   }else{
-    showLogin("");
-   }
-  }catch(error){
-   showLogin(error?.message||"認証を初期化できませんでした。");
-  }finally{
-   if(!window.companyAdminVerified){loginButton.disabled=false;loginButton.textContent="ログイン";}
-  }
- }
+ const SUPABASE_URL="https://cprvpphlfpmiegjiutjn.supabase.co",PUBLISHABLE_KEY="sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
+ const loginView=document.getElementById("loginView"),companyApp=document.getElementById("companyApp"),loginForm=document.getElementById("companyLoginForm");
+ const identityField=document.getElementById("companyIdentity"),passwordField=document.getElementById("companyPassword"),loginButton=document.getElementById("companyLoginButton"),loginError=document.getElementById("companyLoginError");
+ const gateOverlay=document.getElementById("companyGateOverlay"),gateForm=document.getElementById("companyGateForm"),gateTitle=document.getElementById("companyGateTitle"),gateDescription=document.getElementById("companyGateDescription");
+ window.companyAdminVerified=false;window.companySessionVerified=false;window.companySessionSymbol="";
+ let authDb=null,gateSymbol="",gateConfigured=true;
+ async function cloudflareFetch(input,init={}){const request=new Request(input,init),target=new URL(request.url);if(target.origin!==SUPABASE_URL)return fetch(request);const bodyBuffer=["GET","HEAD"].includes(request.method)?new ArrayBuffer(0):await request.clone().arrayBuffer(),bytes=new Uint8Array(bodyBuffer);let binary="";for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));const headers=Object.fromEntries(request.headers.entries()),response=await fetch("/api/cloudflare-relay",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:target.pathname+target.search,method:request.method,headers,bodyBase64:bytes.length?btoa(binary):"",clientId:"company-management"})});const result=await response.json().catch(()=>null);if(!response.ok||!result||typeof result.status!=="number")throw new Error(result?.error||"Cloudflare経由の認証通信に失敗しました。");let body=result.bodyText??"";if(result.isBinary&&result.bodyBase64){const raw=atob(result.bodyBase64),out=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);body=out;}return new Response([204,205,304].includes(result.status)?null:body,{status:result.status,headers:result.headers||{}});}
+ function safeAssetUrl(value){if(!value)return "";try{const url=new URL(String(value),location.origin);if(url.origin===SUPABASE_URL&&url.pathname.startsWith("/storage/v1/object/public/"))return location.origin+"/api/kuro-storage-relay?resource="+encodeURIComponent(url.pathname+url.search);if(url.protocol==="https:"||(url.protocol==="http:"&&url.origin===location.origin))return url.href;}catch(_){}return "";}
+ async function renderCommonAccount(user){const nameNode=document.getElementById("commonAccountName"),wrap=document.getElementById("commonAccountAvatarWrap"),image=document.getElementById("commonAccountAvatar"),fallback=document.getElementById("commonAccountFallback");let profile={},cosmetics={};try{const results=await Promise.all([authDb.from("profiles").select("username,display_name,avatar_url").eq("id",user.id).maybeSingle(),typeof window.kuroLoadPublicStoreCosmetics==="function"?window.kuroLoadPublicStoreCosmetics(user.id).then(data=>({data,error:null}),error=>({data:{},error})):Promise.resolve({data:{},error:null})]);if(!results[0].error)profile=results[0].data||{};cosmetics=results[1].data||{};}catch(error){console.warn("KURO account avatar load failed",error);}const avatarItem=cosmetics.avatar&&typeof cosmetics.avatar==="object"?cosmetics.avatar:{},frameItem=cosmetics.frame&&typeof cosmetics.frame==="object"?cosmetics.frame:{},avatarUrl=safeAssetUrl(avatarItem.imageUrl||profile.avatar_url||""),icon=String(avatarItem.icon||"");nameNode.textContent=profile.display_name||profile.username||user.user_metadata?.display_name||user.user_metadata?.username||"KUROアカウント";document.getElementById("commonAccountLink").title=(profile.username?"@"+profile.username+" · ":"")+"KUROLAB共通アカウント";if(avatarUrl){image.src=avatarUrl;image.hidden=false;fallback.hidden=true;image.onerror=()=>{image.hidden=true;fallback.hidden=false;fallback.textContent=icon||"👤";};}else{image.removeAttribute("src");image.hidden=true;fallback.hidden=false;fallback.textContent=icon||"👤";}const frameUrl=safeAssetUrl(frameItem.imageUrl||"");if(frameUrl){wrap.classList.add("has-frame");wrap.style.setProperty("--common-avatar-frame",'url("'+frameUrl.replace(/["\\]/g,"\\$&")+'")');}else{wrap.classList.remove("has-frame");wrap.style.removeProperty("--common-avatar-frame");}}
+ function showLogin(message=""){window.companyAdminVerified=false;window.companySessionVerified=false;window.companySessionSymbol="";companyApp.hidden=true;loginView.hidden=false;identityField.value="";passwordField.value="";loginError.textContent=message;loginButton.disabled=false;loginButton.textContent="KUROLABにログイン";}
+ function showCompanyApp(user){loginView.hidden=true;companyApp.hidden=false;window.companyAdminVerified=true;window.companySessionVerified=false;window.companySessionSymbol="";SYM="";sessionStorage.removeItem(SKS);sessionStorage.removeItem(SKO);render();renderCommonAccount(user);}
+ async function adminCheck(user){const {data,error}=await authDb.auth.getSession();if(error)throw error;const token=data.session?.access_token;if(!token)throw new Error("KUROLABのログイン状態を確認できません。");const response=await fetch("/api/kuro-d1/admin-check",{method:"GET",headers:{Authorization:"Bearer "+token,Accept:"application/json"},credentials:"same-origin",cache:"no-store"}),result=await response.json().catch(()=>null);if(!response.ok)throw new Error(result?.error||"KUROADMINの管理者権限を確認できませんでした。");if(result?.isAdmin!==true||result.userId!==user.id)throw new Error("このKUROLABアカウントはKUROADMINで管理者に設定されていません。");}
+ window.kuroCompanyAuthAction=async function(action,payload={}){if(!window.companyAdminVerified||!authDb)throw new Error("先にKUROLAB共通アカウントでログインしてください。");const {data,error}=await authDb.auth.getSession();if(error)throw error;const token=data.session?.access_token;if(!token)throw new Error("KUROLABのログイン有効期限が切れました。");const response=await fetch("/api/kuro-market/company-auth",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},credentials:"same-origin",cache:"no-store",body:JSON.stringify({action,...payload})}),result=await response.json().catch(()=>null);if(!response.ok){const err=new Error(result?.error||"会社認証に失敗しました。");err.code=result?.code;err.retryAfterSeconds=result?.retryAfterSeconds;throw err;}return result||{};};
+ function closeCompanyGate(){gateOverlay.hidden=true;gateForm.innerHTML="";gateSymbol="";}
+ function showCompanyGate(symbol,configured){const company=S?.cos.find(item=>item.s===symbol);if(!company)return;gateSymbol=symbol;gateConfigured=configured;gateTitle.textContent=company.n+" の会社ログイン";gateDescription.textContent=configured?"KUROLAB共通アカウント認証に続けて、この会社専用のパスワードを入力してください。":"この会社にはまだ会社パスワードがありません。初回のみ、会社ログイン用パスワードを設定してください。";gateForm.innerHTML=(configured?'<label>会社パスワード<input id="companyGatePassword" type="password" minlength="10" maxlength="128" autocomplete="current-password" required></label>':'<label>会社パスワード（10文字以上）<input id="companyGatePassword" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></label><label>会社パスワード（確認）<input id="companyGatePasswordConfirm" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></label>')+'<p class="company-gate-error" id="companyGateError" role="alert"></p><div class="company-gate-actions"><button class="btn o" type="button" id="companyGateCancel">キャンセル</button><button class="btn" type="submit" id="companyGateSubmit">'+(configured?"会社にログイン":"初回パスワードを設定してログイン")+'</button></div>';document.getElementById("companyGateCancel").onclick=closeCompanyGate;gateForm.onsubmit=async event=>{event.preventDefault();const password=document.getElementById("companyGatePassword").value,errorNode=document.getElementById("companyGateError"),submit=document.getElementById("companyGateSubmit");if(password.length<10||password.length>128){errorNode.textContent="会社パスワードは10〜128文字で入力してください。";return;}if(!gateConfigured&&password!==document.getElementById("companyGatePasswordConfirm").value){errorNode.textContent="会社パスワードが一致しません。";return;}submit.disabled=true;submit.textContent="確認中…";errorNode.textContent="";try{const result=await window.kuroCompanyAuthAction(gateConfigured?"verify":"initialize",{symbol:gateSymbol,password}),sym=gateSymbol,token=result.companySessionToken;closeCompanyGate();login(sym,token);toast(gateConfigured?"会社ログインしました。":"会社パスワードを初回設定し、ログインしました。");}catch(error){errorNode.textContent=error.message||"会社ログインに失敗しました。";}finally{if(submit.isConnected){submit.disabled=false;submit.textContent=gateConfigured?"会社にログイン":"初回パスワードを設定してログイン";}}};gateOverlay.hidden=false;setTimeout(()=>document.getElementById("companyGatePassword")?.focus(),30);}
+ async function enterCompanyAdmin(user){try{await window.KuroSecurityGate.verify(authDb,"center");await adminCheck(user);const savedSymbol=sessionStorage.getItem(SKS)||"",savedToken=savedSymbol?sessionStorage.getItem("kuro_market_company_session_"+savedSymbol)||"":"";showCompanyApp(user);if(savedSymbol&&savedToken){try{await window.kuroCompanyAuthAction("session",{symbol:savedSymbol,companySessionToken:savedToken});login(savedSymbol,savedToken);}catch(error){sessionStorage.removeItem("kuro_market_company_session_"+savedSymbol);toast(error.message||"会社ログインの有効期限が切れました。会社パスワードを再入力してください。",1);}}}catch(error){try{await authDb.auth.signOut({scope:"local"});}catch(signOutError){console.warn("Local admin sign-out failed",signOutError);}showLogin(error?.message||"KUROLAB管理者認証に失敗しました。");throw error;}}
+ async function signInWithKuro(identity,password){const gateResponse=await fetch("/api/kuro-auth/gate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation:"issue",authAction:"login",identity})}),gate=await gateResponse.json().catch(()=>({}));if(!gateResponse.ok||!gate.success||!gate.token)throw new Error(gate.message||"認証保護サービスで確認できませんでした。");const {data,error}=await authDb.functions.invoke("username-auth",{body:{action:"login",identity,username:identity,password,gateToken:gate.token}});if(error){let message=data?.error||error.message||"ログインに失敗しました。";try{if(error.context?.clone){const detail=await error.context.clone().json();if(detail?.error)message=detail.error;}}catch(_){}throw new Error(message);}if(!data?.session?.access_token||!data?.session?.refresh_token)throw new Error(data?.error||"ログインセッションを作成できませんでした。");const applied=await authDb.auth.setSession({access_token:data.session.access_token,refresh_token:data.session.refresh_token});if(applied.error)throw applied.error;return applied.data.user||data.user;}
+ loginForm.addEventListener("submit",async event=>{event.preventDefault();const identity=identityField.value.trim(),password=passwordField.value;if(!identity||!password){loginError.textContent="KUROLABのユーザーIDまたはメールアドレスとパスワードを入力してください。";return;}loginButton.disabled=true;loginButton.textContent="認証中…";loginError.textContent="";try{const user=await signInWithKuro(identity,password);await enterCompanyAdmin(user);}catch(error){loginError.textContent=error?.message||"ログインできませんでした。";passwordField.value="";}finally{loginButton.disabled=false;loginButton.textContent="KUROLABにログイン";}});
+ window.companyAdminLogout=async function(){const sym=SYM,token=sym?sessionStorage.getItem("kuro_market_company_session_"+sym)||"":"";try{if(sym&&token&&window.companyAdminVerified)await window.kuroCompanyAuthAction("logout",{symbol:sym,companySessionToken:token});}catch(error){console.warn("Company session revoke failed",error);}window.companyAdminVerified=false;window.companySessionVerified=false;window.companySessionSymbol="";try{if(authDb)await authDb.auth.signOut({scope:"local"});}catch(error){console.warn("KUROLAB logout failed",error);}sessionStorage.removeItem(SKO);sessionStorage.removeItem(SKS);if(sym)sessionStorage.removeItem("kuro_market_company_session_"+sym);SYM="";edit=false;clearInterval(editTimer);showLogin("ログアウトしました。");};
+ async function initialize(){try{if(!window.supabase||!window.KuroSecurityGate)throw new Error("認証モジュールを読み込めませんでした。");authDb=window.supabase.createClient(SUPABASE_URL,PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true},global:{fetch:cloudflareFetch}});loginButton.disabled=true;loginButton.textContent="KUROLABのログイン状態を確認中…";const {data,error}=await authDb.auth.getSession();if(error)throw error;if(data.session?.user){try{await enterCompanyAdmin(data.session.user);}catch(_){}}else showLogin("");}catch(error){showLogin(error?.message||"KUROLAB認証を初期化できませんでした。");}finally{if(!window.companyAdminVerified){loginButton.disabled=false;loginButton.textContent="KUROLABにログイン";}}}
  initialize();
 })();
 </script>
