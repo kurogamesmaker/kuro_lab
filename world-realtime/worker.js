@@ -119,8 +119,10 @@ async function authenticateAccessToken(env, accessToken) {
 const SUPABASE_PROXY_ALLOWED_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]);
 const SUPABASE_PROXY_ALLOWED_HEADERS = new Set([
   "authorization", "content-type", "apikey", "x-client-info", "x-supabase-api-version",
-  "accept-profile", "content-profile", "prefer", "range", "cache-control",
-  "x-upsert", "x-file-size", "x-metadata"
+  "accept-profile", "content-profile", "prefer", "range", "cache-control", "accept",
+  "x-upsert", "x-file-size", "x-metadata",
+  "x-supabase-client-platform", "x-supabase-client-platform-version",
+  "x-supabase-client-runtime", "x-supabase-client-runtime-version"
 ]);
 
 function normalizeOrigin(value) {
@@ -138,7 +140,7 @@ function addSupabaseProxyCors(response, origin) {
   headers.set("Access-Control-Allow-Origin", origin);
   headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS");
   headers.set("Access-Control-Allow-Headers",
-    "authorization, content-type, apikey, x-client-info, x-supabase-api-version, accept-profile, content-profile, prefer, range, cache-control, x-upsert, x-file-size, x-metadata");
+    "authorization, content-type, apikey, x-client-info, x-supabase-api-version, accept-profile, content-profile, prefer, range, cache-control, accept, x-upsert, x-file-size, x-metadata, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version");
   headers.set("Access-Control-Expose-Headers", "content-range, x-total-count, preference-applied, cf-ray");
   headers.set("Access-Control-Max-Age", "600");
   headers.set("Vary", "Origin");
@@ -169,12 +171,22 @@ async function handleSupabaseProxy(request, origin) {
     const requestedMethod = String(request.headers.get("Access-Control-Request-Method") || "").toUpperCase();
     const requestedHeaders = String(request.headers.get("Access-Control-Request-Headers") || "")
       .split(",").map((value) => value.trim().toLowerCase()).filter(Boolean);
-    if (!SUPABASE_PROXY_ALLOWED_METHODS.has(requestedMethod) ||
-        requestedHeaders.some((header) => !SUPABASE_PROXY_ALLOWED_HEADERS.has(header))) {
-      return new Response(null, { status: 403, headers: { "Cache-Control": "no-store", "Vary": "Origin" } });
+    const syntacticallyValidHeaders = requestedHeaders.every((header) => /^[a-z0-9-]{1,80}$/.test(header));
+    if (!SUPABASE_PROXY_ALLOWED_METHODS.has(requestedMethod) || !syntacticallyValidHeaders) {
+      // Keep CORS headers on trusted-origin errors too, so the browser reports the
+      // actual rejected method/header instead of masking it as a missing Origin.
+      return supabaseProxyJson({ error: "SUPABASE_PROXY_PREFLIGHT_NOT_ALLOWED" }, 405, origin);
     }
     const response = new Response(null, { status: 204 });
-    return addSupabaseProxyCors(response, origin);
+    const corsResponse = addSupabaseProxyCors(response, origin);
+    // The preflight is for an origin explicitly allowlisted above. Reflect its requested
+    // header names so Supabase SDK refresh-token variants remain CORS-compatible.
+    const responseHeaders = new Headers(corsResponse.headers);
+    if (requestedHeaders.length) {
+      responseHeaders.set("Access-Control-Allow-Headers", requestedHeaders.join(", "));
+    }
+    responseHeaders.set("Vary", "Origin, Access-Control-Request-Method, Access-Control-Request-Headers");
+    return new Response(null, { status: 204, headers: responseHeaders });
   }
 
   const method = request.method.toUpperCase();
@@ -191,9 +203,10 @@ async function handleSupabaseProxy(request, origin) {
 
   const headers = new Headers();
   for (const name of [
-    "accept", "authorization", "content-type", "prefer", "range", "x-client-info",
+    "accept", "authorization", "content-type", "apikey", "prefer", "range", "x-client-info",
     "x-supabase-api-version", "accept-profile", "content-profile", "cache-control",
-    "x-upsert", "x-file-size", "x-metadata"
+    "x-upsert", "x-file-size", "x-metadata", "x-supabase-client-platform",
+    "x-supabase-client-platform-version", "x-supabase-client-runtime", "x-supabase-client-runtime-version"
   ]) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
