@@ -25,7 +25,7 @@ header{background:var(--brand);color:#fff}
 .sr button{display:flex;justify-content:space-between;width:100%;border:0;background:none;color:inherit;font:inherit;text-align:left;padding:9px 12px;cursor:pointer;border-bottom:1px solid var(--line)}
 .sr button:hover,.sr button:focus{background:var(--hover)}.sr small{color:var(--sub);display:block}.sr .e{padding:12px;color:var(--sub)}
 .bal{margin-left:auto;text-align:right;font-size:12px;opacity:.9;white-space:nowrap}.bal .num{font-size:15px}
-.market-profile{position:relative;display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;padding:0;overflow:visible;border:1px solid #ffffff55;border-radius:50%;background:#ffffff18;color:#fff;text-decoration:none;cursor:pointer;transition:background .15s,border-color .15s}
+.market-profile{position:relative;display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;padding:0;overflow:visible;border:1px solid #ffffff55;border-radius:50%;background:#ffffff18;color:#fff;text-decoration:none;cursor:pointer;font:inherit;transition:background .15s,border-color .15s}
 .market-profile:hover{background:#ffffff2b;border-color:var(--gold)}
 .market-profile svg{display:block;width:21px;height:21px}
 .market-profile img{position:relative;z-index:1;display:block;width:100%;height:100%;object-fit:cover;border-radius:50%}
@@ -108,6 +108,43 @@ canvas{width:100%;display:block;touch-action:pan-y;cursor:grab;user-select:none;
 @media(max-width:700px){.mnav{display:flex;position:fixed;bottom:0;left:0;right:0;background:var(--panel);border-top:1px solid var(--line);z-index:9}
 .mnav button{flex:1;border:0;background:none;padding:12px 0;font:inherit;font-size:12px;color:var(--sub)}.mnav button[aria-selected=true]{color:var(--ink);font-weight:700}
 nav{display:none}main{padding-bottom:70px}.bal{display:none}.mode{margin-left:auto}.bar{gap:12px}}
+
+.market-auth-overlay{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:18px;background:#07111fd1;backdrop-filter:blur(8px)}
+.market-auth-overlay[hidden],.market-auth-panel[hidden]{display:none!important}
+.market-auth-card{width:min(460px,100%);max-height:min(90vh,760px);overflow:auto;border:1px solid #dce5ef;border-radius:18px;background:#fff;color:#1a2638;box-shadow:0 24px 80px #0005}
+.market-auth-head{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:20px 22px 12px}
+.market-auth-brand{font-size:10px;letter-spacing:.15em;font-weight:900;color:#98712a}
+.market-auth-title{margin:4px 0 0;font-size:22px;letter-spacing:.02em}
+.market-auth-close{width:34px;height:34px;border:1px solid #e1e6ee;border-radius:50%;background:#f7f9fc;color:#44536a;font-size:22px;cursor:pointer}
+.market-auth-intro{margin:0;padding:0 22px 16px;color:#64748b;font-size:12px;line-height:1.8}
+.market-auth-body{padding:0 22px 22px}
+.market-auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:5px;border:1px solid #e5eaf1;border-radius:11px;background:#f5f7fa}
+.market-auth-tabs button{min-height:38px;border:0;border-radius:8px;background:transparent;color:#65748a;font:inherit;font-size:12px;font-weight:800;cursor:pointer}
+.market-auth-tabs button.active{background:#fff;color:#183654;box-shadow:0 2px 8px #13243b16}
+.market-auth-field{display:grid;gap:6px;margin-top:14px;color:#42536b;font-size:12px;font-weight:800}
+.market-auth-field input{width:100%;height:43px;padding:9px 12px;border:1px solid #d8e0eb;border-radius:9px;background:#fff;color:#172235;font:inherit;font-size:14px}
+.market-auth-help{color:#8995a6;font-size:10px;font-weight:500}
+.market-auth-submit{width:100%;min-height:44px;margin-top:18px;border:0;border-radius:9px;background:#153a5e;color:#fff;font:inherit;font-weight:900;cursor:pointer}
+.market-auth-submit:disabled,.market-auth-social:disabled{opacity:.55;cursor:wait}
+.market-auth-status{min-height:22px;margin-top:11px;color:#52647c;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.market-auth-status.error{color:#bd3446}.market-auth-status.success{color:#16784d}
+.market-auth-divider{display:flex;align-items:center;gap:10px;margin:16px 0 11px;color:#9aa5b4;font-size:10px}
+.market-auth-divider::before,.market-auth-divider::after{content:"";height:1px;flex:1;background:#e8edf3}
+.market-auth-socials{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.market-auth-social{min-height:40px;padding:6px 4px;border:1px solid #dfe5ee;border-radius:8px;background:#fff;color:#41516a;font:inherit;font-size:11px;font-weight:800;cursor:pointer}
+.market-auth-social:hover{background:#f5f8fc}
+.market-auth-account{padding:16px;border:1px solid #e4eaf1;border-radius:12px;background:#f8fafc}
+.market-auth-user{display:flex;align-items:center;gap:11px;min-width:0}
+.market-auth-user-icon{width:46px;height:46px;flex:0 0 46px;display:grid;place-items:center;overflow:hidden;border-radius:50%;background:#e6edf6;color:#506680}
+.market-auth-user-icon img{width:100%;height:100%;object-fit:cover}
+.market-auth-user-copy{min-width:0}
+.market-auth-user-copy strong,.market-auth-user-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.market-auth-user-copy strong{font-size:14px;color:#1c314b}
+.market-auth-user-copy small{margin-top:3px;color:#7a899d;font-size:11px}
+.market-auth-actions{display:flex;gap:8px;margin-top:15px}
+.market-auth-actions a,.market-auth-actions button{display:flex;align-items:center;justify-content:center;flex:1;min-height:40px;border:1px solid #dbe3ed;border-radius:8px;background:#fff;color:#344760;text-decoration:none;font:inherit;font-size:11px;font-weight:800;cursor:pointer}
+.market-auth-actions .logout{border-color:#edd8dc;background:#fff7f8;color:#b43a4a}
+@media(max-width:700px){.market-auth-overlay{padding:10px}.market-auth-head{padding:17px 17px 10px}.market-auth-intro{padding:0 17px 14px}.market-auth-body{padding:0 17px 18px}.market-auth-socials{grid-template-columns:1fr}.market-auth-social{min-height:38px}}
 </style>
 </head>
 <body>
@@ -118,9 +155,9 @@ nav{display:none}main{padding-bottom:70px}.bal{display:none}.mode{margin-left:au
   <div class="bal">KCO 残高<br><span class="num" id="cash">-</span></div>
   <div class="mode" role="group" aria-label="市場切り替え"><button id="m_s" aria-pressed="true" onclick="setMode('stock')">株式</button><button id="m_f" aria-pressed="false" onclick="setMode('fx')">FX</button></div>
   <a href="company.html" style="display:inline-flex;align-items:center;justify-content:center;padding:7px 10px;border:1px solid #ffffff66;border-radius:3px;color:#fff;text-decoration:none;font-size:12px;white-space:nowrap" title="上場企業の会社管理画面">企業管理</a>
-  <a class="market-profile" id="marketProfileLink" href="/games/?account=1" aria-label="KURO共通アカウント" title="ログイン / KURO共通アカウント">
+  <button class="market-profile" id="marketProfileLink" type="button" aria-label="KURO共通アカウント" title="ログイン / KURO共通アカウント">
    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.2"></circle><path d="M5.2 20c.6-3.2 3-5.2 6.8-5.2s6.2 2 6.8 5.2"></path></svg>
-  </a>
+  </button>
  </div>
  <div class="tape" id="tape" aria-label="株価ティッカー"></div>
 </header>
@@ -444,35 +481,100 @@ rebuildFx();buildTape();render();setInterval(tick,3000);fxLoad();setInterval(fxL
 </body>
 
 <script src="/kuro-store-public.js?v=20261128d1cosmetics"></script>
+
+<div class="market-auth-overlay" id="marketAuthOverlay" hidden>
+ <section class="market-auth-card" role="dialog" aria-modal="true" aria-labelledby="marketAuthTitle">
+  <div class="market-auth-head">
+   <div><div class="market-auth-brand">KURO LAB COMMON ACCOUNT</div><h2 class="market-auth-title" id="marketAuthTitle">KURO ACCOUNT</h2></div>
+   <button class="market-auth-close" id="marketAuthClose" type="button" aria-label="閉じる">×</button>
+  </div>
+  <p class="market-auth-intro">KURO Lab・KURO SNS・KURO GAMESと共通のアカウントです。ここでログインすると、ほかのKUROサービスでも同じアカウントを利用できます。</p>
+  <div class="market-auth-body">
+   <div class="market-auth-panel" id="marketAuthLoginPanel">
+    <div class="market-auth-tabs" role="tablist" aria-label="アカウント操作">
+     <button type="button" id="marketAuthLoginTab" class="active" aria-selected="true">ログイン</button>
+     <button type="button" id="marketAuthSignupTab" aria-selected="false">新規登録</button>
+    </div>
+    <form id="marketAuthForm" novalidate>
+     <label class="market-auth-field">ユーザーネーム
+      <input id="marketAuthUsername" type="text" minlength="3" maxlength="24" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      <span class="market-auth-help">半角英数字と _ のみ、3〜24文字</span>
+     </label>
+     <label class="market-auth-field">パスワード
+      <input id="marketAuthPassword" type="password" minlength="8" maxlength="72" autocomplete="current-password" required>
+      <span class="market-auth-help">8〜72文字</span>
+     </label>
+     <label class="market-auth-field" id="marketAuthConfirmRow" hidden>パスワード（確認）
+      <input id="marketAuthConfirm" type="password" minlength="8" maxlength="72" autocomplete="new-password">
+     </label>
+     <button class="market-auth-submit" id="marketAuthSubmit" type="submit">ログイン</button>
+    </form>
+    <div class="market-auth-status" id="marketAuthStatus" role="status" aria-live="polite"></div>
+    <div class="market-auth-divider"><span>または</span></div>
+    <div class="market-auth-socials">
+     <button class="market-auth-social" id="marketAuthGoogle" type="button">Googleで続行</button>
+     <button class="market-auth-social" id="marketAuthApple" type="button">Appleで続行</button>
+     <button class="market-auth-social" id="marketAuthDiscord" type="button">Discordで続行</button>
+    </div>
+   </div>
+   <div class="market-auth-panel" id="marketAuthSignedInPanel" hidden>
+    <div class="market-auth-account">
+     <div class="market-auth-user"><span class="market-auth-user-icon" id="marketAuthUserIcon"></span><div class="market-auth-user-copy"><strong id="marketAuthDisplayName">KUROアカウント</strong><small id="marketAuthHandle">共通アカウントでログイン中</small></div></div>
+     <div class="market-auth-actions">
+      <a href="/games/?account=1">プロフィール・アカウント設定</a>
+      <button class="logout" id="marketAuthLogout" type="button">ログアウト</button>
+     </div>
+    </div>
+    <div class="market-auth-status" id="marketAuthSignedInStatus" role="status" aria-live="polite">KURO共通アカウントでログインしています。</div>
+   </div>
+  </div>
+ </section>
+</div>
 <script id="kuro-market-common-account">
 (function(){
  "use strict";
  const SUPABASE_URL="https://cprvpphlfpmiegjiutjn.supabase.co";
  const PUBLISHABLE_KEY="sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
- const link=document.getElementById("marketProfileLink");
- if(!link)return;
+ const button=document.getElementById("marketProfileLink");
+ const overlay=document.getElementById("marketAuthOverlay");
+ const closeButton=document.getElementById("marketAuthClose");
+ const loginPanel=document.getElementById("marketAuthLoginPanel");
+ const signedInPanel=document.getElementById("marketAuthSignedInPanel");
+ const status=document.getElementById("marketAuthStatus");
+ const signedInStatus=document.getElementById("marketAuthSignedInStatus");
+ const form=document.getElementById("marketAuthForm");
+ const usernameInput=document.getElementById("marketAuthUsername");
+ const passwordInput=document.getElementById("marketAuthPassword");
+ const confirmInput=document.getElementById("marketAuthConfirm");
+ const confirmRow=document.getElementById("marketAuthConfirmRow");
+ const submitButton=document.getElementById("marketAuthSubmit");
+ const loginTab=document.getElementById("marketAuthLoginTab");
+ const signupTab=document.getElementById("marketAuthSignupTab");
+ if(!button||!overlay||!form)return;
 
  const fallback='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.2"></circle><path d="M5.2 20c.6-3.2 3-5.2 6.8-5.2s6.2 2 6.8 5.2"></path></svg>';
- function showFallback(avatarIcon){
-  clearFrame();
-  if(avatarIcon){
-   const icon=document.createElement("span");
-   icon.className="market-profile-cosmetic-icon";
-   icon.textContent=String(avatarIcon);
-   link.replaceChildren(icon);
-  }else link.innerHTML=fallback;
+ let authMode="login",currentUser=null,requestSeq=0;
+ function setStatus(message,kind){
+  status.textContent=message||"";
+  status.classList.toggle("error",kind==="error");
+  status.classList.toggle("success",kind==="success");
  }
  function clearFrame(){
-  link.classList.remove("has-frame","frame-under","frame-common","frame-rare","frame-epic","frame-legendary");
-  link.style.removeProperty("--market-profile-frame");
+  button.classList.remove("has-frame","frame-under","frame-common","frame-rare","frame-epic","frame-legendary");
+  button.style.removeProperty("--market-profile-frame");
+ }
+ function fallbackIcon(icon){
+  clearFrame();
+  if(icon){
+   const node=document.createElement("span");node.className="market-profile-cosmetic-icon";node.textContent=String(icon);button.replaceChildren(node);
+  }else button.innerHTML=fallback;
  }
  function safeAvatarUrl(value){
   if(!value)return "";
   try{
    const url=new URL(String(value),location.origin);
-   if(url.origin===SUPABASE_URL&&url.pathname.indexOf("/storage/v1/object/public/")===0){
+   if(url.origin===SUPABASE_URL&&url.pathname.indexOf("/storage/v1/object/public/")===0)
     return location.origin+"/api/kuro-storage-relay?resource="+encodeURIComponent(url.pathname+url.search);
-   }
    if(url.protocol==="https:"||(url.protocol==="http:"&&url.origin===location.origin))return url.href;
   }catch(_){}
   return "";
@@ -506,58 +608,64 @@ rebuildFx();buildTape();render();setInterval(tick,3000);fxLoad();setInterval(fxL
   }else if(result.bodyText!==undefined&&![204,205,304].includes(result.status))body=result.bodyText;
   return new Response(body,{status:result.status,headers:result.headers||{"Content-Type":"application/json"}});
  }
-
  function renderAvatar(imageUrl,avatarIcon,frameItem){
   clearFrame();
   const rarity=String(frameItem&&frameItem.rarity||"").toLowerCase();
-  if(["common","rare","epic","legendary"].includes(rarity))link.classList.add("frame-"+rarity);
+  if(["common","rare","epic","legendary"].includes(rarity))button.classList.add("frame-"+rarity);
   const frameUrl=safeAvatarUrl(frameItem&&frameItem.imageUrl);
   if(frameUrl){
-   link.classList.add("has-frame");
-   if(String(frameItem.frameLayerMode||"over")==="under")link.classList.add("frame-under");
-   link.style.setProperty("--market-profile-frame",'url("'+frameUrl.replace(/["\\\\]/g,"\\\\$&")+'")');
+   button.classList.add("has-frame");
+   if(String(frameItem.frameLayerMode||"over")==="under")button.classList.add("frame-under");
+   button.style.setProperty("--market-profile-frame",'url("'+frameUrl.replace(/["\\]/g,"\\$&")+'")');
   }
   const src=safeAvatarUrl(imageUrl);
   if(src){
-   const img=document.createElement("img");
-   img.src=src;img.alt="";img.referrerPolicy="no-referrer";
-   img.onerror=()=>{if(img.parentNode===link)showFallback(avatarIcon);};
-   link.replaceChildren(img);
-   return;
+   const image=document.createElement("img");image.src=src;image.alt="";image.referrerPolicy="no-referrer";
+   image.onerror=()=>{if(image.parentNode===button)fallbackIcon(avatarIcon);};
+   button.replaceChildren(image);return;
   }
-  showFallback(avatarIcon);
+  fallbackIcon(avatarIcon);
   if(frameUrl){
-   link.classList.add("has-frame");
-   if(String(frameItem.frameLayerMode||"over")==="under")link.classList.add("frame-under");
-   link.style.setProperty("--market-profile-frame",'url("'+frameUrl.replace(/["\\\\]/g,"\\\\$&")+'")');
+   button.classList.add("has-frame");
+   if(String(frameItem.frameLayerMode||"over")==="under")button.classList.add("frame-under");
+   button.style.setProperty("--market-profile-frame",'url("'+frameUrl.replace(/["\\]/g,"\\$&")+'")');
   }
  }
-
- if(!window.supabase||typeof window.supabase.createClient!=="function"){
-  showFallback();
-  link.title="KURO共通アカウントを開く";
-  return;
+ function setMode(mode){
+  authMode=mode==="signup"?"signup":"login";
+  const signup=authMode==="signup";
+  loginTab.classList.toggle("active",!signup);signupTab.classList.toggle("active",signup);
+  loginTab.setAttribute("aria-selected",String(!signup));signupTab.setAttribute("aria-selected",String(signup));
+  confirmRow.hidden=!signup;confirmInput.required=signup;confirmInput.disabled=!signup;
+  passwordInput.autocomplete=signup?"new-password":"current-password";
+  submitButton.textContent=signup?"アカウントを作成":"ログイン";
+  setStatus("","");
  }
- const db=window.supabase.createClient(SUPABASE_URL,PUBLISHABLE_KEY,{
-  global:{fetch:relayFetch},
-  auth:{autoRefreshToken:true,persistSession:true,detectSessionInUrl:true}
- });
- window.kuroGamesDB=db;
-
- let accountRequest=0;
+ function openModal(){
+  overlay.hidden=false;
+  setStatus("","");
+  setTimeout(()=>{if(currentUser)signedInPanel.querySelector("a")?.focus();else usernameInput.focus();},20);
+ }
+ function closeModal(){overlay.hidden=true;}
  async function updateAccount(user){
-  const request=++accountRequest;
-  if(!user||user.is_anonymous){
-   showFallback();
-   link.removeAttribute("data-kuro-profile-self");
-   link.href="/games/?account=1";
-   link.title="ログイン / KURO共通アカウント";
-   link.setAttribute("aria-label","ログイン / KURO共通アカウント");
+  const seq=++requestSeq;
+  currentUser=user&&!user.is_anonymous?user:null;
+  if(!currentUser){
+   fallbackIcon("");
+   button.title="ログイン / KURO共通アカウント";
+   button.setAttribute("aria-label","ログイン / KURO共通アカウント");
+   loginPanel.hidden=false;signedInPanel.hidden=true;
    return;
   }
-  link.href="/games/?account=1";
-  link.title="KURO共通アカウント・プロフィール設定";
-  link.setAttribute("aria-label","KURO共通アカウント・プロフィール設定");
+  loginPanel.hidden=true;signedInPanel.hidden=false;
+  button.title="KURO共通アカウント・プロフィール";
+  button.setAttribute("aria-label","KURO共通アカウント・プロフィール");
+  const displayName=document.getElementById("marketAuthDisplayName");
+  const handle=document.getElementById("marketAuthHandle");
+  const userIcon=document.getElementById("marketAuthUserIcon");
+  displayName.textContent=user.user_metadata?.username||user.user_metadata?.display_name||"KUROアカウント";
+  handle.textContent="KURO共通アカウントでログイン中";
+  userIcon.innerHTML=fallback;
   try{
    const [profileResult,cosmeticResult]=await Promise.all([
     db.from("profiles").select("username,display_name,avatar_url").eq("id",user.id).maybeSingle(),
@@ -565,31 +673,121 @@ rebuildFx();buildTape();render();setInterval(tick,3000);fxLoad();setInterval(fxL
      ?window.kuroLoadPublicStoreCosmetics(user.id).then(data=>({data,error:null}),error=>({data:{},error}))
      :Promise.resolve({data:{},error:null})
    ]);
-   if(request!==accountRequest)return;
+   if(seq!==requestSeq||currentUser?.id!==user.id)return;
    if(profileResult.error)throw profileResult.error;
    const profile=profileResult.data||{},cosmetics=cosmeticResult.data||{};
    const avatarItem=cosmetics.avatar&&typeof cosmetics.avatar==="object"?cosmetics.avatar:null;
    const frameItem=cosmetics.frame&&typeof cosmetics.frame==="object"?cosmetics.frame:null;
    const cosmeticAvatarUrl=String(avatarItem&&avatarItem.imageUrl||"");
-   const visibleAvatarUrl=cosmeticAvatarUrl||((avatarItem&&avatarItem.icon)?"":String(profile.avatar_url||""));
+   const avatarUrl=cosmeticAvatarUrl||((avatarItem&&avatarItem.icon)?"":String(profile.avatar_url||""));
    const avatarIcon=String(avatarItem&&avatarItem.icon||"");
    const name=profile.display_name||profile.username||user.user_metadata?.display_name||user.user_metadata?.username||"KUROアカウント";
-   link.title=name+" · KURO共通アカウント";
-   link.setAttribute("aria-label",name+" · KURO共通アカウント");
-   renderAvatar(visibleAvatarUrl,avatarIcon,frameItem);
+   displayName.textContent=name;
+   handle.textContent=profile.username?"@"+profile.username:"KURO共通アカウント";
+   userIcon.innerHTML=fallback;
+   const src=safeAvatarUrl(avatarUrl);
+   if(src){
+    const image=document.createElement("img");image.src=src;image.alt="";image.referrerPolicy="no-referrer";
+    image.onerror=()=>{image.remove();if(avatarIcon)userIcon.textContent=avatarIcon;};
+    userIcon.replaceChildren(image);
+   }else if(avatarIcon)userIcon.textContent=avatarIcon;
+   renderAvatar(avatarUrl,avatarIcon,frameItem);
   }catch(error){
-   if(request!==accountRequest)return;
-   console.warn("KURO MARKET common profile avatar load failed:",error);
-   showFallback();
+   if(seq!==requestSeq)return;
+   console.warn("KURO MARKET common account profile load failed:",error);
   }
  }
- db.auth.getSession().then(({data,error})=>{
-  if(error)throw error;
-  return updateAccount(data&&data.session&&data.session.user||null);
- }).catch(error=>console.warn("KURO MARKET common account session load failed:",error));
+ if(!window.supabase||typeof window.supabase.createClient!=="function"){
+  fallbackIcon("");setStatus("認証システムを読み込めませんでした。ページを再読み込みしてください。","error");
+  button.addEventListener("click",openModal);
+  return;
+ }
+ const db=window.supabase.createClient(SUPABASE_URL,PUBLISHABLE_KEY,{
+  global:{fetch:relayFetch},
+  auth:{autoRefreshToken:true,persistSession:true,detectSessionInUrl:true}
+ });
+ window.kuroGamesDB=db;
+ button.addEventListener("click",openModal);
+ closeButton.addEventListener("click",closeModal);
+ overlay.addEventListener("click",event=>{if(event.target===overlay)closeModal();});
+ document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!overlay.hidden)closeModal();});
+ loginTab.addEventListener("click",()=>setMode("login"));
+ signupTab.addEventListener("click",()=>setMode("signup"));
+
+ async function beginOAuth(provider,label,buttonElement){
+  buttonElement.disabled=true;setStatus(label+"認証ページへ移動しています…","");
+  try{
+   const {error}=await db.auth.signInWithOAuth({provider,options:{redirectTo:location.origin+location.pathname}});
+   if(error)throw error;
+  }catch(error){
+   const message=String(error&&error.message||"");
+   setStatus(/provider is not enabled|unsupported provider/i.test(message)?label+"ログインはSupabase側でまだ有効化されていません。設定後に利用できます。":(message||label+"ログインを開始できませんでした。"),"error");
+   buttonElement.disabled=false;
+  }
+ }
+ document.getElementById("marketAuthGoogle").addEventListener("click",event=>beginOAuth("google","Google",event.currentTarget));
+ document.getElementById("marketAuthApple").addEventListener("click",event=>beginOAuth("apple","Apple",event.currentTarget));
+ document.getElementById("marketAuthDiscord").addEventListener("click",event=>beginOAuth("discord","Discord",event.currentTarget));
+
+ form.addEventListener("submit",async event=>{
+  event.preventDefault();
+  const username=usernameInput.value.trim(),password=passwordInput.value;
+  if(!/^[A-Za-z0-9_]{3,24}$/.test(username)){setStatus("ユーザーネームは半角英数字と _ の3〜24文字で入力してください。","error");return;}
+  if(password.length<8||password.length>72){setStatus("パスワードは8〜72文字で入力してください。","error");return;}
+  if(authMode==="signup"&&password!==confirmInput.value){setStatus("確認用パスワードが一致しません。","error");return;}
+  submitButton.disabled=true;
+  setStatus(authMode==="signup"?"アカウントを作成しています…":"ログインしています…","");
+  try{
+   const authAction=authMode==="signup"?"register":"login";
+   const gateResponse=await fetch("/api/kuro-auth/gate",{
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({operation:"issue",authAction,identity:username})
+   });
+   const gatePayload=await gateResponse.json().catch(()=>({}));
+   if(!gateResponse.ok||!gatePayload.success||!gatePayload.token)
+    throw new Error(gatePayload.message||"認証保護サービスで確認できませんでした。再度お試しください。");
+   const {data,error}=await db.functions.invoke("username-auth",{
+    body:{action:authAction,identity:username,username,password,gateToken:gatePayload.token}
+   });
+   if(error){
+    let message=data&&data.error||error.message||"認証に失敗しました。";
+    try{if(error.context&&typeof error.context.clone==="function"){const detail=await error.context.clone().json();if(detail&&detail.error)message=detail.error;}}catch(_){}
+    throw new Error(message);
+   }
+   if(!data||!data.session||!data.session.access_token||!data.session.refresh_token)
+    throw new Error(data&&data.error||"ログインセッションを作成できませんでした。");
+   const applied=await db.auth.setSession({access_token:data.session.access_token,refresh_token:data.session.refresh_token});
+   if(applied.error)throw applied.error;
+   usernameInput.value="";passwordInput.value="";confirmInput.value="";
+   setStatus(authMode==="signup"?"登録が完了しました。KURO共通アカウントを利用できます。":"ログインしました。KURO共通アカウントを利用できます。","success");
+   await updateAccount(applied.data&&applied.data.user||data.user||null);
+  }catch(error){
+   console.error("KURO MARKET account auth failed:",error);
+   setStatus(error&&error.message||"認証に失敗しました。時間をおいて再度お試しください。","error");
+  }finally{submitButton.disabled=false;}
+ });
+ document.getElementById("marketAuthLogout").addEventListener("click",async event=>{
+  const target=event.currentTarget;target.disabled=true;signedInStatus.textContent="ログアウトしています…";
+  try{
+   const {error}=await db.auth.signOut();
+   if(error)throw error;
+   await updateAccount(null);
+   setMode("login");
+   setStatus("ログアウトしました。","success");
+   loginPanel.hidden=false;signedInPanel.hidden=true;
+  }catch(error){
+   signedInStatus.textContent=error&&error.message||"ログアウトできませんでした。";
+  }finally{target.disabled=false;}
+ });
+
  db.auth.onAuthStateChange((_event,session)=>{
   window.setTimeout(()=>updateAccount(session&&session.user||null),0);
  });
+ db.auth.getSession().then(({data,error})=>{
+  if(error)throw error;
+  return updateAccount(data&&data.session&&data.session.user||null);
+ }).catch(error=>console.warn("KURO MARKET common account session restore failed:",error));
+ setMode("login");
 })();
 </script>
 
