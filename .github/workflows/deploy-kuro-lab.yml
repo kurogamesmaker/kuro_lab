@@ -118,3 +118,42 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+
+      - name: Smoke test same-origin KURO WORLD gateway
+        run: |
+          node --input-type=module <<'NODE'
+          const base = "https://kurolab.cc.cd/world-realtime";
+          const origin = "https://kurolab.cc.cd";
+
+          const healthResponse = await fetch(base + "/health", {
+            headers: { Origin: origin },
+            cache: "no-store"
+          });
+          const health = await healthResponse.json().catch(() => ({}));
+          if (!healthResponse.ok || health.app !== "kuro-world-realtime" || health.status !== "ok") {
+            throw new Error("Same-origin KURO WORLD health relay failed: " + healthResponse.status + " " + JSON.stringify(health));
+          }
+          console.log("Same-origin KURO WORLD health relay OK");
+
+          const ticketResponse = await fetch(base + "/ticket", {
+            method: "POST",
+            headers: { Origin: origin, "Content-Type": "text/plain" },
+            body: JSON.stringify({ accessToken: "invalid.world.same-origin.smoke.token" }),
+            cache: "no-store"
+          });
+          const ticketBody = await ticketResponse.json().catch(() => ({}));
+          if (ticketResponse.status !== 401 || ticketBody.error !== "AUTH_INVALID") {
+            throw new Error("Same-origin KURO WORLD ticket relay failed: " + ticketResponse.status + " " + JSON.stringify(ticketBody));
+          }
+          console.log("Same-origin KURO WORLD ticket relay OK; invalid smoke token rejected by upstream");
+
+          const wsRoute = await fetch(base + "/ws", {
+            headers: { Origin: origin },
+            cache: "no-store"
+          });
+          if (wsRoute.status !== 426) {
+            const wsBody = await wsRoute.text();
+            throw new Error("Same-origin KURO WORLD WebSocket route failed: " + wsRoute.status + " " + wsBody.slice(0, 200));
+          }
+          console.log("Same-origin KURO WORLD WebSocket route reached dedicated Worker");
+          NODE
