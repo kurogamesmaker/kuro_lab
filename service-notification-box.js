@@ -531,7 +531,7 @@
           like: name + "さんがあなたの投稿にいいねしました。",
           reply: details.parent_reply_id ? name + "さんがコメントに返信しました。" : name + "さんがあなたの投稿にコメントしました。",
           message: name + "さんからメッセージが届きました。",
-          mention: name + "さんがグループチャットであなたにメンションしました。",
+          mention: name + "さんがあなたをメンションしました。",
           community: name + "さんがコミュニティに投稿しました。"
         };
         next.push({
