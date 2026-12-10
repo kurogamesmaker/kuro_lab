@@ -36,7 +36,8 @@ test("realtime community messages are checked for notifications immediately", ()
   assert.match(fn, /notifyCommunityMessageUpdates\(\[incoming\],cur\(\),ch,true\)/);
 });
 
-test("community mention matching uses the current account handle", () => {
+test("community mention matching supports the current account handle and everyone", () => {
   assert.match(html, /function communityMessageMentionsMe\(text\)/);
-  assert.match(html, /const value=String\(text\|\|''\)\.toLowerCase\(\),mention='@'\+String\(ME\.handle\)\.toLowerCase\(\)/);
+  assert.ok(html.includes("const value=String(text||'').toLowerCase();if(/(^|\\s)@everyone(?=\\s|$)/i.test(value))return true;"));
+  assert.ok(html.includes("const mention='@'+String(ME.handle).toLowerCase();"));
 });
