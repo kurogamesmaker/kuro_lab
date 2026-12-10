@@ -167,9 +167,43 @@ const sg=v=>(v>=0?'+':'')+f(v),cls=v=>v>=0?'up':'down',arw=v=>v>=0?'▲':'▼';
 const pct=c=>(c.p/c.o-1)*100;
 const val=id=>$(id).value,num=id=>+$(id).value,txt=id=>$(id).value.trim();
 function hash(s){let h=7;for(const c of String(s))h=h*31+c.charCodeAt(0)|0;return h}
-function rd(){try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&Array.isArray(j.cos)){['ord','hist','fxh','log','news','fx'].forEach(k=>j[k]=j[k]||[]);j.hold=j.hold||{};j.wal=j.wal||{};j.peg=j.peg||{c:'USD',n:1};return j}}catch(e){}return null}
-let S=rd(),tab='dash';
+let S=null,tab='dash',marketAccounts=[],marketAudit=[],marketTargetUserId='',marketStateVersion=1,marketAccountVersion=1;
 const TABS=[['dash','ダッシュボード'],['co','企業管理'],['ops','市場操作'],['asset','資産管理'],['ord','注文・取引'],['fx','為替'],['news','お知らせ'],['sys','ログ・バックアップ']];
+const SHARED_FIELDS=['cos','fx','news','notice','halt','peg','corp','fxUpdatedAt'];
+const ACCOUNT_FIELDS=['cash','hold','wal','ord','hist','fxh'];
+function pickFields(source,keys){
+ const value={};
+ for(const key of keys){
+  const fallback=['cos','fx','news','ord','hist','fxh'].includes(key)?[]:['hold','wal','corp'].includes(key)?{}:null;
+  value[key]=source?.[key]??fallback;
+ }
+ return value;
+}
+async function loadAdminData(preferredUserId=''){
+ const data=await window.marketAdminApi('GET');
+ const shared=data.state||{};
+ marketAccounts=Array.isArray(data.accounts)?data.accounts:[];
+ marketAudit=Array.isArray(data.audit)?data.audit:[];
+ marketTargetUserId=preferredUserId||marketTargetUserId||data.actorUserId||marketAccounts[0]?.userId||'';
+ let selected=marketAccounts.find(item=>item.userId===marketTargetUserId);
+ if(!selected&&marketAccounts.length){selected=marketAccounts[0];marketTargetUserId=selected.userId;}
+ marketStateVersion=Number(data.version)||1;
+ marketAccountVersion=Number(selected?.version)||1;
+ S={
+  ...(shared.state||{}),
+  cash:selected?Number(selected.cash):10000,
+  hold:selected?.hold||{},wal:selected?.wal||{},ord:selected?.ord||[],
+  hist:selected?.hist||[],fxh:selected?.fxh||[],
+  log:marketAudit.map(item=>({t:item.created_at,a:item.metadata?.message||item.action||'管理操作'}))
+ };
+ const selector=$('marketUserSelect');
+ if(selector){
+  const entries=marketAccounts.map(item=>({id:item.userId,label:item.displayName||item.username||item.userId}));
+  if(marketTargetUserId&&!entries.some(item=>item.id===marketTargetUserId))entries.unshift({id:marketTargetUserId,label:'自分のアカウント（未作成）'});
+  selector.innerHTML=entries.map(item=>'<option value="'+esc(item.id)+'">'+esc(item.label)+'</option>').join('')||'<option value="">対象ユーザーなし</option>';
+  selector.value=marketTargetUserId;
+ }
+}
 function toast(m,err){const t=$('toast');t.textContent=m;t.className='show'+(err?' err':'');clearTimeout(toast.h);toast.h=setTimeout(()=>t.className='',3400)}
 /* 変更は必ず最新の保存データを読み直して適用し、操作ログを残す。fn は {e:'エラー'} か {m:'ログ文'} を返す */
 function mut(fn){if(!edit){toast('閲覧モードです。右上の「介入」を押すと変更できます',1);return false}const s=rd();if(!s){toast('市場データがありません。先に index.html を開いてください',1);return false}
