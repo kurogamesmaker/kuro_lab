@@ -34,7 +34,7 @@ test("realtime Worker normalizes rather than clamps incoming yaw", () => {
 test("browser sends and interpolates normalized yaw values", () => {
   assert.match(pageSource, /var r=normalizeWorldYaw\(hero\.rotation\.y\)/);
   assert.match(pageSource, /Math\.atan2\(Math\.sin\(r-worldLastSent\.r\),Math\.cos\(r-worldLastSent\.r\)\)/);
-  assert.match(pageSource, /var rotationAlpha = 1 - Math\.exp\(-24 \* dt\)/);
+  assert.match(pageSource, /var rotationAlpha = 1 - Math\.exp\(-48 \* dt\)/);
   assert.match(pageSource, /avatar\.rotation\.y = normalizeWorldYaw\(avatar\.rotation\.y \+ delta\*rotationAlpha\)/);
 });
 
