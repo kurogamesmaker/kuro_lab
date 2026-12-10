@@ -13,7 +13,7 @@ function tokenFor(userId = USER_ID) {
   const encode = value => btoa(JSON.stringify(value)).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
   return encode({ alg: "HS256", typ: "JWT" }) + "." + encode({ sub: userId, session_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", iat: Math.floor(Date.now() / 1000) }) + ".test-signature";
 }
-function fakeDb({ role = "admin", account = null, state = STATE, calls = [] } = {}) {
+function fakeDb({ role = "admin", account = null, accounts = [], state = STATE, calls = [] } = {}) {
   const accountRow = account || {
     user_id: USER_ID, cash: 10000, holdings_json: "{}", wallets_json: "{}", orders_json: "[]",
     history_json: "[]", fx_history_json: "[]", version: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString()
@@ -33,7 +33,7 @@ function fakeDb({ role = "admin", account = null, state = STATE, calls = [] } = 
         },
         async all() {
           calls.push({ sql, values, method: "all" });
-          return { results: [] };
+          return { results: /FROM market_user_accounts/.test(sql) ? accounts : [] };
         },
         async run() {
           calls.push({ sql, values, method: "run" });
@@ -142,5 +142,73 @@ test("market mutations reject foreign origins", async () => {
       action: "stock_trade", side: "buy", symbol: "KRTC", quantity: 1
     }, true, "https://attacker.example"), { KURO_BACKEND_DB: db });
     assert.equal(response.status, 403);
+  });
+});
+
+test("KCO FX trade is rejected while the shared market is halted", async () => {
+  await withAuthFetch(async () => {
+    const haltedState = { ...STATE, halt: true };
+    const db = fakeDb({ state: haltedState });
+    const response = await handleKuroMarketRequest(request("/api/kuro-market/trade", "POST", {
+      action: "fx_trade", side: "buy", currency: "USD", quantity: 10
+    }), { KURO_BACKEND_DB: db });
+    assert.equal(response.status, 423);
+    assert.equal(db.calls.some(call => /UPDATE market_user_accounts/.test(call.sql)), false);
+  });
+});
+
+test("company share split updates only the shared market when no account holds shares", async () => {
+  await withAuthFetch(async () => {
+    const db = fakeDb();
+    const response = await handleKuroMarketRequest(request("/api/kuro-market/admin", "POST", {
+      action: "split_company", symbol: "KRTC", multiplier: 2
+    }), { KURO_BACKEND_DB: db, KURO_ADMIN_DB: db });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.ok, true);
+    const update = db.calls.find(call => /UPDATE market_shared_state/.test(call.sql));
+    assert.ok(update);
+    const saved = JSON.parse(update.values[0]);
+    assert.equal(saved.cos[0].p, 60.25);
+    assert.equal(saved.cos[0].sh, 2000000);
+    assert.ok(db.calls.some(call => /INSERT INTO market_admin_audit/.test(call.sql)));
+  });
+});
+
+test("company share split refuses to invalidate user holdings", async () => {
+  await withAuthFetch(async () => {
+    const accounts = [{
+      user_id: USER_ID,
+      holdings_json: JSON.stringify({ KRTC: { q: 5, a: 100 } }),
+      orders_json: "[]"
+    }];
+    const db = fakeDb({ accounts });
+    const response = await handleKuroMarketRequest(request("/api/kuro-market/admin", "POST", {
+      action: "split_company", symbol: "KRTC", multiplier: 2
+    }), { KURO_BACKEND_DB: db, KURO_ADMIN_DB: db });
+    assert.equal(response.status, 409);
+    assert.equal(db.calls.some(call => /UPDATE market_shared_state/.test(call.sql)), false);
+  });
+});
+
+test("changing KCO peg recalculates the shared FX pairs server-side", async () => {
+  await withAuthFetch(async () => {
+    const state = {
+      ...STATE,
+      fx: [{ k: "KCO/USD", v: 1, o: 1 }, { k: "KCO/JPY", v: 150, o: 145 }],
+      peg: { c: "USD", n: 1 }
+    };
+    const db = fakeDb({ state });
+    const response = await handleKuroMarketRequest(request("/api/kuro-market/admin", "POST", {
+      action: "save",
+      state: { ...state, peg: { c: "JPY", n: 1 } },
+      stateVersion: 1
+    }), { KURO_BACKEND_DB: db, KURO_ADMIN_DB: db });
+    assert.equal(response.status, 200);
+    const update = db.calls.find(call => /UPDATE market_shared_state SET state_json/.test(call.sql));
+    const saved = JSON.parse(update.values[0]);
+    assert.ok(Math.abs(saved.fx.find(x => x.k === "KCO/JPY").v - 1) < 1e-9);
+    assert.ok(Math.abs(saved.fx.find(x => x.k === "KCO/USD").v - 1 / 150) < 1e-9);
+    assert.equal(saved.fxUpdatedAt, 0);
   });
 });
