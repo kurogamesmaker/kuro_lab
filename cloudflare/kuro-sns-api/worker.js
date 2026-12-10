@@ -36,12 +36,12 @@ const clientMessageId=value=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0
 const parse=async r=>{try{return await r.json()}catch{return{}}};
 function normalizeHashtag(value){
  const raw=String(value||"").trim().replace(/^#/,"").normalize("NFC");
- if(!raw||raw.length>64||/[\s#@]/u.test(raw))return "";
+ if(!/^[\p{L}\p{N}_-]{1,64}$/u.test(raw))return "";
  return raw.toLowerCase();
 }
 function extractHashtags(value){
  const tags=new Set();
- for(const match of String(value||"").normalize("NFC").matchAll(/#([^\s#@]+)/gu)){
+ for(const match of String(value||"").normalize("NFC").matchAll(/#([\p{L}\p{N}_-]{1,64})(?![\p{L}\p{N}_-])/gu)){
   const tag=normalizeHashtag(match[1]);
   if(tag)tags.add(tag);
  }
@@ -2263,16 +2263,6 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
    visible.push({...profileFromRow(row),isFollowing:followingIds.has(String(row.id))});
   }
   return json(visible);
- }
- if(p==="/hashtags/suggest"&&m==="GET"){
-  const query=normalizeHashtag(url.searchParams.get("q")||"").slice(0,30);
-  const rows=await all(stmt(env.DB_POSTS,"SELECT body FROM posts WHERE parent_id IS NULL ORDER BY created_at DESC LIMIT 1500"));
-  const counts=new Map();
-  for(const row of rows)for(const tag of extractHashtags(row.body)){
-   if(query&&!tag.startsWith(query))continue;
-   counts.set(tag,(counts.get(tag)||0)+1);
-  }
-  return json([...counts.entries()].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,8).map(([tag,count])=>({tag,count})));
  }
  if(p==="/trends"&&m==="GET"){
   const rows=await all(stmt(env.DB_POSTS,"SELECT body,created_at FROM posts WHERE parent_id IS NULL ORDER BY created_at DESC LIMIT 1500"));
