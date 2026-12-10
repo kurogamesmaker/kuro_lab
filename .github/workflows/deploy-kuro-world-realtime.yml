@@ -86,6 +86,36 @@ jobs:
           }
           console.log("Ticket CORS preflight OK: wildcard preflight, POST and content-type allowed");
 
+          const proxyPreflight = await fetch(base + "/supabase-proxy/auth/v1/user", {
+            method: "OPTIONS",
+            headers: {
+              Origin: origin,
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "authorization, apikey, x-client-info"
+            },
+            cache: "no-store"
+          });
+          const proxyAllowHeaders = (proxyPreflight.headers.get("access-control-allow-headers") || "").toLowerCase();
+          if (proxyPreflight.status !== 204 ||
+              proxyPreflight.headers.get("access-control-allow-origin") !== origin ||
+              !proxyAllowHeaders.includes("authorization") ||
+              !proxyAllowHeaders.includes("apikey")) {
+            throw new Error("Supabase proxy CORS preflight failed: " + proxyPreflight.status +
+              " headers=" + proxyAllowHeaders);
+          }
+          console.log("Browser Supabase proxy preflight OK");
+
+          const proxyProbe = await fetch(base + "/supabase-proxy/auth/v1/user", {
+            headers: { Origin: origin, Authorization: "Bearer invalid.world.smoke.test.token" },
+            cache: "no-store"
+          });
+          if (![401, 403].includes(proxyProbe.status) ||
+              proxyProbe.headers.get("access-control-allow-origin") !== origin) {
+            const proxyBody = await proxyProbe.text();
+            throw new Error("Kurovideomaker Supabase proxy route failed: " + proxyProbe.status + " " + proxyBody.slice(0, 300));
+          }
+          console.log("Kurovideomaker production API relay reachable; invalid test token rejected as expected");
+
           let authResponse, authBody = {};
           for (let attempt = 1; attempt <= 12; attempt++) {
             authResponse = await fetch(base + "/ticket", {
