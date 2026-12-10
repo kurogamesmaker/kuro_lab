@@ -135,12 +135,22 @@ export default {
     }
 
     if (url.pathname === "/ticket") {
-      if (!ALLOWED_ORIGINS.has(origin)) return json({ error: "ORIGIN_NOT_ALLOWED" }, 403);
+      // Preflight requests contain no credentials or application data. Answer
+      // them independently of the Origin allowlist so browser CORS negotiation
+      // cannot be blocked before the authenticated POST is sent.
       if (request.method === "OPTIONS") {
+        const requestedHeaders = request.headers.get("Access-Control-Request-Headers") || "";
+        const requestedMethod = request.headers.get("Access-Control-Request-Method") || "";
+        if (requestedMethod.toUpperCase() !== "POST" ||
+            requestedHeaders.split(",").map((value) => value.trim().toLowerCase()).some((value) => value !== "content-type")) {
+          return new Response(null, { status: 403, headers: { "Cache-Control": "no-store" } });
+        }
         return new Response(null, {
           status: 204,
           headers: {
-            "Access-Control-Allow-Origin": origin,
+            // Wildcard is safe for a credential-free preflight only. The real
+            // POST below still enforces ALLOWED_ORIGINS and echoes its Origin.
+            "Access-Control-Allow-Origin": "*",
             "Access-Control-Allow-Methods": "POST, OPTIONS",
             "Access-Control-Allow-Headers": "content-type",
             "Access-Control-Max-Age": "600",
@@ -149,6 +159,7 @@ export default {
           }
         });
       }
+      if (!ALLOWED_ORIGINS.has(origin)) return json({ error: "ORIGIN_NOT_ALLOWED" }, 403);
       if (request.method !== "POST") return corsJson({ error: "METHOD_NOT_ALLOWED" }, 405, origin);
 
       let body;
