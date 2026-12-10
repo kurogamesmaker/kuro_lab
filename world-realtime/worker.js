@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 
+// This route is attached to the Kurogamesmaker account Worker (kuro-lab).
 const AUTH_PROXY = "https://kurolab.cc.cd/kurosns-api/api/supabase-proxy";
 const AUTH_API_KEY = "kuro-sns-cloudflare-proxy";
 const ROOM_PROTOCOL = "kuro-world";
