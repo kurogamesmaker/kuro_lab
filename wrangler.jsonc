@@ -20,6 +20,12 @@
       "/*"
     ]
   },
+  "services": [
+    {
+      "binding": "KURO_WORLD_REALTIME",
+      "service": "kuro-world-realtime"
+    }
+  ],
   "d1_databases": [
     {
       "binding": "KURO_MIGRATION_DB",
