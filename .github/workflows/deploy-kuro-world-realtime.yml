@@ -105,6 +105,42 @@ jobs:
           }
           console.log("Browser Supabase proxy preflight OK");
 
+          // Exercise the exact REST route used by the KURO WORLD profile display.
+          const profilePreflight = await fetch(base + "/supabase-proxy/rest/v1/profiles?select=username%2Cdisplay_name&id=eq.00000000-0000-0000-0000-000000000000", {
+            method: "OPTIONS",
+            headers: {
+              Origin: origin,
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "apikey, authorization, x-client-info"
+            },
+            cache: "no-store"
+          });
+          const profileAllowHeaders = (profilePreflight.headers.get("access-control-allow-headers") || "").toLowerCase();
+          if (profilePreflight.status !== 204 ||
+              profilePreflight.headers.get("access-control-allow-origin") !== origin ||
+              !["apikey", "authorization", "x-client-info"].every(h => profileAllowHeaders.includes(h))) {
+            throw new Error("Supabase profiles CORS preflight failed: " + profilePreflight.status +
+              " origin=" + profilePreflight.headers.get("access-control-allow-origin") +
+              " headers=" + profileAllowHeaders);
+          }
+          console.log("Supabase profiles GET preflight OK");
+
+          const profileProbe = await fetch(base + "/supabase-proxy/rest/v1/profiles?select=username%2Cdisplay_name&id=eq.00000000-0000-0000-0000-000000000000", {
+            headers: {
+              Origin: origin,
+              Authorization: "Bearer invalid.world.smoke.test.token",
+              apikey: "test-invalid-key",
+              "X-Client-Info": "kuro-world-profile-smoke-test"
+            },
+            cache: "no-store"
+          });
+          if (![400, 401, 403].includes(profileProbe.status) ||
+              profileProbe.headers.get("access-control-allow-origin") !== origin) {
+            const profileBody = await profileProbe.text();
+            throw new Error("Supabase profiles relay failed: " + profileProbe.status + " " + profileBody.slice(0, 300));
+          }
+          console.log("Supabase profiles GET relay OK; invalid smoke token rejected by upstream with CORS headers");
+
           const refreshPreflight = await fetch(base + "/supabase-proxy/auth/v1/token?grant_type=refresh_token", {
             method: "OPTIONS",
             headers: {
