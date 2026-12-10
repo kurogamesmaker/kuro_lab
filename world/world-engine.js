@@ -7,6 +7,8 @@ let scene, camera, renderer, clock, localAvatar, socket, currentUser;
 let socketPlayerId = "";
 let yaw = 0, pitch = 0.22, cameraDistance = 7.5, lastSend = 0, lastSent = null;
 let firstPerson = false;
+let flying = false;
+let lastSpaceTap = 0;
 let connected = false, animationFrame = 0, disposed = false;
 const keys = new Set();
 const remotes = new Map();
@@ -251,10 +253,34 @@ function resize() {
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
 }
+function toggleFlight() {
+  flying = !flying;
+  localAvatar.userData.jumpVelocity = 0;
+  if (!flying) localAvatar.position.y = Math.max(0, localAvatar.position.y);
+  updateFlightControls();
+  toast(flying ? "飛行モード ON ・ Spaceで上昇 / Shiftで下降" : "飛行モード OFF");
+}
+function updateFlightControls() {
+  const button = document.getElementById("worldFlyToggle");
+  if (button) {
+    button.textContent = flying ? "飛行中 ✓" : "飛行する";
+    button.style.background = flying ? "#278b69" : "#5367d8";
+  }
+}
 function bindControls() {
   window.addEventListener("keydown", (e) => {
-    if (["KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space"].includes(e.code)) {
+    if (["KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space","ShiftLeft","ShiftRight"].includes(e.code)) {
       if (!/INPUT|TEXTAREA/.test(document.activeElement?.tagName || "")) e.preventDefault();
+      if (e.code === "Space" && !e.repeat) {
+        const now = performance.now();
+        if (now - lastSpaceTap < 320) {
+          toggleFlight();
+          lastSpaceTap = 0;
+        } else {
+          lastSpaceTap = now;
+          if (!flying && localAvatar.position.y < 0.05) localAvatar.userData.jumpVelocity = 5.4;
+        }
+      }
       keys.add(e.code);
     }
   });
@@ -297,7 +323,36 @@ function bindControls() {
     });
     ["pointerup","pointercancel","pointerleave"].forEach(type=>lookPad.addEventListener(type,()=>last=null));
   }
-  $("#jumpButton")?.addEventListener("click", () => { if (localAvatar.position.y < 0.05) localAvatar.userData.jumpVelocity = 5.4; });
+  $("#jumpButton")?.addEventListener("click", () => {
+    const now = performance.now();
+    if (now - lastSpaceTap < 320) { toggleFlight(); lastSpaceTap = 0; }
+    else { lastSpaceTap = now; if (!flying && localAvatar.position.y < 0.05) localAvatar.userData.jumpVelocity = 5.4; }
+  });
+  // Touch-friendly creative flight controls for phones and tablets.
+  if (!document.getElementById("worldFlightControls")) {
+    const panel = document.createElement("div");
+    panel.id = "worldFlightControls";
+    panel.style.cssText = "position:fixed;z-index:40;right:max(14px,env(safe-area-inset-right));bottom:calc(max(18px,env(safe-area-inset-bottom)) + 72px);display:flex;flex-direction:column;align-items:stretch;gap:7px;";
+    const makeButton = (id, label, background) => {
+      const button = document.createElement("button");
+      button.id = id; button.type = "button"; button.textContent = label;
+      button.style.cssText = "border:0;border-radius:12px;padding:10px 13px;background:" + background + ";color:#fff;font:700 13px system-ui,sans-serif;box-shadow:0 4px 14px #0004;touch-action:none;";
+      panel.append(button); return button;
+    };
+    const toggle = makeButton("worldFlyToggle", "飛行する", "#5367d8");
+    toggle.addEventListener("click", toggleFlight);
+    const up = makeButton("worldFlyUp", "▲ 上昇", "#34445f");
+    const down = makeButton("worldFlyDown", "▼ 下降", "#34445f");
+    const bindHold = (button, key) => {
+      const start = (event) => { event.preventDefault(); held.add(key); };
+      const stop = (event) => { event.preventDefault(); held.delete(key); };
+      button.addEventListener("pointerdown", start);
+      ["pointerup","pointercancel","pointerleave"].forEach(type => button.addEventListener(type, stop));
+    };
+    bindHold(up, "flyUp"); bindHold(down, "flyDown");
+    document.body.append(panel);
+    updateFlightControls();
+  }
   $("#viewModeToggle")?.addEventListener("click", () => {
     firstPerson = !firstPerson;
     localAvatar.visible = !firstPerson;
@@ -486,7 +541,8 @@ function updateLocal(dt) {
     const worldX = Math.cos(yaw) * side - Math.sin(yaw) * forward;
     const worldZ = -Math.sin(yaw) * side - Math.cos(yaw) * forward;
     const angle = Math.atan2(worldX, worldZ);
-    const speed = (keys.has("ShiftLeft") || keys.has("ShiftRight") ? 7.2 : 4.3);
+    const sprinting = keys.has("ShiftLeft") || keys.has("ShiftRight");
+    const speed = flying ? 5.6 : (sprinting ? 5.6 : 4.3);
     localAvatar.position.x += worldX * speed * dt;
     localAvatar.position.z += worldZ * speed * dt;
     localAvatar.rotation.y = angle;
@@ -496,8 +552,11 @@ function updateLocal(dt) {
   }
   localAvatar.position.x = THREE.MathUtils.clamp(localAvatar.position.x,-38,38);
   localAvatar.position.z = THREE.MathUtils.clamp(localAvatar.position.z,-38,38);
-  if (keys.has("Space") && localAvatar.position.y < 0.04) localAvatar.userData.jumpVelocity = 5.4;
-  if (localAvatar.userData.jumpVelocity) {
+  if (flying) {
+    const vertical = (keys.has("Space") || held.has("flyUp") ? 1 : 0) - (keys.has("ShiftLeft") || keys.has("ShiftRight") || held.has("flyDown") ? 1 : 0);
+    localAvatar.position.y = THREE.MathUtils.clamp(localAvatar.position.y + vertical * 5.6 * dt, 0, 36);
+    localAvatar.userData.jumpVelocity = 0;
+  } else if (localAvatar.userData.jumpVelocity) {
     localAvatar.position.y += localAvatar.userData.jumpVelocity * dt;
     localAvatar.userData.jumpVelocity -= 14 * dt;
     if (localAvatar.position.y <= 0) { localAvatar.position.y = 0; localAvatar.userData.jumpVelocity = 0; }
