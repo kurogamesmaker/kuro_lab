@@ -4,21 +4,21 @@ Cloudflare Worker + Durable Object for the shared KURO WORLD room. All KURO WORL
 
 ## Network path
 
-1. The browser opens `wss://kuro-world-realtime.kurogamesmaker.workers.dev/ws?room=kuro_world`.
-2. The `kuro-world-realtime` Worker validates the signed-in KURO SNS access token through `https://kurolab.cc.cd/kurosns-api/api/supabase-proxy`. The `kurolab.cc.cd/kurosns-api/*` route is attached to the `kuro-lab` Worker in the same Kurogamesmaker Cloudflare account.
-3. The Worker forwards the authenticated connection to the `WORLD_ROOMS` Durable Object namespace, also in the Kurogamesmaker account.
-4. Position updates and world chat are relayed by that Durable Object. The browser does not connect directly to Supabase for world realtime.
+1. The browser requests a short-lived, one-use WebSocket ticket from `kuro-world-realtime`. The KURO SNS access token is sent only in the HTTPS request body, not in a URL or WebSocket header.
+2. The `kuro-world-realtime` Worker validates that token through `https://kurolab.cc.cd/kurosns-api/api/supabase-proxy`. The validation request includes the approved `https://kurolab.cc.cd` Origin required by the same-account `kuro-lab` gateway.
+3. The `kuro-world-realtime` Worker stores a 30-second, single-use ticket in a dedicated Durable Object instance in the Kurogamesmaker account.
+4. The browser connects to the same Worker with the one-use ticket. The room Durable Object consumes it atomically, then accepts the WebSocket connection.
+5. Position updates and world chat are relayed by the room Durable Object. The browser does not connect directly to Supabase for world realtime.
 
-Supabase remains the underlying account/profile data service, accessed behind the Kurogamesmaker Worker gateway. The browser's world transport and auth-proxy entry point do not bypass Kurogamesmaker Cloudflare.
+Supabase remains the underlying account/profile data service, accessed behind the Kurogamesmaker Worker gateway. Browser world transport and its auth-gateway entry point remain on Kurogamesmaker Cloudflare.
 
 ## Routes
 
 - `GET /health` — health response.
-- `GET /ws?room=kuro_world` — authenticated WebSocket room.
+- `POST /ticket` — validates the signed-in session and issues a short-lived one-use ticket.
+- `GET /ws?room=kuro_world&ticket=...` — consumes the ticket and opens the authenticated WebSocket room.
 
-## Authentication
-
-The browser offers the `kuro-world` WebSocket subprotocol and its current KURO SNS access token. The Worker validates the token through the Kurogamesmaker-routed Supabase proxy and reads the signed-in user's profile. The token is not put in the URL or logged.
+Query strings are redacted in Worker observability. The long-lived access token is not put in WebSocket headers or URLs.
 
 ## Deployment
 
@@ -28,7 +28,7 @@ Account: **Kurogamesmaker**
 
 Config: `world-realtime/wrangler.jsonc`
 
-The `WORLD_ROOMS` Durable Object binding uses the existing namespace and migration. Do not create a duplicate room namespace when updating the Worker.
+The `WORLD_ROOMS` Durable Object binding reuses the existing namespace and SQLite-backed class. The reserved internal ticket-store name `__world_auth_tickets__` is not a public room.
 
 ## Room behavior
 
