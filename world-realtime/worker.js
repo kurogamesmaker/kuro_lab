@@ -51,24 +51,30 @@ function makeAuthTicket() {
     (value) => value.toString(16).padStart(2, "0")).join("");
 }
 
-async function authenticateAccessToken(accessToken) {
+async function authenticateAccessToken(env, accessToken) {
+  const gateway = env.KURO_LAB_GATEWAY;
+  if (!gateway || typeof gateway.fetch !== "function") {
+    throw new Error("KURO_LAB_GATEWAY service binding is unavailable");
+  }
   const headers = {
     apikey: AUTH_API_KEY,
     Authorization: "Bearer " + accessToken,
     Accept: "application/json",
-    // The KURO SNS gateway validates Origin even for Worker-to-Worker requests.
+    // The Kuro Lab Worker validates this allowlisted origin on internal calls too.
     Origin: "https://kurolab.cc.cd"
   };
-  const authResponse = await fetch(AUTH_PROXY + "/auth/v1/user", {
+  const authResponse = await gateway.fetch(new Request(AUTH_PROXY + "/auth/v1/user", {
     method: "GET",
     headers
-  });
+  }));
   if (!authResponse.ok) {
     // Invalid/expired sessions are normal 401s. A 403 or 5xx usually means
     // the Kurogamesmaker gateway rejected or could not reach its auth upstream.
     if (authResponse.status === 403 || authResponse.status >= 500) {
+      const detail = await authResponse.clone().text().catch(() => "");
       console.error("world auth gateway rejected upstream request", {
-        status: authResponse.status
+        status: authResponse.status,
+        response: detail.slice(0, 240)
       });
       throw new Error("AUTH_PROXY_UNAVAILABLE");
     }
@@ -84,7 +90,10 @@ async function authenticateAccessToken(accessToken) {
     profileUrl.searchParams.set("id", "eq." + user.id);
     profileUrl.searchParams.set("select", "username,display_name");
     profileUrl.searchParams.set("limit", "1");
-    const profileResponse = await fetch(profileUrl, { method: "GET", headers });
+    const profileResponse = await env.KURO_LAB_GATEWAY.fetch(new Request(profileUrl, {
+      method: "GET",
+      headers
+    }));
     if (profileResponse.ok) {
       const rows = await profileResponse.json();
       profile = Array.isArray(rows) ? rows[0] : null;
@@ -147,7 +156,7 @@ export default {
 
       let user;
       try {
-        user = await authenticateAccessToken(accessToken);
+        user = await authenticateAccessToken(env, accessToken);
       } catch (error) {
         console.error("world auth upstream request failed", String(error?.message || error));
         return corsJson({ error: "AUTH_UPSTREAM_UNAVAILABLE" }, 503, origin);
