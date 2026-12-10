@@ -4,6 +4,8 @@ import { DurableObject } from "cloudflare:workers";
 const AUTH_PROXY = "https://kurolab.cc.cd/kurosns-api/api/supabase-proxy";
 const AUTH_API_KEY = "kuro-sns-cloudflare-proxy";
 const ROOM_PROTOCOL = "kuro-world";
+const AUTH_TICKET_ROOM = "__world_auth_tickets__";
+const AUTH_TICKET_TTL_MS = 30_000;
 const ROOM_CAPACITY = 100;
 const ALLOWED_ORIGINS = new Set([
   "https://kurolab.cc.cd",
@@ -29,11 +31,33 @@ function parseProtocols(request) {
     .filter(Boolean);
 }
 
+function corsJson(data, status, origin) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers": "content-type",
+      "Access-Control-Max-Age": "600",
+      "Vary": "Origin"
+    }
+  });
+}
+
+function makeAuthTicket() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)),
+    (value) => value.toString(16).padStart(2, "0")).join("");
+}
+
 async function authenticateAccessToken(accessToken) {
   const headers = {
     apikey: AUTH_API_KEY,
     Authorization: "Bearer " + accessToken,
-    Accept: "application/json"
+    Accept: "application/json",
+    // The KURO SNS gateway validates Origin even for Worker-to-Worker requests.
+    Origin: "https://kurolab.cc.cd"
   };
   const authResponse = await fetch(AUTH_PROXY + "/auth/v1/user", {
     method: "GET",
@@ -86,6 +110,57 @@ export default {
       });
     }
 
+    if (url.pathname === "/ticket") {
+      if (!ALLOWED_ORIGINS.has(origin)) return json({ error: "ORIGIN_NOT_ALLOWED" }, 403);
+      if (request.method === "OPTIONS") {
+        return new Response(null, {
+          status: 204,
+          headers: {
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Methods": "POST, OPTIONS",
+            "Access-Control-Allow-Headers": "content-type",
+            "Access-Control-Max-Age": "600",
+            "Cache-Control": "no-store",
+            "Vary": "Origin"
+          }
+        });
+      }
+      if (request.method !== "POST") return corsJson({ error: "METHOD_NOT_ALLOWED" }, 405, origin);
+
+      let body;
+      try { body = await request.json(); }
+      catch { return corsJson({ error: "INVALID_JSON" }, 400, origin); }
+      const accessToken = typeof body?.accessToken === "string" ? body.accessToken : "";
+      if (!accessToken || accessToken.length > 8192) {
+        return corsJson({ error: "AUTH_REQUIRED" }, 401, origin);
+      }
+
+      let user;
+      try {
+        user = await authenticateAccessToken(accessToken);
+      } catch (error) {
+        console.error("world auth upstream request failed", String(error?.message || error));
+        return corsJson({ error: "AUTH_UPSTREAM_UNAVAILABLE" }, 503, origin);
+      }
+      if (!user) return corsJson({ error: "AUTH_INVALID" }, 401, origin);
+
+      const ticket = makeAuthTicket();
+      const expiresAt = Date.now() + AUTH_TICKET_TTL_MS;
+      try {
+        const ticketRoom = env.WORLD_ROOMS.get(env.WORLD_ROOMS.idFromName(AUTH_TICKET_ROOM));
+        const stored = await ticketRoom.fetch(new Request("https://world.internal/__tickets/put", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ticket, userId: user.id, name: user.name, expiresAt })
+        }));
+        if (!stored.ok) throw new Error("ticket storage rejected");
+      } catch (error) {
+        console.error("world auth ticket storage failed", String(error?.message || error));
+        return corsJson({ error: "AUTH_TICKET_UNAVAILABLE" }, 503, origin);
+      }
+      return corsJson({ ticket, expiresAt }, 200, origin);
+    }
+
     if (url.pathname !== "/ws") return json({ error: "ROUTE_NOT_FOUND" }, 404);
     if (request.method !== "GET" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return json({ error: "WEBSOCKET_UPGRADE_REQUIRED" }, 426);
@@ -94,27 +169,19 @@ export default {
 
     const protocols = parseProtocols(request);
     if (!protocols.includes(ROOM_PROTOCOL)) return json({ error: "WEBSOCKET_PROTOCOL_REQUIRED" }, 400);
-    const accessToken = protocols.find((value) =>
-      value !== ROOM_PROTOCOL && value.length <= 8192 && /^[A-Za-z0-9._~-]+$/.test(value)
-    );
-    if (!accessToken) return json({ error: "AUTH_REQUIRED" }, 401);
+
+    const ticket = String(url.searchParams.get("ticket") || "");
+    if (!/^[a-f0-9]{64}$/.test(ticket)) return json({ error: "AUTH_TICKET_REQUIRED" }, 401);
 
     const roomName = String(url.searchParams.get("room") || "kuro_world").toLowerCase();
-    if (!/^[a-z0-9_-]{1,32}$/.test(roomName)) return json({ error: "INVALID_ROOM" }, 400);
-
-    let user;
-    try {
-      user = await authenticateAccessToken(accessToken);
-    } catch (error) {
-      console.error("world auth upstream request failed", String(error?.message || error));
-      return json({ error: "AUTH_UPSTREAM_UNAVAILABLE" }, 503);
+    if (!/^[a-z0-9_-]{1,32}$/.test(roomName) || roomName === AUTH_TICKET_ROOM) {
+      return json({ error: "INVALID_ROOM" }, 400);
     }
-    if (!user) return json({ error: "AUTH_INVALID" }, 401);
 
     try {
       const headers = new Headers(request.headers);
-      headers.set("X-Kuro-World-User-Id", user.id);
-      headers.set("X-Kuro-World-User-Name", user.name);
+      headers.delete("Sec-WebSocket-Protocol");
+      headers.set("X-Kuro-World-Auth-Ticket", ticket);
       const roomRequest = new Request(request, { headers });
       const roomId = env.WORLD_ROOMS.idFromName(roomName);
       return await env.WORLD_ROOMS.get(roomId).fetch(roomRequest);
@@ -128,6 +195,17 @@ export default {
 export class KuroWorldRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
+    this.worldRooms = env.WORLD_ROOMS;
+    this.ready = ctx.blockConcurrencyWhile(async () => {
+      ctx.storage.sql.exec(`
+        CREATE TABLE IF NOT EXISTS auth_tickets (
+          ticket TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          expires_at INTEGER NOT NULL
+        )
+      `);
+    });
   }
 
   async notifyUpdateOnce() {
@@ -179,8 +257,67 @@ export class KuroWorldRoom extends DurableObject {
   }
 
   async fetch(request) {
+    await this.ready;
+    const url = new URL(request.url);
+
+    // One-use auth tickets are stored in a dedicated Durable Object instance.
+    if (url.pathname === "/__tickets/put" && request.method === "POST") {
+      let data;
+      try { data = await request.json(); } catch { return json({ error: "INVALID_JSON" }, 400); }
+      const ticket = String(data?.ticket || "");
+      const userId = String(data?.userId || "");
+      const name = String(data?.name || "KURO USER").slice(0, 18);
+      const expiresAt = Number(data?.expiresAt);
+      if (!/^[a-f0-9]{64}$/.test(ticket) || !userId || userId.length > 128 ||
+          !Number.isFinite(expiresAt) || expiresAt <= Date.now() ||
+          expiresAt > Date.now() + AUTH_TICKET_TTL_MS + 5000) {
+        return json({ error: "INVALID_TICKET_RECORD" }, 400);
+      }
+      this.ctx.storage.sql.exec("DELETE FROM auth_tickets WHERE expires_at <= ?", Date.now());
+      this.ctx.storage.sql.exec(
+        "INSERT OR REPLACE INTO auth_tickets (ticket, user_id, name, expires_at) VALUES (?, ?, ?, ?)",
+        ticket, userId, name, expiresAt
+      );
+      return json({ ok: true });
+    }
+
+    if (url.pathname === "/__tickets/consume" && request.method === "POST") {
+      let data;
+      try { data = await request.json(); } catch { return json({ error: "INVALID_JSON" }, 400); }
+      const ticket = String(data?.ticket || "");
+      if (!/^[a-f0-9]{64}$/.test(ticket)) return json({ error: "AUTH_TICKET_INVALID" }, 401);
+      const records = this.ctx.storage.sql.exec(
+        "DELETE FROM auth_tickets WHERE ticket = ? AND expires_at > ? RETURNING user_id, name",
+        ticket, Date.now()
+      ).toArray();
+      const record = records[0];
+      if (!record) return json({ error: "AUTH_TICKET_EXPIRED_OR_USED" }, 401);
+      return json({ user: { id: record.user_id, name: record.name } });
+    }
+
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return json({ error: "WEBSOCKET_UPGRADE_REQUIRED" }, 426);
+    }
+
+    const ticket = request.headers.get("X-Kuro-World-Auth-Ticket") || "";
+    if (!/^[a-f0-9]{64}$/.test(ticket)) return json({ error: "AUTH_TICKET_REQUIRED" }, 401);
+    try {
+      const ticketStore = this.worldRooms.get(this.worldRooms.idFromName(AUTH_TICKET_ROOM));
+      const consumed = await ticketStore.fetch(new Request("https://world.internal/__tickets/consume", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ticket })
+      }));
+      if (!consumed.ok) return json({ error: "AUTH_TICKET_INVALID_OR_EXPIRED" }, 401);
+      const result = await consumed.json();
+      request = new Request(request, {
+        headers: new Headers(request.headers)
+      });
+      request.headers.set("X-Kuro-World-User-Id", String(result.user?.id || ""));
+      request.headers.set("X-Kuro-World-User-Name", String(result.user?.name || "KURO USER"));
+    } catch (error) {
+      console.error("world auth ticket consume failed", String(error?.message || error));
+      return json({ error: "AUTH_TICKET_UNAVAILABLE" }, 503);
     }
 
     const userId = request.headers.get("X-Kuro-World-User-Id") || "";
