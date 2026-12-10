@@ -246,11 +246,13 @@ function build(ch){
     if(v===RAIL+1){
       const l=links(x,y,z);
       const uphill=l.find(([dx,dz])=>isRail(x+dx,y+1,z+dz));
-      const downhill=l.find(([dx,dz])=>isRail(x+dx,y-1,z+dz));
-      if(uphill||downhill){
-        const d=uphill||downhill,sign=uphill?1:-1;
-        // 斜面の向きは高いレール側へ上がるようにする。
-        railSlopes.push([x,y,z,d[0]!==0?(d[0]*sign>0?Math.PI/4:-Math.PI/4):0,d[1]!==0?(d[1]*sign>0?-Math.PI/4:Math.PI/4):0]);
+      if(uphill){
+        // Minecraft式: 低い側のレールだけを坂にし、上り先が高くなる向きへ傾ける。
+        // X方向はZ軸回転、Z方向はX軸回転で傾ける。
+        const [dx,dz]=uphill;
+        const rx=dz!==0?(dz>0?-Math.PI/4:Math.PI/4):0;
+        const rz=dx!==0?(dx>0?Math.PI/4:-Math.PI/4):0;
+        railSlopes.push([x,y,z,rx,rz]);
       }else if(l.length===2&&l[0][0]*l[1][0]+l[0][1]*l[1][1]===0){
         const sx=l[0][0]+l[1][0],sz=l[0][1]+l[1][1];
         rails[1].push([x,y,z,sx>0?(sz>0?0:Math.PI/2):(sz>0?-Math.PI/2:Math.PI)]);
