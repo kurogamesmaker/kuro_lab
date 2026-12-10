@@ -4296,12 +4296,12 @@ const hashtagSuggest=$('#hashtag-suggest');
 let hashtagSuggestItems=[],hashtagSuggestActive=0,hashtagSuggestToken=null,hashtagSuggestTimer=0,hashtagSuggestRequest=0;
 function hideHashtagSuggestions(){hashtagSuggest.hidden=true;hashtagSuggestItems=[];hashtagSuggestToken=null;hashtagSuggestActive=0}
 function hashtagTokenAtCaret(){
- const caret=ta.selectionStart||0,before=ta.value.slice(0,caret),match=before.match(/(?:^|[\\s([{「『.,!?、。！？])([#＃])([\\p{L}\\p{N}_-]{0,30})$/u);
+ const caret=ta.selectionStart||0,before=ta.value.slice(0,caret),match=before.match(/(?:^|\s|[.,!?、。！？(\[{"「『])([#＃])([\p{L}\p{N}_-]{0,30})$/u);
  if(!match)return null;
  const token=match[0],hashOffset=token.lastIndexOf(match[1]);
  const start=before.length-token.length+hashOffset;
  let end=caret;
- while(end<ta.value.length&&/[\\p{L}\\p{N}_-]/u.test(ta.value[end]))end++;
+ while(end<ta.value.length&&/[\p{L}\p{N}_-]/u.test(ta.value[end]))end++;
  return {start,end,query:match[2]||''};
 }
 function renderHashtagSuggestions(items,query){
