@@ -31,8 +31,8 @@ test("community invite failures display returned server-side reasons", () => {
 });
 
 test("mobile community invitations send selected IDs and handles using the same API contract", () => {
-  assert.match(mobileHtml, /inviteCommunityMembers:\\(id,userIds,handles,message=''\\)=>R\\('POST','\\/communities\\/'\\+id\\+'\\/member-invites',\\{userIds,handles,message\\}\\)/);
-  assert.match(mobileHtml, /const selectedUsers=picker\\.getSelected\\(\\)\\.filter\\(user=>user&&user\\.id\\)/);
-  assert.match(mobileHtml, /API\\.inviteCommunityMembers\\(c\\.id,userIds,handles,note\\.value\\.trim\\(\\)\\)/);
-  assert.match(mobileHtml, /const selectedCount=userIds\\.length/);
+  assert.match(mobileHtml, /inviteCommunityMembers:\(id,userIds,handles,message=''\)=>R\('POST','\/communities\/'\+id\+'\/member-invites',\{userIds,handles,message\}\)/);
+  assert.match(mobileHtml, /const selectedUsers=picker\.getSelected\(\)\.filter\(user=>user&&user\.id\)/);
+  assert.match(mobileHtml, /API\.inviteCommunityMembers\(c\.id,userIds,handles,note\.value\.trim\(\)\)/);
+  assert.match(mobileHtml, /const selectedCount=userIds\.length/);
 });
