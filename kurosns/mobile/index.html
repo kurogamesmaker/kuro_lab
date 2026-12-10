@@ -5433,7 +5433,7 @@ async function loadTrends(){
     const l=await API.trends();if(requestId!==trendsRequestId)return;
     const box=$('#trends');box.innerHTML='';
     l.forEach((t,index)=>{
-      const b=h('button','trend',t.tag),detail=h('span',null,(index<3?'🔥 急上昇 ・ ':'')+Number(t.count||0)+'件の投稿');
+      const b=h('button','trend',t.tag),detail=h('span',null,(index<3?'🔥 人気 ・ ':'')+Number(t.count||0)+'件の投稿');
       b.append(detail);b.onclick=()=>searchHashtag(t.tag);box.appendChild(b);
     });
     if(!l.length)box.appendChild(h('div','hint','#ハッシュタグを付けて投稿すると、ここに表示されます'));
