@@ -1761,15 +1761,15 @@ async function route(request,env,u,ctx){
   }
   if(!requestedIds.length&&!rawHandles.length)return bad("招待するユーザーを選んでください");
   if(!targets.length)return json({ok:false,invited:[],alreadyMember:[],alreadyInvited:[],notFollowing:[],failed},200);
+  let followingIds;
+  try{followingIds=await getSupabaseFollowingIds(env,u._accessToken,u.id)}
+  catch(error){console.error("[community-invite] following list lookup failed",{communityId,error:String(error&&error.message||error)});return bad("フォロー一覧を確認できません。時間をおいて再試行してください",503)}
   const invited=[],alreadyMember=[],alreadyInvited=[],notFollowing=[];
   for(const target of targets){
    let inviteId="",conversationId="",messageId="",createdConversation=false,committed=false;
    try{
-    if(env.DB_SOCIAL){
-     if(await blocked(env,u.id,target)||await blocked(env,target,u.id)){failed.push({userId:target,reason:"ブロック関係があるため招待できません"});continue}
-     const follows=await first(stmt(env.DB_SOCIAL,"SELECT 1 FROM follows WHERE follower_id=? AND followed_id=?",u.id,target));
-     if(!follows){notFollowing.push(target);continue}
-    }
+    if(!followingIds.has(target)){notFollowing.push(target);continue}
+    if(env.DB_SOCIAL&&(await blocked(env,u.id,target)||await blocked(env,target,u.id))){failed.push({userId:target,reason:"ブロック関係があるため招待できません"});continue}
     if(await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",communityId,target))){alreadyMember.push(target);continue}
     inviteId=id();
     const ts=now(),inserted=await first(stmt(env.DB_COMMUNITY,"INSERT INTO community_member_invites(id,community_id,inviter_id,invitee_id,status,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(community_id,invitee_id) WHERE status='pending' DO NOTHING RETURNING id",inviteId,communityId,u.id,target,"pending",ts));
