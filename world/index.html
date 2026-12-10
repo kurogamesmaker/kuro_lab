@@ -2921,34 +2921,93 @@
     return true;
   }
   var currentWorldUser = null;
+  var worldConnecting = false;
+  function scheduleWorldReconnect() {
+    if (document.hidden || worldRetryTimer) return;
+    worldRetryTimer = setTimeout(function () {
+      worldRetryTimer = null;
+      connectWorldRealtime();
+    }, worldRetryDelay);
+    worldRetryDelay = Math.min(15000, Math.round(worldRetryDelay * 1.8));
+  }
   async function connectWorldRealtime() {
-    if(!worldDb) return;
-    var sessionResult=await worldDb.auth.getSession();
-    var session=sessionResult.data && sessionResult.data.session;
-    if(!session || !session.access_token) { worldStatus('ログイン状態を確認できません',false); return; }
-    if(worldSocket && worldSocket.readyState < WebSocket.CLOSING) { try{worldSocket.close(1000,'reconnect');}catch(_){} }
-    worldStatus('オンライン接続中…',false);
-    var url=new URL(WORLD_REALTIME_URL); url.searchParams.set('room','kuro_world');
-    var ws=new WebSocket(url.toString(),['kuro-world',session.access_token]);
-    worldSocket=ws;
-    ws.addEventListener('open',function(){
-      if(worldSocket!==ws) return;
-      worldConnected=true; worldRetryDelay=1000; worldStatus('オンライン',true); worldCount();
-    });
-    ws.addEventListener('message',function(event){if(worldSocket===ws && typeof event.data==='string') handleWorldMessage(event.data);});
-    ws.addEventListener('error',function(){if(worldSocket===ws) worldStatus('通信エラー・再接続中',false);});
-    ws.addEventListener('close',function(){
-      if(worldSocket!==ws) return;
-      worldConnected=false; worldPlayerId='';
-      Array.from(worldRemotes.keys()).forEach(removeWorldRemote);
-      worldCount();
-      if(!document.hidden) {
-        worldStatus('再接続中…',false);
-        clearTimeout(worldRetryTimer);
-        worldRetryTimer=setTimeout(connectWorldRealtime,worldRetryDelay);
-        worldRetryDelay=Math.min(15000,worldRetryDelay*1.8);
+    if (!worldDb || worldConnecting || document.hidden) return;
+    worldConnecting = true;
+    try {
+      var sessionResult = await worldDb.auth.getSession();
+      if (sessionResult.error) throw sessionResult.error;
+      var session = sessionResult.data && sessionResult.data.session;
+      if (!session || !session.access_token) {
+        worldStatus('KURO SNSログインが必要', false);
+        return;
       }
-    });
+
+      // The active page uses this inline client, not world/world-engine.js.
+      // Obtain a short-lived, one-use ticket before opening the socket.
+      var wsUrl = new URL(WORLD_REALTIME_URL);
+      wsUrl.searchParams.set('room', 'kuro_world');
+      var ticketUrl = new URL(WORLD_REALTIME_URL);
+      ticketUrl.protocol = ticketUrl.protocol === 'wss:' ? 'https:' : 'http:';
+      ticketUrl.pathname = ticketUrl.pathname.replace(/\\/ws\\/?$/, '/ticket');
+      ticketUrl.search = '';
+      ticketUrl.hash = '';
+
+      worldStatus('Cloudflare認証チケットを確認中…', false);
+      var ticketResponse = await fetch(ticketUrl.toString(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accessToken: session.access_token }),
+        cache: 'no-store',
+        credentials: 'omit'
+      });
+      var ticketData = await ticketResponse.json().catch(function () { return {}; });
+      if (!ticketResponse.ok || !/^[a-f0-9]{64}$/.test(String(ticketData.ticket || ''))) {
+        var reason = String(ticketData.error || ('HTTP_' + ticketResponse.status));
+        throw new Error('認証チケット発行失敗: ' + reason);
+      }
+      wsUrl.searchParams.set('ticket', ticketData.ticket);
+
+      var previousSocket = worldSocket;
+      worldSocket = null;
+      if (previousSocket && previousSocket.readyState < WebSocket.CLOSING) {
+        try { previousSocket.close(1000, 'reconnect'); } catch (_) {}
+      }
+
+      worldStatus('Cloudflare Durable Objectsに接続中…', false);
+      // Never place the Supabase access token in WebSocket headers or URL.
+      var ws = new WebSocket(wsUrl.toString(), 'kuro-world');
+      worldSocket = ws;
+      ws.addEventListener('open', function () {
+        if (worldSocket !== ws) return;
+        worldConnected = true;
+        worldRetryDelay = 1000;
+        worldStatus('オンライン', true);
+        worldCount();
+      });
+      ws.addEventListener('message', function (event) {
+        if (worldSocket === ws && typeof event.data === 'string') handleWorldMessage(event.data);
+      });
+      ws.addEventListener('error', function () {
+        if (worldSocket === ws) worldStatus('通信エラー・再接続中', false);
+      });
+      ws.addEventListener('close', function () {
+        if (worldSocket !== ws) return;
+        worldSocket = null;
+        worldConnected = false;
+        worldPlayerId = '';
+        Array.from(worldRemotes.keys()).forEach(removeWorldRemote);
+        worldCount();
+        worldStatus('再接続中…', false);
+        scheduleWorldReconnect();
+      });
+    } catch (error) {
+      console.error('[KURO WORLD realtime]', error);
+      worldConnected = false;
+      worldStatus('オンライン接続失敗: ' + String(error && error.message || error), false);
+      scheduleWorldReconnect();
+    } finally {
+      worldConnecting = false;
+    }
   }
   function sendWorldPosition(now) {
     if(!worldConnected || !worldSocket || worldSocket.readyState!==WebSocket.OPEN) return;
