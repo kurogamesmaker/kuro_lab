@@ -3,6 +3,7 @@ import { handleKuroSnsApiProxy, KURO_SNS_API_PROXY_PREFIX } from "./kuro-sns-pro
 import { handleKuroD1Push } from "./kuro-push-d1.js";
 import { findKuroIpBan } from "./kuro-ip-utils.js";
 import { handleKuroD1AdminActivity, handleKuroD1AdminCheck, handleKuroD1SecurityGate } from "./kuro-security-d1.js";
+import { handleKuroMarketCompanyAuth } from "./kuro-market-company-auth-d1.js";
 import { handleKuroD1AdminContent } from "./kuro-admin-content-d1.js";
 import { handleKuroD1PortalAnnouncements } from "./kuro-portal-announcements-d1.js";
 import { handleKuroD1UsageEvents } from "./kuro-usage-events-d1.js";
@@ -5658,6 +5659,15 @@ export default {
       } catch (error) {
         console.error("KURO D1 admin check failed", error?.message || error);
         return json({ error: "管理者権限を確認できませんでした。" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/kuro-market/company-auth") {
+      try {
+        return await handleKuroMarketCompanyAuth(request, env);
+      } catch (error) {
+        console.error("KURO Market company authentication failed", error?.message || error);
+        return json({ error: "会社ログインを処理できませんでした。" }, 503);
       }
     }
 
