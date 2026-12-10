@@ -127,6 +127,25 @@ window.marketAdminAuthReady=(async()=>{
   const result=await response.json().catch(()=>null);
   if(!response.ok)throw new Error(result?.error||"管理者権限を確認できませんでした。");
   if(result?.isAdmin!==true||result.userId!==data.session.user.id)throw new Error("このアカウントには管理者権限がありません。");
+  window.marketAdminAuthorized=true;
+  window.marketAdminApi=async function(method,body){
+   const {data:current,error:sessionError}=await db.auth.getSession();
+   if(sessionError)throw sessionError;
+   const token=current.session?.access_token;
+   if(!token)throw new Error("ログイン状態を確認できません。");
+   const response=await fetch("/api/kuro-market/admin",{
+    method,credentials:"same-origin",cache:"no-store",
+    headers:{"Authorization":"Bearer "+token,"Accept":"application/json",...(body?{"Content-Type":"application/json"}:{})},
+    ...(body?{body:JSON.stringify(body)}:{})
+   });
+   const result=await response.json().catch(()=>null);
+   if(!response.ok)throw new Error(result?.error||"市場データを保存できませんでした。");
+   return result;
+  };
+  window.marketAdminLogout=async function(){
+   try{await db.auth.signOut({scope:"local"});}catch(error){console.warn("Market admin signout failed",error);}
+   location.replace("/admin-center/");
+  };
   document.documentElement.classList.add("market-admin-authorized");
   return true;
  }catch(error){
