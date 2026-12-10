@@ -19,3 +19,8 @@ jobs:
           node-version: 22
       - name: Run the complete test suite
         run: npm test
+      - name: Check KURO WORLD client and Worker syntax
+        run: |
+          node --check world/world-config.js
+          node --input-type=module --check < world/world-engine.js
+          node --input-type=module --check < world-realtime/worker.js
