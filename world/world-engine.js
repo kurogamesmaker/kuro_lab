@@ -2,6 +2,7 @@ import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.m
 
 const $ = (selector) => document.querySelector(selector);
 const CONFIG = window.KURO_WORLD_CONFIG || {};
+const WORLD_SOCKET_PROTOCOL = "kuro-world";
 
 let scene, camera, renderer, clock, localAvatar, socket, currentUser;
 let socketPlayerId = "";
@@ -522,7 +523,7 @@ async function connectRealtime() {
 
     setStatus("Cloudflare Durable Objectsに接続中…", "pending");
     // The long-lived Supabase access token is never sent in WebSocket headers or URLs.
-    socket = new WebSocket(wsUrl.toString(), ROOM_PROTOCOL);
+    socket = new WebSocket(wsUrl.toString(), WORLD_SOCKET_PROTOCOL);
     socket.addEventListener("open", () => {
       connected = true;
       setStatus("Cloudflareリアルタイム接続中・KURO PLAZA", "success");
