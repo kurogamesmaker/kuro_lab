@@ -2393,7 +2393,7 @@ function ensureDemoData(d){
   return d;
 }
 const needServer=async()=>{throw friendly('この機能はサーバーに接続しているときだけ使えます')};
-const localCommunitySummary=(c,d)=>({id:c.id,name:c.name,desc:c.desc||'',role:(c.members||[]).find(m=>String(m.id)===String(d.user.id))?.role||'member',members:(c.members||[]).length,unread:0,invite:c.invite||''});
+const localCommunitySummary=(c,d)=>({id:c.id,name:c.name,desc:c.desc||'',iconImage:c.iconImage||'',joinApproval:c.joinApproval===true,welcomeMessage:c.welcomeMessage||'',role:(c.members||[]).find(m=>String(m.id)===String(d.user.id))?.role||'member',members:(c.members||[]).length,unread:0,invite:c.invite||''});
 const localCommunityUsers=(d)=>new Map([[String(d.user.id),d.user],...(d.users||[]).map(u=>[String(u.id),u])]);
 async function hashLocalPassword(password,salt){
   if(!crypto||!crypto.subtle)throw friendly('このブラウザではローカルパスワード認証を利用できません');
