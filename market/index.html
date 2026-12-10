@@ -188,9 +188,12 @@ function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t
 function init(c){c.sh=c.sh||300000+Math.abs(hash(c.s))%4700000;c.op=c.op||c.o*(1+((Math.abs(hash(c.s))%100)-50)/5000);
  c.h=Math.max(c.h||0,c.p,c.op);c.l=Math.min(c.l||1e9,c.p,c.op);c.vol=c.vol||20000+Math.abs(hash(c.n))%80000;return c}
 let S=load();
-function load(){for(const k of [KEY,'kuro_market_v1']){try{const j=JSON.parse(localStorage.getItem(k));if(j&&j.cos){j.ord=j.ord||[];j.wal=j.wal||{};j.peg=j.peg||{c:'USD',n:1};j.fxh=j.fxh||[];j.cos.forEach(init);return j}}catch(e){}}
- return{cash:10000,hold:{KRTC:{q:20,a:105},KRBK:{q:10,a:198}},hist:[],ord:[],wal:{},fxh:[],peg:{c:'USD',n:1},cos:seedCos.map(c=>init({...c})),fx:seedFx.map(([k,v])=>({k,v,o:v}))}}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function load(){
+ return{cash:0,hold:{},hist:[],ord:[],wal:{},fxh:[],peg:{c:'USD',n:1},notice:null,halt:false,
+  news:[],cos:seedCos.map(c=>init({...c})),fx:seedFx.map(([k,v])=>({k,v,o:v}))}
+}
+/* KCO残高・保有資産はブラウザへ保存せず、D1から毎回ユーザー別に取得します。 */
+function save(){}
 let marketServerSyncing=false,marketServerUserId=null;
 async function marketAccessToken(){
  const authDb=window.kuroGamesDB;
