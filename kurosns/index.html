@@ -4295,12 +4295,12 @@ const hashtagSuggest=$('#hashtag-suggest');
 let hashtagSuggestItems=[],hashtagSuggestActive=0,hashtagSuggestToken=null,hashtagSuggestTimer=0,hashtagSuggestRequest=0;
 function hideHashtagSuggestions(){hashtagSuggest.hidden=true;hashtagSuggestItems=[];hashtagSuggestToken=null;hashtagSuggestActive=0}
 function hashtagTokenAtCaret(){
- const caret=ta.selectionStart||0,before=ta.value.slice(0,caret),match=before.match(/(?:^|\\s)[#＃]([\\p{L}\\p{N}_-]{0,30})$/u);
+ const caret=ta.selectionStart||0,before=ta.value.slice(0,caret),match=before.match(/(?:^|\s)[#＃]([\p{L}\p{N}_-]{0,30})$/u);
  if(!match)return null;
  const token=match[0],hashOffset=Math.max(token.lastIndexOf('#'),token.lastIndexOf('＃'));
  const start=before.length-token.length+hashOffset;
  let end=caret;
- while(end<ta.value.length&&/[\\p{L}\\p{N}_-]/u.test(ta.value[end]))end++;
+ while(end<ta.value.length&&/[\p{L}\p{N}_-]/u.test(ta.value[end]))end++;
  return {start,end,query:match[1]||''};
 }
 function renderHashtagSuggestions(items,query){
@@ -4344,7 +4344,7 @@ function scheduleHashtagSuggestions(){
     const [trends,recent]=await Promise.all([API.trends().catch(()=>[]),R('GET','/posts?limit=50').catch(()=>({items:[]}))]);
     const counts=new Map();
     const posts=Array.isArray(recent)?recent:(Array.isArray(recent&&recent.items)?recent.items:[]);
-    for(const post of posts)for(const match of String(post.text||post.body||post.content||'').matchAll(/#([\\p{L}\\p{N}_-]{1,64})/gu)){
+    for(const post of posts)for(const match of String(post.text||post.body||post.content||'').matchAll(/#([\p{L}\p{N}_-]{1,64})/gu)){
      const tag=normalizeSearchTag(match[1]);if(tag)counts.set(tag,(counts.get(tag)||0)+1);
     }
     for(const item of trends||[]){
