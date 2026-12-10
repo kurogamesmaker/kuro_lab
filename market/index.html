@@ -175,7 +175,7 @@ const defaults={
   {id:"kco-jpy",pair:"KCO/JPY",name:"KURO COIN / JPY",price:158.2,volatility:.45}
  ]
 };
-let config=loadConfig(),wallet=loadWallet(),kcBalance=null,currentPage="overview",marketType="stocks",orderType="buy",selectedId=config.stocks[0]?.id||"",admin=false,session=null,toastTimer=null;
+let config=loadConfig(),wallet=null,kcBalance=null,currentPage="overview",marketType="stocks",orderType="buy",selectedId=config.stocks[0]?.id||"",admin=false,session=null,toastTimer=null;wallet=loadWallet();
 const chartHistory={};
 function clone(x){return JSON.parse(JSON.stringify(x))}
 function loadConfig(){try{const v=JSON.parse(localStorage.getItem("kuro_market_config_v1")||"null");if(v&&Array.isArray(v.stocks)&&Array.isArray(v.fx)&&v.settings)return v;}catch(e){}return clone(defaults)}
