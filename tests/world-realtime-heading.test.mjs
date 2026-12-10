@@ -38,12 +38,13 @@ test("browser sends and interpolates normalized yaw values", () => {
   assert.match(pageSource, /avatar\.rotation\.y = normalizeWorldYaw\(avatar\.rotation\.y \+ delta\*rotationAlpha\)/);
 });
 
-test("remote avatars keep the exact local facing direction so the face stays forward", () => {
-  assert.match(pageSource, /var initialYaw = normalizeWorldYaw\(player\.yaw\)/);
-  assert.match(pageSource, /var nextYaw = normalizeWorldYaw\(player\.yaw\)/);
-  assert.match(pageSource, /if \(nextYaw !== null\) target\.yaw = nextYaw;/);
-  assert.doesNotMatch(pageSource, /WORLD_REMOTE_YAW_OFFSET|remoteDisplayYaw/);
-});
+test("remote avatars apply the visual facing correction at spawn and during updates", () => {
+  assert.match(pageSource, /function remoteDisplayYaw\\(value\\)/);
+  assert.match(pageSource, /normalizeWorldYaw\\(angle \\+ Math\\.PI\\)/);
+  assert.match(pageSource, /var initialYaw = remoteDisplayYaw\\(player\\.yaw\\)/);
+  assert.match(pageSource, /var nextYaw = remoteDisplayYaw\\(player\\.yaw\\)/);
+  assert.match(pageSource, /if \\(nextYaw !== null\\) target\\.yaw = nextYaw;/);
+});;
 
 test("remote avatars animate arms and legs from received movement speed", () => {
   assert.match(pageSource, /if \(sampleDistance > 0\.012 \|\| Math\.abs\(dy\) > 0\.025\)/);
