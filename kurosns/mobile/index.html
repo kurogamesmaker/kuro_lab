@@ -1272,6 +1272,15 @@ body.kuro-mobile-app .compose-fab{right:18px;bottom:calc(66px + env(safe-area-in
 body.kuro-mobile-app .compose-modal{align-items:stretch;padding:0}
 body.kuro-mobile-app .compose-dialog{width:100%;height:100dvh;max-height:100dvh;border:0;border-radius:0}
 
+
+/* Hashtag autocomplete */
+.composer .box{position:relative}
+.hashtag-suggest{position:relative;z-index:35;margin:7px 0 10px;padding:6px;background:#fff;border:1px solid var(--line);border-radius:13px;box-shadow:0 12px 30px #17172b18;max-height:220px;overflow:auto}
+.hashtag-suggest[hidden]{display:none}
+.hashtag-suggest-head{padding:5px 9px 7px;color:var(--muted);font-size:11px;font-weight:700}
+.hashtag-suggest button{display:flex;width:100%;align-items:center;justify-content:space-between;gap:12px;padding:9px 10px;border-radius:9px;font-size:13px;font-weight:800}
+.hashtag-suggest button:hover,.hashtag-suggest button[aria-selected="true"]{background:var(--accent-soft);color:var(--accent)}
+.hashtag-suggest button small{font-size:11px;font-weight:500;color:var(--muted)}
 </style>
 <link rel="stylesheet" href="/auth/kuro-auth.css?v=20261207shared">
 
@@ -1909,7 +1918,7 @@ html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!import
       <div class="stories" id="stories" aria-label="ストーリー一覧" tabindex="0"></div>
       <div class="composer"><span id="myav"></span><div class="box">
         <label class="sr" for="composer">投稿内容</label>
-        <textarea id="composer" maxlength="200" placeholder="いまどうしてる?(Ctrl+Enterで投稿)"></textarea>
+        <textarea id="composer" maxlength="200" placeholder="いまどうしてる?(Ctrl+Enterで投稿)"></textarea>\n        <div id="hashtag-suggest" class="hashtag-suggest" role="listbox" aria-label="ハッシュタグ候補" hidden></div>
         <div class="prev" id="prev"></div>
         <div class="bar"><div class="tools"><button type="button" class="iconbtn" id="imgbtn" aria-label="写真を添付"><svg class="i"><use href="#image"/></svg></button><button type="button" class="post-tool" id="videobtn" aria-label="動画を添付">動画</button><button type="button" class="post-tool" id="draft-shortcut">下書き</button><button type="button" class="post-tool" id="schedule-shortcut">予約投稿</button><button type="button" class="post-tool" id="poll-shortcut">投票を作成</button></div>
         <div style="display:flex;align-items:center;gap:12px"><span id="cnt2" role="status" aria-live="polite" aria-label="投稿文字数" style="font-size:12px;color:var(--muted)">0/200</span><button class="btn" id="postbtn" disabled>投稿</button></div></div>
@@ -4568,8 +4577,76 @@ function clearVideoAttachment(update=true){if(pvideoPreviewUrl){try{URL.revokeOb
 function renderComposerVideoPreview(){const p=$('#prev');p.replaceChildren();if(pimg){const i=h('img');i.src=pimg;i.alt='添付画像のプレビュー';const x=h('button','del','画像を外す');x.type='button';x.onclick=()=>setImg('');p.append(i,x)}else if(pvideoFile){if(!pvideoPreviewUrl)pvideoPreviewUrl=URL.createObjectURL(pvideoFile);const v=h('video');v.src=pvideoPreviewUrl;v.muted=true;v.playsInline=true;v.preload='metadata';v.setAttribute('aria-label','動画のプレビュー');const x=h('button','del','動画を外す');x.type='button';x.onclick=()=>{clearVideoAttachment();upd()};p.append(v,x)}upd()}
 function setImg(u){pimg=u;if(u)clearVideoAttachment(false);renderComposerVideoPreview()}
 function setVideoFile(file){pimg='';clearVideoAttachment(false);pvideoFile=file||null;renderComposerVideoPreview()}
-ta.addEventListener('input',upd);
-ta.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();pb.click()}});
+ta.addEventListener('input',()=>{upd();scheduleHashtagSuggestions()});
+const hashtagSuggest=$('#hashtag-suggest');
+let hashtagSuggestItems=[],hashtagSuggestActive=0,hashtagSuggestToken=null,hashtagSuggestTimer=0,hashtagSuggestRequest=0;
+function hideHashtagSuggestions(){hashtagSuggest.hidden=true;hashtagSuggestItems=[];hashtagSuggestToken=null;hashtagSuggestActive=0}
+function hashtagTokenAtCaret(){
+ const caret=ta.selectionStart||0,before=ta.value.slice(0,caret),match=before.match(/(?:^|\\s)[#＃]([\\p{L}\\p{N}_-]{0,30})$/u);
+ if(!match)return null;
+ const token=match[0],hashOffset=Math.max(token.lastIndexOf('#'),token.lastIndexOf('＃'));
+ const start=before.length-token.length+hashOffset;
+ let end=caret;
+ while(end<ta.value.length&&/[\\p{L}\\p{N}_-]/u.test(ta.value[end]))end++;
+ return {start,end,query:match[1]||''};
+}
+function renderHashtagSuggestions(items,query){
+ hashtagSuggest.replaceChildren();hashtagSuggestItems=items;hashtagSuggestActive=0;
+ const head=h('div','hashtag-suggest-head',query?'ハッシュタグ候補':'人気のハッシュタグ');
+ hashtagSuggest.appendChild(head);
+ items.forEach((item,index)=>{
+  const tag=String(item.tag||'').replace(/^#/,'');
+  const button=h('button',index===0?'':'','');
+  button.type='button';button.setAttribute('role','option');button.setAttribute('aria-selected',String(index===0));
+  const label=h('span',null,'#'+tag),count=h('small',null,Number(item.count||0)+'件');
+  button.append(label,count);
+  button.addEventListener('mousedown',event=>event.preventDefault());
+  button.addEventListener('click',()=>insertHashtagSuggestion(tag));
+  hashtagSuggest.appendChild(button);
+ });
+ if(!items.length&&query){
+  const button=h('button','','#'+query+' を使用');
+  button.type='button';button.addEventListener('mousedown',event=>event.preventDefault());
+  button.addEventListener('click',()=>insertHashtagSuggestion(query));
+  hashtagSuggest.appendChild(button);
+ }
+ hashtagSuggest.hidden=false;
+}
+function insertHashtagSuggestion(value){
+ const token=hashtagSuggestToken||hashtagTokenAtCaret();if(!token)return;
+ const tag=String(value||'').replace(/^#/,'').trim();if(!tag)return;
+ ta.setRangeText('#'+tag+' ',token.start,token.end,'end');
+ hideHashtagSuggestions();ta.focus();ta.dispatchEvent(new Event('input',{bubbles:true}));
+}
+function scheduleHashtagSuggestions(){
+ clearTimeout(hashtagSuggestTimer);
+ const token=hashtagTokenAtCaret();hashtagSuggestToken=token;
+ if(!token){hideHashtagSuggestions();return}
+ const requestId=++hashtagSuggestRequest;
+ hashtagSuggestTimer=setTimeout(async()=>{
+  try{
+   let items=[];
+   try{items=await R('GET','/hashtags/suggest?q='+encodeURIComponent(token.query))}
+   catch(error){const trends=await API.trends();items=(trends||[]).filter(item=>String(item.tag||'').replace(/^#/,'').toLocaleLowerCase('ja-JP').startsWith(token.query.toLocaleLowerCase('ja-JP')))}
+   if(requestId!==hashtagSuggestRequest||!hashtagTokenAtCaret())return;
+   renderHashtagSuggestions(Array.isArray(items)?items.slice(0,8):[],token.query);
+  }catch(error){if(requestId===hashtagSuggestRequest)hideHashtagSuggestions()}
+ },120);
+}
+
+ta.addEventListener('keydown',e=>{
+ if(!hashtagSuggest.hidden&&hashtagSuggestItems.length&&(e.key==='ArrowDown'||e.key==='ArrowUp')){
+  e.preventDefault();hashtagSuggestActive=(hashtagSuggestActive+(e.key==='ArrowDown'?1:-1)+hashtagSuggestItems.length)%hashtagSuggestItems.length;
+  [...hashtagSuggest.querySelectorAll('[role="option"]')].forEach((item,index)=>item.setAttribute('aria-selected',String(index===hashtagSuggestActive)));
+  return;
+ }
+ if(!hashtagSuggest.hidden&&e.key==='Enter'&&!e.ctrlKey&&!e.metaKey){
+  const item=hashtagSuggestItems[hashtagSuggestActive];if(item){e.preventDefault();insertHashtagSuggestion(item.tag);return}
+ }
+ if(e.key==='Escape'&&!hashtagSuggest.hidden){e.preventDefault();hideHashtagSuggestions();return}
+ if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();pb.click()}
+});
+document.addEventListener('click',event=>{if(!event.target.closest('.composer'))hideHashtagSuggestions()});
 $('#imgbtn').onclick=async()=>{try{const file=await pick();if(!file)return;if(!file.type.startsWith('image/'))throw new Error('画像ファイルを選択してください');setImg(await API.upload(file))}catch(error){toast(error.message||'画像を添付できませんでした')}};
 $('#videobtn').onclick=()=>{const input=$('#video-file');input.value='';input.onchange=()=>{const file=input.files&&input.files[0];if(!file)return;const mime=String(file.type||'').toLowerCase();if(!['video/mp4','video/webm','video/quicktime'].includes(mime)){toast('動画はMP4・WebM・MOVに対応しています');return}if(file.size>50*1024*1024){toast('動画は50MB以下にしてください');return}setVideoFile(file)};input.click()};
 pb.onclick=async()=>{
@@ -5355,7 +5432,10 @@ async function loadTrends(){
   try{
     const l=await API.trends();if(requestId!==trendsRequestId)return;
     const box=$('#trends');box.innerHTML='';
-    l.forEach(t=>{const b=h('button','trend',t.tag);b.append(h('span',null,t.count+'件の投稿'));b.onclick=()=>searchHashtag(t.tag);box.appendChild(b)});
+    l.forEach((t,index)=>{
+      const b=h('button','trend',t.tag),detail=h('span',null,(index<3?'🔥 急上昇 ・ ':'')+Number(t.count||0)+'件の投稿');
+      b.append(detail);b.onclick=()=>searchHashtag(t.tag);box.appendChild(b);
+    });
     if(!l.length)box.appendChild(h('div','hint','#ハッシュタグを付けて投稿すると、ここに表示されます'));
   }catch(error){if(requestId===trendsRequestId)console.warn('トレンドの読み込みに失敗しました',error)}
 }
