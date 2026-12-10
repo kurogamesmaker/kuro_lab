@@ -390,6 +390,13 @@ export async function handleKuroMarketRequest(request, env) {
       if (new TextEncoder().encode(raw).byteLength > 100000) throw Object.assign(new Error("リクエストが大きすぎます。"), { status: 413 });
       let body;
       try { body = raw ? JSON.parse(raw) : {}; } catch (_) { throw Object.assign(new Error("JSONが正しくありません。"), { status: 400 }); }
+      if (body.action === "audit") {
+        const message = String(body.message || "").trim().slice(0, 240);
+        const targetUserId = body.targetUserId && UUID_RE.test(String(body.targetUserId)) ? String(body.targetUserId) : null;
+        if (!message) throw Object.assign(new Error("監査ログの内容が空です。"), { status: 400 });
+        await adminAudit(db, auth.user.id, "admin_action", targetUserId, { message });
+        return json({ ok: true, source: "cloudflare-d1" }, 200, origin);
+      }
       if (body.action !== "save") throw Object.assign(new Error("未対応の管理操作です。"), { status: 400 });
       const hasState = body.state && typeof body.state === "object" && !Array.isArray(body.state);
       const hasAccount = body.account && typeof body.account === "object" && !Array.isArray(body.account);
