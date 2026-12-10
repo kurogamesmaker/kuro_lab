@@ -49,3 +49,46 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+
+      - name: Smoke test live Worker health and authentication gateway
+        run: |
+          node --input-type=module <<'NODE'
+          const base = "https://kuro-world-realtime.kurogamesmaker.workers.dev";
+          const origin = "https://kurolab.cc.cd";
+
+          const healthResponse = await fetch(base + "/health", {
+            headers: { Origin: origin },
+            cache: "no-store"
+          });
+          const health = await healthResponse.json();
+          if (!healthResponse.ok || health.app !== "kuro-world-realtime" || health.status !== "ok") {
+            throw new Error("KURO WORLD health check failed: " + healthResponse.status + " " + JSON.stringify(health));
+          }
+          console.log("Health check OK:", JSON.stringify(health));
+
+          const preflight = await fetch(base + "/ticket", {
+            method: "OPTIONS",
+            headers: {
+              Origin: origin,
+              "Access-Control-Request-Method": "POST",
+              "Access-Control-Request-Headers": "content-type"
+            },
+            cache: "no-store"
+          });
+          if (preflight.status !== 204 || preflight.headers.get("access-control-allow-origin") !== origin) {
+            throw new Error("Ticket CORS preflight failed: " + preflight.status);
+          }
+          console.log("Ticket CORS preflight OK");
+
+          const authResponse = await fetch(base + "/ticket", {
+            method: "POST",
+            headers: { Origin: origin, "Content-Type": "application/json" },
+            body: JSON.stringify({ accessToken: "invalid.world.smoke.test.token" }),
+            cache: "no-store"
+          });
+          const authBody = await authResponse.json().catch(() => ({}));
+          if (authResponse.status !== 401 || authBody.error !== "AUTH_INVALID") {
+            throw new Error("Auth gateway smoke test failed: " + authResponse.status + " " + JSON.stringify(authBody));
+          }
+          console.log("Auth gateway reachable; invalid test token was correctly rejected");
+          NODE
