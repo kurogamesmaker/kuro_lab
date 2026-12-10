@@ -1,8 +1,9 @@
 (()=>{
 const $=id=>document.getElementById(id), root=$('game');
 if(!window.THREE){$('note').hidden=false;$('note').textContent='3Dの読み込みに失敗しました。ページを再読み込みしてください。';return}
-const touch=matchMedia('(pointer: coarse)').matches;
-if(touch)root.classList.add('touch');
+const savedControlMode=(()=>{try{return localStorage.getItem('kuroWorldControlMode')||''}catch(_){return ''}})();
+let touch=savedControlMode==='touch'?true:savedControlMode==='pc'?false:matchMedia('(pointer: coarse)').matches;
+root.classList.toggle('touch',touch);
 let renderer;
 try{renderer=new THREE.WebGLRenderer({antialias:true})}catch(e){$('note').hidden=false;$('note').textContent='このブラウザでは3D表示(WebGL)が使えません。';return}
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
@@ -961,6 +962,7 @@ select(0);
 // ---- 設定 ----
 let foesOn=true,lockOn=false,soundOn=true,clock=20; // clockは秒。1日=240秒
 function settingsText(){
+  $('setControlMode').textContent='操作方法: '+(touch?'タッチ操作':'PC操作')+' (切替)';
   $('setView').textContent='視点: '+(first?'一人称':'うしろから');
   $('setTime').textContent=isNight()?'朝にする':'夜にする';
   $('setFoe').textContent='夜の敵: '+(foesOn?'出る':'出ない');
@@ -971,6 +973,7 @@ function settingsText(){
 function setView(v){first=v;player.g.visible=!v;hand.visible=v;pitch=v?.12:.65;if(!v&&document.pointerLockElement)document.exitPointerLock();settingsText()}
 $('openSettings').onclick=()=>{if(document.pointerLockElement)document.exitPointerLock();$('settings').hidden=!$('settings').hidden;palette.hidden=true;settingsText();$('openSettings').blur()};
 $('closeSettings').onclick=()=>$('settings').hidden=true;
+$('setControlMode').onclick=()=>{touch=!touch;root.classList.toggle('touch',touch);try{localStorage.setItem('kuroWorldControlMode',touch?'touch':'pc')}catch(_){}sx=0;sy=0;jumpHeld=false;if(knob)knob.style.transform='';if(!touch&&document.pointerLockElement)document.exitPointerLock();settingsText()};
 $('setView').onclick=()=>setView(!first);
 $('setTime').onclick=()=>{clock=isNight()?10:135;settingsText();$('settings').hidden=true};
 $('setFoe').onclick=()=>{foesOn=!foesOn;settingsText()};
