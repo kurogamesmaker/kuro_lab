@@ -1724,43 +1724,84 @@ async function route(request,env,u,ctx){
  if(x&&m==="POST"){
   const communityId=x[1],actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name,r.permissions_json FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",communityId,u.id));
   let permissions={};try{permissions=JSON.parse(actor?.permissions_json||"{}")}catch{}
-  if(!actor||!(["owner","admin"].includes(actor.name)||permissions.all===true||permissions.manageInvites===true))return bad("メンバーを招待する権限がありません",403);
+  if(!actor||(!["owner","admin"].includes(actor.name)&&permissions.all!==true&&permissions.manageInvites!==true))return bad("メンバーを招待する権限がありません",403);
   if(!env.DB_DM)return bad("DMデータベースに接続できません",503);
   const community=await first(stmt(env.DB_COMMUNITY,"SELECT id,name FROM communities WHERE id=?",communityId));
   if(!community)return bad("コミュニティが見つかりません",404);
-  const b=await body(request),handles=Array.isArray(b.handles)?b.handles.slice(0,50):[],targets=[];
+  const b=await body(request),rawIds=Array.isArray(b.userIds)?b.userIds.slice(0,50):[],rawHandles=Array.isArray(b.handles)?b.handles.slice(0,50):[];
+  const requestedIds=[...new Set(rawIds.map(value=>String(value||"").trim()).filter(Boolean))],validIds=requestedIds.filter(value=>PROFILE_UUID.test(value));
   const note=String(b.message||"").trim().slice(0,300)||"一緒に参加しませんか？コミュニティに招待します。";
-  for(const handle of handles){
-   const target=await resolveUserId(env,handle,u._accessToken);
-   if(target&&target!==u.id&&!targets.includes(target)&&!(env.DB_SOCIAL&&(await blocked(env,u.id,target)||await blocked(env,target,u.id))))targets.push(target);
+  const targets=[],targetSet=new Set(),failed=[];
+  for(const value of requestedIds.filter(value=>!PROFILE_UUID.test(value)))failed.push({userId:value.slice(0,80),reason:"ユーザーIDが正しくありません"});
+  if(validIds.length){
+   try{
+    const profiles=await getSupabaseProfiles(env,u._accessToken,validIds);
+    for(const target of validIds){
+     if(!profiles.has(target)){failed.push({userId:target,reason:"ユーザーを確認できません"});continue}
+     if(target===u.id){failed.push({userId:target,reason:"自分自身には招待できません"});continue}
+     if(!targetSet.has(target)){targetSet.add(target);targets.push(target)}
+    }
+   }catch(error){
+    console.warn("[community-invite] batch profile lookup failed",{communityId,error:String(error&&error.message||error)});
+    for(const target of validIds)failed.push({userId:target,reason:"招待先ユーザーを確認できません"});
+   }
   }
-  if(!targets.length)return bad("招待するユーザーを選んでください");
+  for(const value of rawHandles){
+   const handle=String(value||"").trim().replace(/^@/,"");
+   if(!handle)continue;
+   try{
+    const target=await resolveUserId(env,handle,u._accessToken);
+    if(!target){failed.push({userId:handle.slice(0,80),reason:"ユーザーを確認できません"});continue}
+    if(target===u.id){failed.push({userId:handle.slice(0,80),reason:"自分自身には招待できません"});continue}
+    if(!targetSet.has(target)){targetSet.add(target);targets.push(target)}
+   }catch(error){
+    console.warn("[community-invite] user lookup failed",{communityId,handle,error:String(error&&error.message||error)});
+    failed.push({userId:handle.slice(0,80),reason:"招待先ユーザーを確認できません"});
+   }
+  }
+  if(!requestedIds.length&&!rawHandles.length)return bad("招待するユーザーを選んでください");
+  if(!targets.length)return json({ok:false,invited:[],alreadyMember:[],alreadyInvited:[],notFollowing:[],failed},200);
   const invited=[],alreadyMember=[],alreadyInvited=[],notFollowing=[];
   for(const target of targets){
-   const follows=env.DB_SOCIAL?await first(stmt(env.DB_SOCIAL,"SELECT 1 FROM follows WHERE follower_id=? AND followed_id=?",u.id,target)):true;
-   if(!follows){notFollowing.push(target);continue}
-   const active=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",communityId,target));
-   if(active){alreadyMember.push(target);continue}
-   const inviteId=id(),ts=now();
-   const inserted=await first(stmt(env.DB_COMMUNITY,"INSERT INTO community_member_invites(id,community_id,inviter_id,invitee_id,status,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(community_id,invitee_id) WHERE status='pending' DO NOTHING RETURNING id",inviteId,communityId,u.id,target,"pending",ts));
-   if(!inserted){alreadyInvited.push(target);continue}
-   const conversation=await first(stmt(env.DB_DM,"SELECT c.id FROM direct_conversations c JOIN direct_participants me ON me.conversation_id=c.id JOIN direct_participants peer ON peer.conversation_id=c.id WHERE me.user_id=? AND peer.user_id=? AND c.kind='direct' ORDER BY c.updated_at DESC,c.created_at DESC LIMIT 1",u.id,target));
-   let conversationId=conversation?.id||"";
-   if(!conversationId){
-    conversationId=id();
-    await run(stmt(env.DB_DM,"INSERT INTO direct_conversations(id,kind,title,created_by,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",conversationId,"direct",null,u.id,ts,ts,"{}"));
-    await run(stmt(env.DB_DM,"INSERT INTO direct_participants(conversation_id,user_id,joined_at) VALUES(?,?,?),(?,?,?)",conversationId,u.id,ts,conversationId,target,ts));
+   let inviteId="",conversationId="",messageId="",createdConversation=false,committed=false;
+   try{
+    if(env.DB_SOCIAL){
+     if(await blocked(env,u.id,target)||await blocked(env,target,u.id)){failed.push({userId:target,reason:"ブロック関係があるため招待できません"});continue}
+     const follows=await first(stmt(env.DB_SOCIAL,"SELECT 1 FROM follows WHERE follower_id=? AND followed_id=?",u.id,target));
+     if(!follows){notFollowing.push(target);continue}
+    }
+    if(await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",communityId,target))){alreadyMember.push(target);continue}
+    inviteId=id();
+    const ts=now(),inserted=await first(stmt(env.DB_COMMUNITY,"INSERT INTO community_member_invites(id,community_id,inviter_id,invitee_id,status,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(community_id,invitee_id) WHERE status='pending' DO NOTHING RETURNING id",inviteId,communityId,u.id,target,"pending",ts));
+    if(!inserted){alreadyInvited.push(target);continue}
+    const conversation=await first(stmt(env.DB_DM,"SELECT c.id FROM direct_conversations c JOIN direct_participants me ON me.conversation_id=c.id JOIN direct_participants peer ON peer.conversation_id=c.id WHERE me.user_id=? AND peer.user_id=? AND c.kind='direct' ORDER BY c.updated_at DESC,c.created_at DESC LIMIT 1",u.id,target));
+    conversationId=conversation?.id||"";
+    if(!conversationId){
+     conversationId=id();createdConversation=true;
+     await run(stmt(env.DB_DM,"INSERT INTO direct_conversations(id,kind,title,created_by,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",conversationId,"direct",null,u.id,ts,ts,"{}"));
+     await run(stmt(env.DB_DM,"INSERT INTO direct_participants(conversation_id,user_id,joined_at) VALUES(?,?,?),(?,?,?)",conversationId,u.id,ts,conversationId,target,ts));
+    }
+    messageId=id();
+    const communityInvite={id:inviteId,communityId,communityName:String(community.name||"コミュニティ"),inviterId:u.id,inviterName:u.name,inviterHandle:u.handle,inviterAvatar:u.avatar||"",message:note,status:"pending",createdAt:ts};
+    await run(stmt(env.DB_DM,"INSERT INTO direct_messages(id,conversation_id,sender_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",messageId,conversationId,u.id,note,"[]",null,JSON.stringify({communityInvite}),ts));
+    await run(stmt(env.DB_DM,"UPDATE direct_conversations SET updated_at=? WHERE id=?",ts,conversationId));
+    await run(stmt(env.DB_COMMUNITY,"UPDATE community_member_invites SET conversation_id=?,message_id=? WHERE id=?",conversationId,messageId,inviteId));
+    committed=true;invited.push(target);
+    try{await notify(env,target,u.id,"dm",u.name+"さんから「"+String(community.name||"コミュニティ")+"」への招待がDMで届きました",{conversationId,community:true,communityId,communityInviteId:inviteId,handle:u.handle})}
+    catch(error){console.warn("[community-invite] notification delivery failed after DM save",{communityId,target,error:String(error&&error.message||error)})}
+    await broadcast(env,target,{type:"message",conversationId,message:{id:messageId,text:note,ts,senderId:u.id,name:u.name,handle:u.handle,avatar:u.avatar||"",communityInvite}});
+    await broadcast(env,target,{type:"community_invite",inviteId,communityId,conversationId});
+   }catch(error){
+    console.error("[community-invite] recipient delivery failed",{communityId,target,error:String(error&&error.message||error)});
+    if(!committed){
+     if(messageId)try{await run(stmt(env.DB_DM,"DELETE FROM direct_messages WHERE id=? AND conversation_id=?",messageId,conversationId))}catch(cleanupError){console.warn("[community-invite] message cleanup failed",String(cleanupError&&cleanupError.message||cleanupError))}
+     if(createdConversation&&conversationId)try{await run(stmt(env.DB_DM,"DELETE FROM direct_participants WHERE conversation_id=?",conversationId));await run(stmt(env.DB_DM,"DELETE FROM direct_conversations WHERE id=?",conversationId))}catch(cleanupError){console.warn("[community-invite] conversation cleanup failed",String(cleanupError&&cleanupError.message||cleanupError))}
+     if(inviteId)try{await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_member_invites WHERE id=? AND status='pending'",inviteId))}catch(cleanupError){console.warn("[community-invite] invite cleanup failed",String(cleanupError&&cleanupError.message||cleanupError))}
+    }
+    failed.push({userId:target,reason:String(error&&error.message||"送信に失敗しました").slice(0,160)});
    }
-   const messageId=id(),communityInvite={id:inviteId,communityId,communityName:String(community.name||"コミュニティ"),inviterId:u.id,inviterName:u.name,inviterHandle:u.handle,inviterAvatar:u.avatar||"",message:note,status:"pending",createdAt:ts};
-   await run(stmt(env.DB_DM,"INSERT INTO direct_messages(id,conversation_id,sender_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",messageId,conversationId,u.id,note,"[]",null,JSON.stringify({communityInvite}),ts));
-   await run(stmt(env.DB_DM,"UPDATE direct_conversations SET updated_at=? WHERE id=?",ts,conversationId));
-   await run(stmt(env.DB_COMMUNITY,"UPDATE community_member_invites SET conversation_id=?,message_id=? WHERE id=?",conversationId,messageId,inviteId));
-   invited.push(target);
-   await notify(env,target,u.id,"dm",u.name+"さんから「"+String(community.name||"コミュニティ")+"」への招待がDMで届きました",{conversationId,community:true,communityId,communityInviteId:inviteId,handle:u.handle});
-   await broadcast(env,target,{type:"message",conversationId,message:{id:messageId,text:note,ts,senderId:u.id,name:u.name,handle:u.handle,avatar:u.avatar||"",communityInvite}});
-   await broadcast(env,target,{type:"community_invite",inviteId,communityId,conversationId});
   }
-  return json({ok:true,invited,alreadyMember,alreadyInvited,notFollowing},201);
+  return json({ok:invited.length>0||failed.length===0,invited,alreadyMember,alreadyInvited,notFollowing,failed},invited.length?201:200);
  }
  x=p.match(/^\/communities\/([^/]+)\/members\/([^/]+)$/);
  if(x&&m==="PUT"){
