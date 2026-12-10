@@ -973,7 +973,7 @@ function settingsText(){
 function setView(v){first=v;player.g.visible=!v;hand.visible=v;pitch=v?.12:.65;if(!v&&document.pointerLockElement)document.exitPointerLock();settingsText()}
 $('openSettings').onclick=()=>{if(document.pointerLockElement)document.exitPointerLock();$('settings').hidden=!$('settings').hidden;palette.hidden=true;settingsText();$('openSettings').blur()};
 $('closeSettings').onclick=()=>$('settings').hidden=true;
-$('setControlMode').onclick=()=>{touch=!touch;root.classList.toggle('touch',touch);try{localStorage.setItem('kuroWorldControlMode',touch?'touch':'pc')}catch(_){}sx=0;sy=0;jumpHeld=false;if(knob)knob.style.transform='';if(!touch&&document.pointerLockElement)document.exitPointerLock();settingsText()};
+$('setControlMode').onclick=()=>{touch=!touch;root.classList.toggle('touch',touch);try{localStorage.setItem('kuroWorldControlMode',touch?'touch':'pc')}catch(_){}sx=0;sy=0;jumpHeld=false;jumpQueued=false;if(knob)knob.style.transform='';if(!touch&&document.pointerLockElement)document.exitPointerLock();settingsText()};
 $('setView').onclick=()=>setView(!first);
 $('setTime').onclick=()=>{clock=isNight()?10:135;settingsText();$('settings').hidden=true};
 $('setFoe').onclick=()=>{foesOn=!foesOn;settingsText()};
@@ -982,7 +982,7 @@ $('setSound').onclick=()=>{soundOn=!soundOn;settingsText()};
 $('goHome').onclick=()=>{home();$('goHome').blur()};
 
 // ---- 入力 ----
-const keys={};let jumpHeld=false,doubleJumpReady=true;
+const keys={};let jumpHeld=false,doubleJumpReady=true,jumpQueued=false;
 addEventListener('keydown',e=>{if(titleOpen)return;if(chatting){if(e.code==='Escape')closeChat();return}if(editing){if(e.code==='Escape')closeEditor();return}keys[e.code]=true;if(!e.repeat){
   if(e.code==='KeyV')setView(!first);
   if(e.code==='F3'){e.preventDefault();toggleDbg();return}
@@ -993,11 +993,11 @@ addEventListener('keydown',e=>{if(titleOpen)return;if(chatting){if(e.code==='Esc
   if((e.code==='ShiftLeft'||e.code==='ShiftRight')&&ride)dismount();
   if(e.code==='KeyF')startMine();
   if(e.code==='KeyW'){if(performance.now()-lastW<300)running=true;lastW=performance.now()}
-}if(e.code==='Space'&&!e.repeat&&!player.ground&&doubleJumpReady){player.vy=8;doubleJumpReady=false}if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault();const n=+e.key;if(n>=1&&n<=9)select(n-1);});
+}if(e.code==='Space'&&!e.repeat){if(!player.ground&&doubleJumpReady){player.vy=8;doubleJumpReady=false}else if(player.ground)jumpQueued=true}if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault();const n=+e.key;if(n>=1&&n<=9)select(n-1);});
 addEventListener('keyup',e=>{keys[e.code]=false;if(e.code==='KeyW')running=false;if(e.code==='KeyF')stopMine()});
-addEventListener('blur',()=>{for(const k in keys)keys[k]=false;jumpHeld=false;running=false;drag=null;stopMine()});
+addEventListener('blur',()=>{for(const k in keys)keys[k]=false;jumpHeld=false;jumpQueued=false;running=false;drag=null;stopMine()});
 const jb=$('jump');
-jb.onpointerdown=e=>{if(!jumpHeld&&!player.ground&&doubleJumpReady){player.vy=8;doubleJumpReady=false}jumpHeld=true;jb.setPointerCapture(e.pointerId)};
+jb.onpointerdown=e=>{if(!jumpHeld){if(!player.ground&&doubleJumpReady){player.vy=8;doubleJumpReady=false}else if(player.ground)jumpQueued=true}jumpHeld=true;jb.setPointerCapture(e.pointerId)};
 jb.onpointerup=jb.onpointercancel=()=>jumpHeld=false;
 const stick=$('stick'),knob=$('knob');let sx=0,sy=0,sid=null;
 function stickMove(e){const r=stick.getBoundingClientRect();let x=(e.clientX-r.left-r.width/2)/45,y=(e.clientY-r.top-r.height/2)/45;const l=Math.hypot(x,y);if(l>1){x/=l;y/=l}sx=x;sy=y;knob.style.transform='translate('+x*34+'px,'+y*34+'px)'}
@@ -1285,11 +1285,11 @@ function frame(now){
   const l=Math.hypot(f,s);if(l>1){f/=l;s/=l}
   const vx=-Math.sin(yaw)*f+Math.cos(yaw)*s,vz=-Math.cos(yaw)*f-Math.sin(yaw)*s;
   if(player.ground)doubleJumpReady=true;
-  const jumping=keys.Space||jumpHeld;
+  const jumping=keys.Space||jumpHeld||jumpQueued;
   const dash=running||keys.ShiftLeft||keys.ShiftRight||Math.hypot(sx,sy)>.97;
   if(ride)rideStep(dt,vx,vz,f,s);
   else{
-    if(jumping&&player.ground)player.vy=mount?10:8;
+    if(jumping&&player.ground){player.vy=mount?10:8;jumpQueued=false}
     else if(jumping&&(wet(player.p)||inLava(player.p)))player.vy=4;
     player.climbing=jumping||f>.2;
     const speed=mount?(dash?14:10):dash?9:5.5;
