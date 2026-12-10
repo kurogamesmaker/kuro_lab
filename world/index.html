@@ -2789,6 +2789,11 @@
   var worldOnlineText = worldOnlineEl.querySelector('span'), worldOnlineCount = worldOnlineEl.querySelector('b');
   var WORLD_HTTP_URL = window.location.origin + '/world-realtime';
   var WORLD_REALTIME_URL = WORLD_HTTP_URL.replace(/^https:/, 'wss:') + '/ws';
+  function normalizeWorldYaw(value) {
+    var angle = Number(value);
+    if (!Number.isFinite(angle)) return null;
+    return Math.atan2(Math.sin(angle), Math.cos(angle));
+  }
   function worldStatus(text, online) {
     worldOnlineText.textContent = text;
     worldOnlineEl.classList.toggle('online', !!online);
@@ -2815,7 +2820,8 @@
   function createWorldRemote(player) {
     var avatar = hero.clone(true);
     avatar.position.set(Number(player.x)||0,Number(player.y)||0,Number(player.z)||0);
-    avatar.rotation.y = Number(player.yaw)||0;
+    var initialYaw = normalizeWorldYaw(player.yaw);
+    avatar.rotation.y = initialYaw === null ? 0 : initialYaw;
     avatar.scale.setScalar(Math.max(0.2,Math.min(1,Number(player.scale)||1)));
     avatar.add(makeWorldNameTag(player.name));
     avatar.userData.worldName = String(player.name||'KURO USER');
@@ -2840,7 +2846,9 @@
     var target = worldTargets.get(id);
     if (!target) return;
     target.x = Number(player.x)||0; target.y = Number(player.y)||0; target.z = Number(player.z)||0;
-    target.yaw = Number(player.yaw)||0; target.scale = Math.max(0.2,Math.min(1,Number(player.scale)||1));
+    var nextYaw = normalizeWorldYaw(player.yaw);
+    if (nextYaw !== null) target.yaw = nextYaw;
+    target.scale = Math.max(0.2,Math.min(1,Number(player.scale)||1));
     target.updated = performance.now();
     worldCount();
   }
@@ -3014,9 +3022,13 @@
   }
   function sendWorldPosition(now) {
     if(!worldConnected || !worldSocket || worldSocket.readyState!==WebSocket.OPEN) return;
-    var x=hero.position.x,y=hero.position.y,z=hero.position.z,r=hero.rotation.y,sc=hero.scale.x;
+    var x=hero.position.x,y=hero.position.y,z=hero.position.z;
+    var r=normalizeWorldYaw(hero.rotation.y);
+    if (r === null) r = 0;
+    var sc=hero.scale.x;
+    var rotationDelta=worldLastSent ? Math.atan2(Math.sin(r-worldLastSent.r),Math.cos(r-worldLastSent.r)) : 0;
     var moved=!worldLastSent || Math.abs(x-worldLastSent.x)>0.025 || Math.abs(y-worldLastSent.y)>0.025 ||
-      Math.abs(z-worldLastSent.z)>0.025 || Math.abs(r-worldLastSent.r)>0.025 || Math.abs(sc-worldLastSent.sc)>0.001;
+      Math.abs(z-worldLastSent.z)>0.025 || Math.abs(rotationDelta)>0.025 || Math.abs(sc-worldLastSent.sc)>0.001;
     if(!moved && now-worldLastSend<2500) return;
     if(now-worldLastSend<90) return;
     worldLastSend=now; worldLastSent={x:x,y:y,z:z,r:r,sc:sc};
@@ -3034,7 +3046,7 @@
       avatar.position.y += (target.y-avatar.position.y)*alpha;
       avatar.position.z += (target.z-avatar.position.z)*alpha;
       var delta=Math.atan2(Math.sin(target.yaw-avatar.rotation.y),Math.cos(target.yaw-avatar.rotation.y));
-      avatar.rotation.y += delta*alpha;
+      avatar.rotation.y = normalizeWorldYaw(avatar.rotation.y + delta*alpha);
       var scale=avatar.scale.x+(target.scale-avatar.scale.x)*alpha; avatar.scale.setScalar(scale);
       if(now-target.updated>10000) removeWorldRemote(id);
       var bubble=avatar.getObjectByName('worldChatBubble');
