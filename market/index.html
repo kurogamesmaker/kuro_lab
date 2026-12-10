@@ -143,7 +143,7 @@
      <div class="field" style="margin:0"><label for="pointsPerKco">交換レート（KC / 1 KCO）</label><input id="pointsPerKco" type="number" min="1" max="100000" step="1" value="10"></div>
      <div class="field" style="margin:0"><label for="tradingFee">売買手数料（%）</label><input id="tradingFee" type="number" min="0" max="10" step="0.1" value="0.5"></div>
      <div class="field" style="margin:0"><label for="marketDrift">市場全体の変動幅（% / 更新）</label><input id="marketDrift" type="number" min="0" max="5" step="0.1" value="0.4"></div>
-     <div class="field" style="margin:0"><label for="fxSeed">為替の基準レート（KCO）</label><input id="fxSeed" type="number" min="0.0001" max="100000" step="0.0001" value="1"></div>
+     <div class="field" style="margin:0"><label for="fxSeed">KCO/USDの基準レート</label><input id="fxSeed" type="number" min="0.0001" max="100000" step="0.0001" value="1"></div>
      <button class="button primary" type="submit">市場設定を保存</button>
     </form>
    </section>
@@ -176,7 +176,7 @@ const defaults={
  ]
 };
 let config=loadConfig(),wallet=null,kcBalance=null,currentPage="overview",marketType="stocks",orderType="buy",selectedId=config.stocks[0]?.id||"",admin=false,session=null,toastTimer=null;wallet=loadWallet();
-const chartHistory={};
+const chartHistory={},orderFlow={};
 function clone(x){return JSON.parse(JSON.stringify(x))}
 function loadConfig(){try{const v=JSON.parse(localStorage.getItem("kuro_market_config_v1")||"null");if(v&&Array.isArray(v.stocks)&&Array.isArray(v.fx)&&v.settings)return v;}catch(e){}return clone(defaults)}
 function saveConfig(){localStorage.setItem("kuro_market_config_v1",JSON.stringify(config))}
@@ -292,7 +292,7 @@ $("executeTrade").addEventListener("click",()=>{
  }
  wallet.positions[a.id]=p.qty>0?p:undefined;if(!wallet.positions[a.id])delete wallet.positions[a.id];
  wallet.history.unshift({id:crypto.randomUUID?crypto.randomUUID():String(Date.now()),time:new Date().toISOString(),side:orderType,symbol:a.symbol,label:a.label,qty,price:a.price,total,type:a.type});
- wallet.history=wallet.history.slice(0,150);saveWallet();renderAll();toast(orderType==="buy"?"購入シミュレーションを実行しました":"売却シミュレーションを実行しました");
+ orderFlow[a.id]=(orderFlow[a.id]||0)+(orderType==="buy"?qty:-qty);a.price=Number((a.price*(orderType==="buy"?1.0015:.9985)).toFixed(a.type==="fx"?4:2));a.history.push(a.price);wallet.history=wallet.history.slice(0,150);saveWallet();saveConfig();renderAll();toast(orderType==="buy"?"購入シミュレーションを実行しました":"売却シミュレーションを実行しました");
 });
 function renderMarketPage(){const items=marketType==="stocks"?config.stocks.map(x=>({...x,type:"stock",symbol:x.ticker,label:x.name})):config.fx.map(x=>({...x,type:"fx",symbol:x.pair,label:x.name}));renderMarketRows(items,"marketList");$("marketCount").textContent=items.length+(marketType==="stocks"?" 銘柄":" ペア")}
 function renderPortfolio(){
@@ -339,7 +339,7 @@ $("companyForm").addEventListener("submit",e=>{
 $("marketSettingsForm").addEventListener("submit",e=>{
  e.preventDefault();const points=num($("pointsPerKco").value),fee=num($("tradingFee").value),drift=num($("marketDrift").value),fxSeed=num($("fxSeed").value);
  if(points<1||fee<0||fee>10||drift<0||drift>5||fxSeed<=0)return toast("設定値を確認してください");
- config.settings={pointsPerKco:points,fee,drift,fxSeed};saveConfig();renderAll();toast("市場設定を保存しました");
+ config.settings={pointsPerKco:points,fee,drift,fxSeed};if(config.fx[0]){config.fx[0].price=fxSeed;config.fx[0].history.push(fxSeed)}saveConfig();renderAll();toast("市場設定を保存しました");
 });
 $("kcExchange").addEventListener("input",updateExchange);
 function updateExchange(){const amount=Math.max(0,num($("kcExchange").value)),rate=Math.max(1,num(config.settings.pointsPerKco));$("exchangePreview").textContent=fmt(amount/rate,2)+" KCO";$("exchangeRate").textContent=fmt(rate,0)+" KC = 1 KCO";$("exchangeRateText").textContent="交換レート（管理者設定のプレビュー）"}
@@ -356,8 +356,8 @@ function tick(){
   if(!Array.isArray(a.history))a.history=[];
   const base=num(a.volatility)||.5,market=num(config.settings.drift)||0.3;
   const drift=(Math.random()-.48)*(base+market)*.006;
-  const held=position(a.id).qty,pressure=Math.min(.002,held/1000000)*(Math.random()>.5?1:-1);
-  const next=Math.max(.01,a.price*(1+drift+pressure));a.price=Number(next.toFixed(a.type==="fx"?4:2));a.history.push(a.price);if(a.history.length>48)a.history.shift();
+  const demand=Math.max(-.003,Math.min(.003,(orderFlow[a.id]||0)*.00002));orderFlow[a.id]=(orderFlow[a.id]||0)*.65;
+  const next=Math.max(.01,a.price*(1+drift+demand));a.price=Number(next.toFixed(a.type==="fx"?4:2));a.history.push(a.price);if(a.history.length>48)a.history.shift();
  });
  if(config.stocks.length||config.fx.length){saveConfig();renderAll()}
 }
