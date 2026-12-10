@@ -1,8 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 
-// This route is attached to the Kurogamesmaker account Worker (kuro-lab).
-const AUTH_PROXY = "https://kurolab.cc.cd/kurosns-api/api/supabase-proxy";
-const AUTH_API_KEY = "kuro-sns-cloudflare-proxy";
+// Browser traffic enters this Worker in Kurogamesmaker, then is relayed to the
+// production KURO SNS API in Kurovideomaker. No browser request targets Supabase directly.
+const AUTH_PROXY = "https://api.kurosns.cc.cd/api/supabase-proxy";
+const SUPABASE_PROXY_PREFIX = "/supabase-proxy";
 const ROOM_PROTOCOL = "kuro-world";
 const AUTH_TICKET_ROOM = "__world_auth_tickets__";
 const AUTH_TICKET_TTL_MS = 30_000;
@@ -52,32 +53,26 @@ function makeAuthTicket() {
 }
 
 async function authenticateAccessToken(env, accessToken) {
-  const gateway = env.KURO_LAB_GATEWAY;
-  if (!gateway || typeof gateway.fetch !== "function") {
-    throw new Error("KURO_LAB_GATEWAY service binding is unavailable");
-  }
-  const headers = {
-    apikey: AUTH_API_KEY,
+  const headers = new Headers({
     Authorization: "Bearer " + accessToken,
     Accept: "application/json",
-    // The Kuro Lab Worker validates this allowlisted origin on internal calls too.
+    // The Kurovideomaker API already allowlists the KURO WORLD page origin.
     Origin: "https://kurolab.cc.cd"
-  };
-  const authResponse = await gateway.fetch(new Request(AUTH_PROXY + "/auth/v1/user", {
-    method: "GET",
-    headers
-  }));
-  if (!authResponse.ok) {
-    // Supabase returns HTTP 403 with error_code=bad_jwt for malformed or
-    // invalid JWTs. That is a normal authentication rejection, not a gateway outage.
-    const errorBody = await authResponse.clone().json().catch(() => ({}));
-    if (authResponse.status === 403 && errorBody?.error_code === "bad_jwt") {
-      return null;
-    }
+  });
 
-    // A different 403 or any 5xx means the gateway itself is rejecting/failing.
-    if (authResponse.status === 403 || authResponse.status >= 500) {
-      console.error("world auth gateway rejected upstream request", {
+  const authResponse = await fetch(AUTH_PROXY + "/auth/v1/user", {
+    method: "GET",
+    headers,
+    redirect: "manual",
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!authResponse.ok) {
+    const errorBody = await authResponse.clone().json().catch(() => ({}));
+    // Supabase may report a malformed JWT as 403 bad_jwt; that is a normal
+    // authentication rejection, not an upstream outage.
+    if (authResponse.status === 403 && errorBody?.error_code === "bad_jwt") return null;
+    if (authResponse.status >= 500 || authResponse.status === 403) {
+      console.error("world Kurovideomaker auth proxy rejected request", {
         status: authResponse.status,
         code: String(errorBody?.error_code || errorBody?.error || errorBody?.code || "unknown")
       });
@@ -95,10 +90,12 @@ async function authenticateAccessToken(env, accessToken) {
     profileUrl.searchParams.set("id", "eq." + user.id);
     profileUrl.searchParams.set("select", "username,display_name");
     profileUrl.searchParams.set("limit", "1");
-    const profileResponse = await env.KURO_LAB_GATEWAY.fetch(new Request(profileUrl, {
+    const profileResponse = await fetch(profileUrl, {
       method: "GET",
-      headers
-    }));
+      headers,
+      redirect: "manual",
+      signal: AbortSignal.timeout(8000)
+    });
     if (profileResponse.ok) {
       const rows = await profileResponse.json();
       profile = Array.isArray(rows) ? rows[0] : null;
@@ -113,11 +110,136 @@ async function authenticateAccessToken(env, accessToken) {
     (typeof user.email === "string" ? user.email.split("@")[0] : "") ||
     "KURO USER";
   const name = String(profile?.display_name || profile?.username || fallbackName)
-    .replace(/[\u0000-\u001f\u007f]/g, "")
     .trim()
     .slice(0, 18) || "KURO USER";
 
   return { id: user.id, name };
+}
+
+const SUPABASE_PROXY_ALLOWED_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]);
+const SUPABASE_PROXY_ALLOWED_HEADERS = new Set([
+  "authorization", "content-type", "apikey", "x-client-info", "x-supabase-api-version",
+  "accept-profile", "content-profile", "prefer", "range", "cache-control",
+  "x-upsert", "x-file-size", "x-metadata"
+]);
+
+function normalizeOrigin(value) {
+  try {
+    const parsed = new URL(String(value || ""));
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) return "";
+    return parsed.origin.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function addSupabaseProxyCors(response, origin) {
+  const headers = new Headers(response.headers);
+  headers.set("Access-Control-Allow-Origin", origin);
+  headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS");
+  headers.set("Access-Control-Allow-Headers",
+    "authorization, content-type, apikey, x-client-info, x-supabase-api-version, accept-profile, content-profile, prefer, range, cache-control, x-upsert, x-file-size, x-metadata");
+  headers.set("Access-Control-Expose-Headers", "content-range, x-total-count, preference-applied, cf-ray");
+  headers.set("Access-Control-Max-Age", "600");
+  headers.set("Vary", "Origin");
+  headers.set("Cache-Control", "no-store");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  });
+}
+
+function supabaseProxyJson(data, status, origin) {
+  return addSupabaseProxyCors(json(data, status), origin);
+}
+
+function isAllowedSupabaseProxyPath(path, method) {
+  if (/^\/auth\/v1\/[A-Za-z0-9/_-]+$/.test(path)) return true;
+  if (path === "/rest/v1/profiles" && ["GET", "POST", "PATCH"].includes(method)) return true;
+  if (path === "/functions/v1/username-auth" && method === "POST") return true;
+  return path.startsWith("/storage/v1/object/avatars/") &&
+    ["GET", "POST"].includes(method);
+}
+
+async function handleSupabaseProxy(request, origin) {
+  if (!ALLOWED_ORIGINS.has(origin)) return json({ error: "ORIGIN_NOT_ALLOWED" }, 403);
+
+  if (request.method === "OPTIONS") {
+    const requestedMethod = String(request.headers.get("Access-Control-Request-Method") || "").toUpperCase();
+    const requestedHeaders = String(request.headers.get("Access-Control-Request-Headers") || "")
+      .split(",").map((value) => value.trim().toLowerCase()).filter(Boolean);
+    if (!SUPABASE_PROXY_ALLOWED_METHODS.has(requestedMethod) ||
+        requestedHeaders.some((header) => !SUPABASE_PROXY_ALLOWED_HEADERS.has(header))) {
+      return new Response(null, { status: 403, headers: { "Cache-Control": "no-store", "Vary": "Origin" } });
+    }
+    const response = new Response(null, { status: 204 });
+    return addSupabaseProxyCors(response, origin);
+  }
+
+  const method = request.method.toUpperCase();
+  if (!SUPABASE_PROXY_ALLOWED_METHODS.has(method)) {
+    return supabaseProxyJson({ error: "METHOD_NOT_ALLOWED" }, 405, origin);
+  }
+
+  const url = new URL(request.url);
+  const path = url.pathname.slice(SUPABASE_PROXY_PREFIX.length) || "/";
+  if (!url.pathname.startsWith(SUPABASE_PROXY_PREFIX + "/") ||
+      path.length > 512 || !isAllowedSupabaseProxyPath(path, method)) {
+    return supabaseProxyJson({ error: "SUPABASE_PROXY_ROUTE_NOT_ALLOWED" }, 404, origin);
+  }
+
+  const headers = new Headers();
+  for (const name of [
+    "accept", "authorization", "content-type", "prefer", "range", "x-client-info",
+    "x-supabase-api-version", "accept-profile", "content-profile", "cache-control",
+    "x-upsert", "x-file-size", "x-metadata"
+  ]) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  headers.set("Origin", origin);
+
+  let requestBody;
+  if (!["GET", "HEAD"].includes(method)) {
+    const declaredLength = Number(request.headers.get("Content-Length") || 0);
+    if (declaredLength > 1024 * 1024) {
+      return supabaseProxyJson({ error: "REQUEST_TOO_LARGE" }, 413, origin);
+    }
+    requestBody = await request.arrayBuffer();
+    if (requestBody.byteLength > 1024 * 1024) {
+      return supabaseProxyJson({ error: "REQUEST_TOO_LARGE" }, 413, origin);
+    }
+  }
+
+  try {
+    const upstream = await fetch(AUTH_PROXY + path + url.search, {
+      method,
+      headers,
+      body: requestBody,
+      redirect: "manual",
+      signal: AbortSignal.timeout(15000)
+    });
+    const responseHeaders = new Headers();
+    for (const name of [
+      "content-type", "cache-control", "content-range", "etag", "last-modified",
+      "content-disposition", "retry-after", "preference-applied", "content-location", "x-total-count"
+    ]) {
+      const value = upstream.headers.get(name);
+      if (value) responseHeaders.set(name, value);
+    }
+    return addSupabaseProxyCors(new Response(upstream.body, {
+      status: upstream.status,
+      statusText: upstream.statusText,
+      headers: responseHeaders
+    }), origin);
+  } catch (error) {
+    console.error("world Supabase proxy upstream unavailable", {
+      name: error?.name || "Error",
+      message: String(error?.message || error).slice(0, 160)
+    });
+    return supabaseProxyJson({ error: "SUPABASE_UPSTREAM_UNAVAILABLE" }, 502, origin);
+  }
 }
 
 export default {
@@ -194,6 +316,10 @@ export default {
         return corsJson({ error: "AUTH_TICKET_UNAVAILABLE" }, 503, origin);
       }
       return corsJson({ ticket, expiresAt }, 200, origin);
+    }
+
+    if (url.pathname === SUPABASE_PROXY_PREFIX || url.pathname.startsWith(SUPABASE_PROXY_PREFIX + "/")) {
+      return handleSupabaseProxy(request, normalizeOrigin(origin));
     }
 
     if (url.pathname !== "/ws") return json({ error: "ROUTE_NOT_FOUND" }, 404);
