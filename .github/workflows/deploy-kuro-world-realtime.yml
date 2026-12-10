@@ -105,6 +105,45 @@ jobs:
           }
           console.log("Browser Supabase proxy preflight OK");
 
+          const refreshPreflight = await fetch(base + "/supabase-proxy/auth/v1/token?grant_type=refresh_token", {
+            method: "OPTIONS",
+            headers: {
+              Origin: origin,
+              "Access-Control-Request-Method": "POST",
+              "Access-Control-Request-Headers": "apikey, authorization, content-type, x-client-info, x-supabase-api-version"
+            },
+            cache: "no-store"
+          });
+          const refreshAllowHeaders = (refreshPreflight.headers.get("access-control-allow-headers") || "").toLowerCase();
+          if (refreshPreflight.status !== 204 ||
+              refreshPreflight.headers.get("access-control-allow-origin") !== origin ||
+              !["apikey", "authorization", "content-type", "x-client-info", "x-supabase-api-version"].every(h => refreshAllowHeaders.includes(h))) {
+            throw new Error("Supabase refresh-token CORS preflight failed: " + refreshPreflight.status +
+              " origin=" + refreshPreflight.headers.get("access-control-allow-origin") +
+              " headers=" + refreshAllowHeaders);
+          }
+          console.log("Supabase refresh-token POST preflight OK");
+
+          const refreshProbe = await fetch(base + "/supabase-proxy/auth/v1/token?grant_type=refresh_token", {
+            method: "POST",
+            headers: {
+              Origin: origin,
+              "Content-Type": "application/json",
+              apikey: "test-invalid-key",
+              Authorization: "Bearer invalid.refresh.token",
+              "X-Client-Info": "kuro-world-smoke-test",
+              "X-Supabase-Api-Version": "2024-01-01"
+            },
+            body: JSON.stringify({ refresh_token: "invalid.world.refresh.token" }),
+            cache: "no-store"
+          });
+          if (![400, 401, 403].includes(refreshProbe.status) ||
+              refreshProbe.headers.get("access-control-allow-origin") !== origin) {
+            const refreshBody = await refreshProbe.text();
+            throw new Error("Supabase refresh-token relay failed: " + refreshProbe.status + " " + refreshBody.slice(0, 300));
+          }
+          console.log("Supabase refresh-token POST relay OK; invalid smoke token rejected by upstream");
+
           const proxyProbe = await fetch(base + "/supabase-proxy/auth/v1/user", {
             headers: { Origin: origin, Authorization: "Bearer invalid.world.smoke.test.token" },
             cache: "no-store"
