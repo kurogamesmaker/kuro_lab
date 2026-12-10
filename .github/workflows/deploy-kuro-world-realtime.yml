@@ -1,0 +1,51 @@
+name: Deploy KURO WORLD realtime Worker
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "world-realtime/**"
+      - ".github/workflows/deploy-kuro-world-realtime.yml"
+      - ".github/workflows/test-suite.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kuro-world-realtime-production
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Complete test suite (required before production)
+    uses: ./.github/workflows/test-suite.yml
+
+  deploy:
+    name: Deploy KURO WORLD realtime Worker to Kurogamesmaker
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify Worker syntax
+        run: node --input-type=module --check < world-realtime/worker.js
+
+      - name: Confirm target Cloudflare account
+        run: npx --yes wrangler@4 whoami
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+
+      - name: Deploy KURO WORLD realtime Worker and existing Durable Object binding
+        run: npx --yes wrangler@4 deploy --config world-realtime/wrangler.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
