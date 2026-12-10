@@ -2787,7 +2787,7 @@
   var worldLastSend = 0, worldLastSent = null, worldRetryDelay = 1000;
   var worldOnlineEl = document.getElementById('worldOnline');
   var worldOnlineText = worldOnlineEl.querySelector('span'), worldOnlineCount = worldOnlineEl.querySelector('b');
-  var WORLD_HTTP_URL = 'https://kuro-world-realtime.kurogamesmaker.workers.dev';
+  var WORLD_HTTP_URL = window.location.origin + '/world-realtime';
   var WORLD_REALTIME_URL = WORLD_HTTP_URL.replace(/^https:/, 'wss:') + '/ws';
   function worldStatus(text, online) {
     worldOnlineText.textContent = text;
@@ -2891,8 +2891,9 @@
     });
     var cfg=window.KURO_SNS_CONFIG;
     if(!cfg || !cfg.supabaseUrl || !cfg.supabaseAnonKey) throw new Error('KURO SNS認証設定が見つかりません');
-    // Browser-side Supabase Auth/Profile requests always enter through the World Worker.
-    // The World Worker relays them server-to-server to Kurovideomaker's kuro-sns-api.
+    // Browser-side Supabase Auth requests stay same-origin on KUROLAB.
+    // KuroLab's Worker uses an internal service binding to the World Worker,
+    // which relays auth requests server-to-server to Kurovideomaker's kuro-sns-api.
     var proxyFetch=async function(input,init){
       var source=new Request(input,init), sourceUrl=new URL(source.url);
       var proxyBase=new URL(cfg.supabaseUrl).pathname.replace(/\/$/,'');
@@ -2955,8 +2956,8 @@
       worldStatus('Cloudflare認証チケットを確認中…', false);
       var ticketResponse = await fetch(ticketUrl.toString(), {
         method: 'POST',
-        // text/plain is CORS-safelisted, so the cross-origin workers.dev ticket request
-        // does not trigger an OPTIONS preflight. The Worker still parses the body as JSON.
+        // This is a same-origin KUROLAB request; the KuroLab Worker forwards it
+        // internally to the World Worker without a browser CORS preflight.
         headers: { 'Content-Type': 'text/plain' },
         body: JSON.stringify({ accessToken: session.access_token }),
         cache: 'no-store',
