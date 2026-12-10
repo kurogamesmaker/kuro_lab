@@ -446,7 +446,7 @@ async function connectRealtime() {
   }
 }
 function sendPosition(now) {
-  if (!connected || !socket || socket.readyState !== WebSocket.OPEN || now - lastSend < 100) return;
+  if (!connected || !socket || socket.readyState !== WebSocket.OPEN || now - lastSend < 50) return;
   const x = localAvatar.position.x, z = localAvatar.position.z, r = localAvatar.rotation.y;
   if (lastSent && Math.abs(x-lastSent.x)<0.012 && Math.abs(z-lastSent.z)<0.012 && Math.abs(r-lastSent.r)<0.018) return;
   lastSend = now; lastSent = {x,z,r};
@@ -510,7 +510,7 @@ function animate() {
   for (const [number, avatar] of remotes) {
     const target = remoteTargets.get(number);
     if (!target) continue;
-    const alpha = 1 - Math.exp(-13 * dt);
+    const alpha = 1 - Math.exp(-18 * dt);
     avatar.position.x = THREE.MathUtils.lerp(avatar.position.x,target.x,alpha);
     avatar.position.z = THREE.MathUtils.lerp(avatar.position.z,target.z,alpha);
     const delta = THREE.MathUtils.euclideanModulo(target.yaw-avatar.rotation.y+Math.PI,Math.PI*2)-Math.PI;
