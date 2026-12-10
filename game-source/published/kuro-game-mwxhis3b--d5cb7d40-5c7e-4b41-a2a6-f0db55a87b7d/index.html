@@ -18,7 +18,10 @@ button:focus-visible{outline:3px solid var(--go);outline-offset:2px}
 #stick{left:max(16px,env(safe-area-inset-left,0px));width:112px;height:112px;border:3px solid var(--ink);background:#ffffff66;border-radius:50%}
 #knob{position:absolute;left:31px;top:31px;width:44px;height:44px;background:var(--panel);border:3px solid var(--ink);box-sizing:border-box}
 #jump{right:max(16px,env(safe-area-inset-right,0px));width:80px;height:80px;border-radius:50%}
-.touch #stick,.touch #jump{display:block}
+.touch #stick,.touch #jump{display:block!important;z-index:30!important;pointer-events:auto!important;visibility:visible!important;opacity:1!important}
+#stick,#jump{touch-action:none;user-select:none;-webkit-user-select:none}
+.touch #hot{bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:20}
+.touch #xp{bottom:calc(66px + env(safe-area-inset-bottom,0px));z-index:5}
 .touch #bar{bottom:12px}
 @media (max-width:520px){#map{width:96px;height:96px}}
 #palette{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(72px + env(safe-area-inset-bottom,0px));width:min(360px,calc(100% - 32px));box-sizing:border-box;display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px;max-height:55%;overflow:auto;touch-action:pan-y}
@@ -81,7 +84,7 @@ button:focus-visible{outline:3px solid var(--go);outline-offset:2px}
 #chestUI p{margin:0;font-size:11px;font-weight:500;line-height:1.6}
 #hp{top:auto;left:50%;transform:translateX(-50%);bottom:calc(58px + env(safe-area-inset-bottom,0px));white-space:nowrap}
 #cross{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font:300 28px/1 monospace;color:#fff;text-shadow:0 0 2px #000;pointer-events:none}
-#stick,#jump{bottom:92px}
+#stick,#jump{bottom:calc(96px + env(safe-area-inset-bottom,0px))}
 #ride{bottom:190px}
 #palette{bottom:calc(86px + env(safe-area-inset-bottom,0px));z-index:2}
 #note{max-width:90%;white-space:normal;width:max-content;top:24%}
