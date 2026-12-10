@@ -430,7 +430,7 @@
     mesh.position.set(x, y, z); mesh.castShadow = true; return mesh;
   }
   var hero = new THREE.Group();
-  var body = new THREE.Group(); hero.add(body);
+  var body = new THREE.Group(); body.name = 'worldAvatarBody'; hero.add(body);
   body.add(box(1.0, 1.0, 0.5, shirt, 0, 1.5, 0));
   var head = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), [skin, skin, skin, skin, faceMat, skin]);
   head.position.set(0, 2.3, 0); head.castShadow = true; body.add(head);
@@ -439,10 +439,10 @@
     pivot.add(box(0.5, 1.0, 0.5, m, 0, -0.5, 0));
     body.add(pivot); return pivot;
   }
-  var armL = limb(-0.75, 2.0, skin);
-  var armR = limb(0.75, 2.0, skin);
-  var legL = limb(-0.25, 1.0, pants);
-  var legR = limb(0.25, 1.0, pants);
+  var armL = limb(-0.75, 2.0, skin); armL.name = 'worldAvatarArmL';
+  var armR = limb(0.75, 2.0, skin); armR.name = 'worldAvatarArmR';
+  var legL = limb(-0.25, 1.0, pants); legL.name = 'worldAvatarLegL';
+  var legR = limb(0.25, 1.0, pants); legR.name = 'worldAvatarLegR';
   scene.add(hero);
 
   // ---- Helpers ----------------------------------------------------------------------------
@@ -2794,6 +2794,9 @@
     if (!Number.isFinite(angle)) return null;
     return Math.atan2(Math.sin(angle), Math.cos(angle));
   }
+  // The network yaw is converted to the visible front-facing direction for remote clones.
+  // This 180-degree correction is isolated to remote rendering; local movement and server coordinates stay unchanged.
+  var WORLD_REMOTE_YAW_OFFSET = Math.PI;
   function worldStatus(text, online) {
     worldOnlineText.textContent = text;
     worldOnlineEl.classList.toggle('online', !!online);
@@ -2820,14 +2823,34 @@
   function createWorldRemote(player) {
     var avatar = hero.clone(true);
     avatar.position.set(Number(player.x)||0,Number(player.y)||0,Number(player.z)||0);
-    var initialYaw = normalizeWorldYaw(player.yaw);
+    var receivedYaw = normalizeWorldYaw(player.yaw);
+    var initialYaw = receivedYaw === null ? 0 : normalizeWorldYaw(receivedYaw + WORLD_REMOTE_YAW_OFFSET);
     avatar.rotation.y = initialYaw === null ? 0 : initialYaw;
     avatar.scale.setScalar(Math.max(0.2,Math.min(1,Number(player.scale)||1)));
     avatar.add(makeWorldNameTag(player.name));
     avatar.userData.worldName = String(player.name||'KURO USER');
+    avatar.userData.worldAnimation = {
+      body: avatar.getObjectByName('worldAvatarBody'),
+      armL: avatar.getObjectByName('worldAvatarArmL'),
+      armR: avatar.getObjectByName('worldAvatarArmR'),
+      legL: avatar.getObjectByName('worldAvatarLegL'),
+      legR: avatar.getObjectByName('worldAvatarLegR'),
+      phase: 0,
+      blend: 0
+    };
+    var animation = avatar.userData.worldAnimation;
+    if (animation.body) animation.body.position.y = 0;
+    [animation.armL, animation.armR, animation.legL, animation.legR].forEach(function(part) {
+      if (part) part.rotation.x = 0;
+    });
     scene.add(avatar);
+    var now = performance.now();
     worldRemotes.set(String(player.id),avatar);
-    worldTargets.set(String(player.id),{x:avatar.position.x,y:avatar.position.y,z:avatar.position.z,yaw:avatar.rotation.y,scale:avatar.scale.x,updated:performance.now()});
+    worldTargets.set(String(player.id),{
+      x:avatar.position.x,y:avatar.position.y,z:avatar.position.z,
+      yaw:avatar.rotation.y,scale:avatar.scale.x,
+      speed:0,updated:now
+    });
     return avatar;
   }
   function removeWorldRemote(id) {
@@ -2845,11 +2868,16 @@
     if (!avatar) avatar = createWorldRemote(player);
     var target = worldTargets.get(id);
     if (!target) return;
-    target.x = Number(player.x)||0; target.y = Number(player.y)||0; target.z = Number(player.z)||0;
+    var now = performance.now();
+    var nextX = Number(player.x)||0, nextY = Number(player.y)||0, nextZ = Number(player.z)||0;
+    var sampleSeconds = Math.max(0.05, (now - target.updated) / 1000);
+    var sampleDistance = Math.hypot(nextX - target.x, nextZ - target.z);
+    target.speed = sampleDistance > 0.012 ? Math.min(14, sampleDistance / sampleSeconds) : 0;
+    target.x = nextX; target.y = nextY; target.z = nextZ;
     var nextYaw = normalizeWorldYaw(player.yaw);
-    if (nextYaw !== null) target.yaw = nextYaw;
+    if (nextYaw !== null) target.yaw = normalizeWorldYaw(nextYaw + WORLD_REMOTE_YAW_OFFSET);
     target.scale = Math.max(0.2,Math.min(1,Number(player.scale)||1));
-    target.updated = performance.now();
+    target.updated = now;
     worldCount();
   }
   function showWorldRemoteBubble(id, text) {
@@ -3048,6 +3076,24 @@
       var delta=Math.atan2(Math.sin(target.yaw-avatar.rotation.y),Math.cos(target.yaw-avatar.rotation.y));
       avatar.rotation.y = normalizeWorldYaw(avatar.rotation.y + delta*alpha);
       var scale=avatar.scale.x+(target.scale-avatar.scale.x)*alpha; avatar.scale.setScalar(scale);
+
+      // Animate cloned avatars from the movement speed inferred from their received position updates.
+      var animation = avatar.userData.worldAnimation;
+      if (animation) {
+        var sampleFresh = now - target.updated < 260;
+        var speedRatio = sampleFresh ? Math.min(1.6, target.speed / SPEED) : 0;
+        var desiredBlend = speedRatio > 0.06 ? Math.min(1, speedRatio) : 0;
+        animation.blend += (desiredBlend - animation.blend) * Math.min(1, dt * 12);
+        if (animation.blend > 0.015) {
+          animation.phase += dt * 9 * Math.max(0.7, speedRatio);
+        }
+        var swing = Math.sin(animation.phase) * 0.75 * animation.blend;
+        if (animation.armL) animation.armL.rotation.x = swing;
+        if (animation.armR) animation.armR.rotation.x = -swing;
+        if (animation.legL) animation.legL.rotation.x = -swing;
+        if (animation.legR) animation.legR.rotation.x = swing;
+        if (animation.body) animation.body.position.y = Math.abs(Math.cos(animation.phase)) * 0.07 * animation.blend;
+      }
       if(now-target.updated>10000) removeWorldRemote(id);
       var bubble=avatar.getObjectByName('worldChatBubble');
       if(bubble && now>bubble.userData.expiresAt){avatar.remove(bubble);if(bubble.material.map)bubble.material.map.dispose();bubble.material.dispose();}
