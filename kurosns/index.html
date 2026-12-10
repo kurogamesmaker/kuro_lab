@@ -6039,7 +6039,7 @@ function openJoinDlg(){
         close();C.cid=community&&community.id;C.chid=null;await loadComms();toast('コミュニティを作成しました')
       });
     });
-    b.append(sec('新しく作る'),fld('アイコン',row(iconPreview,col(iconButton,iconClear))),iconFile,fld('名前',name),fld('説明',description));
+    b.append(sec('新しく作る'),fld('アイコン',row(iconPreview,iconButton,iconClear)),iconFile,fld('名前',name),fld('説明',description));
     b.append(sec('参加設定'),row(approvalLabel),fld('ウェルカムメッセージ',welcome));
     b.append(row(create));
     const invite=inp('',40,'招待コードを貼り付け');
