@@ -75,10 +75,16 @@ jobs:
             },
             cache: "no-store"
           });
-          if (preflight.status !== 204 || preflight.headers.get("access-control-allow-origin") !== origin) {
-            throw new Error("Ticket CORS preflight failed: " + preflight.status);
+          const allowOrigin = preflight.headers.get("access-control-allow-origin");
+          const allowMethods = preflight.headers.get("access-control-allow-methods") || "";
+          const allowHeaders = preflight.headers.get("access-control-allow-headers") || "";
+          if (preflight.status !== 204 || allowOrigin !== "*" ||
+              !allowMethods.toUpperCase().split(",").map(x => x.trim()).includes("POST") ||
+              !allowHeaders.toLowerCase().split(",").map(x => x.trim()).includes("content-type")) {
+            throw new Error("Ticket CORS preflight failed: " + preflight.status +
+              " origin=" + allowOrigin + " methods=" + allowMethods + " headers=" + allowHeaders);
           }
-          console.log("Ticket CORS preflight OK");
+          console.log("Ticket CORS preflight OK: wildcard preflight, POST and content-type allowed");
 
           let authResponse, authBody = {};
           for (let attempt = 1; attempt <= 12; attempt++) {
