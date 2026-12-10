@@ -223,7 +223,7 @@ const SIDES=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
 const m4=new THREE.Matrix4(),col=new THREE.Color(),scaleV=new THREE.Vector3();
 function build(ch){
   ch.meshes.forEach(m=>{scene.remove(m);m.dispose()});ch.meshes=[];
-  const groups=new Map(),water=[],rails=[[],[]],small=new Map(),flows=[],lava=[];
+  const groups=new Map(),water=[],rails=[[],[]],railSlopes=[],small=new Map(),flows=[],lava=[];
   for(let x=ch.cx*CH;x<(ch.cx+1)*CH;x++)for(let z=ch.cz*CH;z<(ch.cz+1)*CH;z++)for(let y=0;y<TOP;y++){
     const v=world[id(x,y,z)];
     if(v===EMPTY)continue;
@@ -245,7 +245,13 @@ function build(ch){
     if(v===SIGN+1||v===BED+1)continue;
     if(v===RAIL+1){
       const l=links(x,y,z);
-      if(l.length===2&&l[0][0]*l[1][0]+l[0][1]*l[1][1]===0){
+      const uphill=l.find(([dx,dz])=>isRail(x+dx,y+1,z+dz));
+      const downhill=l.find(([dx,dz])=>isRail(x+dx,y-1,z+dz));
+      if(uphill||downhill){
+        const d=uphill||downhill,sign=uphill?1:-1;
+        // 斜面の向きは高いレール側へ上がるようにする。
+        railSlopes.push([x,y,z,d[0]!==0?(d[0]*sign>0?Math.PI/4:-Math.PI/4):0,d[1]!==0?(d[1]*sign>0?-Math.PI/4:Math.PI/4):0]);
+      }else if(l.length===2&&l[0][0]*l[1][0]+l[0][1]*l[1][1]===0){
         const sx=l[0][0]+l[1][0],sz=l[0][1]+l[1][1];
         rails[1].push([x,y,z,sx>0?(sz>0?0:Math.PI/2):(sz>0?-Math.PI/2:Math.PI)]);
       }else rails[0].push([x,y,z,l.length&&l[0][1]?Math.PI/2:0]);
@@ -273,6 +279,14 @@ function build(ch){
   boxes(waterMat,fluid(flows));boxes(lavaMat,fluid(lava));
   small.forEach(({glow,list},color)=>boxes(partMat(color,glow),list));
   add(flat,railMats[0],rails[0],.04);add(flat,railMats[1],rails[1],.04);
+  if(railSlopes.length){
+    const mesh=new THREE.InstancedMesh(flat,railMats[0],railSlopes.length);
+    const q=new THREE.Quaternion(),e=new THREE.Euler();
+    railSlopes.forEach(([x,y,z,rx,rz],i)=>{
+      e.set(rx,0,rz);q.setFromEuler(e);m4.compose(new THREE.Vector3(x+.5,y+.39,z+.5),q,new THREE.Vector3(1,1,1));mesh.setMatrixAt(i,m4);
+    });
+    mesh.frustumCulled=false;scene.add(mesh);ch.meshes.push(mesh);
+  }
   ch.dirty=false;
 }
 const chunkDist=(ch,p)=>Math.hypot((ch.cx+.5)*CH-p.x,(ch.cz+.5)*CH-p.z);
