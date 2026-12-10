@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id), root=$('game');
 if(!window.THREE){$('note').hidden=false;$('note').textContent='3Dの読み込みに失敗しました。ページを再読み込みしてください。';return}
 const savedControlMode=(()=>{try{return localStorage.getItem('kuroWorldControlMode')||''}catch(_){return ''}})();
-let touch=savedControlMode==='touch'?true:savedControlMode==='pc'?false:matchMedia('(pointer: coarse)').matches;
+let touch=savedControlMode==='touch'?true:savedControlMode==='pc'?false:(navigator.maxTouchPoints>0||matchMedia('(pointer: coarse)').matches);
 root.classList.toggle('touch',touch);
 let renderer;
 try{renderer=new THREE.WebGLRenderer({antialias:true})}catch(e){$('note').hidden=false;$('note').textContent='このブラウザでは3D表示(WebGL)が使えません。';return}
@@ -982,7 +982,7 @@ $('setSound').onclick=()=>{soundOn=!soundOn;settingsText()};
 $('goHome').onclick=()=>{home();$('goHome').blur()};
 
 // ---- 入力 ----
-const keys={};let jumpHeld=false;
+const keys={};let jumpHeld=false,doubleJumpReady=true;
 addEventListener('keydown',e=>{if(titleOpen)return;if(chatting){if(e.code==='Escape')closeChat();return}if(editing){if(e.code==='Escape')closeEditor();return}keys[e.code]=true;if(!e.repeat){
   if(e.code==='KeyV')setView(!first);
   if(e.code==='F3'){e.preventDefault();toggleDbg();return}
@@ -993,11 +993,11 @@ addEventListener('keydown',e=>{if(titleOpen)return;if(chatting){if(e.code==='Esc
   if((e.code==='ShiftLeft'||e.code==='ShiftRight')&&ride)dismount();
   if(e.code==='KeyF')startMine();
   if(e.code==='KeyW'){if(performance.now()-lastW<300)running=true;lastW=performance.now()}
-}if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault();const n=+e.key;if(n>=1&&n<=9)select(n-1);});
+}if(e.code==='Space'&&!e.repeat&&!player.ground&&doubleJumpReady){player.vy=8;doubleJumpReady=false}if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault();const n=+e.key;if(n>=1&&n<=9)select(n-1);});
 addEventListener('keyup',e=>{keys[e.code]=false;if(e.code==='KeyW')running=false;if(e.code==='KeyF')stopMine()});
 addEventListener('blur',()=>{for(const k in keys)keys[k]=false;jumpHeld=false;running=false;drag=null;stopMine()});
 const jb=$('jump');
-jb.onpointerdown=e=>{jumpHeld=true;jb.setPointerCapture(e.pointerId)};
+jb.onpointerdown=e=>{if(!jumpHeld&&!player.ground&&doubleJumpReady){player.vy=8;doubleJumpReady=false}jumpHeld=true;jb.setPointerCapture(e.pointerId)};
 jb.onpointerup=jb.onpointercancel=()=>jumpHeld=false;
 const stick=$('stick'),knob=$('knob');let sx=0,sy=0,sid=null;
 function stickMove(e){const r=stick.getBoundingClientRect();let x=(e.clientX-r.left-r.width/2)/45,y=(e.clientY-r.top-r.height/2)/45;const l=Math.hypot(x,y);if(l>1){x/=l;y/=l}sx=x;sy=y;knob.style.transform='translate('+x*34+'px,'+y*34+'px)'}
@@ -1284,6 +1284,7 @@ function frame(now){
   let s=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+sx;
   const l=Math.hypot(f,s);if(l>1){f/=l;s/=l}
   const vx=-Math.sin(yaw)*f+Math.cos(yaw)*s,vz=-Math.cos(yaw)*f-Math.sin(yaw)*s;
+  if(player.ground)doubleJumpReady=true;
   const jumping=keys.Space||jumpHeld;
   const dash=running||keys.ShiftLeft||keys.ShiftRight||Math.hypot(sx,sy)>.97;
   if(ride)rideStep(dt,vx,vz,f,s);
