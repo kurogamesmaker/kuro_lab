@@ -37,6 +37,28 @@ function toast(message) {
   clearTimeout(toast._timer);
   toast._timer = setTimeout(() => toastEl.classList.remove("show"), 2600);
 }
+function showUpdateNotice(message) {
+  let notice = document.getElementById("worldUpdateNotice");
+  if (!notice) {
+    notice = document.createElement("div");
+    notice.id = "worldUpdateNotice";
+    notice.setAttribute("role", "status");
+    notice.style.cssText = "position:fixed;z-index:10000;top:16px;left:50%;transform:translateX(-50%);width:min(560px,calc(100vw - 28px));display:flex;align-items:center;gap:12px;padding:13px 15px;border:1px solid rgba(147,164,255,.55);border-radius:14px;background:rgba(18,25,45,.96);color:#fff;box-shadow:0 12px 36px rgba(0,0,0,.3);font:600 14px/1.5 system-ui,sans-serif;";
+    const label = document.createElement("span");
+    label.className = "world-update-message";
+    label.style.cssText = "flex:1;min-width:0;";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "再接続する";
+    button.style.cssText = "flex:none;border:0;border-radius:9px;padding:9px 12px;background:#7787ff;color:#fff;font-weight:700;cursor:pointer;";
+    button.addEventListener("click", () => window.location.reload());
+    notice.append(label, button);
+    document.body.append(notice);
+  }
+  const label = notice.querySelector(".world-update-message");
+  if (label) label.textContent = message;
+  notice.hidden = false;
+}
 function randomColor(seed) {
   const palette = [0x7c83ff, 0x43b9a4, 0xf3a65b, 0xd77aa8, 0x65a9e8, 0x9b83d8];
   return palette[Math.abs(Number(seed) || 0) % palette.length];
@@ -396,6 +418,8 @@ function handleRealtimeMessage(raw) {
     if (message.senderId !== socketPlayerId && typeof message.text === "string") {
       addChatLine(String(message.name || "KURO USER"), message.text.slice(0, 120));
     }
+  } else if (message.type === "server:update") {
+    showUpdateNotice(String(message.message || "ワールドが更新されました。再接続すると最新版が適用されます。"));
   } else if (message.type === "error") {
     toast(String(message.message || "ワールド通信エラー"));
   }
