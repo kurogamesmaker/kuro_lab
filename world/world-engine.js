@@ -262,10 +262,16 @@ function toggleFlight() {
 }
 function updateFlightControls() {
   const button = document.getElementById("worldFlyToggle");
+  const up = document.getElementById("worldFlyUp");
+  const down = document.getElementById("worldFlyDown");
   if (button) {
-    button.textContent = flying ? "飛行中 ✓" : "飛行する";
+    button.textContent = flying ? "飛行をやめる" : "✈ 飛行する";
     button.style.background = flying ? "#278b69" : "#5367d8";
+    button.setAttribute("aria-pressed", String(flying));
   }
+  // 上下操作は飛行モード中だけ表示する。
+  if (up) up.hidden = !flying;
+  if (down) down.hidden = !flying;
 }
 function bindControls() {
   window.addEventListener("keydown", (e) => {
@@ -337,12 +343,16 @@ function bindControls() {
       const button = document.createElement("button");
       button.id = id; button.type = "button"; button.textContent = label;
       button.style.cssText = "border:0;border-radius:12px;padding:10px 13px;background:" + background + ";color:#fff;font:700 13px system-ui,sans-serif;box-shadow:0 4px 14px #0004;touch-action:none;";
+      button.style.minWidth = "112px";
+      button.style.cursor = "pointer";
       panel.append(button); return button;
     };
     const toggle = makeButton("worldFlyToggle", "飛行する", "#5367d8");
     toggle.addEventListener("click", toggleFlight);
     const up = makeButton("worldFlyUp", "▲ 上昇", "#34445f");
     const down = makeButton("worldFlyDown", "▼ 下降", "#34445f");
+    up.hidden = true;
+    down.hidden = true;
     const bindHold = (button, key) => {
       const start = (event) => { event.preventDefault(); held.add(key); };
       const stop = (event) => { event.preventDefault(); held.delete(key); };
