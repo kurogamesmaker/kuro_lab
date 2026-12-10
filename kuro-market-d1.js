@@ -309,6 +309,10 @@ function safeAccountForClient(row) {
   const account = accountFromRow(row);
   return { userId: row.user_id, ...account };
 }
+function currentStatePegChanged(rawState, nextState) {
+  const current = normalizeMarketState(parseJson(rawState, {}));
+  return current.peg.c !== nextState.peg.c || Number(current.peg.n) !== Number(nextState.peg.n);
+}
 function sharedStateForClient(row) {
   return { state: normalizeMarketState(parseJson(row?.state_json, {})), version: Number(row?.version || 1), updatedAt: row?.updated_at || null };
 }
@@ -397,6 +401,7 @@ export async function handleKuroMarketRequest(request, env) {
         const side = String(body.side || "");
         const quantity = Number(body.quantity);
         const pair = state.fx.find(item => item.k === "KCO/" + currency);
+        if (state.halt) throw Object.assign(new Error("市場が停止中のため為替取引できません。"), { status: 423 });
         if (!pair || !["buy", "sell"].includes(side) || !(quantity > 0) || quantity > 1e12) {
           throw Object.assign(new Error("通貨・売買区分・数量を確認してください。"), { status: 400 });
         }
@@ -440,6 +445,50 @@ export async function handleKuroMarketRequest(request, env) {
       if (new TextEncoder().encode(raw).byteLength > 100000) throw Object.assign(new Error("リクエストが大きすぎます。"), { status: 413 });
       let body;
       try { body = raw ? JSON.parse(raw) : {}; } catch (_) { throw Object.assign(new Error("JSONが正しくありません。"), { status: 400 }); }
+      if (body.action === "split_company" || body.action === "remove_company") {
+        const symbol = String(body.symbol || "").trim().toUpperCase();
+        if (!/^[A-Z0-9]{2,6}$/.test(symbol)) throw Object.assign(new Error("企業コードが正しくありません。"), { status: 400 });
+        const sharedRow = await ensureSharedState(db);
+        const state = normalizeMarketState(parseJson(sharedRow.state_json, {}));
+        const company = state.cos.find(item => item.s === symbol);
+        if (!company) throw Object.assign(new Error("企業が見つかりません。"), { status: 404 });
+        const accounts = await getAll(db.prepare("SELECT user_id,holdings_json,orders_json FROM market_user_accounts"));
+        const activeHolders = [];
+        const activeOrders = [];
+        for (const row of accounts) {
+          const holdings = parseJson(row.holdings_json, {});
+          const orders = parseJson(row.orders_json, []);
+          if (Number(holdings?.[symbol]?.q || 0) > 0) activeHolders.push(row.user_id);
+          if (Array.isArray(orders) && orders.some(order => order?.sym === symbol)) activeOrders.push(row.user_id);
+        }
+        if (activeHolders.length || activeOrders.length) {
+          throw Object.assign(new Error(body.action === "split_company"
+            ? "この銘柄を保有しているユーザー、または指値注文が残っています。先に保有株・注文を整理してください。"
+            : "この銘柄を保有しているユーザー、または指値注文が残っています。資産保護のため上場廃止できません。"), { status: 409 });
+        }
+        if (body.action === "split_company") {
+          const multiplier = Math.floor(Number(body.multiplier));
+          if (!(multiplier >= 2 && multiplier <= 1000)) throw Object.assign(new Error("分割倍率は2〜1000の整数で指定してください。"), { status: 400 });
+          for (const key of ["p", "o", "op", "h", "l"]) company[key] = Number(company[key]) / multiplier;
+          company.sh = Number(company.sh) * multiplier;
+          company.vol = Number(company.vol || 0) * multiplier;
+          if (state.corp[symbol]) {
+            if (Number.isFinite(Number(state.corp[symbol].treasury))) state.corp[symbol].treasury *= multiplier;
+            if (Number.isFinite(Number(state.corp[symbol].auth))) state.corp[symbol].auth *= multiplier;
+          }
+        } else {
+          state.cos = state.cos.filter(item => item.s !== symbol);
+          delete state.corp[symbol];
+        }
+        const update = await db.prepare(
+          "UPDATE market_shared_state SET state_json=?,version=version+1,updated_at=?,updated_by=? WHERE id=1 AND version=?"
+        ).bind(JSON.stringify(state), new Date().toISOString(), auth.user.id, Number(body.stateVersion || sharedRow.version)).run();
+        if (Number(update?.meta?.changes || 0) === 0) {
+          throw Object.assign(new Error("市場データが別の操作で更新されました。最新データを読み込んでから再試行してください。"), { status: 409 });
+        }
+        await adminAudit(db, auth.user.id, body.action, null, { symbol, multiplier: body.multiplier || null });
+        return json({ ok: true, ...sharedStateForClient(await getSharedRow(db)), source: "cloudflare-d1" }, 200, origin);
+      }
       if (body.action === "audit") {
         const message = String(body.message || "").trim().slice(0, 240);
         const targetUserId = body.targetUserId && UUID_RE.test(String(body.targetUserId)) ? String(body.targetUserId) : null;
@@ -457,6 +506,17 @@ export async function handleKuroMarketRequest(request, env) {
       let responseState = sharedStateForClient(sharedRow);
       if (hasState) {
         const nextState = normalizeMarketState(body.state);
+        if (currentStatePegChanged(sharedRow.state_json, nextState)) {
+          const oldState = normalizeMarketState(parseJson(sharedRow.state_json, {}));
+          const base = oldState.fx.find(item => item.k === "KCO/" + nextState.peg.c);
+          if (!base || !(Number(base.v) > 0)) throw Object.assign(new Error("新しいKCO連動先のレートがありません。"), { status: 400 });
+          nextState.fx = oldState.fx.map(item => {
+            const value = nextState.peg.n * Number(item.v) / Number(base.v);
+            const previous = nextState.peg.n * Number(item.o) / Number(base.o || base.v);
+            return { k: item.k, v: value, o: previous };
+          });
+          nextState.fxUpdatedAt = 0;
+        }
         const globalUpdate = await db.prepare(
           "UPDATE market_shared_state SET state_json=?,version=version+1,updated_at=?,updated_by=? WHERE id=1 AND version=?"
         ).bind(JSON.stringify(nextState), new Date().toISOString(), auth.user.id, Number(body.stateVersion || sharedRow.version)).run();
