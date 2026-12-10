@@ -497,14 +497,32 @@ async function connectRealtime() {
     return;
   }
   try {
-    const url = new URL(endpoint);
-    if (url.protocol === "https:") url.protocol = "wss:";
-    if (url.protocol === "http:") url.protocol = "ws:";
-    const basePath = url.pathname.endsWith("/") ? url.pathname.slice(0, -1) : url.pathname;
-    url.pathname = basePath + "/ws";
-    url.searchParams.set("room", CONFIG.roomName || "kuro_world");
+    const wsUrl = new URL(endpoint);
+    const httpUrl = new URL(endpoint);
+    if (wsUrl.protocol === "https:") wsUrl.protocol = "wss:";
+    if (wsUrl.protocol === "http:") wsUrl.protocol = "ws:";
+    if (httpUrl.protocol === "wss:") httpUrl.protocol = "https:";
+    if (httpUrl.protocol === "ws:") httpUrl.protocol = "http:";
+    const basePath = wsUrl.pathname.endsWith("/") ? wsUrl.pathname.slice(0, -1) : wsUrl.pathname;
+    wsUrl.pathname = basePath + "/ws";
+    wsUrl.searchParams.set("room", CONFIG.roomName || "kuro_world");
+
+    setStatus("Cloudflare認証ゲートで接続を確認中…", "pending");
+    const ticketResponse = await fetch(new URL(basePath + "/ticket", httpUrl.origin), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ accessToken: currentUser.accessToken }),
+      cache: "no-store"
+    });
+    const ticketData = await ticketResponse.json().catch(() => ({}));
+    if (!ticketResponse.ok || !/^[a-f0-9]{64}$/.test(String(ticketData.ticket || ""))) {
+      throw new Error(ticketData.error || "Cloudflare認証チケットを発行できませんでした。");
+    }
+    wsUrl.searchParams.set("ticket", ticketData.ticket);
+
     setStatus("Cloudflare Durable Objectsに接続中…", "pending");
-    socket = new WebSocket(url.toString(), ["kuro-world", currentUser.accessToken]);
+    // The long-lived Supabase access token is never sent in WebSocket headers or URLs.
+    socket = new WebSocket(wsUrl.toString(), ROOM_PROTOCOL);
     socket.addEventListener("open", () => {
       connected = true;
       setStatus("Cloudflareリアルタイム接続中・KURO PLAZA", "success");
