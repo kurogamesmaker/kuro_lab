@@ -1777,6 +1777,135 @@ html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!import
 #kuroCallOverlay .kuro-call-control-label{display:block;font-size:11px;font-weight:800;line-height:1.2;white-space:nowrap}
 @media(max-width:700px){#kuroCallOverlay .kuro-call-control-icon{width:22px;height:22px}#kuroCallOverlay .kuro-call-control-label{font-size:10px}}
 </style>
+
+<style id="kuroCommunityMobileLayout">
+/* Mobile community: choose a community/channel first, then use a full-width chat view. */
+@media(max-width:760px){
+  body.kuro-mobile-app #view-community{
+    position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;
+    width:100%;height:100%;overflow:hidden;background:var(--bg)
+  }
+  body.kuro-mobile-app #view-community>.rail{
+    display:flex;flex:0 0 68px;flex-direction:row;align-items:center;justify-content:flex-start;
+    gap:9px;width:100%;max-width:none;height:68px;min-height:68px;padding:8px 12px;
+    overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none;
+    background:#20203b;border-right:0;border-bottom:1px solid rgba(255,255,255,.08)
+  }
+  body.kuro-mobile-app #view-community>.rail::-webkit-scrollbar{display:none}
+  body.kuro-mobile-app #view-community>.rail .srv{
+    display:flex;flex:0 0 46px;width:46px;height:46px;min-width:46px;border-radius:15px;
+    font-size:17px;touch-action:manipulation
+  }
+  body.kuro-mobile-app #view-community>.rail .srv.on{border-radius:15px;box-shadow:0 0 0 2px #fff}
+  body.kuro-mobile-app #view-community>.rail .srv.on::before{display:none}
+  body.kuro-mobile-app #view-community>.rail .srv.new{border-radius:15px}
+  body.kuro-mobile-app #view-community>.rail hr{width:1px;height:30px;flex:none;margin:0 2px}
+  body.kuro-mobile-app #view-community>.chpanel{
+    display:flex;flex:1 1 auto;flex-direction:column;min-width:0;min-height:0;
+    width:100%;max-width:none;height:auto;border:0;background:var(--card)
+  }
+  body.kuro-mobile-app #view-community .chhead{flex:none;padding:12px 14px;border-bottom:1px solid var(--line)}
+  body.kuro-mobile-app #view-community .chhead .row{min-height:42px}
+  body.kuro-mobile-app #view-community #cname{font-size:16px}
+  body.kuro-mobile-app #view-community .chlist{flex:1;min-height:0;overflow-y:auto;padding:9px 10px 20px}
+  body.kuro-mobile-app #view-community .community-channel-category{min-height:38px;padding:7px 9px;margin:5px 0 3px}
+  body.kuro-mobile-app #view-community .ch{height:48px;min-height:48px;padding:0 11px;gap:10px;border-radius:11px;font-size:14px}
+  body.kuro-mobile-app #view-community .ch .h{width:20px;flex:none}
+  body.kuro-mobile-app #view-community .ch .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  body.kuro-mobile-app #view-community .chrow .gear{display:flex;right:3px;top:7px;width:34px;height:34px;background:var(--card)}
+  body.kuro-mobile-app #view-community .chrow .ch{padding-right:42px}
+  body.kuro-mobile-app #view-community>.msgpane{display:none!important}
+  body.kuro-mobile-app #view-community.mobile-channel-open>.rail,
+  body.kuro-mobile-app #view-community.mobile-channel-open>.chpanel{display:none!important}
+  body.kuro-mobile-app #view-community.mobile-channel-open>.msgpane{
+    display:flex!important;flex:1 1 auto;flex-direction:column;min-width:0;min-height:0;
+    width:100%;height:100%;background:var(--card)
+  }
+  body.kuro-mobile-app #view-community .community-mobile-back{
+    display:none;align-items:center;justify-content:center;gap:3px;flex:none;min-height:36px;
+    padding:0 8px;border:1px solid var(--line);border-radius:10px;background:var(--card);
+    color:var(--accent);font-size:12px;font-weight:800;white-space:nowrap
+  }
+  body.kuro-mobile-app #view-community.mobile-channel-open .community-mobile-back{display:flex}
+  body.kuro-mobile-app #view-community .msghead{
+    display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto auto;
+    grid-template-rows:auto auto;align-items:center;gap:6px 7px;
+    flex:none;height:auto;min-height:58px;padding:8px 9px;border-bottom:1px solid var(--line);
+    font-size:14px
+  }
+  body.kuro-mobile-app #view-community .msghead>span:first-of-type{grid-column:2;grid-row:1;font-size:18px!important}
+  body.kuro-mobile-app #view-community #chtitle{
+    grid-column:3;grid-row:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px
+  }
+  body.kuro-mobile-app #view-community #chtopic,
+  body.kuro-mobile-app #view-community .msghead>span[style*="flex:1"]{display:none!important}
+  body.kuro-mobile-app #view-community .msghead .search.sm{
+    grid-column:1/-1;grid-row:2;width:100%;max-width:none;height:35px;min-width:0;padding:0 10px
+  }
+  body.kuro-mobile-app #view-community .msghead .search.sm input{font-size:14px}
+  body.kuro-mobile-app #view-community #comm-pins{
+    grid-column:4;grid-row:1;min-height:34px;padding:0 8px;border:1px solid var(--line);
+    border-radius:9px;background:var(--bg);font-size:10px;white-space:nowrap
+  }
+  body.kuro-mobile-app #view-community #comm-notif-mute,
+  body.kuro-mobile-app #view-community #mtoggle{
+    grid-row:1;width:34px;height:34px;min-width:34px;border:1px solid var(--line);
+    border-radius:10px;background:var(--bg)
+  }
+  body.kuro-mobile-app #view-community #comm-notif-mute{grid-column:5}
+  body.kuro-mobile-app #view-community #mtoggle{grid-column:6}
+  body.kuro-mobile-app #view-community .msgs{
+    flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 11px;
+    gap:14px
+  }
+  body.kuro-mobile-app #view-community .cm{gap:9px;padding:4px;margin:-4px;border-radius:10px}
+  body.kuro-mobile-app #view-community .cm .avatar{width:34px;height:34px;flex:0 0 34px;font-size:13px}
+  body.kuro-mobile-app #view-community .cm .nm{font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+  body.kuro-mobile-app #view-community .cm .nm span{font-size:10px;margin-left:5px}
+  body.kuro-mobile-app #view-community .cm .nm .community-role-badge{max-width:125px;margin-left:4px}
+  body.kuro-mobile-app #view-community .cm .tx{font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+  body.kuro-mobile-app #view-community .community-poll-card,
+  body.kuro-mobile-app #view-community .community-event-card{max-width:min(100%,78vw)}
+  body.kuro-mobile-app #view-community .community-reply-preview{padding:8px 11px}
+  body.kuro-mobile-app #view-community .composer2{
+    flex:none;padding:8px 9px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);
+    background:var(--card)
+  }
+  body.kuro-mobile-app #view-community .composer2 .field{
+    height:auto;min-height:48px;gap:1px;padding:2px 3px 2px 11px;border-radius:15px
+  }
+  body.kuro-mobile-app #view-community .composer2 input{min-width:0;font-size:16px}
+  body.kuro-mobile-app #view-community .composer2 .iconbtn{width:36px;height:40px;flex:0 0 36px}
+  body.kuro-mobile-app #view-community .composer2 .send{width:40px;height:40px;min-width:40px;flex:0 0 40px;margin-left:1px;border-radius:12px}
+  body.kuro-mobile-app #view-community>.members{
+    display:none!important;position:absolute;z-index:90;top:0;right:0;bottom:0;left:auto;
+    width:min(360px,calc(100vw - 28px));max-width:none;height:100%;padding:12px;
+    overflow-y:auto;border:0;border-left:1px solid var(--line);border-radius:16px 0 0 16px;
+    background:var(--card);box-shadow:-14px 0 38px rgba(20,20,43,.24)
+  }
+  body.kuro-mobile-app #view-community>.members.show{
+    display:flex!important;flex-direction:column
+  }
+  body.kuro-mobile-app #view-community .community-mobile-members-head{
+    display:flex;flex:none;align-items:center;justify-content:space-between;gap:12px;
+    padding:2px 1px 12px;border-bottom:1px solid var(--line)
+  }
+  body.kuro-mobile-app #view-community .community-mobile-members-head b{font-size:15px}
+  body.kuro-mobile-app #view-community #community-members-close{
+    display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--line);
+    border-radius:10px;background:var(--bg);font-size:22px;color:var(--ink)
+  }
+  body.kuro-mobile-app #view-community .members .search{flex:none;width:100%;margin:10px 0;height:40px}
+  body.kuro-mobile-app #view-community #mlist{flex:1;min-height:0;overflow-y:auto}
+}
+@media(max-width:420px){
+  body.kuro-mobile-app #view-community>.rail{gap:7px;padding-right:9px;padding-left:9px}
+  body.kuro-mobile-app #view-community>.rail .srv{flex-basis:43px;width:43px;height:43px;min-width:43px}
+  body.kuro-mobile-app #view-community .msghead{gap:5px 5px;padding-right:7px;padding-left:7px}
+  body.kuro-mobile-app #view-community #comm-pins{padding:0 6px;font-size:9px}
+}
+</style>
+
 </head>
 <body class="kuro-mobile-app">
 <a class="skip-link" href="#main-content">本文へ移動</a>
@@ -1968,13 +2097,13 @@ html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!import
   <aside class="rail" id="rail" aria-label="コミュニティ一覧"></aside>
   <div class="chpanel"><div class="chhead"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><button class="row" id="cheadbtn" aria-label="コミュニティの設定" style="min-width:0"><span id="cname"></span><svg class="i" style="width:18px;height:18px;color:var(--muted)"><use href="#settings"/></svg></button><div style="display:flex;gap:4px"><button type="button" class="post-tool" id="comm-admin-features" hidden>管理</button><button type="button" class="post-tool" id="comm-events-shortcut">作成</button></div></div></div><div class="chlist" id="chlist"></div></div>
   <div class="msgpane">
-    <div class="msghead"><span style="color:var(--muted);font-size:22px;font-weight:500">#</span><span id="chtitle"></span><small id="chtopic" style="display:none"></small><span style="flex:1"></span>
+    <div class="msghead"><button type="button" class="community-mobile-back" id="community-mobile-back" aria-label="チャンネル一覧に戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg><span>戻る</span></button><span style="color:var(--muted);font-size:22px;font-weight:500">#</span><span id="chtitle"></span><small id="chtopic" style="display:none"></small><span style="flex:1"></span>
       <label class="search sm"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">このコミュニティ内を検索</span><input type="text" id="cq" placeholder="メッセージを検索"></label>
       <button type="button" class="post-tool" id="comm-pins" disabled>固定一覧</button><button type="button" class="iconbtn" id="comm-notif-mute" aria-label="通知をONにする" title="通知をONにする" aria-pressed="false" disabled><svg class="i"><use href="#bell"/></svg></button><button class="iconbtn" id="mtoggle" aria-label="メンバー一覧"><svg class="i"><use href="#users"/></svg></button></div>
     <div class="msgs" id="cmsgs"></div><div class="chat-message-menu" id="communitymessagemenu" role="menu" hidden></div>
     <div class="community-reply-preview" id="communityreplypreview" hidden><div style="min-width:0"><b>返信先</b><span id="communityreplytext"></span></div><button type="button" id="communityreplycancel" aria-label="返信を解除">×</button></div><div class="composer2" id="cform" aria-label="コミュニティのメッセージ入力"><div class="field"><label class="sr" for="cinput">メッセージ</label><input id="cinput" type="text" autocomplete="off" maxlength="1000" placeholder="チャンネルを選択してください" disabled><button type="button" class="iconbtn" id="cimg" aria-label="写真を送る" disabled><svg class="i"><use href="#image"/></svg></button><button type="button" class="iconbtn" id="csticker" aria-label="スタンプを送る" title="スタンプを送る" disabled>☺</button><button type="button" class="send" id="csend" data-submit aria-label="メッセージを送信" disabled><svg class="i" style="width:18px;height:18px"><use href="#send"/></svg></button></div></div>
   </div>
-  <aside class="members" id="members"><label class="search"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">メンバーを検索</span><input type="text" id="mq" placeholder="メンバーを検索"></label><div id="mlist"></div></aside>
+  <aside class="members" id="members"><div class="community-mobile-members-head"><b>メンバー</b><button type="button" id="community-members-close" aria-label="メンバー一覧を閉じる">×</button></div><label class="search"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">メンバーを検索</span><input type="text" id="mq" placeholder="メンバーを検索"></label><div id="mlist"></div></aside>
 </section>
 <section class="view" id="view-chat">
   <div class="convlist">
@@ -3439,6 +3568,7 @@ function syncNavigation(n){
 }
 function go(n,force=false){
   const startedAt=performance.now(),target=$('#view-'+n);if(!target)return false;
+  if(n==='community'){$('#view-community').classList.remove('mobile-channel-open');$('#members').classList.remove('show');$('#mtoggle').setAttribute('aria-expanded','false')}
   const cur=$('.view.active'),key=navigationRouteKey(n);
   if(cur&&cur.id==='view-profile-edit'&&cur.id!=='view-'+n&&!force&&profileEditHasChanges()){
     if(profileEditLeavePending)return false;
@@ -5742,6 +5872,7 @@ function renderRail(){
     if(c.iconImage){b.textContent='';const img=h('img');img.src=c.iconImage;img.alt='';img.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:inherit';b.appendChild(img)}
     if(c.unread&&!active)b.appendChild(h('span','badge',c.unread>99?'99+':c.unread));
     b.onclick=()=>{
+      const communityView=$('#view-community');communityView.classList.remove('mobile-channel-open');$('#members').classList.remove('show');$('#mtoggle').setAttribute('aria-expanded','false');
       if(String(C.cid)===String(c.id))return;
       communityListRequestId++;C.cid=c.id;C.chid=null;$('#cq').value='';renderRail();
       loadChs().catch(error=>toast(error.message||'コミュニティを開けませんでした'));
@@ -5804,7 +5935,7 @@ async function loadChs(){
     button.type='button';button.dataset.channelId=String(x.id);button.setAttribute('aria-pressed',String(active));button.setAttribute('aria-label','#'+x.name+(active?'（選択中）':''));
     const typeIcon=({chat:'💬',game:'🎮',development:'🛠️',question:'❔',design:'🎨',announcement:'📢'})[x.type]||'#';
     button.append(h('span','h',typeIcon),h('span','n',x.name));if(un)button.appendChild(h('span','badge',x.unread>99?'99+':x.unread));
-    button.onclick=()=>{if(String(C.chid)===String(x.id))return;C.chid=x.id;$('#cq').value='';loadChs().catch(error=>toast(error.message||'チャンネルを開けませんでした'))};w.appendChild(button);
+    button.onclick=()=>{const communityView=$('#view-community');communityView.classList.add('mobile-channel-open');$('#members').classList.remove('show');$('#mtoggle').setAttribute('aria-expanded','false');if(String(C.chid)===String(x.id))return;C.chid=x.id;$('#cq').value='';loadChs().catch(error=>toast(error.message||'チャンネルを開けませんでした'))};w.appendChild(button);
     if(canManageChannels(community)){const gear=h('button','gear iconbtn');gear.type='button';gear.setAttribute('aria-label',x.name+'の設定');gear.appendChild(ic('settings'));gear.onclick=e=>{e.stopPropagation();openChSettings(x)};w.appendChild(gear)}
     group.appendChild(w);
     });
@@ -5858,6 +5989,8 @@ function renderMembers(){
 $('#mq').addEventListener('input',e=>{C.mq=e.target.value.trim();renderMembers()});
 $('#mtoggle').setAttribute('aria-expanded','false');
 $('#mtoggle').onclick=()=>{const open=!$('#members').classList.contains('show');$('#members').classList.toggle('show',open);$('#mtoggle').setAttribute('aria-expanded',String(open))};
+$('#community-mobile-back').onclick=()=>{$('#view-community').classList.remove('mobile-channel-open');$('#members').classList.remove('show');$('#mtoggle').setAttribute('aria-expanded','false')};
+$('#community-members-close').onclick=()=>{$('#members').classList.remove('show');$('#mtoggle').setAttribute('aria-expanded','false')};
 
 let communityReplyTarget=null;
 function clearCommunityReply(){communityReplyTarget=null;$('#communityreplypreview').hidden=true;$('#communityreplytext').textContent=''}
