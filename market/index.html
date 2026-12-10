@@ -191,6 +191,58 @@ let S=load();
 function load(){for(const k of [KEY,'kuro_market_v1']){try{const j=JSON.parse(localStorage.getItem(k));if(j&&j.cos){j.ord=j.ord||[];j.wal=j.wal||{};j.peg=j.peg||{c:'USD',n:1};j.fxh=j.fxh||[];j.cos.forEach(init);return j}}catch(e){}}
  return{cash:10000,hold:{KRTC:{q:20,a:105},KRBK:{q:10,a:198}},hist:[],ord:[],wal:{},fxh:[],peg:{c:'USD',n:1},cos:seedCos.map(c=>init({...c})),fx:seedFx.map(([k,v])=>({k,v,o:v}))}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+let marketServerSyncing=false,marketServerUserId=null;
+async function marketAccessToken(){
+ const authDb=window.kuroGamesDB;
+ if(!authDb?.auth?.getSession)return null;
+ const result=await authDb.auth.getSession();
+ if(result.error)throw result.error;
+ return result.data?.session?.access_token||null;
+}
+function applyMarketAccount(account){
+ marketServerUserId=account?.userId||null;
+ S.cash=account?Number(account.cash)||0:0;
+ S.hold=account?.hold&&typeof account.hold==="object"?account.hold:{};
+ S.wal=account?.wal&&typeof account.wal==="object"?account.wal:{};
+ S.ord=Array.isArray(account?.ord)?account.ord:[];
+ S.hist=Array.isArray(account?.hist)?account.hist:[];
+ S.fxh=Array.isArray(account?.fxh)?account.fxh:[];
+}
+async function syncServerMarketState(repaint=true){
+ if(marketServerSyncing)return;
+ marketServerSyncing=true;
+ try{
+  const token=await marketAccessToken();
+  const headers={Accept:"application/json"};
+  if(token)headers.Authorization="Bearer "+token;
+  const response=await fetch("/api/kuro-market/state",{method:"GET",headers,credentials:"same-origin",cache:"no-store"});
+  const data=await response.json().catch(()=>null);
+  if(!response.ok||!data?.state)throw new Error(data?.error||"共通市場データを読み込めませんでした。");
+  S={...S,...data.state};
+  applyMarketAccount(data.account||null);
+  save();
+  buildTape();
+  if(repaint){
+   notice();
+   if(tab==="hist"||tab==="fxhist")render();else refresh();
+  }
+ }catch(error){console.warn("KURO MARKET shared-state sync failed:",error);}
+ finally{marketServerSyncing=false;}
+}
+async function marketTradeAction(payload){
+ const token=await marketAccessToken();
+ if(!token)return{error:"取引にはKURO共通アカウントへのログインが必要です。"};
+ const response=await fetch("/api/kuro-market/trade",{
+  method:"POST",credentials:"same-origin",cache:"no-store",
+  headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},
+  body:JSON.stringify(payload)
+ });
+ const data=await response.json().catch(()=>null);
+ if(!response.ok||!data?.ok)return{error:data?.error||"取引を保存できませんでした。"};
+ applyMarketAccount(data.account);
+ save();
+ return{account:data.account};
+}
 const f=(n,d=2)=>Number(n).toLocaleString('ja-JP',{minimumFractionDigits:d,maximumFractionDigits:d});
 const pct=c=>(c.p/c.o-1)*100;
 const cls=v=>v>=0?'up':'down';
@@ -281,10 +333,7 @@ function trade(side,sym,q,price){q=Math.floor(q);const c=S.cos.find(x=>x.s===sym
  save();return null}
 function match(){let hit=false;S.ord=S.ord.filter(o=>{const c=S.cos.find(x=>x.s===o.sym);if(!c)return false;
   if((o.side==='buy'&&c.p<=o.lp)||(o.side==='sell'&&c.p>=o.lp)){trade(o.side,o.sym,o.q,o.lp);hit=true;return false}return true});return hit}
-function tick(){if(!S.halt)S.cos.forEach(c=>{c.p=clamp(c,c.p*(1+(Math.random()-.5)*.006+(Math.random()-.5)*.002));c.h=Math.max(c.h,c.p);c.l=Math.min(c.l,c.p);c.vol+=Math.round(Math.random()*900)});
- 
- const hit=S.halt?false:match();save();refresh();if(hit&&tab==='hist')render()}
-const pv=()=>Object.entries(S.hold).reduce((t,[k,h])=>t+h.q*(S.cos.find(c=>c.s===k)?.p||0),0);
+async function tick(){await syncServerMarketState(true)}\nconst pv=()=>Object.entries(S.hold).reduce((t,[k,h])=>t+h.q*(S.cos.find(c=>c.s===k)?.p||0),0);
 const pvOpen=()=>Object.entries(S.hold).reduce((t,[k,h])=>t+h.q*(S.cos.find(c=>c.s===k)?.o||0),0);
 /* ===== ティッカー（流れる） ===== */
 function buildTape(){const sp=(a,t)=>`<span ${a}>${t} <b class="num"></b> <span></span></span>`;
@@ -381,14 +430,21 @@ function otc(){const l=$('x_ot').value==='l',e=$('x_lp');e.disabled=!l;if(l&&!e.
 function setLp(p){$('x_ot').value='l';$('x_lp').disabled=false;$('x_lp').value=p;est()}
 function est(){const c=cur();if(!c||!$('x_est'))return;const lp=$('x_ot').value==='l'?+$('x_lp').value:c.p,q=Math.floor($('x_q').value||0);
  $('x_est').textContent=f(lp*q)+' KCO（手数料 '+f(lp*q*FEE)+'）'}
-function go(side){const c=cur(),q=Math.floor($('x_q').value),lim=$('x_ot').value==='l',lp=+$('x_lp').value;let e=null,m='';
- if(!(q>0))e='数量を1以上の整数で入力してください';
- else if(lim){if(!(lp>0))e='指値価格を入力してください';
-  else if((side==='buy'&&c.p<=lp)||(side==='sell'&&c.p>=lp)){e=trade(side,c.s,q,c.p);m='約定しました（現在値 '+f(c.p)+'）'}
-  else{S.ord.push({id:Date.now(),side,sym:c.s,q,lp});save();m='指値注文を受け付けました（約定待ち）'}}
- else{e=trade(side,c.s,q,c.p);m='成行注文が約定しました'}
- const el=$('x_msg');el.style.color=e?'var(--up)':'var(--sub)';el.textContent=e||m;refresh()}
-function cancelOrd(id){S.ord=S.ord.filter(o=>o.id!==id);save();render()}
+async function go(side){
+ const c=cur(),q=Math.floor($('x_q').value),lim=$('x_ot').value==='l',lp=+$('x_lp').value,el=$('x_msg');
+ if(!(q>0)){el.style.color='var(--up)';el.textContent='数量を1以上の整数で入力してください';return}
+ if(lim&&!(lp>0)){el.style.color='var(--up)';el.textContent='指値価格を入力してください';return}
+ el.style.color='var(--sub)';el.textContent='サーバーに注文を送信しています…';
+ const result=await marketTradeAction({action:lim?'place_limit_order':'stock_trade',side,symbol:c.s,quantity:q,limitPrice:lim?lp:null});
+ if(result.error){el.style.color='var(--up)';el.textContent=result.error;return}
+ el.style.color='var(--sub)';el.textContent=lim?'指値注文を受け付けました。':'成行注文が約定しました。';
+ refresh();
+}
+async function cancelOrd(id){
+ const result=await marketTradeAction({action:"cancel_order",orderId:String(id)});
+ if(result.error){alert(result.error);return}
+ render();
+}
 /* ===== 描画・更新 ===== */
 function drawMain(){const c=cur();if(c)chart('ch',candles(c.s,rg,c.p,c.o),{h:380,vis:GR[rg].vis,type:ctype,r:rg})}
 function drawIx(){chart('ix',idxData(ixr),{h:260,vis:GR[ixr].vis,type:ctype,r:ixr})}
@@ -452,7 +508,15 @@ function setMode(m){mode=m;tab=m==='fx'?'fxmkt':'home';$('sq').placeholder=m==='
 function pickFx(k){fsel=k;delete CS.fc;$('sq').value='';$('sr').hidden=true;setTab('fxtrade')}
 function setFr(r){fr=r;delete CS.fc;render()}
 function fest(){const x=fxx(),u=+$('f_u').value||0;if($('f_est'))$('f_est').textContent='買う −'+f(u/bidA(x))+' ／ 売る +'+f(u/askA(x))}
-function fgo(side){const e=fxTrade(side,fsel,$('f_u').value),el=$('f_msg');el.style.color=e?'var(--up)':'var(--sub)';el.textContent=e||(side==='buy'?'買い注文が約定しました':'売り注文が約定しました');refresh()}
+async function fgo(side){
+ const x=fxx(),el=$('f_msg'),quantity=Number($('f_u').value);
+ if(!(quantity>0)){el.style.color='var(--up)';el.textContent='数量を正しく入力してください';return}
+ el.style.color='var(--sub)';el.textContent='サーバーに為替注文を送信しています…';
+ const result=await marketTradeAction({action:"fx_trade",side,currency:ccy(x.k),quantity});
+ if(result.error){el.style.color='var(--up)';el.textContent=result.error;return}
+ el.style.color='var(--sub)';el.textContent=side==='buy'?'買い注文が約定しました。':'売り注文が約定しました。';
+ refresh();
+}
 function drawFx(){const x=fxx();chart('fc',fxCandles(x.k,fr),{h:380,vis:GR[fr].vis,type:ctype,r:fr,d:fd(x)});fest()}
 function fxUpd(){const x=fxx();$('fp').innerHTML=fxHead(x);$('fq').innerHTML=fxQuote(x);$('fs').innerHTML=fxStats(x);$('fh').innerHTML=fxHold(x);$('fl').innerHTML=fxRows();drawFx()}
 /* ===== 為替API：Frankfurter（ECBの日次基準レート・キー不要・CORS対応） =====
@@ -460,9 +524,7 @@ function fxUpd(){const x=fxx();$('fp').innerHTML=fxHead(x);$('fq').innerHTML=fxQ
 const FX_API='https://api.frankfurter.dev/v1',FX_CCYS=['USD','EUR','JPY','GBP','AUD','CAD','CHF','CNY','KRW'];
 const FALL={USD:1,EUR:.86,JPY:155,GBP:.75,AUD:1.52,CAD:1.38,CHF:.8,CNY:7.2,KRW:1400};
 let RT=(()=>{try{const j=JSON.parse(localStorage.getItem('kuro_market_fx'));if(j&&j.R){j.state='loading';return j}}catch(e){}return{R:FALL,R0:FALL,date:null,H:[],state:'loading'}})();
-function rebuildFx(){const P=S.peg,R=RT.R,R0=RT.R0;S.fx=FX_CCYS.map(c=>({k:'KCO/'+c,v:P.n*R[c]/R[P.c],o:P.n*R0[c]/R0[P.c]}))}
-function fxStatus(){return RT.state==='loading'?'為替レートを取得中…':RT.state==='live'?'実際の為替レート（ECB基準値・'+RT.date+'・1日1回更新）':RT.date?'最新の取得に失敗したため、前回のレート（'+RT.date+'）を表示中':'為替レートを取得できませんでした（概算値を表示中）'}
-async function fxLoad(){try{
+function rebuildFx(){/* 現在レートはKURO MARKET D1が管理します。RTはチャート用の過去データのみ保持します。}\nfunction fxStatus(){return 'KURO MARKET共通レート（サーバー管理）'}\nasync function fxLoad(){try{
  const syms=FX_CCYS.filter(c=>c!=='USD').join(','),start=new Date(Date.now()-760*864e5).toISOString().slice(0,10);
  const [a,b]=await Promise.all([fetch(`${FX_API}/latest?base=USD&symbols=${syms}`).then(r=>{if(!r.ok)throw 0;return r.json()}),fetch(`${FX_API}/${start}..?base=USD&symbols=${syms}`).then(r=>{if(!r.ok)throw 0;return r.json()})]);
  const H=Object.keys(b.rates).sort().map(d=>({d,R:{USD:1,...b.rates[d]}})),prev=H.filter(h=>h.d<a.date).pop();
@@ -475,9 +537,7 @@ function fxCandles(k,r){const c=ccy(k),P=S.peg,H=RT.H;if(H.length<3)return[];
  let d=H.map((h,i)=>{const cl=val(h),o=i?val(H[i-1]):cl;return{t:Date.parse(h.d),o,c:cl,h:Math.max(o,cl),l:Math.min(o,cl),v:0}});
  if(r==='1年'){const w=[];for(let e=d.length;e>0;e-=5){const g=d.slice(Math.max(0,e-5),e);w.unshift({t:g[g.length-1].t,o:g[0].o,c:g[g.length-1].c,h:Math.max(...g.map(x=>x.h)),l:Math.min(...g.map(x=>x.l)),v:0})}d=w}
  return d}
-addEventListener('storage',e=>{if(e.key===KEY&&e.newValue){S=load();rebuildFx();buildTape();render()}});
-rebuildFx();buildTape();render();setInterval(tick,3000);fxLoad();setInterval(fxLoad,30*60*1000);
-</script>
+addEventListener('storage',e=>{if(e.key===KEY)syncServerMarketState(true)});\nbuildTape();render();syncServerMarketState(true);setInterval(tick,3000);\n</script>
 </body>
 
 <script src="/kuro-store-public.js?v=20261128d1cosmetics"></script>
