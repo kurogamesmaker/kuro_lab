@@ -2382,6 +2382,16 @@ export default {async fetch(request,env,ctx){
   if(url.pathname==="/api/health")return cors(json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"}),request,env);
   if(url.pathname==="/api/notifications/read-sync")return cors(await handleKuroLabReadSync(request,env),request,env);
   if(url.pathname==="/api/admin/user-social-stats")return cors(await handleKuroAdminUserSocialStats(request,env),request,env);
+  if(url.pathname==="/api/hashtags/suggest"&&request.method==="GET"){
+   const query=normalizeHashtag(url.searchParams.get("q")||"").slice(0,30);
+   const rows=await all(stmt(env.DB_POSTS,"SELECT body FROM posts WHERE parent_id IS NULL ORDER BY created_at DESC LIMIT 1500"));
+   const counts=new Map();
+   for(const row of rows)for(const tag of extractHashtags(row.body)){
+    if(query&&!tag.startsWith(query))continue;
+    counts.set(tag,(counts.get(tag)||0)+1);
+   }
+   return cors(json([...counts.entries()].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,8).map(([tag,count])=>({tag,count}))),request,env);
+  }
   const publicProfileMatch=url.pathname.match(/^\/api\/public\/users\/([^/]+)$/);
   if(publicProfileMatch&&request.method==="GET"){
    const target=String(publicProfileMatch[1]||"");
