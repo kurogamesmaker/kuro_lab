@@ -60,7 +60,7 @@ td .nm{font-weight:700}td .sec{display:block;font-size:12px;color:var(--sub);fon
 canvas{width:100%;display:block;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none}
 .hint{font-size:11.5px;color:var(--sub);margin-top:6px}
 .order label{display:block;font-size:12px;color:var(--sub);margin:12px 0 4px}
-.order input,.order select,.adm input{width:100%;padding:9px 10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:3px;font:inherit}
+.order input,.order select{width:100%;padding:9px 10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:3px;font:inherit}
 .order input:disabled{opacity:.5}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
 .btn{padding:11px;border:0;border-radius:3px;font:inherit;font-weight:700;color:#fff;cursor:pointer}
@@ -107,7 +107,7 @@ nav{display:none}main{padding-bottom:70px}.bal{display:none}.mode{margin-left:au
 <div class="mnav" id="mnav"></div>
 
 <script>
-/* ===== デモ用データ層：本番では残高・取引・管理操作はサーバー側で検証・保存してください ===== */
+/* ===== デモ用データ層：残高・注文・取引はブラウザー内のテストデータです ===== */
 const LIMIT=.2,FEE=.001,KEY='kuro_market_v2';
 const $=id=>document.getElementById(id);
 const seedCos=[
@@ -244,7 +244,7 @@ function pickFirst(){const b=$('sr').querySelector('button');if(b)b.click()}
 function pick(s){sel=s;delete CS.ch;$('sq').value='';$('sr').hidden=true;setTab('market')}
 addEventListener('click',e=>{if(!e.target.closest('.search'))$('sr').hidden=true});
 /* ===== 画面 ===== */
-const TABS=[['home','ホーム'],['market','市場'],['hold','保有資産'],['rank','ランキング'],['hist','履歴'],['admin','管理']];
+const TABS=[['home','ホーム'],['market','市場'],['hold','保有資産'],['rank','ランキング'],['hist','履歴']];
 let mode='stock',fsel='KCO/USD',fr='1か月',tab='home',sel='KRTC',rg='1日',ixr='1か月',ctype='candle';
 function setTab(t){tab=t;render();scrollTo(0,0)}
 function chrome(){const T=mode==='fx'?FTABS:TABS,b=([k,l])=>`<button role="tab" aria-selected="${k===tab}" onclick="setTab('${k}')">${l}</button>`;
@@ -289,7 +289,7 @@ home(){return`<div class="grid g3" id="hk">${homeKpi()}</div>
  <div class="grid g2" style="margin-top:16px"><div class="card"><h2>市場一覧</h2><div class="scroll"><table>${mhead}<tbody id="hl">${mrows(S.cos)}</tbody></table></div></div>
  <div class="card news"><h2>経済ニュース</h2><ul>${news.map(n=>`<li><time>${n[0]}</time>${n[1]}</li>`).join('')}</ul></div></div>
  <p class="note">KCOはKUROポイントとは別の通貨です。相互交換はできません。表示数値はデモ用の架空データです。</p>`},
-market(){const c=cur();if(!c)return'<div class="card body">銘柄がありません。管理タブから企業を設立してください。</div>';
+market(){const c=cur();if(!c)return'<div class="card body">現在、表示できる銘柄がありません。</div>';
  return`<div class="grid g2"><div class="card"><h2><span>${c.n}<span class="tag">${c.s}</span><span class="tag">${c.sec}</span></span>${tabsHtml(rg,'setRg')}</h2>
  <div class="body"><div id="hp">${mHead(c)}</div>${chartTools('ch')}<canvas id="ch"></canvas>${hintTxt}</div></div>
  <div class="grid" style="align-content:start"><div class="card order"><h2>注文</h2><div class="body">
@@ -313,13 +313,7 @@ hist(){const od=S.ord.map(o=>{const c=S.cos.find(x=>x.s===o.sym);return`<tr><td 
  const rows=S.hist.map(h=>`<tr><td>${h.t}</td><td class="${h.side==='buy'?'buy':'sell'}" style="text-align:left">${h.side==='buy'?'買い':'売り'}</td><td style="text-align:left">${h.n}</td><td class="num">${f(h.q,0)}</td><td class="num">${f(h.p)}</td><td class="num">${f(h.p*h.q)}</td><td class="num">${f(h.fee||0)}</td></tr>`).join('');
  return`<div class="card" style="margin-bottom:16px"><h2>注文中（指値）</h2><div class="scroll"><table><thead><tr><th>銘柄</th><th style="text-align:left">種別</th><th>数量</th><th>指値</th><th>現在値</th><th></th></tr></thead><tbody>${table(od,'注文中の指値注文はありません。')}</tbody></table></div></div>
  <div class="card"><h2>売買履歴</h2><div class="scroll"><table><thead><tr><th>日時</th><th style="text-align:left">売買</th><th style="text-align:left">銘柄</th><th>数量</th><th>約定価格</th><th>約定金額 (KCO)</th><th>手数料</th></tr></thead><tbody>${table(rows,'まだ取引がありません。')}</tbody></table></div></div>`},
-admin(){return`<div class="card adm"><h2>管理者：企業の設立・編集<span class="pill">デモ</span></h2><div class="scroll"><table><thead><tr><th>企業名</th><th>コード</th><th>業種</th><th>株価 (KCO)</th><th></th></tr></thead><tbody>${S.cos.map((c,i)=>`<tr><td>${c.n}</td><td>${c.s}</td><td>${c.sec}</td><td><input type="number" step="0.01" value="${c.p.toFixed(2)}" style="width:110px;text-align:right" onchange="admP(${i},this.value)" aria-label="${c.n}の株価"></td><td><button class="btn k" style="padding:6px 12px" onclick="admD(${i})">上場廃止</button></td></tr>`).join('')}</tbody></table></div>
- <div class="sub">KCOの連動先通貨（実在の為替レートに連動します）</div>
- <div class="body" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><span>1 KCO =</span><input id="pg_n" type="number" step="any" min="0.0001" value="${S.peg.n}" style="width:110px" aria-label="連動比率"><select id="pg_c" aria-label="連動先通貨" style="width:auto;padding:9px 10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:3px;font:inherit">${FX_CCYS.map(c=>`<option value="${c}" ${c===S.peg.c?'selected':''}>${c}（${CN[c]}）</option>`).join('')}</select><button class="btn k" style="padding:9px 20px" onclick="admPeg()">連動先を変更</button></div>
- <div class="body" style="padding-top:0"><b>新しい企業を設立</b><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-top:10px">
- <input id="an" placeholder="企業名（例：KURO AIR）"><input id="as" placeholder="コード（例：KRAR）" maxlength="6"><input id="ac" placeholder="業種（例：運輸）"><input id="ap" type="number" placeholder="初値 (KCO)" min="1"></div>
- <button class="btn k" style="margin-top:12px;padding:10px 24px" onclick="admA()">設立する</button><div class="msg" id="am"></div></div>
- <p class="note">この画面は見た目の確認用です。本番ではサーバー側で管理者権限を検証し、企業・株価の変更を台帳に記録してください。</p></div>`}};
+};
 /* ===== 操作 ===== */
 function setRg(r){rg=r;delete CS.ch;render()}
 function setIx(r){ixr=r;delete CS.ix;render()}
@@ -335,12 +329,6 @@ function go(side){const c=cur(),q=Math.floor($('x_q').value),lim=$('x_ot').value
  else{e=trade(side,c.s,q,c.p);m='成行注文が約定しました'}
  const el=$('x_msg');el.style.color=e?'var(--up)':'var(--sub)';el.textContent=e||m;refresh()}
 function cancelOrd(id){S.ord=S.ord.filter(o=>o.id!==id);save();render()}
-function admP(i,v){S.cos[i].p=Math.max(.01,+v||S.cos[i].p);S.cos[i].o=Math.min(S.cos[i].o,S.cos[i].p*1.2);save();buildTape()}
-function admD(i){const c=S.cos[i];if(S.hold[c.s]&&!confirm('保有者がいます。上場廃止しますか？'))return;delete S.hold[c.s];S.ord=S.ord.filter(o=>o.sym!==c.s);S.cos.splice(i,1);save();buildTape();render()}
-function admA(){const n=$('an').value.trim(),s=$('as').value.trim().toUpperCase(),p=+$('ap').value,m=$('am');
- if(!n||!s||!(p>0))return m.textContent='企業名・コード・初値を入力してください';
- if(S.cos.some(c=>c.s===s))return m.textContent='そのコードは使われています';
- S.cos.push(init({s,n,sec:$('ac').value.trim()||'その他',p,o:p}));save();buildTape();render()}
 /* ===== 描画・更新 ===== */
 function drawMain(){const c=cur();if(c)chart('ch',candles(c.s,rg,c.p,c.o),{h:380,vis:GR[rg].vis,type:ctype,r:rg})}
 function drawIx(){chart('ix',idxData(ixr),{h:260,vis:GR[ixr].vis,type:ctype,r:ixr})}
@@ -368,7 +356,7 @@ const fxQuote=x=>{const c=ccy(x.k);return`<div class="est" style="margin:0"><spa
  <div class="est"><span>${c}を売る（KCOを買う）</span><span class="num down" style="font-size:18px">${f(askA(x),fd(x))}</span></div>
  <div class="est"><span>スプレッド</span><span class="num">${f(SPR*100,2)}%</span></div>`};
 function fxStats(x){const c=ccy(x.k),d=fd(x),w=fxCandles(x.k,'1か月').slice(-260),hi=w.length?f(Math.max(...w.map(k=>k.h)),d):'-',lo=w.length?f(Math.min(...w.map(k=>k.l)),d):'-';
- const it=[['前日終値',f(x.o,d)],['直近1年の高値',hi],['直近1年の安値',lo],['連動先',`1 KCO = ${f(S.peg.n,4)} ${S.peg.c}`],['1 KCO',f(x.v,d)+' '+c],['1 '+c,f(1/x.v,5)+' KCO'],['スプレッド',f(SPR*100,2)+' %'],['レート日付',RT.date||'-']];
+ const it=[['前日終値',f(x.o,d)],['直近1年の高値',hi],['直近1年の安値',lo],['基準通貨',`1 KCO = ${f(S.peg.n,4)} ${S.peg.c}`],['1 KCO',f(x.v,d)+' '+c],['1 '+c,f(1/x.v,5)+' KCO'],['スプレッド',f(SPR*100,2)+' %'],['レート日付',RT.date||'-']];
  return it.map(([a,b])=>`<div><small>${a}</small><span class="num">${b}</span></div>`).join('')}
 const fxHold=x=>{const c=ccy(x.k),w=S.wal[c];return`<span>保有 ${c}</span><span class="num">${w?f(w.q)+' ／ 平均 '+f(w.q/w.c,fd(x)):'なし'}</span>`};
 const fxhead='<thead><tr><th>通貨ペア</th><th>外貨を買う</th><th>外貨を売る</th><th>前日比</th><th>推移</th></tr></thead>';
@@ -403,7 +391,7 @@ function fgo(side){const e=fxTrade(side,fsel,$('f_u').value),el=$('f_msg');el.st
 function drawFx(){const x=fxx();chart('fc',fxCandles(x.k,fr),{h:380,vis:GR[fr].vis,type:ctype,r:fr,d:fd(x)});fest()}
 function fxUpd(){const x=fxx();$('fp').innerHTML=fxHead(x);$('fq').innerHTML=fxQuote(x);$('fs').innerHTML=fxStats(x);$('fh').innerHTML=fxHold(x);$('fl').innerHTML=fxRows();drawFx()}
 /* ===== 為替API：Frankfurter（ECBの日次基準レート・キー不要・CORS対応） =====
-   KCOは S.peg（連動先通貨 c と比率 n）に連動：KCO/X = n × (X/c)。管理画面または admPeg()/setPeg() で変更可能 */
+   KCOは固定の基準通貨設定 S.peg（c と n）を使って各通貨へ換算します。 */
 const FX_API='https://api.frankfurter.dev/v1',FX_CCYS=['USD','EUR','JPY','GBP','AUD','CAD','CHF','CNY','KRW'];
 const FALL={USD:1,EUR:.86,JPY:155,GBP:.75,AUD:1.52,CAD:1.38,CHF:.8,CNY:7.2,KRW:1400};
 let RT=(()=>{try{const j=JSON.parse(localStorage.getItem('kuro_market_fx'));if(j&&j.R){j.state='loading';return j}}catch(e){}return{R:FALL,R0:FALL,date:null,H:[],state:'loading'}})();
@@ -422,8 +410,6 @@ function fxCandles(k,r){const c=ccy(k),P=S.peg,H=RT.H;if(H.length<3)return[];
  let d=H.map((h,i)=>{const cl=val(h),o=i?val(H[i-1]):cl;return{t:Date.parse(h.d),o,c:cl,h:Math.max(o,cl),l:Math.min(o,cl),v:0}});
  if(r==='1年'){const w=[];for(let e=d.length;e>0;e-=5){const g=d.slice(Math.max(0,e-5),e);w.unshift({t:g[g.length-1].t,o:g[0].o,c:g[g.length-1].c,h:Math.max(...g.map(x=>x.h)),l:Math.min(...g.map(x=>x.l)),v:0})}d=w}
  return d}
-function setPeg(c,n){if(!FX_CCYS.includes(c)||!(n>0))return;S.peg={c,n};rebuildFx();delete CS.fc;save();buildTape()}
-function admPeg(){setPeg($('pg_c').value,+$('pg_n').value);render()}
 rebuildFx();buildTape();render();setInterval(tick,3000);fxLoad();setInterval(fxLoad,30*60*1000);
 </script>
 </body>
