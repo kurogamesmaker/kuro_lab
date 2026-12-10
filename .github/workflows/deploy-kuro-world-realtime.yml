@@ -80,15 +80,26 @@ jobs:
           }
           console.log("Ticket CORS preflight OK");
 
-          const authResponse = await fetch(base + "/ticket", {
-            method: "POST",
-            headers: { Origin: origin, "Content-Type": "application/json" },
-            body: JSON.stringify({ accessToken: "invalid.world.smoke.test.token" }),
-            cache: "no-store"
-          });
-          const authBody = await authResponse.json().catch(() => ({}));
-          if (authResponse.status !== 401 || authBody.error !== "AUTH_INVALID") {
+          let authResponse, authBody = {};
+          for (let attempt = 1; attempt <= 12; attempt++) {
+            authResponse = await fetch(base + "/ticket", {
+              method: "POST",
+              headers: { Origin: origin, "Content-Type": "application/json" },
+              body: JSON.stringify({ accessToken: "invalid.world.smoke.test.token" }),
+              cache: "no-store"
+            });
+            authBody = await authResponse.json().catch(() => ({}));
+            if (authResponse.status === 401 && authBody.error === "AUTH_INVALID") break;
+
+            // Wait for Cloudflare's version routing to converge after a new deploy.
+            if (authResponse.status === 503 && authBody.error === "AUTH_UPSTREAM_UNAVAILABLE" && attempt < 12) {
+              await new Promise(resolve => setTimeout(resolve, 2000));
+              continue;
+            }
             throw new Error("Auth gateway smoke test failed: " + authResponse.status + " " + JSON.stringify(authBody));
           }
-          console.log("Auth gateway reachable; invalid test token was correctly rejected");
+          if (authResponse.status !== 401 || authBody.error !== "AUTH_INVALID") {
+            throw new Error("Auth gateway did not become ready after deployment: " + authResponse.status + " " + JSON.stringify(authBody));
+          }
+          console.log("Auth gateway reachable; invalid test token was correctly rejected after retries");
           NODE
