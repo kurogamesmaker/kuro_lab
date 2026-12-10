@@ -20,6 +20,12 @@
       "head_sampling_rate": 0.05
     }
   },
+  "services": [
+    {
+      "binding": "KURO_LAB_GATEWAY",
+      "service": "kuro-lab"
+    }
+  ],
   "durable_objects": {
     "bindings": [
       {
