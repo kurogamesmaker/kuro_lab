@@ -39,11 +39,11 @@ test("browser sends and interpolates normalized yaw values", () => {
 });
 
 test("remote avatars apply the visual facing correction at spawn and during updates", () => {
-  assert.match(pageSource, /function remoteDisplayYaw\\(value\\)/);
-  assert.match(pageSource, /normalizeWorldYaw\\(angle \\+ Math\\.PI\\)/);
-  assert.match(pageSource, /var initialYaw = remoteDisplayYaw\\(player\\.yaw\\)/);
-  assert.match(pageSource, /var nextYaw = remoteDisplayYaw\\(player\\.yaw\\)/);
-  assert.match(pageSource, /if \\(nextYaw !== null\\) target\\.yaw = nextYaw;/);
+  assert.ok(pageSource.includes("function remoteDisplayYaw(value)"));
+  assert.ok(pageSource.includes("normalizeWorldYaw(angle + Math.PI)"));
+  assert.ok(pageSource.includes("var initialYaw = remoteDisplayYaw(player.yaw)"));
+  assert.ok(pageSource.includes("var nextYaw = remoteDisplayYaw(player.yaw)"));
+  assert.ok(pageSource.includes("if (nextYaw !== null) target.yaw = nextYaw;"));
 });;
 
 test("remote avatars animate arms and legs from received movement speed", () => {
