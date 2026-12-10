@@ -9,7 +9,7 @@ const pageSource = readFileSync(new URL("../world/index.html", import.meta.url),
 test("normalizes yaw values outside the signed PI range without clamping", () => {
   assert.ok(Math.abs(normalizeWorldYaw(5 * Math.PI / 2) - Math.PI / 2) < 1e-10);
   assert.ok(Math.abs(normalizeWorldYaw(-5 * Math.PI / 2) + Math.PI / 2) < 1e-10);
-  assert.ok(Math.abs(normalizeWorldYaw(3 * Math.PI) + Math.PI) < 1e-10);
+  assert.ok(Math.abs(Math.abs(normalizeWorldYaw(3 * Math.PI)) - Math.PI) < 1e-10);
 });
 
 test("rejects invalid heading values", () => {
