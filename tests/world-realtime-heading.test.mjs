@@ -37,10 +37,10 @@ test("browser sends and interpolates normalized yaw values", () => {
   assert.match(pageSource, /avatar\.rotation\.y = normalizeWorldYaw\(avatar\.rotation\.y \+ delta\*alpha\)/);
 });
 
-test("remote avatars apply the visible front-facing yaw correction", () => {
-  assert.match(pageSource, /var WORLD_REMOTE_YAW_OFFSET = Math\.PI/);
-  assert.match(pageSource, /normalizeWorldYaw\(receivedYaw \+ WORLD_REMOTE_YAW_OFFSET\)/);
-  assert.match(pageSource, /target\.yaw = normalizeWorldYaw\(nextYaw \+ WORLD_REMOTE_YAW_OFFSET\)/);
+test("remote avatars use the same yaw as the local avatar without a facing offset", () => {
+  assert.match(pageSource, /var initialYaw = normalizeWorldYaw\(player\.yaw\)/);
+  assert.match(pageSource, /if \(nextYaw !== null\) target\.yaw = nextYaw;/);
+  assert.doesNotMatch(pageSource, /WORLD_REMOTE_YAW_OFFSET/);
 });
 
 test("remote avatars animate arms and legs from received movement speed", () => {
@@ -49,4 +49,12 @@ test("remote avatars animate arms and legs from received movement speed", () => 
   assert.match(pageSource, /animation\.armL\.rotation\.x = swing/);
   assert.match(pageSource, /animation\.legL\.rotation\.x = -swing/);
   assert.match(pageSource, /var sampleFresh = now - target\.updated < 260/);
+});
+
+test("remote position interpolation compensates for network delay without drifting at idle", () => {
+  assert.match(pageSource, /target\.vx = target\.vx \* 0\.25 \+ rawVx \* 0\.75/);
+  assert.match(pageSource, /var leadSeconds = Math\.min\(0\.075, ageSeconds \+ 0\.025\) \* predictionFade/);
+  assert.match(pageSource, /var positionAlpha = 1 - Math\.exp\(-28 \* dt\)/);
+  assert.match(pageSource, /target\.vx \*= 0\.12/);
+  assert.match(pageSource, /if\(now-worldLastSend<55\) return;/);
 });
