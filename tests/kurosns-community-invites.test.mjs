@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const html = fs.readFileSync(path.join(root, "kurosns", "index.html"), "utf8");
+const mobileHtml = fs.readFileSync(path.join(root, "kurosns", "mobile", "index.html"), "utf8");
 const worker = fs.readFileSync(path.join(root, "cloudflare", "kuro-sns-api", "worker.js"), "utf8");
 
 test("community invitations send all selected profile IDs to the member-invites API", () => {
@@ -27,4 +28,11 @@ test("community member-invites API validates multiple IDs as one batch", () => {
 
 test("community invite failures display returned server-side reasons", () => {
   assert.match(html, /failureReasons=\[\.\.\.new Set\(\(result\.failed\|\|\[\]\)\.map\(item=>String\(item&&item\.reason\|\|''\)\)/);
+});
+
+test("mobile community invitations send selected IDs and handles using the same API contract", () => {
+  assert.match(mobileHtml, /inviteCommunityMembers:\\(id,userIds,handles,message=''\\)=>R\\('POST','\\/communities\\/'\\+id\\+'\\/member-invites',\\{userIds,handles,message\\}\\)/);
+  assert.match(mobileHtml, /const selectedUsers=picker\\.getSelected\\(\\)\\.filter\\(user=>user&&user\\.id\\)/);
+  assert.match(mobileHtml, /API\\.inviteCommunityMembers\\(c\\.id,userIds,handles,note\\.value\\.trim\\(\\)\\)/);
+  assert.match(mobileHtml, /const selectedCount=userIds\\.length/);
 });
