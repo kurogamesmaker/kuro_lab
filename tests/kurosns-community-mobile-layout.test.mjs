@@ -27,9 +27,16 @@ test("mobile-only helper controls stay hidden on wider layouts", () => {
 });
 
 test("mobile community management and chat controls have practical touch targets", () => {
-  assert.ok(html.includes("min-height:38px;padding:0 10px"));
+  assert.ok(html.includes("min-height:40px;padding:0 10px"));
   assert.ok(html.includes("min-height:40px;padding:0 8px"));
   assert.ok(html.includes("width:40px;height:40px;min-width:40px"));
+  assert.ok(html.includes(".chrow .gear{display:flex;right:3px;top:4px;width:40px;height:40px"));
+  assert.ok(html.includes(".chrow .ch{padding-right:48px}"));
+  assert.ok(html.includes(".msghead .search.sm{"));
+  assert.ok(html.includes("grid-column:1/-1;grid-row:2;width:100%;max-width:none;height:40px"));
+  assert.ok(html.includes(".composer2 .iconbtn{width:40px;height:40px;flex:0 0 40px}"));
+  assert.ok(html.includes("#community-members-close{"));
+  assert.ok(html.includes("place-items:center;width:40px;height:40px"));
 });
 
 test("mobile community member list is a closable slide-over panel", () => {
