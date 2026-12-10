@@ -88,7 +88,7 @@
   body[data-control-mode="pc"] #stick { display: none; }
   body[data-control-mode="pc"] #airControls { display: none; }
   body[data-control-mode="touch"] #airControls { display: flex; }
-  #controlSettingsBtn { position:fixed; left:max(16px,env(safe-area-inset-left,0px)); top:calc(env(safe-area-inset-top,0px) + 12px); z-index:20; border:1px solid rgba(255,255,255,.95); border-radius:999px; padding:9px 13px; color:#103d70; background:rgba(255,255,255,.88); font:700 12px system-ui,sans-serif; box-shadow:0 4px 16px rgba(31,112,176,.16); cursor:pointer; }
+  #controlSettingsBtn { position:fixed!important; display:flex!important; visibility:visible!important; opacity:1!important; pointer-events:auto!important; left:max(16px,env(safe-area-inset-left,0px))!important; top:calc(env(safe-area-inset-top,0px) + 12px)!important; z-index:2147483647!important; align-items:center; gap:6px; border:2px solid #087ec2!important; border-radius:999px; padding:10px 15px; color:#103d70!important; background:#fff!important; font:700 13px system-ui,sans-serif!important; box-shadow:0 4px 18px rgba(0,70,130,.3); cursor:pointer; }
   #controlSettings { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:50; width:min(340px,calc(100vw - 36px)); box-sizing:border-box; padding:18px; border:1px solid rgba(255,255,255,.95); border-radius:18px; background:rgba(245,251,255,.97); color:#103d70; box-shadow:0 16px 50px rgba(10,55,95,.28); -webkit-backdrop-filter:blur(18px); backdrop-filter:blur(18px); }
   #controlSettings[hidden] { display:none; }
   #controlSettings h2 { margin:0 0 8px; font-size:18px; }
