@@ -99,10 +99,11 @@ async function authenticateAdmin(request, env) {
   const response = await handleKuroD1AdminCheck(checkRequest, env);
   if (!response.ok) return { response };
   const result = await response.json().catch(() => null);
-  if (!result || result.isAdmin !== true || !result.userId) {
-    return { response: json({ error: "KUROADMINの管理者権限が必要です。" }, 403, request.headers.get("Origin")) };
+  const role = String(result?.role || "").trim().toLowerCase();
+  if (!result || result.isAdmin !== true || !result.userId || !["admin", "owner"].includes(role)) {
+    return { response: json({ error: "KUROADMINで管理者以上に設定されたアカウントが必要です。" }, 403, request.headers.get("Origin")) };
   }
-  return { userId: result.userId, role: result.role };
+  return { userId: result.userId, role };
 }
 async function findCredential(db, symbol) {
   return db.prepare(
@@ -165,7 +166,7 @@ export async function handleKuroMarketCompanyAuth(request, env) {
   const origin = request.headers.get("Origin");
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: json({}, 204, origin).headers });
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405, origin);
-  if (origin && !ALLOWED_ORIGINS.has(origin)) return json({ error: "Origin not allowed" }, 403, origin);
+  if (!origin || !ALLOWED_ORIGINS.has(origin)) return json({ error: "Origin not allowed" }, 403, origin);
 
   const auth = await authenticateAdmin(request, env);
   if (auth.response) return auth.response;
