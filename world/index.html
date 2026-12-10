@@ -82,13 +82,38 @@
   #chatInput:focus { outline: 2px solid var(--focus); outline-offset: 0; }
   #chatSend { border: 0; border-radius: 999px; padding: 0 16px; font: 700 12px/1 system-ui, sans-serif; color: #fff; cursor: pointer; background: linear-gradient(135deg, #087ec2, #22b8df); }
   @media (pointer: coarse) { #chatBar { bottom: calc(env(safe-area-inset-bottom, 0px) + 160px); } }
-  @media (pointer: coarse) { #stick { display: block; } }
+  /* 操作方式は設定から手動選択。端末判定は初期値だけに使う。 */
+  #stick { display: none; }
+  body[data-control-mode="touch"] #stick { display: block; }
+  body[data-control-mode="pc"] #stick { display: none; }
+  body[data-control-mode="pc"] #airControls { display: none; }
+  body[data-control-mode="touch"] #airControls { display: flex; }
+  #controlSettingsBtn { position:fixed; left:max(16px,env(safe-area-inset-left,0px)); top:calc(env(safe-area-inset-top,0px) + 12px); z-index:20; border:1px solid rgba(255,255,255,.95); border-radius:999px; padding:9px 13px; color:#103d70; background:rgba(255,255,255,.88); font:700 12px system-ui,sans-serif; box-shadow:0 4px 16px rgba(31,112,176,.16); cursor:pointer; }
+  #controlSettings { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:50; width:min(340px,calc(100vw - 36px)); box-sizing:border-box; padding:18px; border:1px solid rgba(255,255,255,.95); border-radius:18px; background:rgba(245,251,255,.97); color:#103d70; box-shadow:0 16px 50px rgba(10,55,95,.28); -webkit-backdrop-filter:blur(18px); backdrop-filter:blur(18px); }
+  #controlSettings[hidden] { display:none; }
+  #controlSettings h2 { margin:0 0 8px; font-size:18px; }
+  #controlSettings p { margin:0 0 14px; color:#3c6e9c; font-size:12px; line-height:1.6; }
+  #controlSettings .modeChoices { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
+  #controlSettings button { border:1px solid rgba(16,61,112,.18); border-radius:12px; padding:12px 8px; background:#fff; color:#103d70; font:700 13px system-ui,sans-serif; cursor:pointer; }
+  #controlSettings button[aria-pressed="true"] { color:#fff; border-color:transparent; background:linear-gradient(135deg,#087ec2,#22b8df); }
+  #controlSettings .closeSettings { width:100%; margin-top:12px; background:#eaf4fb; }
 </style>
 
 <canvas id="view" aria-label="3D server world: a central tower with storage (north), network (east), world engine (west) and security (south) regions"></canvas>
 <div class="top">
   <p id="ctx" hidden>Control deck: press <b>E</b> to restart failed servers.</p>
 </div>
+<button id="controlSettingsBtn" type="button" aria-expanded="false">⚙ 操作設定</button>
+<section id="controlSettings" role="dialog" aria-modal="true" aria-labelledby="controlSettingsTitle" hidden>
+  <h2 id="controlSettingsTitle">操作方法</h2>
+  <p>このワールドで使う操作方法を選択できます。選択はこの端末に保存されます。</p>
+  <div class="modeChoices">
+    <button id="pcModeBtn" type="button" aria-pressed="false">PC操作<br><small>キーボード</small></button>
+    <button id="touchModeBtn" type="button" aria-pressed="false">タッチ操作<br><small>スティック・ボタン</small></button>
+  </div>
+  <p id="controlModeHelp" style="margin:12px 0 0"></p>
+  <button class="closeSettings" id="closeControlSettings" type="button">閉じる</button>
+</section>
 <button id="restart" type="button" hidden>Restart failed</button>
 <div id="link" hidden aria-live="polite"><i></i><span></span></div>
 <div id="worldOnline" class="connecting" aria-live="polite"><i></i><span>オンライン接続準備中</span><b>0人</b></div>
@@ -2680,6 +2705,28 @@
   // ---- Input ------------------------------------------------------------------------------
   var keys = {};
   var map = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
+  var controlSettings = document.getElementById('controlSettings');
+  var controlSettingsBtn = document.getElementById('controlSettingsBtn');
+  var pcModeBtn = document.getElementById('pcModeBtn'), touchModeBtn = document.getElementById('touchModeBtn');
+  var controlMode = 'touch';
+  try { controlMode = localStorage.getItem('kuroWorldControlMode') || ((window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ? 'touch' : 'pc'); } catch (_) { controlMode = 'pc'; }
+  function applyControlMode(mode) {
+    controlMode = mode === 'pc' ? 'pc' : 'touch';
+    document.body.setAttribute('data-control-mode', controlMode);
+    pcModeBtn.setAttribute('aria-pressed', controlMode === 'pc' ? 'true' : 'false');
+    touchModeBtn.setAttribute('aria-pressed', controlMode === 'touch' ? 'true' : 'false');
+    document.getElementById('controlModeHelp').textContent = controlMode === 'pc' ? 'WASD / 矢印キー：移動、Space：ジャンプ・飛行上昇、F：飛行切替、X：下降、Enter：チャット' : '左下スティック：移動、右側ボタン：ジャンプ・飛行・上昇・下降、CHAT：チャット';
+    try { localStorage.setItem('kuroWorldControlMode', controlMode); } catch (_) {}
+    if (typeof sv !== 'undefined') { sv.x = 0; sv.y = 0; }
+    if (typeof knob !== 'undefined' && knob) knob.style.transform = '';
+  }
+  applyControlMode(controlMode);
+  function openControlSettings() { controlSettings.hidden = false; controlSettingsBtn.setAttribute('aria-expanded','true'); }
+  function closeControlSettings() { controlSettings.hidden = true; controlSettingsBtn.setAttribute('aria-expanded','false'); }
+  controlSettingsBtn.addEventListener('click', openControlSettings);
+  document.getElementById('closeControlSettings').addEventListener('click', closeControlSettings);
+  pcModeBtn.addEventListener('click', function () { applyControlMode('pc'); closeControlSettings(); });
+  touchModeBtn.addEventListener('click', function () { applyControlMode('touch'); closeControlSettings(); });
   var AREAS = {
     hub: { x: 0, z: 18, face: Math.PI }, farm: { x: -62, z: 0, face: -Math.PI / 2 },
     archive: { x: 0, z: -62, face: Math.PI }, deck: { x: 62, z: 0, face: Math.PI / 2 }, users: { x: 0, z: 90, face: 0 }
