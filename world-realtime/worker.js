@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 
-const AUTH_PROXY = "https://sns-api.kurolab.cc.cd/api/supabase-proxy";
+const AUTH_PROXY = "https://kurolab.cc.cd/kurosns-api/api/supabase-proxy";
 const AUTH_API_KEY = "kuro-sns-cloudflare-proxy";
 const ROOM_PROTOCOL = "kuro-world";
 const ROOM_CAPACITY = 100;
@@ -101,19 +101,25 @@ export default {
     const roomName = String(url.searchParams.get("room") || "kuro_world").toLowerCase();
     if (!/^[a-z0-9_-]{1,32}$/.test(roomName)) return json({ error: "INVALID_ROOM" }, 400);
 
+    let user;
     try {
-      const user = await authenticateAccessToken(accessToken);
-      if (!user) return json({ error: "AUTH_INVALID" }, 401);
+      user = await authenticateAccessToken(accessToken);
+    } catch (error) {
+      console.error("world auth upstream request failed", String(error?.message || error));
+      return json({ error: "AUTH_UPSTREAM_UNAVAILABLE" }, 503);
+    }
+    if (!user) return json({ error: "AUTH_INVALID" }, 401);
 
+    try {
       const headers = new Headers(request.headers);
       headers.set("X-Kuro-World-User-Id", user.id);
       headers.set("X-Kuro-World-User-Name", user.name);
       const roomRequest = new Request(request, { headers });
       const roomId = env.WORLD_ROOMS.idFromName(roomName);
-      return env.WORLD_ROOMS.get(roomId).fetch(roomRequest);
+      return await env.WORLD_ROOMS.get(roomId).fetch(roomRequest);
     } catch (error) {
-      console.error("world realtime connection failed", String(error?.message || error));
-      return json({ error: "WORLD_REALTIME_UNAVAILABLE" }, 503);
+      console.error("world durable object request failed", String(error?.message || error));
+      return json({ error: "WORLD_DURABLE_OBJECT_UNAVAILABLE" }, 503);
     }
   }
 };
