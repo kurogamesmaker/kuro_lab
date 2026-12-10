@@ -180,7 +180,6 @@ export default {
 
     try {
       const headers = new Headers(request.headers);
-      headers.delete("Sec-WebSocket-Protocol");
       headers.set("X-Kuro-World-Auth-Ticket", ticket);
       const roomRequest = new Request(request, { headers });
       const roomId = env.WORLD_ROOMS.idFromName(roomName);
