@@ -242,7 +242,6 @@ function applyStockTrade(account, state, side, symbol, quantity, price) {
     t: new Date().toLocaleString("ja-JP"), side, sym: symbol, n: company.n, q, p: price, fee
   });
   account.hist = account.hist.slice(0, 100);
-  company.vol += q;
   return { error: null };
 }
 async function saveAccount(db, userId, account, expectedVersion) {
@@ -273,6 +272,7 @@ export async function handleKuroMarketRequest(request, env) {
     if (origin && ALLOWED_ORIGINS.has(origin)) headers["Access-Control-Allow-Origin"] = origin;
     return new Response(null, { status: 204, headers });
   }
+  if (request.method === "POST" && origin && !ALLOWED_ORIGINS.has(origin)) return json({ error: "Origin not allowed" }, 403, origin);
   const url = new URL(request.url);
   const db = env?.KURO_BACKEND_DB;
   if (!db) return json({ error: "市場データベースに接続できません。" }, 503, origin);
@@ -391,24 +391,31 @@ export async function handleKuroMarketRequest(request, env) {
       let body;
       try { body = raw ? JSON.parse(raw) : {}; } catch (_) { throw Object.assign(new Error("JSONが正しくありません。"), { status: 400 }); }
       if (body.action !== "save") throw Object.assign(new Error("未対応の管理操作です。"), { status: 400 });
+      const hasState = body.state && typeof body.state === "object" && !Array.isArray(body.state);
+      const hasAccount = body.account && typeof body.account === "object" && !Array.isArray(body.account);
+      if (hasState === hasAccount) throw Object.assign(new Error("市場設定またはユーザー資産のどちらか一方を指定してください。"), { status: 400 });
       const sharedRow = await ensureSharedState(db);
-      const currentState = normalizeMarketState(parseJson(sharedRow.state_json, {}));
-      const nextState = normalizeMarketState(body.state);
-      const globalUpdate = await db.prepare(
-        "UPDATE market_shared_state SET state_json=?,version=version+1,updated_at=?,updated_by=? WHERE id=1 AND version=?"
-      ).bind(JSON.stringify(nextState), new Date().toISOString(), auth.user.id, Number(body.stateVersion || sharedRow.version)).run();
-      if (Number(globalUpdate?.meta?.changes || 0) === 0) {
-        throw Object.assign(new Error("市場データが別の管理操作で更新されました。最新データを読み込み直してください。"), { status: 409 });
-      }
       let targetUserId = null;
-      if (body.account && body.targetUserId) {
-        targetUserId = String(body.targetUserId);
+      let auditAction = "save_market_state";
+      let responseState = sharedStateForClient(sharedRow);
+      if (hasState) {
+        const nextState = normalizeMarketState(body.state);
+        const globalUpdate = await db.prepare(
+          "UPDATE market_shared_state SET state_json=?,version=version+1,updated_at=?,updated_by=? WHERE id=1 AND version=?"
+        ).bind(JSON.stringify(nextState), new Date().toISOString(), auth.user.id, Number(body.stateVersion || sharedRow.version)).run();
+        if (Number(globalUpdate?.meta?.changes || 0) === 0) {
+          throw Object.assign(new Error("市場データが別の管理操作で更新されました。最新データを読み込み直してください。"), { status: 409 });
+        }
+        auditAction = "save_market_state";
+        responseState = sharedStateForClient(await getSharedRow(db));
+      } else {
+        targetUserId = String(body.targetUserId || "");
         if (!UUID_RE.test(targetUserId)) throw Object.assign(new Error("対象ユーザーIDが正しくありません。"), { status: 400 });
         const accountRow = await ensureUserAccount(db, targetUserId);
         const nextAccount = {
           cash: Number(body.account.cash),
-          hold: body.account.hold && typeof body.account.hold === "object" ? body.account.hold : {},
-          wal: body.account.wal && typeof body.account.wal === "object" ? body.account.wal : {},
+          hold: body.account.hold && typeof body.account.hold === "object" && !Array.isArray(body.account.hold) ? body.account.hold : {},
+          wal: body.account.wal && typeof body.account.wal === "object" && !Array.isArray(body.account.wal) ? body.account.wal : {},
           ord: Array.isArray(body.account.ord) ? body.account.ord.slice(0, 100) : [],
           hist: Array.isArray(body.account.hist) ? body.account.hist.slice(0, 100) : [],
           fxh: Array.isArray(body.account.fxh) ? body.account.fxh.slice(0, 100) : []
@@ -418,12 +425,12 @@ export async function handleKuroMarketRequest(request, env) {
         }
         const saved = await saveAccount(db, targetUserId, nextAccount, Number(body.accountVersion || accountRow.version));
         if (!saved) throw Object.assign(new Error("対象ユーザーの資産が別の操作で更新されました。最新データを読み込んでください。"), { status: 409 });
+        auditAction = "adjust_market_account";
       }
-      await adminAudit(db, auth.user.id, "save_market_state", targetUserId, {
-        companyCount: nextState.cos.length, halt: nextState.halt, targetUserId
+      await adminAudit(db, auth.user.id, auditAction, targetUserId, {
+        targetUserId, marketSettingsChanged: hasState, accountChanged: hasAccount
       });
-      const resultRow = await getSharedRow(db);
-      return json({ ok: true, ...sharedStateForClient(resultRow), targetUserId, source: "cloudflare-d1" }, 200, origin);
+      return json({ ok: true, ...responseState, targetUserId, source: "cloudflare-d1" }, 200, origin);
     }
     return json({ error: "not_found" }, 404, origin);
   } catch (error) {
