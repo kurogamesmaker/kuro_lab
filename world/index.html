@@ -2794,7 +2794,13 @@
     if (!Number.isFinite(angle)) return null;
     return Math.atan2(Math.sin(angle), Math.cos(angle));
   }
-  // Remote avatars use the exact same world yaw as the local avatar.
+  // The remote avatar's face plane uses the opposite local forward axis.
+  // Convert the received world heading only for its remote visual representation.
+  var WORLD_REMOTE_YAW_OFFSET = Math.PI;
+  function remoteDisplayYaw(value) {
+    var angle = normalizeWorldYaw(value);
+    return angle === null ? null : normalizeWorldYaw(angle + WORLD_REMOTE_YAW_OFFSET);
+  }
   function worldStatus(text, online) {
     worldOnlineText.textContent = text;
     worldOnlineEl.classList.toggle('online', !!online);
@@ -2821,7 +2827,7 @@
   function createWorldRemote(player) {
     var avatar = hero.clone(true);
     avatar.position.set(Number(player.x)||0,Number(player.y)||0,Number(player.z)||0);
-    var initialYaw = normalizeWorldYaw(player.yaw);
+    var initialYaw = remoteDisplayYaw(player.yaw);
     avatar.rotation.y = initialYaw === null ? 0 : initialYaw;
     avatar.scale.setScalar(Math.max(0.2,Math.min(1,Number(player.scale)||1)));
     avatar.add(makeWorldNameTag(player.name));
@@ -2883,7 +2889,7 @@
       target.speed = 0;
     }
     target.x = nextX; target.y = nextY; target.z = nextZ;
-    var nextYaw = normalizeWorldYaw(player.yaw);
+    var nextYaw = remoteDisplayYaw(player.yaw);
     if (nextYaw !== null) target.yaw = nextYaw;
     target.scale = Math.max(0.2,Math.min(1,Number(player.scale)||1));
     target.updated = now;
@@ -3079,22 +3085,24 @@
   function updateWorldRemotes(dt, now) {
     worldRemotes.forEach(function(avatar,id){
       var target=worldTargets.get(id); if(!target) return;
-      var ageSeconds = Math.max(0, (now - target.updated) / 1000);
-      // Predict only a short distance to compensate for packet interval and visual smoothing.
-      // Prediction fades quickly when updates stop, so an idle avatar does not drift.
-      var predictionFade = Math.max(0, 1 - Math.max(0, ageSeconds - 0.10) / 0.18);
-      var leadSeconds = Math.min(0.075, ageSeconds + 0.025) * predictionFade;
-      var aimX = target.x + target.vx * leadSeconds;
-      var aimY = target.y + target.vy * leadSeconds;
-      var aimZ = target.z + target.vz * leadSeconds;
-      var positionAlpha = 1 - Math.exp(-28 * dt);
-      avatar.position.x += (aimX-avatar.position.x)*positionAlpha;
-      avatar.position.y += (aimY-avatar.position.y)*positionAlpha;
-      avatar.position.z += (aimZ-avatar.position.z)*positionAlpha;
-      var rotationAlpha = 1 - Math.exp(-24 * dt);
+      // Follow the latest authoritative coordinates directly: predictive leading made
+      // remote players appear slightly ahead of their real position.
+      var aimX = target.x, aimY = target.y, aimZ = target.z;
+      var positionAlpha = 1 - Math.exp(-52 * dt);
+      var positionError = Math.hypot(aimX-avatar.position.x, aimY-avatar.position.y, aimZ-avatar.position.z);
+      if (positionError < 0.008) {
+        avatar.position.set(aimX, aimY, aimZ);
+      } else {
+        avatar.position.x += (aimX-avatar.position.x)*positionAlpha;
+        avatar.position.y += (aimY-avatar.position.y)*positionAlpha;
+        avatar.position.z += (aimZ-avatar.position.z)*positionAlpha;
+      }
+      var rotationAlpha = 1 - Math.exp(-48 * dt);
       var delta=Math.atan2(Math.sin(target.yaw-avatar.rotation.y),Math.cos(target.yaw-avatar.rotation.y));
       avatar.rotation.y = normalizeWorldYaw(avatar.rotation.y + delta*rotationAlpha);
-      var scale=avatar.scale.x+(target.scale-avatar.scale.x)*alpha; avatar.scale.setScalar(scale);
+      var scaleAlpha = 1 - Math.exp(-20 * dt);
+      var scale = avatar.scale.x + (target.scale-avatar.scale.x)*scaleAlpha;
+      avatar.scale.setScalar(scale);
 
       // Animate cloned avatars from the movement speed inferred from their received position updates.
       var animation = avatar.userData.worldAnimation;
