@@ -1537,9 +1537,22 @@ function showLogin(message){
 }
 function showApp(user){$("#loginView").hidden=true;$("#appView").hidden=false;$("#account").textContent=user.email||"管理者";$("#loginError").textContent="";}
 async function checkAdmin(user){
- const {data,error}=await db.functions.invoke("admin-console",{body:{action:"check_admin_access"}});
- if(error||data?.error)throw new Error(error?.message||data?.error||"管理者権限を確認できませんでした。");
- if(data?.isAdmin!==true||data?.userId!==user.id)throw new Error("このアカウントには管理者権限がありません。");
+ // 管理者の許可リストはCloudflare D1の admin_users のみを正とする。
+ // ブラウザー側のロール値やSupabase関数の応答だけでは絶対に入室させない。
+ const {data:sessionData,error:sessionError}=await db.auth.getSession();
+ if(sessionError)throw sessionError;
+ const accessToken=sessionData.session?.access_token;
+ if(!accessToken||sessionData.session?.user?.id!==user.id)throw new Error("ログイン状態を確認できません。再ログインしてください。");
+ const response=await fetch("/api/kuro-d1/admin-check",{
+  method:"GET",
+  headers:{Authorization:"Bearer "+accessToken,Accept:"application/json"},
+  credentials:"same-origin",
+  cache:"no-store"
+ });
+ const data=await response.json().catch(()=>null);
+ if(!response.ok||data?.isAdmin!==true||data?.userId!==user.id||data?.admin?.user_id!==user.id){
+  throw new Error(data?.error||"このアカウントはKUROADMINで管理者として許可されていません。");
+ }
  return data;
 }
 async function load(){
