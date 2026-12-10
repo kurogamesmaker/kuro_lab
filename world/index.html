@@ -2948,7 +2948,8 @@
       wsUrl.searchParams.set('room', 'kuro_world');
       var ticketUrl = new URL(WORLD_REALTIME_URL);
       ticketUrl.protocol = ticketUrl.protocol === 'wss:' ? 'https:' : 'http:';
-      ticketUrl.pathname = ticketUrl.pathname.replace(/\\/ws\\/?$/, '/ticket');
+      var ticketSlash = ticketUrl.pathname.lastIndexOf('/');
+      ticketUrl.pathname = ticketUrl.pathname.slice(0, ticketSlash) + '/ticket';
       ticketUrl.search = '';
       ticketUrl.hash = '';
 
