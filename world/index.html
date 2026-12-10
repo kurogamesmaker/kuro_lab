@@ -1,23 +1,23 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Blank World</title>
-<meta name="claude:search" content="A bright white 3D server-world in four areas, in the style of a clean cyber world: an entrance hub plaza with a giant status ring and hologram panels around a glass core tower in three layers (intake lines, gyroscope core, health band), a server farm of 25 light towers that change color by status, a data archive of floating islands with file cards and cubes arranged as a folder tree, and a load segment ring, CPU and memory gauge bars, load-based color bands and pulse speed, a threshold flash, a proximity readout, a 250-unit spire, a three-level emergency mode (dark red takeover, warning rings, floor shockwaves, sparks, containment cages, failover countdown), and a control deck with translucent windows for logs, deploys and restarts. Status colors are cyan for normal, green for fast, amber for high load, magenta for errors. Walk a blocky character with WASD, jump between areas with keys 1 to 4, press Space to surge traffic.">
+<meta name="claude:search" content="A bright white 3D server-world in five areas, in the style of a clean cyber world: an entrance hub: a flat white ground of user space with a huge circular hole with the core tower rising from the depths, a giant status ring and hologram panels around a glass core tower in three layers (intake lines, gyroscope core, health band), a server farm of 25 light towers that change color by status, a data archive of floating islands with file cards and cubes arranged as a folder tree, and a load segment ring, CPU and memory gauge bars, load-based color bands and pulse speed, a threshold flash, a proximity readout, a 570-unit Skytree-style lattice tower with two observation decks and an antenna, a three-level emergency mode that at level 3 transforms the world (tower armor purge, ring accelerator and beacon, island docking, floor collapse into a gold-on-black endless space, warning rings, floor shockwaves, sparks, containment cages, failover countdown), and a control deck with translucent windows for logs, deploys and restarts, and a user district of floating personal islands with an avatar lobby, an arched login gate with an animated scan portal, six big live status monitors ringing the tower hole and an evacuation run. Status colors are cyan for normal, green for fast, amber for high load, magenta for errors. The areas follow a compass layout around the central tower: north storage (data archive), east network (control deck), west world engine (server farm) and south security (login gate), each with a white regional tower tied to the central tower by arched light lines with data packets running along them. Walk a blocky character with WASD, jump between areas with keys 1 to 5, press Space to jump. All server traffic goes through one gateway, so it can run on a built-in simulation or on a live server.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
-  /* Layout: full-bleed 3D canvas. Hint top-left, area jump list right, traffic readout bottom-right, touch stick bottom-left on phones. */
+  /* Layout: full-bleed 3D canvas. Context hints top-left, touch stick bottom-left on phones. */
   :root {
-    --bg: #eaf4ff;
-    --ink: #1c3a5e;
-    --ink-soft: #4a6a8f;
-    --panel: rgba(255, 255, 255, 0.8);
-    --track: rgba(28, 58, 94, 0.14);
-    --stick: rgba(28, 58, 94, 0.12);
-    --knob: rgba(28, 58, 94, 0.5);
-    --focus: #1f8fff;
+    --bg: #b8e5ff;
+    --ink: #103d70;
+    --ink-soft: #3c6e9c;
+    --panel: rgba(239, 250, 255, 0.68);
+    --track: rgba(16, 61, 112, 0.16);
+    --stick: rgba(31, 121, 190, 0.16);
+    --knob: rgba(20, 104, 174, 0.58);
+    --focus: #00a9e8;
     color-scheme: light;
   }
   html, body { height: 100%; }
   body {
-    background: var(--bg);
+    background: linear-gradient(145deg, #d9f4ff, #91d1ff 58%, #d8f5ff);
     color: var(--ink);
     font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
     overflow: hidden;
@@ -32,35 +32,28 @@
     top: calc(env(safe-area-inset-top, 0px) + 12px);
     display: flex; flex-direction: column; gap: 6px; pointer-events: none;
     font-size: 13px; line-height: 1.5; letter-spacing: 0.01em; color: var(--ink-soft); text-wrap: balance;
+    text-shadow: 0 1px 8px rgba(255,255,255,.8);
   }
   .top p { margin: 0; }
   .top b { color: var(--ink); font-weight: 600; }
-  .nav {
-    position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); top: 50%; transform: translateY(-50%);
-    display: flex; flex-direction: column; gap: 6px;
+  #restart {
+    position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); top: calc(env(safe-area-inset-top, 0px) + 44px);
+    border: 0; border-radius: 999px; padding: 9px 18px; font: 600 12px/1 system-ui, sans-serif; letter-spacing: 0.04em; cursor: pointer;
+    background: #d6154f; color: #fff; box-shadow: 0 3px 12px rgba(214,21,79,.3);
   }
-  .nav button, .hud button {
-    border: 0; border-radius: 999px; font: inherit; font-weight: 600; cursor: pointer;
+  #restart[hidden] { display: none; }
+  #restart:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* connection badge: only shown while talking to a live server */
+  #link {
+    position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); top: calc(env(safe-area-inset-top, 0px) + 12px);
+    display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; pointer-events: none;
+    font: 600 10px/1 system-ui, sans-serif; letter-spacing: .1em; color: var(--ink);
+    background: rgba(255,255,255,.72); border: 1px solid rgba(255,255,255,.9); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
   }
-  .nav button {
-    padding: 7px 12px; background: var(--panel); color: var(--ink); font-size: 12px; text-align: left;
-    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
-  }
-  .nav button b { display: inline-block; width: 1.4em; color: var(--ink-soft); }
-  .hud {
-    position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
-    display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 10px;
-    padding: 6px 6px 6px 14px; border-radius: 999px; background: var(--panel);
-    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
-    font-size: 12px; font-weight: 600; letter-spacing: 0.08em; color: var(--ink);
-    font-variant-numeric: tabular-nums;
-  }
-  .bar { display: block; width: 56px; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
-  .bar i { display: block; height: 100%; width: 45%; background: #3a86ff; }
-  .val { min-width: 3ch; text-align: right; letter-spacing: 0; }
-  .hud button { padding: 7px 14px; background: var(--ink); color: #ffffff; letter-spacing: 0.04em; }
-  .hud button.alt { background: #d6154f; }
-  .nav button:focus-visible, .hud button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  #link[hidden] { display: none; }
+  #link i { width: 7px; height: 7px; border-radius: 50%; background: #9db4c9; }
+  #link.online i { background: #19c37d; box-shadow: 0 0 6px #19c37d; }
+  #link.connecting i, #link.offline i { background: #ffa21a; box-shadow: 0 0 6px #ffa21a; }
   #stick {
     position: fixed; left: max(24px, env(safe-area-inset-left, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
     width: 120px; height: 120px; border-radius: 50%; background: var(--stick);
@@ -70,31 +63,265 @@
     position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px;
     border-radius: 50%; background: var(--knob);
   }
+  /* right side: jump / fly. The up-down pair appears only while flying. */
+  #airControls { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); display: flex; flex-direction: column; align-items: stretch; gap: 8px; z-index: 6; }
+  #airControls button { min-width: 68px; border: 1px solid rgba(255,255,255,.9); border-radius: 999px; padding: 13px 16px; color: #103d70; background: rgba(239,250,255,.84); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); font: 700 12px/1 system-ui, sans-serif; letter-spacing: .06em; box-shadow: 0 4px 16px rgba(31,112,176,.16); touch-action: none; cursor: pointer; user-select: none; -webkit-user-select: none; }
+  #airControls button[hidden] { display: none; }
+  #airControls button:active { transform: scale(.96); }
+  #airControls button.on { background: linear-gradient(135deg, #8b5cf6, #22b8df); color: #fff; border-color: transparent; }
+  #airControls button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* chat: type a line, it shows as a speech bubble above your own character */
+  #chatBar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); width: min(440px, calc(100vw - 32px)); display: flex; gap: 6px; padding: 6px; border-radius: 999px; z-index: 7; background: rgba(239,250,255,.9); border: 1px solid rgba(255,255,255,.9); box-shadow: 0 8px 28px rgba(24,106,174,.2); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+  #chatBar[hidden] { display: none; }
+  #chatInput { flex: 1; min-width: 0; border: 0; border-radius: 999px; padding: 9px 14px; font: 16px/1.2 system-ui, sans-serif; color: var(--ink); background: rgba(255,255,255,.95); }
+  #chatInput:focus { outline: 2px solid var(--focus); outline-offset: 0; }
+  #chatSend { border: 0; border-radius: 999px; padding: 0 16px; font: 700 12px/1 system-ui, sans-serif; color: #fff; cursor: pointer; background: linear-gradient(135deg, #087ec2, #22b8df); }
+  @media (pointer: coarse) { #chatBar { bottom: calc(env(safe-area-inset-bottom, 0px) + 160px); } }
   @media (pointer: coarse) { #stick { display: block; } }
-  @media (max-width: 560px) { .hud { max-width: 210px; border-radius: 22px; padding-right: 10px; } }
 </style>
 
-<canvas id="view" aria-label="3D server world with an entrance hub, a server farm, a data archive and a control deck"></canvas>
+<canvas id="view" aria-label="3D server world: a central tower with storage (north), network (east), world engine (west) and security (south) regions"></canvas>
 <div class="top">
-  <p><b>WASD</b> to walk, <b>Shift</b> to run. Drag to look around, scroll to zoom. <b>1</b> to <b>4</b> jump between areas. <b>Space</b> surges the traffic (hold it to reach red alert). <b>M</b> mutes the alarm.</p>
   <p id="ctx" hidden>Control deck: press <b>E</b> to restart failed servers.</p>
 </div>
-<div class="nav" role="group" aria-label="Jump to an area">
-  <button type="button" data-area="hub"><b>1</b>Hub</button>
-  <button type="button" data-area="farm"><b>2</b>Servers</button>
-  <button type="button" data-area="archive"><b>3</b>Archive</button>
-  <button type="button" data-area="deck"><b>4</b>Deck</button>
-</div>
-<div class="hud" role="group" aria-label="Traffic load">
-  <span>LOAD</span>
-  <span class="bar"><i id="loadbar"></i></span>
-  <span class="val" id="loadval">45%</span>
-  <button id="surge" type="button">Surge</button>
-  <button id="restart" type="button" class="alt" hidden>Restart failed</button>
-</div>
+<button id="restart" type="button" hidden>Restart failed</button>
+<div id="link" hidden aria-live="polite"><i></i><span></span></div>
 <div id="stick" aria-label="Move stick"><div id="knob"></div></div>
+<div id="airControls">
+  <button id="chatBtn" type="button">CHAT</button>
+  <button id="riseBtn" type="button" aria-label="Up" hidden>▲</button>
+  <button id="fallBtn" type="button" aria-label="Down" hidden>▼</button>
+  <button id="flyBtn" type="button" aria-pressed="false">FLY</button>
+  <button id="jumpBtn" type="button">JUMP</button>
+</div>
+<div id="chatBar" hidden><input id="chatInput" type="text" maxlength="80" autocomplete="off" enterkeyhint="send" placeholder="ひとこと（Enterで送信 / Escで閉じる）" aria-label="Chat message"><button id="chatSend" type="button">送信</button></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script id="oz-gateway">
+/* =====================================================================================
+ * OZ GATEWAY — 実サーバーとの通信窓口（サーバーとの出入りはすべてここを通る）
+ *
+ * 使い方
+ *   1) このファイルの CONFIG を書き換える、または <script> より前に
+ *        window.OZ_CONFIG = { mode:'live', apiBase:'https://example.com/oz/v1', wsUrl:'wss://example.com/oz/v1/stream', token:'...' };
+ *      と書く。URL でも切り替え可:  ?oz=live&api=https://...&ws=wss://...
+ *   2) mode:'mock' は内蔵シミュレーション（従来どおり）。'live' で実サーバーに接続。
+ *
+ * サーバー → ワールド（WebSocket で JSON を1通ずつ。REST の GET {state} は type:'snapshot' と同じ形）
+ *   {type:'snapshot', load:0.42, servers:[{id:1,state:'normal'},...], deploy:{version:'v2.4.7',progress:0.4},
+ *                     metrics:{cpu:0.41,mem:0.55,latencyMs:48,users:1320}, logs:[{level:'info',text:'...',time:'12:00:01'}]}
+ *   {type:'load',    value:0.42}                       負荷 0〜1（0〜100 でも可）
+ *   {type:'server',  id:3, state:'error'}              state = normal|fast|high|error（0〜3 でも可）
+ *   {type:'log',     level:'warn', text:'...'}         level = info|ok|warn|err
+ *   {type:'deploy',  version:'v2.4.8', progress:0.7}
+ *   {type:'metrics', cpu:0.4, mem:0.5, latencyMs:50, users:1200}
+ *   {type:'admin',   granted:true}                     管理者パスの許可／取り消し（サーバーが決める）
+ *
+ * ワールド → サーバー（REST。apiBase が無く WebSocket だけの場合は {type:'command',name,...} を送る）
+ *   POST {restart}  {ids:[3,7]}   障害サーバーの再起動
+ *   POST {admin}    {on:true}     管理者パスの要求 → {granted:true|false}
+ *   POST {throttle} {}            負荷を下げる
+ *   認証: REST は Authorization: Bearer <token>、WebSocket は ?token=<token>
+ * ===================================================================================== */
+(function (global) {
+  'use strict';
+
+  var CONFIG = {
+    mode: 'mock',                    // 'mock' | 'live'
+    apiBase: '',                     // 例: 'https://example.com/oz/v1'
+    wsUrl: '',                       // 例: 'wss://example.com/oz/v1/stream'
+    token: '',                       // 認証トークン
+    credentials: 'same-origin',      // 別オリジンでクッキー認証するなら 'include'
+    timeoutMs: 8000,                 // REST タイムアウト
+    pollMs: 3000,                    // WebSocket が無い／切れている間の REST ポーリング間隔
+    heartbeatMs: 15000,              // ping 間隔（この 2.5 倍無音なら再接続）
+    reconnectMinMs: 1000,
+    reconnectMaxMs: 15000,
+    paths: { state: '/state', restart: '/servers/restart', admin: '/admin/pass', throttle: '/traffic/throttle' }
+  };
+
+  function merge(dst, src) {
+    if (!src || typeof src !== 'object') return dst;
+    Object.keys(src).forEach(function (k) {
+      if (k === 'paths' && src.paths && typeof src.paths === 'object') merge(dst.paths, src.paths);
+      else dst[k] = src[k];
+    });
+    return dst;
+  }
+  merge(CONFIG, global.OZ_CONFIG);
+  try {
+    var q = new URLSearchParams(global.location.search);
+    if (q.get('oz')) CONFIG.mode = q.get('oz');
+    if (q.get('api')) CONFIG.apiBase = q.get('api');
+    if (q.get('ws')) CONFIG.wsUrl = q.get('ws');
+  } catch (e) { /* no URL params */ }
+
+  // ---- tiny event emitter ---------------------------------------------------------------
+  var handlers = {};
+  function on(ev, fn) { (handlers[ev] = handlers[ev] || []).push(fn); return function () { off(ev, fn); }; }
+  function off(ev, fn) { var l = handlers[ev]; if (l) handlers[ev] = l.filter(function (f) { return f !== fn; }); }
+  function emit(ev, data) {
+    (handlers[ev] || []).slice().forEach(function (fn) { try { fn(data); } catch (e) { if (global.console) console.error('[OZGate]', ev, e); } });
+  }
+
+  var status = CONFIG.mode === 'live' ? 'offline' : 'mock';   // mock | connecting | online | offline
+  function setStatus(s) { if (s === status) return; status = s; emit('status', s); }
+  function isLive() { return CONFIG.mode === 'live'; }
+
+  // ---- normalizers: どんな表記で来てもワールド内部の形にそろえる -----------------------------------
+  var STATE_MAP = { normal: 0, ok: 0, healthy: 0, up: 0, fast: 1, idle: 1, busy: 2, high: 2, high_load: 2, warn: 2, warning: 2, error: 3, err: 3, down: 3, fail: 3, failed: 3, critical: 3 };
+  function normState(v) {
+    if (typeof v === 'number') return Math.max(0, Math.min(3, Math.round(v)));
+    var k = String(v == null ? '' : v).toLowerCase().replace(/[\s-]+/g, '_');
+    return STATE_MAP.hasOwnProperty(k) ? STATE_MAP[k] : 0;
+  }
+  function normRatio(v) {
+    if (v === null || v === undefined || v === '') return null;
+    v = Number(v); if (!isFinite(v)) return null;
+    if (v > 1) v /= 100;
+    return Math.max(0, Math.min(1, v));
+  }
+  function normNum(v) { if (v === null || v === undefined || v === '') return null; v = Number(v); return isFinite(v) ? v : null; }
+  function normLevel(v) {
+    v = String(v || 'info').toLowerCase();
+    return v === 'error' || v === 'err' ? 'err' : v === 'warning' || v === 'warn' ? 'warn' : v === 'ok' || v === 'success' ? 'ok' : 'info';
+  }
+  function normLog(l) { l = l || {}; return { lv: normLevel(l.level || l.lv), text: String(l.text != null ? l.text : (l.message != null ? l.message : '')), t: l.time || l.t || null }; }
+  function normDeploy(d) {
+    d = d || {};
+    var patch = normNum(d.patch);
+    if (patch === null && d.version != null) { var mm = /(\d+)\s*$/.exec(String(d.version)); if (mm) patch = Number(mm[1]); }
+    return { patch: patch, p: normRatio(d.progress != null ? d.progress : d.p), phase: d.phase || null };
+  }
+  function normMetrics(m) {
+    m = m || {};
+    return { cpu: normRatio(m.cpu), mem: normRatio(m.mem != null ? m.mem : m.memory), lat: normNum(m.latencyMs != null ? m.latencyMs : m.latency), users: normNum(m.users) };
+  }
+  var sentLogs = false;
+  function normSnapshot(m) {
+    var out = {}, l = normRatio(m.load);
+    if (l !== null) out.load = l;
+    if (m.servers && m.servers.length) out.servers = m.servers.map(function (s, i) { return { id: s.id != null ? s.id : i + 1, state: normState(s.state != null ? s.state : s.status) }; });
+    if (m.deploy) out.deploy = normDeploy(m.deploy);
+    if (m.metrics) out.metrics = normMetrics(m.metrics);
+    if (m.logs && m.logs.length && !sentLogs) { out.logs = m.logs.map(normLog); sentLogs = true; }   // ポーリングで同じログを何度も出さない
+    return out;
+  }
+
+  function handle(m) {
+    if (!m || typeof m !== 'object') return;
+    switch (m.type) {
+      case 'snapshot': emit('snapshot', normSnapshot(m)); break;
+      case 'load': var v = normRatio(m.value != null ? m.value : m.load); if (v !== null) emit('load', v); break;
+      case 'server': emit('server', { id: m.id, state: normState(m.state != null ? m.state : m.status) }); break;
+      case 'log': emit('log', normLog(m)); break;
+      case 'deploy': emit('deploy', normDeploy(m)); break;
+      case 'metrics': emit('metrics', normMetrics(m)); break;
+      case 'admin': emit('admin', !!m.granted); break;
+      default: break;   // pong など
+    }
+  }
+
+  // ---- REST --------------------------------------------------------------------------------
+  function request(method, path, body) {
+    if (!CONFIG.apiBase) return Promise.reject(new Error('apiBase is not set'));
+    var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, CONFIG.timeoutMs) : null;
+    var headers = { 'Accept': 'application/json' };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (CONFIG.token) headers['Authorization'] = 'Bearer ' + CONFIG.token;
+    return fetch(CONFIG.apiBase.replace(/\/+$/, '') + path, {
+      method: method, headers: headers, credentials: CONFIG.credentials,
+      body: body !== undefined ? JSON.stringify(body) : undefined, signal: ctl ? ctl.signal : undefined
+    }).then(function (r) {
+      if (timer) clearTimeout(timer);
+      if (!r.ok) { var e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
+      return r.status === 204 ? {} : r.json();
+    }, function (e) { if (timer) clearTimeout(timer); throw e; });
+  }
+
+  // ---- WebSocket（自動再接続・ハートビート）＋ REST ポーリングのフォールバック ----------------------
+  var ws = null, retry = 0, retryTimer = null, hbTimer = null, pollTimer = null, lastRx = 0, closedByUser = true;
+  function wsOpen() { return !!ws && ws.readyState === 1; }
+  function send(obj) { if (!wsOpen()) return false; ws.send(JSON.stringify(obj)); return true; }
+
+  function fetchState() {
+    if (!CONFIG.apiBase) return Promise.resolve();
+    return request('GET', CONFIG.paths.state).then(function (m) {
+      m = m || {}; m.type = 'snapshot'; handle(m);
+      if (!CONFIG.wsUrl) setStatus('online');
+    }, function () { if (!CONFIG.wsUrl) setStatus('offline'); });
+  }
+  function startPolling() {
+    if (pollTimer || !CONFIG.apiBase) return;
+    pollTimer = setInterval(function () { if (!closedByUser && !wsOpen()) fetchState(); }, CONFIG.pollMs);
+  }
+  function startHeartbeat() {
+    stopHeartbeat();
+    hbTimer = setInterval(function () {
+      if (!wsOpen()) return;
+      if (Date.now() - lastRx > CONFIG.heartbeatMs * 2.5) { try { ws.close(); } catch (e) {} return; }
+      send({ type: 'ping', t: Date.now() });
+    }, CONFIG.heartbeatMs);
+  }
+  function stopHeartbeat() { if (hbTimer) { clearInterval(hbTimer); hbTimer = null; } }
+  function scheduleReconnect() {
+    if (closedByUser || retryTimer) return;
+    var d = Math.min(CONFIG.reconnectMaxMs, CONFIG.reconnectMinMs * Math.pow(2, retry++)) * (0.7 + Math.random() * 0.3);
+    retryTimer = setTimeout(function () { retryTimer = null; openSocket(); }, d);
+  }
+  function openSocket() {
+    if (closedByUser || !CONFIG.wsUrl || typeof WebSocket === 'undefined') return;
+    var u = CONFIG.wsUrl + (CONFIG.token ? (CONFIG.wsUrl.indexOf('?') < 0 ? '?' : '&') + 'token=' + encodeURIComponent(CONFIG.token) : '');
+    try { ws = new WebSocket(u); } catch (e) { scheduleReconnect(); return; }
+    ws.onopen = function () { retry = 0; lastRx = Date.now(); setStatus('online'); startHeartbeat(); send({ type: 'hello', client: 'oz-world', v: 1 }); };
+    ws.onmessage = function (ev) { lastRx = Date.now(); var m; try { m = JSON.parse(ev.data); } catch (e) { return; } handle(m); };
+    ws.onerror = function () { /* onclose が続けて呼ばれる */ };
+    ws.onclose = function () { stopHeartbeat(); ws = null; if (closedByUser) return; setStatus('offline'); scheduleReconnect(); };
+  }
+
+  function connect() {
+    if (!isLive()) { setStatus('mock'); return; }
+    closedByUser = false; sentLogs = false; retry = 0;
+    setStatus('connecting');
+    fetchState();
+    startPolling();
+    openSocket();
+  }
+  function disconnect() {
+    closedByUser = true;
+    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    stopHeartbeat();
+    if (ws) { try { ws.close(); } catch (e) {} ws = null; }
+    setStatus(isLive() ? 'offline' : 'mock');
+  }
+
+  // ---- コマンド（ワールド → サーバー） ----------------------------------------------------------
+  function command(name, path, body) {
+    if (CONFIG.apiBase) return request('POST', path, body);
+    var msg = { type: 'command', name: name }; Object.keys(body || {}).forEach(function (k) { msg[k] = body[k]; });
+    return send(msg) ? Promise.resolve({}) : Promise.reject(new Error('not connected'));
+  }
+  function restartFailed(ids) { return command('restart', CONFIG.paths.restart, { ids: ids && ids.length ? ids : null }); }
+  function throttle() { return command('throttle', CONFIG.paths.throttle, {}); }
+  // 戻り値: true/false = サーバーの判定 / null = 判定は後から 'admin' イベントで届く
+  function requestAdmin(onFlag) {
+    return command('admin', CONFIG.paths.admin, { on: !!onFlag }).then(function (r) { return r && r.granted != null ? !!r.granted : null; });
+  }
+
+  global.OZGate = {
+    config: CONFIG,
+    configure: function (opts) { merge(CONFIG, opts); if (!isLive() && status !== 'mock') disconnect(); return CONFIG; },
+    on: on, off: off,
+    connect: connect, disconnect: disconnect,
+    isLive: isLive, status: function () { return status; },
+    restartFailed: restartFailed, requestAdmin: requestAdmin, throttle: throttle,
+    request: request, send: send
+  };
+})(window);
+</script>
+
 <script>
 (function () {
   var canvas = document.getElementById('view');
@@ -163,13 +390,19 @@
   floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
   floorTex.repeat.set(80, 80);
   floorTex.anisotropy = maxAniso;
+  var HOLE_R = 64, UD = 90, KU = 0.4;
+  var fsh = new THREE.Shape(); fsh.moveTo(-400, -400); fsh.lineTo(400, -400); fsh.lineTo(400, 400); fsh.lineTo(-400, 400); fsh.lineTo(-400, -400);
+  var fhp = new THREE.Path(); fhp.absarc(0, 0, HOLE_R, 0, Math.PI * 2, true); fsh.holes.push(fhp);
+  var floorGeo = new THREE.ShapeGeometry(fsh, 96);
+  (function () { var p = floorGeo.attributes.position, u = floorGeo.attributes.uv; for (var i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / 800 + 0.5, p.getY(i) / 800 + 0.5); u.needsUpdate = true; })();
   var floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(800, 800),
-    new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.92, metalness: 0, envMapIntensity: 0.1 })
+    floorGeo,
+    new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.92, metalness: 0, envMapIntensity: 0.1, side: THREE.DoubleSide })
   );
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   scene.add(floor);
+  var ugFloor = new THREE.Mesh(floorGeo, floor.material); ugFloor.position.z = -UD; ugFloor.receiveShadow = true; floor.add(ugFloor);
 
   // ---- Character: blocky, Roblox-style ---------------------------------------------------
   function mat(c) { return new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, envMapIntensity: 0.3 }); }
@@ -254,8 +487,8 @@
     servers.push({ id: si + 1, state: r0 < 0.7 ? 0 : (r0 < 0.9 ? 1 : 2), next: Math.random() * 4, errUntil: 0 });
   }
   var logs = [];
-  function pushLog(level, text) {
-    logs.push({ lv: level, t: new Date().toTimeString().slice(0, 8), text: text });
+  function pushLog(level, text, t) {
+    logs.push({ lv: level, t: t || new Date().toTimeString().slice(0, 8), text: text });
     if (logs.length > 40) logs.shift();
   }
   function recount() {
@@ -265,11 +498,11 @@
     traffic = 0.35 + sum * 0.16;
   }
   recount();
-  for (var li = 0; li < 8; li++) pushLog(li % 3 === 0 ? 'ok' : 'info', li % 3 === 0 ? 'sync archive done' : 'GATE-' + 'ABCDEFGH'[li] + ' accept 200 ' + (24 + li * 5) + 'ms');
+  for (var li = 0; li < 8; li++) pushLog(li % 3 === 0 ? 'ok' : 'info', li % 3 === 0 ? 'sync archive done' : 'UPLINK-' + 'ABCDEFGH'[li] + ' accept 200 ' + (24 + li * 5) + 'ms');
   var dep = { patch: 1, p: 0.35, hold: 0 };
 
   // ---- Traffic load: drives the color, speed and amount of light ---------------------------
-  var STOPS = [[0, 0xb4e4f4], [0.2, 0x7fd6ee], [0.35, 0x19c3d9], [0.5, 0x1fd6b0], [0.62, 0x6fdc5a], [0.75, 0xffc21a], [0.85, 0xff7a3a], [0.92, 0xf0204f], [1, 0xd4157f]].map(function (s) { return { t: s[0], c: new THREE.Color(s[1]) }; });
+  var STOPS = [[0, 0xb4e4f4], [0.2, 0x7fd6ee], [0.4, 0x19c3d9], [0.55, 0x1fd6b0], [0.65, 0x6fdc5a], [0.72, 0xb8dc3c], [0.79, 0xffc21a], [0.86, 0xff9a2a], [0.92, 0xff5a2e], [0.96, 0xf0204f], [1, 0xd4157f]].map(function (s) { return { t: s[0], c: new THREE.Color(s[1]) }; });
   var LC = new THREE.Color(0x3a86ff);
   function loadColor(l, out) {
     for (var i = 0; i < STOPS.length - 1; i++) {
@@ -280,7 +513,8 @@
     }
     return out.copy(STOPS[STOPS.length - 1].c);
   }
-  var load = 0.45, burst = 0, speedMul = 1, emT = 0, EMRED = new THREE.Color(0xff1f3a);
+  var load = 0.35, burst = 0, surgeHeld = false, adminPass = false, speedMul = 1, emT = 0, EMRED = new THREE.Color(0xff1f3a), xfT = 0, GOLD = new THREE.Color(0xffd36a), BLACK = new THREE.Color(0x010102);
+  var liveLoad = 0.35, liveMetrics = { cpu: null, mem: null, lat: null, users: null };   // values pushed by OZGate in live mode
 
   var lcEmissive = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x3a86ff, emissiveIntensity: 0.8, roughness: 0.3 });
   var lcBasic = new THREE.MeshBasicMaterial({ color: 0x3a86ff });
@@ -301,6 +535,7 @@
   function applyLoad() {
     loadColor(load, LC);
     if (emT > 0.01) LC.lerp(EMRED, emT * 0.75);
+    if (xfT > 0.01) LC.lerp(GOLD, xfT * 0.9);
     lcEmissive.emissive.copy(LC); lcEmissive.emissiveIntensity = 0.6 + load * 0.8;
     lcBasic.color.copy(LC); lcStrip.color.copy(LC); lcPulse.color.copy(LC); lcHalo.color.copy(LC);
     lcLine.color.copy(LC); beamCore.color.copy(LC); beamGlow.color.copy(LC);
@@ -309,19 +544,63 @@
   }
 
   var net = new THREE.Group(); scene.add(net);
+  // ---- OZ-inspired sky civilization: floating plazas, luminous towers and cloud banks ----
+  // Original scenery inspired by the feeling of a vast, friendly virtual city.
+  var ozScenery = new THREE.Group(); scene.add(ozScenery);
+  var ozWhite = new THREE.MeshStandardMaterial({ color: 0xf5fcff, roughness: 0.28, metalness: 0.12, envMapIntensity: 0.65 });
+  var ozGlass = new THREE.MeshStandardMaterial({ color: 0x8edfff, roughness: 0.16, metalness: 0.28, transparent: true, opacity: 0.58, envMapIntensity: 0.9 });
+  var ozBlue = new THREE.MeshStandardMaterial({ color: 0x2dbce9, emissive: 0x087ab9, emissiveIntensity: 0.48, roughness: 0.25, metalness: 0.2 });
+  var ozGlow = new THREE.MeshBasicMaterial({ color: 0x76eaff, transparent: true, opacity: 0.62, depthWrite: false });
+  var ozFloaters = [];
+  function makeOZIsland(x, z, y, radius, seed) {
+    var g = new THREE.Group(); g.position.set(x, y, z); ozScenery.add(g);
+    var base = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 0.72, 2.4, 48), ozWhite); base.position.y = 0; g.add(base);
+    var underside = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.72, radius * 1.9, 32), ozGlass); underside.rotation.x = Math.PI; underside.position.y = -2.0; g.add(underside);
+    var rim = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.98, 0.22, 8, 64), ozBlue); rim.rotation.x = Math.PI / 2; rim.position.y = 1.15; g.add(rim);
+    var ring = new THREE.Mesh(new THREE.TorusGeometry(radius * 1.18, 0.055, 6, 80), ozGlow); ring.rotation.x = Math.PI / 2; ring.position.y = 0.4; g.add(ring);
+    // A small cluster of clean, rounded towers gives each island its own silhouette.
+    for (var b = 0; b < 3 + seed % 3; b++) {
+      var a = (b / (3 + seed % 3)) * Math.PI * 2 + seed * 0.71;
+      var h = 5 + ((seed * 7 + b * 11) % 13);
+      var w = 1.8 + ((seed + b) % 3) * 0.55;
+      var tower = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.72, w, h, 12), b % 2 ? ozGlass : ozWhite);
+      tower.position.set(Math.cos(a) * radius * 0.38, 1.2 + h / 2, Math.sin(a) * radius * 0.38); g.add(tower);
+      var crown = new THREE.Mesh(new THREE.TorusGeometry(w * 0.78, 0.09, 6, 24), ozBlue); crown.rotation.x = Math.PI / 2; crown.position.copy(tower.position); crown.position.y += h / 2; g.add(crown);
+      var stripe = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.74, w * 0.74, 0.12, 12), ozGlow); stripe.position.set(tower.position.x, 2.2, tower.position.z); g.add(stripe);
+    }
+    var orb = new THREE.Mesh(new THREE.SphereGeometry(1.15, 20, 16), ozGlass); orb.position.set(0, 5.5, 0); g.add(orb);
+    ozFloaters.push({ g: g, y: y, phase: seed * 1.7, speed: 0.22 + (seed % 4) * 0.035, ring: ring });
+  }
+  for (var oi = 0; oi < 12; oi++) {
+    var oa = oi * Math.PI * 2 / 12 + 0.18;
+    var rr = 175 + (oi % 3) * 26;
+    makeOZIsland(Math.cos(oa) * rr, Math.sin(oa) * rr, 34 + (oi % 4) * 9, 8 + (oi % 3) * 2.2, oi + 1);
+  }
+  // Soft cloud banks, kept well behind the playable areas.
+  var cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.72, depthWrite: false });
+  for (var ciCloud = 0; ciCloud < 22; ciCloud++) {
+    var ca = ciCloud * 2.399, cr = 205 + (ciCloud % 5) * 23;
+    var cg = new THREE.Group(); cg.position.set(Math.cos(ca) * cr, 25 + (ciCloud % 4) * 11, Math.sin(ca) * cr); ozScenery.add(cg);
+    var cloudN = 3 + ciCloud % 4;
+    for (var cc = 0; cc < cloudN; cc++) {
+      var puff = new THREE.Mesh(new THREE.SphereGeometry(5 + (cc % 3) * 1.6, 12, 10), cloudMat);
+      puff.position.set((cc - (cloudN - 1) / 2) * 5.2, Math.sin(cc * 2) * 1.2, Math.cos(cc * 1.7) * 2.5);
+      puff.scale.y = 0.52; cg.add(puff);
+    }
+  }
   var white = new THREE.MeshStandardMaterial({ color: 0xf6f9fc, roughness: 0.6, metalness: 0.03, envMapIntensity: 0.3 });
   var matteMat = new THREE.MeshStandardMaterial({ color: 0xf1f4f8, roughness: 0.95, metalness: 0, envMapIntensity: 0.05 });
 
   // Area centers
-  var FARM = new THREE.Vector3(0, 0, -90), ARCH = new THREE.Vector3(92, 0, 0), DECK = new THREE.Vector3(-92, 0, 0);
-  var colliders = [{ x: 0, z: 0, r: 9.8 }];
+  // Compass layout around the central tower: N = storage (archive), E = network (deck), W = world / engine (farm), S = security (login)
+  var FARM = new THREE.Vector3(-92, 0, 0), ARCH = new THREE.Vector3(0, 0, -92), DECK = new THREE.Vector3(92, 0, 0);
+  var colliders = [{ x: 0, z: 0, r: HOLE_R + 1.3, hole: true }, { x: 0, z: 0, r: 6.6 }, { x: 0, z: 0, r: 11 / KU, ug: true }];
 
   // ---- ① Entrance hub: plaza, glass core tower, status ring, hologram panels ---------------
-  var plaza = new THREE.Mesh(new THREE.CylinderGeometry(24, 24.3, 0.15, 96), matteMat);
-  plaza.position.y = 0.075; net.add(plaza);
+  var plaza = new THREE.Mesh(new THREE.BufferGeometry(), matteMat);
   var plazaRim = new THREE.Mesh(new THREE.TorusGeometry(24, 0.08, 8, 128), lcEmissive);
-  plazaRim.rotation.x = Math.PI / 2; plazaRim.position.y = 0.16; net.add(plazaRim);
-  [10, 17].forEach(function (rr) {
+  plazaRim.rotation.x = Math.PI / 2; plazaRim.position.y = 0.16;
+  [].forEach(function (rr) {
     var rg2 = new THREE.Mesh(
       new THREE.RingGeometry(rr - 0.05, rr + 0.05, 128),
       new THREE.MeshBasicMaterial({ color: 0xa9cbee, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false })
@@ -329,6 +608,230 @@
     rg2.rotation.x = -Math.PI / 2; rg2.position.y = 0.17; net.add(rg2);
   });
 
+  // ---- Great hole: deep shaft, tower root, glowing rim, rails, light bridges, rising ripples ----
+  var holeRimMat = new THREE.MeshBasicMaterial({ color: 0x3a86ff });
+  var holeG = new THREE.Group(); net.add(holeG);
+  var rimT = new THREE.Mesh(new THREE.TorusGeometry(HOLE_R, 0.12, 8, 128), holeRimMat); rimT.rotation.x = Math.PI / 2; rimT.position.y = 0.17; holeG.add(rimT);
+  var railT = new THREE.Mesh(new THREE.TorusGeometry(HOLE_R + 0.5, 0.05, 8, 128), holeRimMat); railT.rotation.x = Math.PI / 2; railT.position.y = 1.15; holeG.add(railT);
+  var postGeo = new THREE.CylinderGeometry(0.06, 0.06, 1.1, 6);
+  for (var hp = 0; hp < 160; hp++) { if (hp === 40) continue; var hpa = hp / 160 * Math.PI * 2, hpm = new THREE.Mesh(postGeo, white); hpm.position.set(Math.cos(hpa) * (HOLE_R + 0.5), 0.7, Math.sin(hpa) * (HOLE_R + 0.5)); holeG.add(hpm); }
+  for (var hd = 0; hd < 4; hd++) { var hda = hd / 4 * Math.PI * 2 + 0.785, hdm = new THREE.Mesh(new THREE.BoxGeometry(5, 0.3, 3), white); hdm.position.set(Math.cos(hda) * (HOLE_R + 2.6), 0.3, Math.sin(hda) * (HOLE_R + 2.6)); hdm.rotation.y = -hda; holeG.add(hdm); }
+  for (var hb = 0; hb < 8; hb++) { var hba = hb / 8 * Math.PI * 2 + 0.39, hbm = new THREE.Mesh(new THREE.BoxGeometry(HOLE_R - 9.6, 0.1, 0.9), lcStrip); hbm.position.set(Math.cos(hba) * (HOLE_R + 9.6) / 2, -0.6, Math.sin(hba) * (HOLE_R + 9.6) / 2); hbm.rotation.y = -hba; holeG.add(hbm); }
+  // admin-only bridge to the tower: red barrier = locked, green = admin pass active
+  var adminMat = new THREE.MeshBasicMaterial({ color: 0xff3a5a });
+  var bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, HOLE_R - 4.9), white); bridgeDeck.position.set(0, -0.02, (HOLE_R + 7.7) / 2); holeG.add(bridgeDeck);
+  [-1.6, 1.6].forEach(function (bx) { var be = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, HOLE_R - 4.9), adminMat); be.position.set(bx, 0.03, (HOLE_R + 7.7) / 2); holeG.add(be); });
+  [-2.2, 2.2].forEach(function (gx) { var gp2 = new THREE.Mesh(new THREE.BoxGeometry(0.4, 3.4, 0.4), white); gp2.position.set(gx, 1.7, (HOLE_R + 1.4)); holeG.add(gp2); var gs2 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3.2, 0.44), adminMat); gs2.position.set(gx, 1.7, (HOLE_R + 1.4)); holeG.add(gs2); });
+  var gateBar = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 3.2), new THREE.MeshBasicMaterial({ color: 0xff3a5a, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false })); gateBar.position.set(0, 1.7, (HOLE_R + 1.4)); holeG.add(gateBar);
+  var holeScanG = new THREE.Group(); holeScanG.position.y = -0.55; holeG.add(holeScanG);
+  var holeScan = new THREE.Mesh(new THREE.BoxGeometry(HOLE_R - 9.6, 0.06, 0.16), lcBasic); holeScan.position.x = (HOLE_R + 9.6) / 2; holeScanG.add(holeScan);
+  var shc = document.createElement('canvas'); shc.width = 4; shc.height = 256; var shg = shc.getContext('2d'), shgr = shg.createLinearGradient(0, 0, 0, 256);
+  shgr.addColorStop(0, '#f4f9ff'); shgr.addColorStop(0.5, '#a9cbee'); shgr.addColorStop(1, '#1a3a8f'); shg.fillStyle = shgr; shg.fillRect(0, 0, 4, 256);
+  var shaftWall = new THREE.Mesh(new THREE.CylinderGeometry(HOLE_R, HOLE_R, 90, 64, 1, true), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shc), side: THREE.BackSide })); shaftWall.position.y = -45; net.add(shaftWall);
+  [-6, -14, -24, -36, -50, -66, -84].forEach(function (dy) { var dr = new THREE.Mesh(new THREE.TorusGeometry(HOLE_R - 0.1, 0.1, 8, 96), lcEmissive); dr.rotation.x = Math.PI / 2; dr.position.y = dy; net.add(dr); });
+  var shaftBot = new THREE.Mesh(new THREE.CircleGeometry(HOLE_R, 48), lcBasic); shaftBot.rotation.x = -Math.PI / 2; shaftBot.position.y = -90; net.add(shaftBot);
+
+  // ---- Underground management complex: three detailed operations floors -----------------
+  // The shaft used to be mostly empty. These ring-shaped floors turn it into a multi-level
+  // management facility with control rooms, server racks, maintenance bays and walkways.
+  var mgmt = new THREE.Group(); net.add(mgmt);
+  var mgFloorMat = new THREE.MeshStandardMaterial({ color: 0xeaf5ff, roughness: 0.32, metalness: 0.18, side: THREE.DoubleSide });
+  var mgGlassMat = new THREE.MeshStandardMaterial({ color: 0x72cfff, emissive: 0x168bdf, emissiveIntensity: 0.35, transparent: true, opacity: 0.28, roughness: 0.12, metalness: 0.15, side: THREE.DoubleSide, depthWrite: false });
+  var mgWallMat = new THREE.MeshStandardMaterial({ color: 0xd8e9f8, roughness: 0.48, metalness: 0.12 });
+  var mgDarkMat = new THREE.MeshStandardMaterial({ color: 0x102b4c, roughness: 0.35, metalness: 0.45 });
+  var mgBlueMat = new THREE.MeshStandardMaterial({ color: 0x168fff, emissive: 0x087bff, emissiveIntensity: 0.8, roughness: 0.25, metalness: 0.25 });
+  var mgMintMat = new THREE.MeshStandardMaterial({ color: 0x65f0d0, emissive: 0x16bfae, emissiveIntensity: 0.65, roughness: 0.25 });
+  var mgGoldMat = new THREE.MeshStandardMaterial({ color: 0xffd77a, emissive: 0xffa928, emissiveIntensity: 0.5, roughness: 0.3 });
+  var mgFloors = [-20, -48, -78];
+  var mgRails = [];
+  var mgScreens = [];
+
+  function mgLabelTexture(title, sub, accent) {
+    var c = document.createElement('canvas'); c.width = 512; c.height = 256;
+    var g = c.getContext('2d');
+    var gr = g.createLinearGradient(0, 0, 512, 256);
+    gr.addColorStop(0, '#10294b'); gr.addColorStop(1, '#07152b');
+    g.fillStyle = gr; g.fillRect(0, 0, 512, 256);
+    g.fillStyle = accent; g.fillRect(24, 26, 7, 204);
+    g.fillStyle = '#f2f8ff'; g.font = '700 31px system-ui'; g.fillText(title, 48, 86);
+    g.fillStyle = '#8db9e8'; g.font = '500 18px system-ui'; g.fillText(sub, 48, 122);
+    g.fillStyle = accent; g.fillRect(48, 151, 410, 3);
+    for (var i = 0; i < 8; i++) {
+      g.fillStyle = i % 3 === 0 ? accent : '#24466c';
+      g.fillRect(48 + i * 50, 180, 28, 18 + (i % 4) * 9);
+    }
+    var tx = new THREE.CanvasTexture(c); tx.anisotropy = maxAniso; return tx;
+  }
+
+  function mgBox(parent, w, h, d, mat, x, y, z, ry) {
+    var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z); if (ry) m.rotation.y = ry;
+    parent.add(m); return m;
+  }
+  function mgRail(parent, radius, y, height, mat) {
+    var ring = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.11, 8, 128), mat);
+    ring.rotation.x = Math.PI / 2; ring.position.y = y + height; parent.add(ring);
+    for (var k = 0; k < 48; k++) {
+      var a = k / 48 * Math.PI * 2;
+      var post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, height, 6), mgWallMat);
+      post.position.set(Math.cos(a) * radius, y + height / 2, Math.sin(a) * radius);
+      parent.add(post);
+    }
+  }
+
+  mgFloors.forEach(function (fy, fi) {
+    var level = new THREE.Group(); mgmt.add(level);
+    // Broad annular deck, with a luminous outer rim and a central open core.
+    var deck = new THREE.Mesh(new THREE.RingGeometry(11.2, 55, 96), mgFloorMat);
+    deck.rotation.x = -Math.PI / 2; deck.position.y = fy; level.add(deck);
+    var outer = new THREE.Mesh(new THREE.TorusGeometry(54.6, 0.42, 10, 128), mgBlueMat);
+    outer.rotation.x = Math.PI / 2; outer.position.y = fy + 0.12; level.add(outer);
+    var inner = new THREE.Mesh(new THREE.TorusGeometry(11.4, 0.26, 10, 96), mgMintMat);
+    inner.rotation.x = Math.PI / 2; inner.position.y = fy + 0.16; level.add(inner);
+
+    // Radial illuminated lanes and raised service bridges.
+    for (var lane = 0; lane < 8; lane++) {
+      var a = lane * Math.PI / 4;
+      var path = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.08, 42), lane % 2 ? mgMintMat : mgBlueMat);
+      path.position.set(Math.cos(a) * 33, fy + 0.13, Math.sin(a) * 33);
+      path.rotation.y = -a; level.add(path);
+      var bridge = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.18, 34), mgGlassMat);
+      bridge.position.set(Math.cos(a) * 31, fy + 0.02, Math.sin(a) * 31);
+      bridge.rotation.y = -a; level.add(bridge);
+      for (var side = -1; side <= 1; side += 2) {
+        var rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.15, 34), mgBlueMat);
+        rail.position.set(Math.cos(a) * 31 + Math.cos(a + Math.PI / 2) * side * 1.8, fy + 0.65, Math.sin(a) * 31 + Math.sin(a + Math.PI / 2) * side * 1.8);
+        rail.rotation.y = -a; level.add(rail);
+      }
+    }
+
+    // Eight management pods around the ring: desks, consoles, screens and light canopies.
+    for (var pod = 0; pod < 8; pod++) {
+      var pa = pod * Math.PI / 4 + fi * 0.18, pr = 37.5;
+      var px = Math.cos(pa) * pr, pz = Math.sin(pa) * pr;
+      var podG = new THREE.Group(); podG.position.set(px, fy, pz); podG.rotation.y = -pa + Math.PI / 2; level.add(podG);
+      mgBox(podG, 8.2, 0.42, 5.2, mgDarkMat, 0, 1.05, 0);
+      mgBox(podG, 7.8, 0.18, 4.8, mgGlassMat, 0, 1.29, 0);
+      for (var scr = 0; scr < 3; scr++) {
+        var screen = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.05),
+          new THREE.MeshBasicMaterial({ map: mgLabelTexture(
+            ['NETWORK', 'SECURITY', 'SYSTEM'][scr],
+            ['LIVE MONITOR', 'ACCESS CONTROL', 'CORE STATUS'][scr],
+            scr === 1 ? '#62f0cf' : '#3a9fff'
+          ), side: THREE.DoubleSide }));
+        screen.position.set((scr - 1) * 2.1, 2.55, -1.25); screen.rotation.x = -0.12; podG.add(screen);
+        mgScreens.push(screen);
+        mgBox(podG, 1.92, 0.12, 0.12, mgBlueMat, (scr - 1) * 2.1, 2.0, -1.18);
+      }
+      // Seat blocks and under-desk status lights.
+      for (var seat = -1; seat <= 1; seat++) {
+        mgBox(podG, 0.9, 0.18, 0.9, mgWallMat, seat * 2.15, 0.48, 2.0);
+        mgBox(podG, 0.72, 0.12, 0.72, mgDarkMat, seat * 2.15, 0.82, 2.0);
+      }
+      var canopy = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.16, 5.8), mgGlassMat);
+      canopy.position.y = 4.15; podG.add(canopy);
+      var beacon = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), pod % 2 ? mgMintMat : mgBlueMat);
+      beacon.position.set(0, 4.55, 0); podG.add(beacon);
+    }
+
+    // Server and power cabinets between the management pods.
+    for (var rack = 0; rack < 8; rack++) {
+      var ra = (rack + 0.5) * Math.PI / 4 + fi * 0.18, rr = 49;
+      var rx = Math.cos(ra) * rr, rz = Math.sin(ra) * rr;
+      var cabinet = new THREE.Group(); cabinet.position.set(rx, fy, rz); cabinet.rotation.y = -ra + Math.PI / 2; level.add(cabinet);
+      mgBox(cabinet, 2.4, 5.8, 2.2, mgDarkMat, 0, 2.95, 0);
+      mgBox(cabinet, 2.15, 5.45, 0.12, mgWallMat, 0, 2.95, 1.12);
+      for (var rrw = 0; rrw < 5; rrw++) {
+        mgBox(cabinet, 1.65, 0.12, 0.08, rrw % 2 ? mgMintMat : mgBlueMat, 0, 1.15 + rrw * 0.86, 1.2);
+        for (var led = -1; led <= 1; led++) {
+          var dot = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), led === 0 ? mgGoldMat : mgMintMat);
+          dot.position.set(led * 0.42, 1.15 + rrw * 0.86, 1.28); cabinet.add(dot);
+        }
+      }
+    }
+
+    // Directional signs and service doors.
+    var sign = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 2.1),
+      new THREE.MeshBasicMaterial({ map: mgLabelTexture(
+        ['ADMINISTRATION', 'OPERATIONS', 'CORE CONTROL'][fi],
+        ['LEVEL 01  /  MANAGEMENT', 'LEVEL 02  /  ENGINEERING', 'LEVEL 03  /  CORE ACCESS'][fi],
+        fi === 2 ? '#ffd77a' : '#3a9fff'
+      ), side: THREE.DoubleSide }));
+    sign.position.set(0, fy + 5.2, 50.5); level.add(sign);
+
+    // A ring of slim structural columns ties the three decks together visually.
+    for (var col = 0; col < 24; col++) {
+      var ca = col / 24 * Math.PI * 2;
+      var pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.46, 27.8, 8), mgWallMat);
+      pillar.position.set(Math.cos(ca) * 53.2, fy + (fi === 0 ? -14 : 14), Math.sin(ca) * 53.2);
+      level.add(pillar);
+      var strip = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.32, 8), mgBlueMat);
+      strip.position.set(Math.cos(ca) * 53.2, fy + (fi === 0 ? -14 : 14) + 8, Math.sin(ca) * 53.2);
+      level.add(strip);
+    }
+    mgRail(level, 53.6, fy, 1.35, mgBlueMat);
+    mgRail(level, 12.0, fy, 1.05, mgMintMat);
+
+    // Small service-room partitions create visible depth behind the control stations.
+    for (var room = 0; room < 4; room++) {
+      var wa = room * Math.PI / 2 + 0.35, wr = 25;
+      var wx = Math.cos(wa) * wr, wz = Math.sin(wa) * wr;
+      var roomG = new THREE.Group(); roomG.position.set(wx, fy, wz); roomG.rotation.y = -wa + Math.PI / 2; level.add(roomG);
+      mgBox(roomG, 10, 3.8, 0.28, mgWallMat, 0, 2.0, -5);
+      mgBox(roomG, 0.28, 3.8, 9.8, mgWallMat, -5, 2.0, 0);
+      mgBox(roomG, 0.28, 3.8, 9.8, mgWallMat, 5, 2.0, 0);
+      mgBox(roomG, 9.6, 0.18, 9.6, mgGlassMat, 0, 3.9, 0);
+      for (var light = -1; light <= 1; light++) {
+        mgBox(roomG, 0.16, 0.16, 7.5, mgBlueMat, light * 3.2, 4.05, 0);
+      }
+    }
+  });
+
+  // Elevator-like central lift shaft is represented as a glass guide column only;
+  // movement between levels remains free-flight so existing controls stay unchanged.
+  var mgLiftShell = new THREE.Mesh(new THREE.CylinderGeometry(2.7, 2.7, 70, 16, 1, true), mgGlassMat);
+  mgLiftShell.position.y = -49; mgmt.add(mgLiftShell);
+  for (var ml = 0; ml < 3; ml++) {
+    var liftRing = new THREE.Mesh(new THREE.TorusGeometry(3.0, 0.12, 8, 48), mgMintMat);
+    liftRing.rotation.x = Math.PI / 2; liftRing.position.y = mgFloors[ml] + 0.4; mgmt.add(liftRing);
+  }
+
+  // Vertical utility pipes, cable trays and repeating shaft lights fill the remaining volume.
+  for (var pipe = 0; pipe < 16; pipe++) {
+    var qa = pipe / 16 * Math.PI * 2, qr = 57.2;
+    var conduit = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 82, 8), pipe % 4 ? mgBlueMat : mgMintMat);
+    conduit.position.set(Math.cos(qa) * qr, -44, Math.sin(qa) * qr); mgmt.add(conduit);
+    for (var band = 0; band < 8; band++) {
+      var clamp = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.07, 6, 12), mgGoldMat);
+      clamp.position.set(Math.cos(qa) * qr, -8 - band * 10, Math.sin(qa) * qr);
+      clamp.rotation.x = Math.PI / 2; mgmt.add(clamp);
+    }
+  }
+  for (var lightY = -10; lightY >= -82; lightY -= 6) {
+    var shaftLight = new THREE.Mesh(new THREE.TorusGeometry(59, 0.12, 6, 128), lightY % 12 ? mgBlueMat : mgMintMat);
+    shaftLight.rotation.x = Math.PI / 2; shaftLight.position.y = lightY; mgmt.add(shaftLight);
+  }
+  var botGlow = new THREE.Sprite(bGlowMat); botGlow.scale.set(60, 60, 1); botGlow.position.y = -86; net.add(botGlow);
+  var root = new THREE.Mesh(new THREE.CylinderGeometry(9.6, 9.6, 60, 12), white); root.position.y = -60; net.add(root); var rootParts = [root];
+  for (var rs = 0; rs < 12; rs++) { var rsa = rs / 12 * Math.PI * 2, rsm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 60, 0.22), lcBasic); rsm.position.set(Math.cos(rsa) * 9.7, -60, Math.sin(rsa) * 9.7); net.add(rsm); rootParts.push(rsm); }
+  var rootRing = new THREE.Mesh(new THREE.TorusGeometry(11.5, 0.15, 8, 96), lcEmissive); rootRing.rotation.x = Math.PI / 2; rootRing.position.y = -88; net.add(rootRing);
+  var holeRips = [];
+  for (var hr = 0; hr < 4; hr++) { var hrm = new THREE.Mesh(new THREE.TorusGeometry(HOLE_R - 0.3, 0.18, 8, 96), new THREE.MeshBasicMaterial({ color: 0xff2a3d, transparent: true, opacity: 0, depthWrite: false })); hrm.rotation.x = Math.PI / 2; hrm.visible = false; net.add(hrm); holeRips.push({ m: hrm, p: hr / 4 }); }
+  var pillarM = new THREE.MeshBasicMaterial({ color: 0xffd36a, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  var pillar = new THREE.Mesh(new THREE.CylinderGeometry(14.6, 14.6, 500, 48, 1, true), pillarM); pillar.visible = false; net.add(pillar);
+  var pillarCoreM = new THREE.MeshBasicMaterial({ color: 0xfff1c4, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  var pillarCore = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 500, 16), pillarCoreM); pillarCore.visible = false; net.add(pillarCore);
+  function updateHole(dt, time) {
+    holeRimMat.color.copy(LC).lerp(EMRED, smooth01(emT * 1.2)).lerp(GOLD, xfT).lerp(tmpB.setHex(0xffffff), 0.5 * Math.min(1, beatV) * emT);
+    adminMat.color.setHex(adminPass ? 0x2be08a : 0xff3a5a); gateBar.visible = !adminPass;
+    holeScanG.rotation.y += dt * (0.6 + load * 2.5 + emT * 4);
+    for (var i = 0; i < holeRips.length; i++) {
+      var r = holeRips[i]; r.p = (r.p + dt * (0.12 + emT * 0.45)) % 1;
+      r.m.position.y = -88 + 88 * r.p; r.m.visible = emT > 0.08 && xfT < 0.9; r.m.material.opacity = emT * (1 - r.p) * 0.85;
+    }
+  }
+
+  var twStart = net.children.length;
   // glass core tower (12 sides) with floors, glowing modules and traveling light rings
   var T_Y0 = 3, T_H = 40, T_RB = 7, T_RT = 6;
   function towerR(y) { return T_RB + (T_RT - T_RB) * (y - T_Y0) / T_H; }
@@ -425,12 +928,12 @@
   var ped1 = new THREE.Mesh(new THREE.CylinderGeometry(11.4, 12, 0.6, 48), white); ped1.position.y = 0.45; net.add(ped1);
   var ped2 = new THREE.Mesh(new THREE.CylinderGeometry(10.2, 11.2, 0.6, 48), white); ped2.position.y = 1.05; net.add(ped2);
   var pedTrim = new THREE.Mesh(new THREE.TorusGeometry(11.3, 0.07, 8, 96), lcEmissive);
-  pedTrim.rotation.x = Math.PI / 2; pedTrim.position.y = 0.76; net.add(pedTrim);
+  pedTrim.rotation.x = Math.PI / 2; pedTrim.position.y = 0.76; net.add(pedTrim); ped1.visible = ped2.visible = pedTrim.visible = false;
   // lower layer: light lines drawn from the outer rim into the tower
-  var spokeGeo = new THREE.BoxGeometry(12, 0.04, 0.1);
+  var spokeGeo = new THREE.BoxGeometry(7, 0.04, 0.1);
   for (var sk = 0; sk < 24; sk++) {
     var ska = sk / 24 * Math.PI * 2, spoke = new THREE.Mesh(spokeGeo, lcStrip);
-    spoke.position.set(Math.cos(ska) * 16.5, 0.22, Math.sin(ska) * 16.5); spoke.rotation.y = -ska; net.add(spoke);
+    spoke.position.set(Math.cos(ska) * 18.6, 0.22, Math.sin(ska) * 18.6); spoke.rotation.y = -ska; net.add(spoke);
   }
   var intake = [], intakeGeo = new THREE.SphereGeometry(0.16, 8, 6);
   for (var ip = 0; ip < 56; ip++) {
@@ -478,7 +981,41 @@
   var ORANGE = new THREE.Color(0xff8a1a), REDC = new THREE.Color(0xff2d6f), CALM = new THREE.Color(0xcfefff);
 
 
+  // ---- outer armor plates (purged in transform mode) and the exposed core matrix ----
+  var armorMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.18, roughness: 0.35, metalness: 0.1 });
+  var armor = [], armGeo = new THREE.BoxGeometry(1.7, 7.4, 0.22);
+  [8, 16.5, 25, 33.5, 42].forEach(function (ay, ti) {
+    for (var ai = 0; ai < 12; ai++) {
+      var aa = ai / 12 * Math.PI * 2 + (ti % 2) * 0.26, rr = towerR(ay) + 0.9, am2 = new THREE.Mesh(armGeo, armorMat);
+      am2.position.set(Math.cos(aa) * rr, ay, Math.sin(aa) * rr); am2.rotation.y = Math.PI / 2 - aa; net.add(am2);
+      armor.push({ m: am2, bx: am2.position.x, by: ay, bz: am2.position.z, a: aa, k: 14 + Math.random() * 20, u: (Math.random() - 0.3) * 26, rx: Math.random() * 3, rz: Math.random() * 3, ph: Math.random() * 6.28 });
+    }
+  });
+  var np = [];
+  for (var nq = 0; nq < 700; nq++) {
+    var ny = 3 + Math.random() * 40, na = Math.random() * 6.283, nr = 1.6 + Math.random() * 4.2, nb = na + (Math.random() - 0.5) * 1.6, ny2 = ny + (Math.random() - 0.5) * 6, nr2 = 1.6 + Math.random() * 4.2;
+    np.push(Math.cos(na) * nr, ny, Math.sin(na) * nr, Math.cos(nb) * nr2, ny2, Math.sin(nb) * nr2);
+  }
+  var nerveGeo = new THREE.BufferGeometry(); nerveGeo.setAttribute('position', new THREE.Float32BufferAttribute(np, 3));
+  var nerveMat = new THREE.LineBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0, fog: false });
+  var nerves = new THREE.LineSegments(nerveGeo, nerveMat); nerves.visible = false; net.add(nerves);
+
+  // ---- lower half of the tower: health band, sweeps and rising rings (mirrors the upper band) ----
+  var lowBandMat = new THREE.MeshBasicMaterial({ color: 0xcfefff, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false });
+  var lowBand = new THREE.Mesh(new THREE.CylinderGeometry(6.9, 6.9, 3, 48, 1, true), lowBandMat); lowBand.position.y = 8.5; lowBand.renderOrder = 3; net.add(lowBand);
+  var lowBars = [];
+  for (var lb = 0; lb < 24; lb++) { var lba = lb / 24 * Math.PI * 2, lbm = new THREE.Mesh(bandBarGeo, bandBarMat); lbm.position.set(Math.cos(lba) * 7.0, 8.5, Math.sin(lba) * 7.0); net.add(lbm); lowBars.push(lbm); }
+  [7, 10].forEach(function (by) { var lr = new THREE.Mesh(new THREE.TorusGeometry(7.0, 0.07, 8, 72), bandBarMat); lr.rotation.x = Math.PI / 2; lr.position.y = by; net.add(lr); });
+  var sweep2 = new THREE.Group(); sweep2.position.y = 8.5; net.add(sweep2);
+  [0, Math.PI].forEach(function (sa) { var sw = new THREE.Mesh(new THREE.BoxGeometry(0.5, 2.9, 2.2), sweepMat); sw.position.set(Math.cos(sa) * 7.1, 0, Math.sin(sa) * 7.1); sw.rotation.y = -sa; sweep2.add(sw); });
+  var lowRings = [];
+  [0, 1, 2].forEach(function (k) {
+    var g = new THREE.Group(), a = new THREE.Mesh(new THREE.TorusGeometry(8.4, 0.12, 10, 96), lcEmissive), h = new THREE.Mesh(new THREE.TorusGeometry(8.4, 0.36, 10, 96), lcHalo);
+    a.rotation.x = h.rotation.x = Math.PI / 2; g.add(a); g.add(h); g.rotation.set(0.14 * (k - 1), 0, 0.1 * (1 - k)); g.visible = false; net.add(g); lowRings.push({ g: g, ph: k / 3 });
+  });
+
   // ---- Grand spire + emergency engine -------------------------------------------------------
+  var spStart = net.children.length;
   var spireRings = [];
   var spireGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 3.2, 200, 8, 1, true), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.05, transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false, flatShading: true }));
   spireGlass.position.y = 150; net.add(spireGlass);
@@ -499,18 +1036,92 @@
     var r2 = new THREE.Mesh(new THREE.TorusGeometry(c[1], 0.5, 10, 96), lcHalo); r2.rotation.x = Math.PI / 2;
     sp.add(r1); sp.add(r2);
     for (var n = 0; n < 3; n++) { var nd = new THREE.Mesh(new THREE.SphereGeometry(0.5 + c[1] * 0.03, 12, 10), white); nd.position.set(Math.cos(n * 2.094) * c[1], 0, Math.sin(n * 2.094) * c[1]); sp.add(nd); }
-    tilt.add(sp); net.add(tilt); spireRings.push({ g: sp, t: tilt, s: c[2], bx: c[3], bz: bz });
+    tilt.add(sp); net.add(tilt); spireRings.push({ g: sp, t: tilt, s: c[2], bx: c[3], bz: bz, y0: c[0], r0: c[1] });
   });
-  var spirePin = new THREE.Mesh(new THREE.SphereGeometry(1.6, 20, 16), crownMat); spirePin.position.y = 252; net.add(spirePin);
+  var spirePin = new THREE.Mesh(new THREE.SphereGeometry(1.6, 20, 16), crownMat); spirePin.position.y = 566; net.add(spirePin);
   var pinGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x3a86ff, transparent: true, opacity: 0.8, depthWrite: false, fog: false }));
-  pinGlow.scale.setScalar(26); pinGlow.position.y = 252; net.add(pinGlow);
+  pinGlow.scale.setScalar(44); pinGlow.position.y = 566; net.add(pinGlow);
+  var spEnd = net.children.length;
   for (var bf = 0; bf < 6; bf++) {
     var bh = new THREE.Group(); bh.rotation.y = bf / 6 * Math.PI * 2 + 0.26;
     var bm = new THREE.Mesh(new THREE.BoxGeometry(1.3, 38, 5), white); bm.position.set(10.8, 19, 0); bm.rotation.z = 0.1; bh.add(bm);
     var bsx = new THREE.Mesh(new THREE.BoxGeometry(0.1, 36, 0.5), lcBasic); bsx.position.set(10.1, 19, 0); bsx.rotation.z = 0.1; bh.add(bsx); net.add(bh);
   }
 
-  var emLv = 0, emHold = 0, failTimer = 45, beatPh = 0, beatV = 0, beatN = 0, muted = false, actx = null;
+  // ---- Skytree: the core tower keeps climbing as a tapering lattice with two decks and an antenna ----
+  var SK_Y0 = 43.4, SK_Y1 = 420, SK_TOP = 566, SK_N = 6, SK_STEP = 16;
+  function skR(y) { var t = Math.max(0, Math.min(1, (y - SK_Y0) / (SK_Y1 - SK_Y0))); return 1.7 + 4.3 * Math.pow(1 - t, 1.7); }
+  var skLine = new THREE.LineBasicMaterial({ color: 0x3a86ff, transparent: true, opacity: 0.9, fog: false });
+  var skBeam = new THREE.MeshBasicMaterial({ color: 0x3a86ff, fog: false });
+  var skHalo = new THREE.MeshBasicMaterial({ color: 0x3a86ff, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  var skWin = null, skRings = [], skStrobes = [];
+  (function () {
+    var skGlass = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.08, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false, flatShading: true, fog: false });
+    var skWhite = new THREE.MeshStandardMaterial({ color: 0xf6f9fc, roughness: 0.5, metalness: 0.05, fog: false });
+    var wcv = document.createElement('canvas'); wcv.width = 256; wcv.height = 16;
+    var wg2 = wcv.getContext('2d'); wg2.fillStyle = '#fff'; for (var wx = 0; wx < 256; wx += 16) wg2.fillRect(wx + 2, 3, 12, 10);
+    var wtex = new THREE.CanvasTexture(wcv); wtex.wrapS = THREE.RepeatWrapping; wtex.repeat.set(8, 1);
+    skWin = new THREE.MeshBasicMaterial({ color: 0x3a86ff, map: wtex, transparent: true, side: THREE.DoubleSide, depthWrite: false, fog: false });
+    spireGlass.visible = false;
+    var lv = [], i, k;
+    for (var y = SK_Y0; y <= SK_Y1 + 0.01; y += SK_STEP) lv.push(y);
+    function V(li, kk) { var yy = lv[li], r = skR(yy), a = kk / SK_N * Math.PI * 2; return [r * Math.sin(a), yy, r * Math.cos(a)]; }
+    var pts = [];
+    for (i = 0; i < lv.length; i++) for (k = 0; k < SK_N; k++) {
+      var p0 = V(i, k), p1 = V(i, (k + 1) % SK_N); pts.push.apply(pts, p0.concat(p1));
+      if (i < lv.length - 1) {
+        var q0 = V(i + 1, k), q1 = V(i + 1, (k + (i % 2 ? 1 : SK_N - 1)) % SK_N);
+        pts.push.apply(pts, p0.concat(q0)); pts.push.apply(pts, p0.concat(q1));
+      }
+    }
+    var lgeo = new THREE.BufferGeometry(); lgeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    var lines = new THREE.LineSegments(lgeo, skLine); lines.frustumCulled = false; net.add(lines);
+    for (i = 0; i < lv.length - 1; i++) {
+      var gm = new THREE.Mesh(new THREE.CylinderGeometry(skR(lv[i + 1]), skR(lv[i]), SK_STEP, SK_N, 1, true), skGlass); gm.position.y = (lv[i] + lv[i + 1]) / 2; net.add(gm);
+    }
+    var mid = (SK_Y0 + SK_Y1) / 2, len = SK_Y1 - SK_Y0;
+    var spine = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.5, len, 8), skBeam); spine.position.y = mid; net.add(spine);
+    var halo = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 6.4, len, 12, 1, true), skHalo); halo.position.y = mid; net.add(halo);
+    function deck(y, rb, rt, h) {
+      var g = new THREE.Group(); g.position.y = y;
+      var under = new THREE.Mesh(new THREE.CylinderGeometry(rb, skR(y - h / 2 - 9), 9, 24), skWhite); under.position.y = -h / 2 - 4.5; g.add(under);
+      var body = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 24), skWhite); g.add(body);
+      var win = new THREE.Mesh(new THREE.CylinderGeometry(rt + 0.15, rb + 0.15, h * 0.5, 48, 1, true), skWin); win.position.y = 0.1; g.add(win);
+      var roof = new THREE.Mesh(new THREE.CylinderGeometry(rt * 0.6, rt, 2.4, 24), skWhite); roof.position.y = h / 2 + 1.2; g.add(roof);
+      var trim = new THREE.Mesh(new THREE.TorusGeometry(rt + 0.2, 0.22, 8, 64), skBeam); trim.rotation.x = Math.PI / 2; trim.position.y = h / 2; g.add(trim);
+      var trim2 = new THREE.Mesh(new THREE.TorusGeometry(rb + 0.2, 0.18, 8, 64), skBeam); trim2.rotation.x = Math.PI / 2; trim2.position.y = -h / 2; g.add(trim2);
+      var gl = new THREE.Mesh(new THREE.TorusGeometry(rb + 1.2, 0.9, 8, 64), skHalo); gl.rotation.x = Math.PI / 2; g.add(gl);
+      net.add(g);
+    }
+    deck(250, 17, 14.5, 7); deck(338, 11, 9.5, 5);
+    var ant = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 1.1, 130, 10), skWhite); ant.position.y = SK_Y1 + 65; net.add(ant);
+    var ant2 = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.14, 16, 8), skWhite); ant2.position.y = SK_Y1 + 138; net.add(ant2);
+    [[455, 1.5], [490, 1.05], [525, 0.7]].forEach(function (c) { var r = new THREE.Mesh(new THREE.TorusGeometry(c[1], 0.1, 8, 24), skBeam); r.rotation.x = Math.PI / 2; r.position.y = c[0]; net.add(r); });
+    [[17, 257, 0], [-17, 257, 0], [11, 343, 0], [-11, 343, 0], [0, 424, 1.4], [0, 500, 0.8]].forEach(function (c, ci) {
+      var m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff3a3a, fog: false })); m.position.set(c[0], c[1], c[2]); net.add(m); skStrobes.push({ m: m, ph: ci * 1.7 });
+    });
+    for (i = 0; i < 3; i++) {
+      var rg = new THREE.Group(), rm = new THREE.Mesh(new THREE.TorusGeometry(1, 0.04, 6, 6), skBeam);
+      rm.rotation.x = Math.PI / 2; rg.rotation.y = Math.PI / 6; rg.add(rm); net.add(rg); skRings.push({ g: rg, ph: i / 3 });
+    }
+  })();
+
+  var EMERGENCY_FX = false;   // true = alert levels / red-alert world transformation (demo visuals). Off by default.
+  var emCalm = true, emLv = 0, emHold = 0, failTimer = 45, beatPh = 0, beatV = 0, beatN = 0, muted = false, actx = null;
+  var TW_D = 0, towerG = new THREE.Group(); towerG.position.y = -TW_D;
+  var spireG = new THREE.Group(); spireG.visible = false; towerG.add(spireG);
+  (function () {
+    var stay = {}; intake.forEach(function (it) { stay[it.m.uuid] = 1; });
+    var spk = net.children.slice(spStart, spEnd);
+    net.children.slice(twStart).forEach(function (k) {
+      if (stay[k.uuid] || k.geometry === spokeGeo) return;
+      (spk.indexOf(k) >= 0 || k === colCore || k === colHalo ? spireG : towerG).add(k);
+    });
+    net.add(towerG);
+  })();
+  var ugG = new THREE.Group(); ugG.position.y = -UD; ugG.scale.setScalar(KU); net.add(ugG);
+  var ugMode = false, colA = 0, colB = 0;
+  function sinkInto(from) { net.children.slice(from).forEach(function (k) { if (k !== ugG) ugG.add(k); }); }
   var ripples = [], sparks = [], guide = [], eTarget = new THREE.Vector3(0, 22, 13), hasErr = false, errIdx = -1;
   var BG0 = new THREE.Color(HORIZON), BGDARK = new THREE.Color(0x090a10), EMTINT = new THREE.Color(0x2a040a);
   var SKYTOP0 = sky.material.uniforms.top.value.clone(), W0 = white.color.clone(), M0 = matteMat.color.clone(), F0 = floor.material.color.clone();
@@ -592,7 +1203,7 @@
   ['top:10px;left:10px;border-width:4px 0 0 4px', 'top:10px;right:10px;border-width:4px 4px 0 0', 'bottom:10px;left:10px;border-width:0 0 4px 4px', 'bottom:10px;right:10px;border-width:0 4px 4px 0'].forEach(function (c) {
     mkDiv('position:absolute;width:56px;height:56px;border:solid #ff3347;' + c, emEdge);
   });
-  var emBar = mkDiv('position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 52px);padding:6px 16px;border-radius:999px;font:700 13px/1.4 system-ui,sans-serif;letter-spacing:.08em;color:#fff;pointer-events:none;display:none;font-variant-numeric:tabular-nums;white-space:nowrap;max-width:94vw;overflow:hidden');
+  var emBar = mkDiv('position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 64px);padding:6px 16px;border-radius:999px;font:700 13px/1.4 system-ui,sans-serif;letter-spacing:.08em;color:#fff;pointer-events:none;display:none;font-variant-numeric:tabular-nums;white-space:nowrap;max-width:94vw;overflow:hidden');
   var lockEl = mkDiv('position:fixed;left:0;top:0;pointer-events:none;display:none;color:#ff3347;font:700 12px system-ui,sans-serif;text-align:center;width:90px;margin:-30px 0 0 -45px;text-shadow:0 0 6px #000');
   lockEl.innerHTML = '<div style="width:44px;height:44px;margin:0 auto;border:3px solid #ff3347;border-radius:50%;box-shadow:0 0 12px #ff3347"></div><div></div>';
   var lockLbl = lockEl.lastChild;
@@ -603,14 +1214,14 @@
   var heatTurb = document.getElementById('heatT'), heatDisp = document.getElementById('heatD');
 
   // alarm sound (needs a key press or tap first; M mutes)
-  function ensureAudio() {
+  function ensureAudio() { return;
     if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { actx = null; } }
     if (actx && actx.state === 'suspended') actx.resume();
   }
   window.addEventListener('keydown', function (e) { ensureAudio(); if (e.code === 'KeyM') muted = !muted; });
   window.addEventListener('pointerdown', ensureAudio);
   function tone(f, d, v, type) {
-    if (!actx || muted) return;
+    return;
     var o = actx.createOscillator(), g = actx.createGain(), t0 = actx.currentTime;
     o.type = type; o.frequency.value = f; g.gain.setValueAtTime(v, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
     o.connect(g); g.connect(actx.destination); o.start(); o.stop(t0 + d);
@@ -624,19 +1235,20 @@
   var EM_NAMES = ['', 'LEVEL 1  YELLOW ALERT  高負荷の予兆', 'LEVEL 2  ORANGE ALERT  遅延発生', 'LEVEL 3  RED ALERT  CRITICAL'], EM_COL = ['', '#d99a00', '#e8590c', '#d4072a'], barTxt = '';
 
   function updateEmergency(dt, time, heroPos) {
+    updateHole(dt, time);
     // --- level (rises at once, falls after a short hold) ---
     var nErr = counts[3], nHi = counts[2];
-    var want = (nErr >= 3 || load > 0.96) ? 3 : (nErr >= 1 || load > 0.86) ? 2 : (load > 0.72 || nHi >= 3) ? 1 : 0;
+    var want = !EMERGENCY_FX ? 0 : (nErr >= 3 || load > 0.985) ? 3 : (nErr >= 1 || load > 0.92) ? 2 : (load > 0.79 || nHi >= 8) ? 1 : 0;
     if (want > emLv) { emLv = want; emHold = 2.5; pushLog(emLv >= 3 ? 'err' : 'warn', 'ALERT LEVEL ' + emLv); }
     else if (want < emLv) { emHold -= dt; if (emHold <= 0) { emLv--; emHold = 2.5; } } else emHold = 2.5;
     var tgt = [0, 0.3, 0.65, 1][emLv];
     emT += (tgt - emT) * Math.min(1, dt * (tgt > emT ? 2.2 : 0.7));
     hasErr = false;
     for (var i = 0; i < servers.length; i++) if (servers[i].state === 3) { hasErr = true; errIdx = i; break; }
-    if (hasErr) eTarget.set(FARM.x + ((errIdx % 5) - 2) * 11, farmTowers[errIdx].H + 3, FARM.z + (Math.floor(errIdx / 5) - 2) * 10); else eTarget.set(0, 22, 13);
+    if (hasErr) eTarget.set((FARM.x + ((errIdx % 5) - 2) * 11) * ugG.scale.x, (farmTowers[errIdx].HW + 3) * ugG.scale.x + ugG.position.y, (FARM.z + (Math.floor(errIdx / 5) - 2) * 10) * ugG.scale.x); else eTarget.set(0, 22, 13);
     if (emLv === 3) {
       failTimer -= dt;
-      if (failTimer <= 0) { restartFailed(); burst = 0; failTimer = 45; emHold = 0; pushLog('ok', 'auto failover complete'); }
+      if (failTimer <= 0) { burst = 0; failTimer = 45; emHold = 0; }   // visual countdown only: never sends a restart by itself
     } else failTimer = Math.min(45, failTimer + dt * 4);
     // --- heartbeat: 80 BPM rising to 180 BPM, everything pulses to it ---
     var bpm = 80 + 100 * emT * (0.4 + 0.6 * load);
@@ -645,15 +1257,16 @@
       if (bn !== beatN) { beatN = bn; onBeat(); }
       beatV = Math.min(1.2, Math.pow(Math.max(0, Math.sin(beatPh)), 6) + 0.5 * Math.pow(Math.max(0, Math.sin(beatPh - 1.1)), 8));
     } else beatV *= 0.9;
+    if (emCalm) beatV *= 0.4;
     // --- the world goes dark, red lights take over ---
-    var d = smooth01(emT * 1.05);
-    tmpB.copy(BG0).lerp(BGDARK, d).lerp(EMTINT, beatV * emT * 0.5);
-    scene.background.copy(tmpB); scene.fog.color.copy(tmpB); scene.fog.far = 300 - 60 * d;
+    var d = smooth01(emT * 1.05) * (emCalm ? 0.45 : 1);
+    tmpB.copy(BG0).lerp(BGDARK, d).lerp(BLACK, xfT * (emCalm ? 0.35 : 1));
+    scene.background.copy(tmpB); scene.fog.color.copy(tmpB); scene.fog.far = 300 - 60 * d + (emCalm ? 700 : 500) * xfT;
     sky.material.uniforms.hor.value.copy(tmpB); sky.material.uniforms.top.value.copy(SKYTOP0).lerp(BGDARK, d);
     white.color.copy(W0).lerp(Wd, d); matteMat.color.copy(M0).lerp(Md, d); floor.material.color.copy(F0).lerp(Fd, d);
-    hemi.intensity = hemi0 * (1 - 0.8 * d); hemi.color.setHex(0xffffff).lerp(EMRED, d * 0.7); sun.intensity = 0.65 * (1 - 0.8 * d);
-    emLight.intensity = emT * (1.2 + 3 * beatV);
-    errLight.intensity = hasErr ? (2 + 5 * beatV) * Math.max(emT, 0.3) : 0; if (hasErr) errLight.position.set(eTarget.x, 8, eTarget.z);
+    hemi.intensity = hemi0 * (1 - 0.8 * d) * (1 - (emCalm ? 0.1 : 0.5) * xfT); hemi.color.setHex(0xffffff).lerp(EMRED, d * 0.7); sun.intensity = 0.65 * (1 - 0.8 * d) * (1 - (emCalm ? 0.1 : 0.5) * xfT);
+    emLight.color.setHex(0xff1a2a).lerp(GOLD, xfT); emLight.intensity = emT * (1.2 + 3 * beatV) * (1 + xfT);
+    errLight.intensity = hasErr ? (2 + 5 * beatV) * Math.max(emT, 0.3) : 0; if (hasErr) errLight.position.set(eTarget.x, 8 + ugG.position.y, eTarget.z);
     // --- tower: white-hot pulse, spire rings spin up and wobble, pinnacle glows ---
     coreMat.emissiveIntensity += emT * beatV * 2.2; crownMat.emissiveIntensity = 0.5 + emT * beatV * 3;
     lcEmissive.emissiveIntensity *= 1 + emT * beatV * 1.5; lcHalo.opacity = Math.min(0.7, lcHalo.opacity + emT * beatV * 0.3);
@@ -662,28 +1275,29 @@
     for (i = 0; i < spireRings.length; i++) {
       var q = spireRings[i];
       q.g.rotation.y += dt * q.s * gs * (i % 2 === 0 && emLv === 3 ? -1 : 1);
-      q.t.rotation.x = q.bx + Math.sin(time * (3 + i)) * 0.09 * emT; q.t.rotation.z = q.bz + Math.cos(time * (4 + i)) * 0.09 * emT;
+      q.t.rotation.x = q.bx + Math.sin(time * (3 + i)) * 0; q.t.rotation.z = q.bz + Math.cos(time * (4 + i)) * 0;
     }
     for (i = 0; i < gyros.length; i++) {
-      gyros[i].t.rotation.x = gyros[i].bx + Math.sin(time * (11 + i * 3)) * 0.07 * emT; gyros[i].t.rotation.z = gyros[i].bz + Math.cos(time * (13 + i * 3)) * 0.07 * emT;
+      gyros[i].t.rotation.x = gyros[i].bx + Math.sin(time * (11 + i * 3)) * 0; gyros[i].t.rotation.z = gyros[i].bz + Math.cos(time * (13 + i * 3)) * 0;
     }
     // --- hub: warning rings and icon ---
     var wv = smooth01((emT - 0.3) / 0.7);
     for (i = 0; i < emWarn.length; i++) {
-      var w = emWarn[i]; w.m.visible = wv > 0.01; w.mat.opacity = wv * (0.55 + 0.45 * beatV); w.m.rotation.y += dt * w.s * (1 + emT * 3);
+      var w = emWarn[i]; w.m.visible = wv > 0.01; w.mat.opacity = wv * (0.55 + 0.45 * beatV) * (emCalm ? 0.35 : 1); w.m.rotation.y += dt * w.s * (1 + emT * 3);
     }
     warnIcon.visible = emLv >= 1; warnIcon.material.opacity = 0.55 + 0.45 * Math.min(1, beatV); warnIcon.scale.setScalar(7 * (1 + 0.2 * beatV));
     // --- bridges: red, thick, stuttering, sometimes flowing backwards ---
     for (i = 0; i < pulses.length; i++) {
-      var pl = pulses[i]; pl.core.visible = !(emT > 0.5 && Math.random() < 0.3 * emT); pl.halo.scale.setScalar(1 + emT * 1.2);
+      var pl = pulses[i]; pl.core.visible = true; pl.halo.scale.setScalar(1 + emT * 1.2);
       if (emT > 0.85 && Math.random() < dt * 0.6) pl.dir *= -1;
     }
     // --- servers: fins open, shake, isolation cages ---
     for (i = 0; i < farmTowers.length; i++) {
       var ft = farmTowers[i], st = servers[ft.idx].state;
       ft.open += ((st === 3 ? 1 : st === 2 ? 0.6 : st === 1 ? 0.15 : 0.04) - ft.open) * Math.min(1, dt * 3);
-      for (var k = 0; k < ft.fins.length; k++) ft.fins[k].rotation.z = -ft.open;
-      var sh = st === 3 ? 0.22 : st === 2 ? 0.05 * emT : 0;
+      for (var k = 0; k < ft.fins.length; k++) ft.fins[k].rotation.z = -ft.open * 0.65;
+      ft.rg1.rotation.y += dt * (0.7 + ft.open * 6); ft.rg2.rotation.y -= dt * (0.5 + ft.open * 5);
+      var sh = 0;
       ft.g.position.x = ft.x + (sh ? (Math.random() - 0.5) * sh : 0); ft.g.position.z = ft.z + (sh ? (Math.random() - 0.5) * sh : 0);
       ft.cs += ((st === 3 ? 1 : 0) - ft.cs) * Math.min(1, dt * 5); ft.cage.visible = ft.cs > 0.02; ft.cage.scale.setScalar(Math.max(0.01, ft.cs));
       ft.cage.rotation.y += dt * 0.6; ft.cageMat.opacity = 0.12 + 0.25 * beatV;
@@ -696,7 +1310,7 @@
     }
     // --- sparks ---
     if (emLv >= 2) {
-      sparkAcc += dt * (8 + 40 * emT);
+      sparkAcc += dt * (8 + 40 * emT) * (emCalm ? 0.25 : 1);
       while (sparkAcc > 1) { sparkAcc--; if (hasErr && Math.random() < 0.6) emitSpark(eTarget.x, eTarget.y, eTarget.z, 12); else emitSpark(0, 48, 0, 18); }
     }
     for (i = 0; i < sparks.length; i++) {
@@ -715,11 +1329,11 @@
     var nw = emLv >= 3 ? 3 : emLv >= 2 ? 2 : 0, sid = hasErr ? 'srv-' + pad2(servers[errIdx].id) : 'HUB', tsec = Math.max(0, Math.ceil(failTimer));
     var tx2 = [['SYSTEM ALERT', hasErr ? sid + ' HEALTH FAIL' : 'LOAD ' + Math.round(load * 100) + '%'], ['MEMORY', 'EXHAUST ETA ' + fmtT(Math.ceil(failTimer * 1.4))], ['AUTO FAILOVER', emLv === 3 ? 'IN ' + fmtT(tsec) : 'STANDBY']], ofs = [[-4.5, 0], [4.5, 3.2], [0, 6.4]];
     for (i = 0; i < wins.length; i++) {
-      wins[i].sp.visible = i < nw;
-      if (i < nw) { wins[i].sp.position.set(eTarget.x + ofs[i][0], eTarget.y + 4 + ofs[i][1], eTarget.z); wins[i].sp.material.opacity = 0.75 + 0.25 * Math.min(1, beatV); drawWin(wins[i], tx2[i][0], tx2[i][1], emLv === 3); }
+      wins[i].sp.visible = i < nw && (!emCalm || Math.hypot(gx, gz) < 55);
+      if (wins[i].sp.visible) { wins[i].sp.position.set(eTarget.x + ofs[i][0], eTarget.y + 4 + ofs[i][1], eTarget.z); wins[i].sp.material.opacity = 0.75 + 0.25 * Math.min(1, beatV); drawWin(wins[i], tx2[i][0], tx2[i][1], emLv === 3); }
     }
     // --- screen overlays ---
-    emEdge.style.opacity = emLv >= 2 ? Math.min(1, emT) * (0.25 + 0.75 * Math.min(1, beatV)) : (emLv === 1 ? 0.15 * Math.min(1, beatV) : 0);
+    emEdge.style.display = 'none';
     var bt = emLv ? EM_NAMES[emLv] + (emLv === 3 ? '  /  FAILOVER ' + fmtT(tsec) : '') : '';
     if (bt !== barTxt) { barTxt = bt; emBar.style.display = bt ? 'block' : 'none'; emBar.textContent = bt; emBar.style.background = EM_COL[emLv]; }
     if (emLv >= 2) {
@@ -737,8 +1351,7 @@
       }
     } else { lockEl.style.display = 'none'; arrowEl.style.display = 'none'; }
     // --- camera shake and heat haze at level 3 ---
-    if (emLv >= 2) { var am = 0.05 + 0.18 * Math.max(0, (emT - 0.65) / 0.35); camera.position.x += (Math.random() - 0.5) * am; camera.position.y += (Math.random() - 0.5) * am; camera.position.z += (Math.random() - 0.5) * am; }
-    var heatOn = emLv >= 3;
+    var heatOn = false;
     if (heatOn !== heatState) { heatState = heatOn; canvas.style.filter = heatOn ? 'url(#heat)' : ''; }
     if (heatOn) {
       heatT0 -= dt;
@@ -765,16 +1378,18 @@
   det.setAttribute('aria-live', 'off');
   det.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 16px);padding:8px 14px;border-radius:14px;background:var(--panel);color:var(--ink);font:600 12px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums;text-align:center;pointer-events:none;display:none;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)';
   document.body.appendChild(det);
-  function bandName(l) { return l < 0.2 ? 'IDLE 待機' : l < 0.5 ? 'NORMAL 通常' : l < 0.75 ? 'BUSY 処理増加' : l < 0.9 ? 'HIGH 高負荷' : 'OVERLOAD 過負荷'; }
+  function tierOf(l) { return l < 0.65 ? 0 : l < 0.72 ? 1 : l < 0.79 ? 2 : l < 0.86 ? 3 : l < 0.92 ? 4 : l < 0.97 ? 5 : 6; }
+  var TIER_NAMES = ['', 'BUSY-1 やや混雑', 'BUSY-2 混雑', 'HIGH-1 高負荷', 'HIGH-2 高負荷・要警戒', 'SEVERE 危険水域', 'OVERLOAD 過負荷'];
+  function bandName(l) { return l < 0.2 ? 'IDLE 待機' : l < 0.5 ? 'NORMAL 通常' : l < 0.65 ? 'STEADY 安定稼働' : TIER_NAMES[tierOf(l)]; }
   function updateStatusViz(dt, time, heroPos) {
     // simulated CPU / memory: CPU follows traffic, memory drifts slowly
-    cpuV = Math.max(0.03, Math.min(1, load * 0.92 + 0.05 * Math.sin(time * 1.7)));
-    memV += ((0.38 + 0.22 * Math.sin(time * 0.11) + 0.3 * load) - memV) * Math.min(1, dt * 0.4);
+    cpuV = liveMetrics.cpu != null ? liveMetrics.cpu : Math.max(0.03, Math.min(1, load * 0.92 + 0.05 * Math.sin(time * 1.7)));
+    memV += ((liveMetrics.mem != null ? liveMetrics.mem : (0.38 + 0.22 * Math.sin(time * 0.11) + 0.3 * load)) - memV) * Math.min(1, dt * 0.4);
     // breathing (4 s) at idle, double-pulse heartbeat (0.5 s) near the limit, flicker above 90%
     var per = 4 - 3.5 * Math.pow(load, 1.5); pulsePh += dt * 6.2832 / per;
     var pv = 0.5 + 0.5 * Math.sin(pulsePh);
     if (load > 0.8) pv = Math.max(pv, 0.5 + 0.5 * Math.sin(pulsePh * 2 + 1.2));
-    var fk = (load > 0.9 && Math.random() < 0.03 + (load - 0.9) * 0.6) ? 0.25 : 1;
+    var fk = 1;
     lcEmissive.emissiveIntensity = (0.45 + load * 1.0) * (0.6 + 0.4 * pv) * fk;
     lcHalo.opacity = 0.1 + 0.28 * load * (0.6 + 0.4 * pv);
     colHalo.scale.set(0.5 + load * 1.4, 1, 0.5 + load * 1.4);
@@ -795,7 +1410,7 @@
       if (on) { loadColor(q / (SEGN - 1), sm.color); sm.opacity = 0.95; } else { sm.color.setHex(0xc9d8ea); sm.opacity = 0.3; }
     }
     // one-shot flash when load crosses 80% / 90% upward
-    if ((prevLoad < 0.8 && load >= 0.8) || (prevLoad < 0.9 && load >= 0.9)) flashT = 0;
+    if (tierOf(load) > tierOf(prevLoad) && tierOf(load) >= 2) flashT = 0;
     prevLoad = load;
     if (flashT >= 0) {
       flashT += dt; var fp = flashT / 0.9;
@@ -814,7 +1429,7 @@
   }
 
   function updateTowerDetail(dt, time) {
-    alertLv = (counts[3] > 0 || load > 0.9) ? 2 : ((load > 0.76 || counts[2] >= 5) ? 1 : 0);
+    alertLv = (counts[3] > 0 || load > 0.92) ? 2 : ((load > 0.72 || counts[2] >= 10) ? 1 : 0);
     bandTarget.copy(alertLv === 2 ? REDC : (alertLv === 1 ? ORANGE : CALM));
     bandCol.lerp(bandTarget, Math.min(1, dt * 3));
     bandMat.color.copy(bandCol); bandBarMat.color.copy(bandCol); sweepMat.color.copy(bandCol);
@@ -824,16 +1439,26 @@
     for (var b1 = 0; b1 < bandBars.length; b1++) {
       bandBars[b1].scale.y = 0.55 + 0.45 * Math.sin(time * (1.5 + alertLv * 5) + b1 * 0.5);
     }
+    lowBandMat.color.copy(bandCol); lowBandMat.opacity = 0.32 + 0.12 * alertLv;
+    sweep2.rotation.y -= dt * (1 + alertLv * 2.5 + emT * 2);
+    for (var b2 = 0; b2 < lowBars.length; b2++) lowBars[b2].scale.y = 0.55 + 0.45 * Math.sin(time * (1.5 + alertLv * 5 + emT * 4) - b2 * 0.5);
+    for (var lr2 = 0; lr2 < lowRings.length; lr2++) {
+      var lq = lowRings[lr2]; lq.ph = (lq.ph + dt * (0.06 + load * 0.12 + emT * 0.5)) % 1;
+      lq.g.visible = emT > 0.05; lq.g.position.y = 4 + (0.5 - 0.5 * Math.cos(lq.ph * 6.2832)) * 20; lq.g.rotation.y += dt * (0.8 + emT * 4) * (lr2 % 2 ? -1 : 1);
+    }
+    skLine.color.copy(LC); skBeam.color.copy(LC); skWin.color.copy(LC); skHalo.color.copy(LC); skHalo.opacity = 0.1 + 0.1 * load + 0.1 * emT;
+    for (var sr = 0; sr < skRings.length; sr++) { var sq = skRings[sr]; sq.ph = (sq.ph + dt * (0.03 + load * 0.06 + emT * 0.12)) % 1; var sy2 = SK_Y0 + sq.ph * (SK_Y1 - SK_Y0), ss = skR(sy2) + 0.3; sq.g.position.y = sy2; sq.g.scale.set(ss, 1, ss); }
+    for (var sb = 0; sb < skStrobes.length; sb++) skStrobes[sb].m.visible = Math.sin(time * 2.4 + skStrobes[sb].ph) > 0.2;
     for (var g1 = 0; g1 < gyros.length; g1++) gyros[g1].g.rotation.y += dt * gyros[g1].speed * (0.6 + load * 3 + emT * 6) * (g1 === 1 ? 1 - 2 * Math.max(0, Math.min(1, (load - 0.88) / 0.07)) : 1);
     coreMat.emissiveIntensity = 0.55 + load * 0.6 + 0.3 * Math.sin(time * (2 + load * 6));
     for (var i1 = 0; i1 < intake.length; i1++) {
       var it = intake[i1];
-      it.p = (it.p + dt * (0.08 + load * 0.16)) % 1;
+      it.p = (it.p + dt * (0.08 + load * 0.16 + emT * 0.3)) % 1;
       var q = it.p, rr, yy;
       if (q < 0.7) { var e = q / 0.7; e = e * e * (3 - 2 * e); rr = 22 - 13.5 * e; yy = 0.3 + e * 2.4; }
       else { yy = 3 + (q - 0.7) / 0.3 * 10; rr = towerR(yy) + 0.4; }
       var aa = it.a + q * 1.6;
-      var jj = emT * 1.4; it.m.position.set(Math.cos(aa) * rr + (Math.random() - 0.5) * jj, yy + (Math.random() - 0.5) * jj, Math.sin(aa) * rr + (Math.random() - 0.5) * jj);
+      var jj = 0; it.m.position.set(Math.cos(aa) * rr + (Math.random() - 0.5) * jj, yy + (Math.random() - 0.5) * jj, Math.sin(aa) * rr + (Math.random() - 0.5) * jj);
     }
   }
 
@@ -921,6 +1546,7 @@
     hubPanels.push({ p: p, g: g, draw: d[0] });
   });
 
+  var ugA = net.children.length; colA = colliders.length;
   // ---- Floor circuit: light lines and pulses -----------------------------------------------
   var flatGeo = new THREE.PlaneGeometry(1, 1); flatGeo.rotateX(-Math.PI / 2);
   var joinGeo = new THREE.CircleGeometry(0.11, 12); joinGeo.rotateX(-Math.PI / 2);
@@ -950,9 +1576,9 @@
     var sa = sk * Math.PI * 2 / GATE_COUNT;
     var sd = polar(sa, 1), sp = new THREE.Vector3(-sd.z, 0, sd.x);
     makeStream([polar(sa, 24), polar(sa, GATE_R)]);
-    if (sk === 0 || sk === 4 || sk === 6) {
+    if (sk === 0 || sk === 4 || sk === 6 || sk === 2) {
       // avenues to the archive, the control deck and the server farm
-      makeStream([polar(sa, GATE_R), polar(sa, sk === 6 ? 60 : 62)]);
+      makeStream([polar(sa, GATE_R), polar(sa, sk === 6 ? 60 : sk === 2 ? 78 : 62)]);
     } else {
       var o1 = polar(sa, 50);
       var o2 = o1.clone().add(sd.clone().add(sp).normalize().multiplyScalar(12));
@@ -974,100 +1600,8 @@
     }
   });
 
-  // ---- Gateways ringed around the hub ------------------------------------------------------
-  var GATE_NAMES = ['GATE A', 'GATE B', 'GATE C', 'GATE D', 'GATE E', 'GATE F', 'GATE G', 'GATE H'];
+  // (gateways removed: data now arrives from the sky, see the sky uplinks below)
   var gates = [], paths = [], packets = [];
-  function pathLink(outerC, innerC) {
-    var tubeMat = new THREE.MeshStandardMaterial({ color: 0x9cc4f0, emissive: 0x2f9dff, emissiveIntensity: 0.3, transparent: true, opacity: 0.6, roughness: 0.4 });
-    net.add(new THREE.Mesh(new THREE.TubeGeometry(outerC, 80, 0.05, 6, false), tubeMat));
-    net.add(new THREE.Mesh(new THREE.TubeGeometry(innerC, 56, 0.07, 6, false), tubeMat));
-    var path = new THREE.CurvePath();
-    path.add(outerC); path.add(innerC);
-    return { path: path, length: path.getLength() };
-  }
-  for (var k = 0; k < GATE_COUNT; k++) {
-    var a = k * Math.PI * 2 / GATE_COUNT;
-    var col = k % 2 ? 0x19c3d9 : 0x2f9dff;
-    var G = new THREE.Vector3(Math.cos(a) * GATE_R, 0, Math.sin(a) * GATE_R);
-    var gate = new THREE.Group();
-    gate.position.copy(G);
-    gate.rotation.y = Math.atan2(-G.x, -G.z);
-    var accent = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.8, roughness: 0.3 });
-    [-3.6, 3.6].forEach(function (px) {
-      var pil = new THREE.Mesh(new THREE.BoxGeometry(1.2, 7, 1.2), white);
-      pil.position.set(px, 3.5, 0); pil.castShadow = true; gate.add(pil);
-      var strip = new THREE.Mesh(new THREE.BoxGeometry(0.2, 6.2, 1.25), accent);
-      strip.position.set(px, 3.5, 0); gate.add(strip);
-    });
-    var beam = new THREE.Mesh(new THREE.BoxGeometry(9, 1.0, 1.6), white);
-    beam.position.set(0, 7.5, 0); beam.castShadow = true; gate.add(beam);
-    var beamStrip = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.18, 1.65), accent);
-    beamStrip.position.set(0, 7.5, 0); gate.add(beamStrip);
-    var portal = new THREE.Mesh(
-      new THREE.PlaneGeometry(6, 6.9),
-      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false })
-    );
-    portal.position.set(0, 3.45, 0); gate.add(portal);
-    var dish = new THREE.Mesh(
-      new THREE.SphereGeometry(0.9, 20, 12, 0, Math.PI * 2, Math.PI * 0.6, Math.PI * 0.4),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, side: THREE.DoubleSide })
-    );
-    dish.position.set(-2.8, 8.9, 0); dish.rotation.x = -0.5; gate.add(dish);
-    var dishPost = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.9, 8), white);
-    dishPost.position.set(-2.8, 8.3, 0); gate.add(dishPost);
-    var beacon = new THREE.Mesh(
-      new THREE.SphereGeometry(0.5, 20, 16),
-      new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.9, roughness: 0.2 })
-    );
-    beacon.position.set(0, 10, 0); gate.add(beacon);
-    var lab = makeLabel(GATE_NAMES[k], col, 4.4, 1.1);
-    lab.position.set(0, 12, 0); gate.add(lab);
-    var padRing = new THREE.Mesh(new THREE.TorusGeometry(5.2, 0.1, 8, 48), accent);
-    padRing.rotation.x = Math.PI / 2; padRing.position.y = 0.1; gate.add(padRing);
-    var padDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(5.1, 48),
-      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.12, depthWrite: false })
-    );
-    padDisc.rotation.x = -Math.PI / 2; padDisc.position.y = 0.04; gate.add(padDisc);
-    net.add(gate);
-
-    var P = new THREE.Vector3(Math.cos(a) * 6.7, 9 + (k % 4) * 8, Math.sin(a) * 6.7);
-    var port = new THREE.Mesh(new THREE.SphereGeometry(0.45, 16, 12), accent);
-    port.position.copy(P); net.add(port);
-
-    var B = new THREE.Vector3(G.x, 10, G.z);
-    var F = new THREE.Vector3(Math.cos(a) * (GATE_R + 60), 40, Math.sin(a) * (GATE_R + 60));
-    var m1 = F.clone().add(B).multiplyScalar(0.5); m1.y = 22;
-    var m2 = B.clone().add(P).multiplyScalar(0.5); m2.y += 9;
-    paths.push(pathLink(new THREE.QuadraticBezierCurve3(F, m1, B), new THREE.QuadraticBezierCurve3(B.clone(), m2, P)));
-    gates.push({ portal: portal, beacon: beacon, ph: Math.random() * 6.28 });
-  }
-  function pickPath() { return paths[Math.floor(Math.random() * paths.length)]; }
-
-  // Data particles take their color from status: cyan/blue normal, green fast, amber under load, red rarely
-  function packetColor() {
-    var r = Math.random();
-    var errP = 0.01 + Math.max(0, load - 0.8) * 0.12, amberP = Math.max(0, load - 0.4) * 0.9, fastP = 0.28;
-    if (r < errP) return SCOL[3];
-    if (r < errP + amberP) return SCOL[2];
-    if (r < errP + amberP + fastP) return SCOL[1];
-    return Math.random() < 0.5 ? SCOL[0] : 0x2f7df6;
-  }
-  var boxGeo = new THREE.BoxGeometry(0.34, 0.34, 0.34), dotGeo = new THREE.SphereGeometry(0.19, 12, 10);
-  var PACKETS = 130;
-  for (var n = 0; n < PACKETS; n++) {
-    var pth = pickPath(), dir = Math.random() < 0.6 ? 1 : -1, pc0 = packetColor();
-    var pm = new THREE.Mesh(
-      Math.random() < 0.5 ? boxGeo : dotGeo,
-      new THREE.MeshStandardMaterial({ color: pc0, emissive: pc0, emissiveIntensity: 0.6, roughness: 0.3, metalness: 0.2 })
-    );
-    var glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: pc0, transparent: true, opacity: 0.5, depthWrite: false }));
-    glow.scale.setScalar(1.7);
-    var tail = new THREE.Mesh(dotGeo, new THREE.MeshBasicMaterial({ color: pc0, transparent: true, opacity: 0.4 }));
-    tail.scale.setScalar(0.55);
-    net.add(pm); net.add(glow); net.add(tail);
-    packets.push({ m: pm, glow: glow, tail: tail, pth: pth, t: Math.random(), speed: 9 + Math.random() * 12, dir: dir });
-  }
 
   // ---- ② Server farm: 25 light towers whose color and motion follow server status ----------
   var farmSlab = new THREE.Mesh(new THREE.BoxGeometry(66, 0.12, 58), matteMat);
@@ -1099,6 +1633,21 @@
       var tlight = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 16, 8), tbeam); tlight.position.y = 0.5 + H + 8.5; tg.add(tlight);
       var scan = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.07, 8, 6), tbeam);
       scan.rotation.x = Math.PI / 2; tg.add(scan);
+      var st1 = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.7, 0.5, 6), white); st1.position.y = 0.2; tg.add(st1);
+      var st2 = new THREE.Mesh(new THREE.CylinderGeometry(2.9, 3.2, 0.5, 6), white); st2.position.y = 0.65; tg.add(st2);
+      var gring = new THREE.Mesh(new THREE.RingGeometry(3.7, 4.1, 6), lightMat); gring.rotation.x = -Math.PI / 2; gring.position.y = 0.05; tg.add(gring);
+      for (var ce = 0; ce < 6; ce++) {
+        var cea = ce * Math.PI / 3, cst = new THREE.Mesh(new THREE.BoxGeometry(0.1, H, 0.1), lightMat);
+        cst.position.set(Math.sin(cea) * 1.82, 0.5 + H / 2, Math.cos(cea) * 1.82); tg.add(cst);
+      }
+      var rg1 = new THREE.Group(), rg2 = new THREE.Group(); rg1.position.y = rg2.position.y = 0.5 + H + 3;
+      var rt1 = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.08, 8, 48), lightMat); rt1.rotation.x = 0.9; rg1.add(rt1);
+      var rt2 = new THREE.Mesh(new THREE.TorusGeometry(3.1, 0.08, 8, 48), lightMat); rt2.rotation.x = -0.9; rg2.add(rt2);
+      [[rg1, 2.4], [rg2, 3.1]].forEach(function (rr) { var nn = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), white); nn.position.x = rr[1]; rr[0].add(nn); tg.add(rr[0]); });
+      if (idx % 3 === 0) {
+        var mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 9, 6), white); mast.position.y = 0.5 + H + 5; tg.add(mast);
+        var mtip = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), lightMat); mtip.position.y = 0.5 + H + 9.5; tg.add(mtip);
+      }
       var fins = [];
       for (var fk2 = 0; fk2 < 6; fk2++) {
         var fhd = new THREE.Group(); fhd.rotation.y = fk2 / 6 * Math.PI * 2; fhd.position.y = 0.6;
@@ -1109,13 +1658,13 @@
       var cgeo = new THREE.CylinderGeometry(3.6, 3.6, H + 6, 6, 1, true), cage = new THREE.Group();
       cage.add(new THREE.Mesh(cgeo, cgm)); cage.add(new THREE.LineSegments(new THREE.EdgesGeometry(cgeo), new THREE.LineBasicMaterial({ color: 0xff5566 })));
       cage.position.y = 0.5 + (H + 6) / 2 - 1; cage.visible = false; tg.add(cage);
-      net.add(tg);
-      farmTowers.push({ g: tg, x: tx2, z: tz2, fins: fins, cage: cage, cageMat: cgm, open: 0.04, cs: 0, mat: lightMat, beam: tbeam, scan: scan, H: H, ph: Math.random() * 6.28, idx: idx });
-      colliders.push({ x: tx2, z: tz2, r: 2.5 });
+      tg.scale.setScalar(1.55); net.add(tg);
+      farmTowers.push({ HW: H * 1.55, rg1: rg1, rg2: rg2, g: tg, x: tx2, z: tz2, fins: fins, cage: cage, cageMat: cgm, open: 0.04, cs: 0, mat: lightMat, beam: tbeam, scan: scan, H: H, ph: Math.random() * 6.28, idx: idx });
+      colliders.push({ x: tx2, z: tz2, r: 4.4 });
     }
   }
-  var farmSign = makeLabel('2  SERVER FARM', 0x1f8fff, 13, 3.25);
-  farmSign.position.set(FARM.x, 31, FARM.z + 34); net.add(farmSign);
+  var farmSign = makeLabel('4  W · ENGINE', 0x1f8fff, 13, 3.25);
+  farmSign.position.set(FARM.x + 34, 31, FARM.z); net.add(farmSign);
 
   // ---- ③ Data archive: folders as floating islands, files as cards and cubes ----------------
   function iconTex(kind) {
@@ -1166,43 +1715,60 @@
     net.add(g); return g;
   }
   var ISLANDS = [
-    { name: '/', ang: 0, rad: 0, y: 0.2, r: 9, parent: -1, files: ['video', 'image', 'text', '3d', 'image', 'text'] },
-    { name: '/media', ang: -1.1, rad: 20, y: 9, r: 4.8, parent: 0, files: ['video', 'image', 'video', 'image'] },
-    { name: '/documents', ang: 0, rad: 22, y: 10, r: 4.8, parent: 0, files: ['text', 'text', 'image', 'text'] },
-    { name: '/models', ang: 1.1, rad: 20, y: 9, r: 4.8, parent: 0, files: ['3d', '3d', 'image', '3d'] },
-    { name: '/media/videos', da: -0.45, rad: 36, y: 17, r: 3.4, parent: 1, files: ['video', 'video', 'video'] },
-    { name: '/media/images', da: 0.45, rad: 36, y: 17, r: 3.4, parent: 1, files: ['image', 'image', 'image'] },
-    { name: '/documents/text', da: -0.4, rad: 37, y: 18, r: 3.4, parent: 2, files: ['text', 'text', 'text'] },
-    { name: '/documents/reports', da: 0.4, rad: 37, y: 18, r: 3.4, parent: 2, files: ['text', 'text', 'image'] },
-    { name: '/models/3d', da: -0.45, rad: 36, y: 17, r: 3.4, parent: 3, files: ['3d', '3d', '3d'] },
-    { name: '/models/textures', da: 0.45, rad: 36, y: 17, r: 3.4, parent: 3, files: ['image', 'image', '3d'] }
+    { name: '/', ang: 0, rad: 0, y: 0.2, r: 13.5, parent: -1, files: ['video', 'image', 'text', '3d', 'image', 'text'] },
+    { name: '/media', ang: -1.1, rad: 27, y: 9, r: 7.2, parent: 0, files: ['video', 'image', 'video', 'image'] },
+    { name: '/documents', ang: 0, rad: 30, y: 10, r: 7.2, parent: 0, files: ['text', 'text', 'image', 'text'] },
+    { name: '/models', ang: 1.1, rad: 27, y: 9, r: 7.2, parent: 0, files: ['3d', '3d', 'image', '3d'] },
+    { name: '/media/videos', da: -0.45, rad: 48, y: 17, r: 5.1, parent: 1, files: ['video', 'video', 'video'] },
+    { name: '/media/images', da: 0.45, rad: 48, y: 17, r: 5.1, parent: 1, files: ['image', 'image', 'image'] },
+    { name: '/documents/text', da: -0.4, rad: 50, y: 18, r: 5.1, parent: 2, files: ['text', 'text', 'text'] },
+    { name: '/documents/reports', da: 0.4, rad: 50, y: 18, r: 5.1, parent: 2, files: ['text', 'text', 'image'] },
+    { name: '/models/3d', da: -0.45, rad: 48, y: 17, r: 5.1, parent: 3, files: ['3d', '3d', '3d'] },
+    { name: '/models/textures', da: 0.45, rad: 48, y: 17, r: 5.1, parent: 3, files: ['image', 'image', '3d'] }
   ];
-  var fileItems = [];
+  var fileItems = [], islandHalos = [];
   ISLANDS.forEach(function (isl, ii) {
-    if (isl.parent >= 0) { isl.ang = ISLANDS[isl.parent].ang + (isl.da || 0); }
+    if (isl.parent >= 0 && isl.da !== undefined) { isl.ang = ISLANDS[isl.parent].ang + isl.da; } else { isl.ang += -Math.PI / 2; }
     isl.x = ARCH.x + Math.cos(isl.ang) * isl.rad; isl.z = ARCH.z + Math.sin(isl.ang) * isl.rad;
-    var top = isl.y + 0.2;
+    var top = isl.y + 0.2, ig = new THREE.Group(); net.add(ig); isl.grp = ig;
     var disc = new THREE.Mesh(new THREE.CylinderGeometry(isl.r, isl.r, 0.4, 40), matteMat);
-    disc.position.set(isl.x, isl.y, isl.z); net.add(disc);
+    disc.position.set(isl.x, isl.y, isl.z); ig.add(disc);
     var rim = new THREE.Mesh(new THREE.TorusGeometry(isl.r, 0.07, 8, 64), lcEmissive);
-    rim.rotation.x = Math.PI / 2; rim.position.set(isl.x, top, isl.z); net.add(rim);
+    rim.rotation.x = Math.PI / 2; rim.position.set(isl.x, top, isl.z); ig.add(rim);
     if (ii > 0) {
       var under = new THREE.Mesh(new THREE.ConeGeometry(isl.r * 0.75, isl.r * 1.2, 24), white);
-      under.rotation.x = Math.PI; under.position.set(isl.x, isl.y - 0.2 - isl.r * 0.6, isl.z); net.add(under);
+      under.rotation.x = Math.PI; under.position.set(isl.x, isl.y - 0.2 - isl.r * 0.6, isl.z); ig.add(under);
     }
-    isl.top = top;
-    var tag = makeLabel(isl.name, ii === 0 ? 0x1f8fff : 0x4a6a8f, ii === 0 ? 3 : 5.4, ii === 0 ? 1 : 1.0);
-    tag.position.set(isl.x, top + (ii === 0 ? 6.8 : 5.6), isl.z); net.add(tag);
+    isl.top = top; isl.ox = isl.oy = isl.oz = 0;
+    var IR = isl.r, MH = IR * (ii === 0 ? 1.7 : 1.35);
+    var lip = new THREE.Mesh(new THREE.CylinderGeometry(IR * 1.06, IR * 0.95, 0.55, 40), white); lip.position.set(isl.x, isl.y - 0.35, isl.z); ig.add(lip);
+    var mono = new THREE.Mesh(new THREE.CylinderGeometry(IR * 0.05 + 0.12, IR * 0.15 + 0.25, MH, ii === 0 ? 6 : 4), white); mono.position.set(isl.x, top + MH / 2, isl.z); ig.add(mono);
+    var monoCap = new THREE.Mesh(new THREE.OctahedronGeometry(IR * 0.1 + 0.3), lcEmissive); monoCap.position.set(isl.x, top + MH + IR * 0.12 + 0.4, isl.z); ig.add(monoCap);
+    var pyG = new THREE.BoxGeometry(0.3, 0.9 + IR * 0.12, 0.3);
+    for (var py = 0; py < 14; py++) {
+      var pa2 = py / 14 * Math.PI * 2, pyl = new THREE.Mesh(pyG, py % 2 ? white : lcEmissive);
+      pyl.position.set(isl.x + Math.cos(pa2) * IR * 0.98, top + 0.45 + IR * 0.06, isl.z + Math.sin(pa2) * IR * 0.98); ig.add(pyl);
+    }
+    if (ii > 0) {
+      var cr = new THREE.Mesh(new THREE.OctahedronGeometry(IR * 0.22), lcEmissive); cr.scale.y = 1.8; cr.position.set(isl.x, isl.y - 0.2 - IR * 1.25, isl.z); ig.add(cr);
+      var ur = new THREE.Mesh(new THREE.TorusGeometry(IR * 0.5, 0.08, 8, 48), lcEmissive); ur.rotation.x = Math.PI / 2; ur.position.set(isl.x, isl.y - 0.2 - IR * 0.6, isl.z); ig.add(ur);
+    }
+    var hg = new THREE.Group(), hR = IR * 0.5 + 1.2; hg.position.set(isl.x, top + MH * 0.72, isl.z);
+    var ht = new THREE.Mesh(new THREE.TorusGeometry(hR, 0.07, 8, 64), lcEmissive); ht.rotation.x = Math.PI / 2 + 0.45; hg.add(ht);
+    [hR, -hR].forEach(function (hx) { var hn = new THREE.Mesh(new THREE.SphereGeometry(0.3 + IR * 0.02, 10, 8), white); hn.position.set(hx, 0, 0); hg.add(hn); });
+    ig.add(hg); islandHalos.push({ g: hg, s: 0.6 * (ii % 2 ? -1 : 1) });
+    var tag = makeLabel(isl.name, ii === 0 ? 0x1f8fff : 0x4a6a8f, ii === 0 ? 7 : 8.6, ii === 0 ? 2.3 : 1.6);
+    tag.position.set(isl.x, top + MH + 4, isl.z); ig.add(tag);
     isl.files.forEach(function (kind, fi) {
       fileItems.push({
-        g: makeFile(kind), kind: kind, cx: isl.x, cz: isl.z, y: top + 2.4 + (fi % 2) * 0.7,
+        g: (function () { var fg = makeFile(kind); fg.scale.setScalar(1.45); return fg; })(), isl: isl, kind: kind, cx: isl.x, cz: isl.z, y: top + 2.4 + (fi % 2) * 0.7,
         R: isl.r * 0.62, th: fi / isl.files.length * Math.PI * 2, w: (fi % 2 ? -1 : 1) * (0.22 + 0.03 * fi), ph: Math.random() * 6.28
       });
     });
   });
 
   // beams (with particles) between folders
-  var bParts = [];
+  var bParts = [], beamMeshes = [];
   var unitY = new THREE.Vector3(0, 1, 0);
   var beamGeo = new THREE.CylinderGeometry(1, 1, 1, 6);
   var bpDotGeo = new THREE.SphereGeometry(0.13, 10, 8);
@@ -1212,7 +1778,7 @@
     var core = new THREE.Mesh(beamGeo, beamCore), halo = new THREE.Mesh(beamGeo, beamGlow);
     core.position.copy(mid); core.quaternion.copy(q); core.scale.set(0.05, len, 0.05);
     halo.position.copy(mid); halo.quaternion.copy(q); halo.scale.set(0.24, len, 0.24);
-    net.add(core); net.add(halo);
+    net.add(core); net.add(halo); beamMeshes.push(core, halo);
     var path = new THREE.CurvePath(); path.add(new THREE.LineCurve3(a.clone(), b.clone()));
     var bp = { path: path, length: len };
     for (var i = 0; i < 3; i++) {
@@ -1227,9 +1793,132 @@
     var par = ISLANDS[isl.parent];
     addBeam(new THREE.Vector3(par.x, par.top + 0.6, par.z), new THREE.Vector3(isl.x, isl.top + 0.6, isl.z));
   });
-  var archSign = makeLabel('3  DATA ARCHIVE', 0x1f8fff, 13, 3.25);
-  archSign.position.set(ARCH.x - 28, 22, ARCH.z); net.add(archSign);
+  var archSign = makeLabel('2  N · STORAGE', 0x1f8fff, 13, 3.25);
+  archSign.position.set(ARCH.x, 22, ARCH.z + 28); net.add(archSign);
 
+
+  sinkInto(ugA); for (var cA = colA; cA < colliders.length; cA++) colliders[cA].ug = true;
+  // ---- Transform mode (level 3): armor purge, accelerator, island docking, floor collapse, endless space ----
+  var xfRoot = new THREE.Group(); xfRoot.visible = false; net.add(xfRoot);
+  var xfMats = [];
+  function xm(color, o) { var m = new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0, depthWrite: false, fog: false }); xfMats.push({ m: m, o: o }); return m; }
+  var railM = xm(0xffe08a, 0.7), bandM = xm(0xffd36a, 0.5), partGold = xm(0xffe08a, 0.95), partWhite = xm(0xffffff, 0.95);
+  function dockPos(i, out) {
+    if (i === 0) return out.set(0, 5, 36);
+    var a = (i - 1) / 9 * 6.2832 + 0.4, r = 28 + ((i - 1) % 3) * 4;
+    return out.set(Math.cos(a) * r, 12 + (i - 1) * 4.8, Math.sin(a) * r);
+  }
+  ISLANDS.forEach(function (isl, i) {
+    var dk = dockPos(i, new THREE.Vector3()), o = new THREE.Vector3(isl.x, isl.y, isl.z), dv = dk.clone().sub(o), rl = new THREE.Mesh(beamGeo, railM);
+    rl.position.copy(o).addScaledVector(dv, 0.5); rl.quaternion.setFromUnitVectors(unitY, dv.clone().normalize()); rl.scale.set(0.12, dv.length(), 0.12);
+    isl.dock = dk;
+  });
+  // endless space: gold grids and server pillars above and below
+  [-30, -70, -120, 260].forEach(function (gy, i) {
+    var gh = new THREE.GridHelper(700, 70, 0xffe08a, 0x8a7a45); gh.position.y = gy;
+    gh.material.transparent = true; gh.material.opacity = 0; gh.material.depthWrite = false; gh.material.fog = false;
+    xfMats.push({ m: gh.material, o: i === 3 ? 0.35 : 0.6 - i * 0.12 }); xfRoot.add(gh);
+  });
+  var pilM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), xm(0xffd36a, 0.5), 260), dmy = new THREE.Object3D();
+  for (var pi = 0; pi < 260; pi++) {
+    var pa = Math.random() * 6.283, pr = 40 + Math.random() * 260, ph2 = 15 + Math.random() * 70, pw = 2 + Math.random() * 4;
+    dmy.position.set(Math.cos(pa) * pr, pi >= 190 ? 270 + ph2 / 2 + Math.random() * 40 : -30 - ph2 / 2 - Math.random() * 90, Math.sin(pa) * pr);
+    dmy.scale.set(pw, ph2, pw); dmy.updateMatrix(); pilM.setMatrixAt(pi, dmy.matrix);
+  }
+  pilM.frustumCulled = false; xfRoot.add(pilM);
+  // thick light bands and particles pouring into the tower
+  var bandG = [], parts = [], partGeo = new THREE.SphereGeometry(0.5, 6, 5);
+  for (var bi = 0; bi < 24; bi++) {
+    var ba = bi / 24 * 6.283 + Math.random() * 0.2, brr = 170 + Math.random() * 90;
+    var s0 = new THREE.Vector3(Math.cos(ba) * brr, -50 + Math.random() * 260, Math.sin(ba) * brr), e0 = new THREE.Vector3(Math.cos(ba) * 3, 8 + Math.random() * 34, Math.sin(ba) * 3);
+    var dv2 = e0.clone().sub(s0), bm2 = new THREE.Mesh(beamGeo, bandM);
+    bm2.position.copy(s0).addScaledVector(dv2, 0.5); bm2.quaternion.setFromUnitVectors(unitY, dv2.clone().normalize()); bm2.scale.set(0.6, dv2.length(), 0.6);
+    xfRoot.add(bm2); bandG.push({ s: s0, d: dv2 });
+  }
+  for (var pp = 0; pp < 240; pp++) { var pm = new THREE.Mesh(partGeo, pp % 3 ? partGold : partWhite); xfRoot.add(pm); parts.push({ m: pm, b: pp % 24, t: Math.random(), v: 0.1 + Math.random() * 0.22 }); }
+  // log / code fragments spiral up as translucent bands
+  function codeTex() {
+    var c = document.createElement('canvas'); c.width = 512; c.height = 256; var g = c.getContext('2d');
+    var W = ['0x7f3a', 'GET /api/v2', '200 OK', 'sync()', 'mem.alloc', 'ERR_TIMEOUT', 'deploy v2.4', 'SELECT *', 'cache.hit', 'failover()', 'pkt#8812', 'uplink.accept', 'retry(3)', 'node.exec', 'kern.log'];
+    g.font = '14px monospace';
+    for (var y = 14; y < 256; y += 18) {
+      var x = Math.random() * 40;
+      while (x < 512) { var w = W[(Math.random() * W.length) | 0]; g.fillStyle = Math.random() < 0.3 ? '#ffffff' : '#ffd36a'; g.globalAlpha = 0.35 + Math.random() * 0.65; g.fillText(w, x, y); x += g.measureText(w).width + 14; }
+    }
+    var t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+  }
+  var codeBands = [];
+  [24, 38, 52, 66, 80, 95].forEach(function (r, i) {
+    var tx = codeTex(); tx.repeat.set(Math.round(r / 6), 1);
+    var m = new THREE.MeshBasicMaterial({ map: tx, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, fog: false });
+    var cy = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 26, 48, 1, true), m); xfRoot.add(cy);
+    codeBands.push({ m: cy, mat: m, p: i / 6, v: 0.025 + i * 0.004, s: i % 2 ? -1 : 1, tx: tx });
+  });
+  // beacon fired up from the accelerator
+  var beaconA = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.6, 700, 24, 1, true), xm(0xffe08a, 0.6));
+  var beaconB = new THREE.Mesh(new THREE.CylinderGeometry(7, 9, 700, 24, 1, true), xm(0xffd36a, 0.2));
+  var beaconC = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.1, 700, 12), xm(0xffffff, 0.95));
+  [beaconA, beaconB, beaconC].forEach(function (b) { b.position.y = 484; xfRoot.add(b); });
+  // floor panels that lift off
+  var tileMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffe08a, emissiveIntensity: 0.25, roughness: 0.4 }), tiles = [], tileGeo = new THREE.BoxGeometry(5.4, 0.15, 5.4);
+  for (var tx0 = -48; tx0 <= 48; tx0 += 6) for (var tz0 = -48; tz0 <= 48; tz0 += 6) {
+    var th0 = Math.hypot(tx0, tz0); if (th0 > 50 || th0 < 8.5) continue;
+    var tm = new THREE.Mesh(tileGeo, tileMat); tm.position.set(tx0, 0.2, tz0); tm.visible = false; net.add(tm);
+    var bd = tiles.length % 4;
+    tiles.push({ m: tm, a0: Math.atan2(tz0, tx0), r0: th0, rt: 52 + bd * 6, hy: 8 + Math.random() * 50, w: (1.2 + bd * 0.15) * (bd % 2 ? -1 : 1), da: 0, ph: Math.random() * 6.28, dl: Math.random() * 0.3 });
+  }
+  floor.renderOrder = -1;
+
+  function updateTransform(dt, time) {
+    var tg = emLv >= 3 ? 1 : 0;
+    xfT = Math.max(0, Math.min(1, xfT + (tg ? 1 : -1) * dt * (tg ? 0.4 : 0.5)));
+    var X = xfT, ax = smooth01(X), i;
+    xfRoot.visible = X > 0.01; nerves.visible = X > 0.01; nerveMat.opacity = ax * 0.9;
+    for (i = 0; i < xfMats.length; i++) xfMats[i].m.opacity = xfMats[i].o * ax;
+    // armor plates fly off, core matrix shows through
+    for (i = 0; i < armor.length; i++) {
+      var ar = armor[i], e = smooth01(X * 1.4 - (i % 5) * 0.05), k = ar.k * e;
+      ar.m.position.set(ar.bx + Math.cos(ar.a) * k, ar.by + ar.u * e + Math.sin(time + ar.ph) * 0.8 * e, ar.bz + Math.sin(ar.a) * k);
+      ar.m.rotation.x = ar.rx * e; ar.m.rotation.z = ar.rz * e;
+    }
+    shell.material.opacity = 0.22 * (1 - 0.85 * ax); coreMat.opacity = 0.8 + 0.2 * ax; coreCol.scale.set(1 + 0.8 * ax, 1, 1 + 0.8 * ax); coreMat.emissiveIntensity += ax * 2.5;
+    // rings line up into an accelerator barrel
+    for (i = 0; i < spireRings.length; i++) {
+      var q = spireRings[i];
+      q.t.position.y = q.y0 + (60 + i * 11 - q.y0) * ax; q.t.scale.setScalar(1 + (11 / q.r0 - 1) * ax);
+      q.t.rotation.x = q.bx * (1 - ax); q.t.rotation.z = q.bz * (1 - ax); q.g.rotation.y += dt * ax * 2;
+    }
+    for (i = 0; i < gyros.length; i++) { gyros[i].t.position.y = 20 + (12 + i * 12 - 20) * ax; gyros[i].t.rotation.x = gyros[i].bx * (1 - ax); gyros[i].t.rotation.z = gyros[i].bz * (1 - ax); }
+    for (i = 0; i < islandHalos.length; i++) islandHalos[i].g.rotation.y += dt * islandHalos[i].s * (1 + ax * 3);
+    var bs = 1 + 0.1 * Math.min(1, beatV); beaconA.scale.set(bs, 1, bs); beaconB.scale.set(bs, 1, bs);
+    // islands slide along their rails and dock
+    var dd = new THREE.Vector3();
+    for (i = 0; i < ISLANDS.length; i++) {
+      var isl = ISLANDS[i], ed = 0;
+      isl.ox = (isl.dock.x - isl.x) * ed; isl.oy = (isl.dock.y - isl.y) * ed; isl.oz = (isl.dock.z - isl.z) * ed; isl.grp.position.set(isl.ox, isl.oy, isl.oz);
+    }
+    var showBeams = true;
+    for (i = 0; i < beamMeshes.length; i++) beamMeshes[i].visible = showBeams;
+    for (i = 0; i < bParts.length; i++) { bParts[i].m.visible = showBeams; bParts[i].glow.visible = showBeams; }
+    // floor comes apart
+    floor.visible = plaza.visible = plazaRim.visible = holeG.visible = true;
+    var rise = 1; towerG.position.y = -TW_D * (1 - rise); spireG.visible = true;
+    for (i = 0; i < rootParts.length; i++) { rootParts[i].scale.y = 1 + 0.5 * rise; rootParts[i].position.y = -60 + 15 * rise; }
+    pillar.visible = pillarCore.visible = X > 0.02; pillar.scale.y = pillarCore.scale.y = Math.max(0.001, ax); pillar.position.y = pillarCore.position.y = -90 + 250 * ax;
+    pillarM.opacity = 0.26 * ax * (0.75 + 0.25 * Math.min(1, beatV)); pillarCoreM.opacity = 0.6 * ax;
+    for (i = 0; i < tiles.length; i++) tiles[i].m.visible = false;
+    // particle waterfall and code bands
+    for (i = 0; i < parts.length; i++) {
+      var pt = parts[i], bg = bandG[pt.b]; pt.t += pt.v * dt; if (pt.t > 1) pt.t -= 1;
+      pt.m.position.copy(bg.s).addScaledVector(bg.d, pt.t); pt.m.scale.setScalar(0.6 + pt.t * 1.2);
+    }
+    for (i = 0; i < codeBands.length; i++) {
+      var cb = codeBands[i]; cb.p = (cb.p + dt * cb.v) % 1; cb.m.position.y = -30 + cb.p * 200;
+      cb.mat.opacity = 0.7 * ax * Math.sin(Math.PI * cb.p); cb.m.rotation.y += dt * 0.4 * cb.s; cb.tx.offset.y += dt * 0.25;
+    }
+  }
+
+  var ugB = net.children.length; colB = colliders.length;
   // ---- ④ Control deck: translucent windows for deploys, restarts, logs and alerts ---------
   var deckPlate = new THREE.Mesh(new THREE.CylinderGeometry(17, 17, 0.15, 6), matteMat);
   deckPlate.position.set(DECK.x, 0.075, DECK.z); net.add(deckPlate);
@@ -1315,7 +2004,7 @@
   var deckPanels = [];
   [[drawDeploy, 9, 5.625, 640, 400], [drawRestart, 9, 5.625, 640, 400], [drawLogs, 12, 7.5, 800, 500], [drawGraph, 9, 5.625, 640, 400], [drawAlerts, 9, 5.625, 640, 400]].forEach(function (d, i) {
     var p = makePanel(d[1], d[2], d[3], d[4]);
-    var th = Math.PI + (i - 2) * 0.75, px = DECK.x + Math.cos(th) * 14, pz = DECK.z + Math.sin(th) * 14;
+    var th = (i - 2) * 0.75, px = DECK.x + Math.cos(th) * 14, pz = DECK.z + Math.sin(th) * 14;
     var g = new THREE.Group();
     g.position.set(px, d[2] / 2 + 2.9, pz);
     g.rotation.y = Math.atan2(DECK.x - px, DECK.z - pz);
@@ -1324,13 +2013,480 @@
     net.add(g);
     deckPanels.push({ p: p, draw: d[0] });
   });
-  var deckSign = makeLabel('4  CONTROL DECK', 0x1f8fff, 13, 3.25);
-  deckSign.position.set(DECK.x + 20, 14, DECK.z); net.add(deckSign);
+  var deckSign = makeLabel('3  E · NETWORK', 0x1f8fff, 13, 3.25);
+  deckSign.position.set(DECK.x - 20, 14, DECK.z); net.add(deckSign);
+
+  sinkInto(ugB); for (var cB = colB; cB < colliders.length; cB++) colliders[cB].ug = true;
+  // ---- Sky uplinks: the gateways are gone; data streams in from the sky all around the world ----
+  // 16 uplink nodes hang in the sky around the world. Fine light lines swoop down from each to one of
+  // eight ports on the central tower, and data packets run along them (mostly inbound).
+  var skyNodes = [];
+  function pickPath() { return paths[Math.floor(Math.random() * paths.length)]; }
+  // Data particles take their color from status: cyan/blue normal, green fast, amber under load, red rarely
+  function packetColor() {
+    var r = Math.random();
+    var errP = 0.01 + Math.max(0, load - 0.9) * 0.12, amberP = Math.max(0, load - 0.55) * 0.9, fastP = 0.28;
+    if (r < errP) return SCOL[3];
+    if (r < errP + amberP) return SCOL[2];
+    if (r < errP + amberP + fastP) return SCOL[1];
+    return Math.random() < 0.5 ? SCOL[0] : 0x2f7df6;
+  }
+  var PACKETS = 130;
+  (function () {
+    var N_PORT = 8, N_UP = 16, TAU = Math.PI * 2;
+    var tubeMat = new THREE.MeshStandardMaterial({ color: 0x9cc4f0, emissive: 0x2f9dff, emissiveIntensity: 0.3, transparent: true, opacity: 0.6, roughness: 0.4 });
+    var ports = [], i;
+    for (i = 0; i < N_PORT; i++) {
+      var pa = i * TAU / N_PORT, pcol = i % 2 ? 0x19c3d9 : 0x2f9dff;
+      var pacc = new THREE.MeshStandardMaterial({ color: pcol, emissive: pcol, emissiveIntensity: 0.8, roughness: 0.3 });
+      var P = new THREE.Vector3(Math.cos(pa) * 6.7, 9 + (i % 4) * 8, Math.sin(pa) * 6.7);
+      var port = new THREE.Mesh(new THREE.SphereGeometry(0.45, 16, 12), pacc); port.position.copy(P); net.add(port);
+      ports.push(P);
+    }
+    for (i = 0; i < N_UP; i++) {
+      var ua = (i + 0.5) * TAU / N_UP, ur = 190 + (i % 3) * 18, uy = 72 + (i % 4) * 24;
+      var S = new THREE.Vector3(Math.cos(ua) * ur, uy, Math.sin(ua) * ur);
+      var Pt = ports[Math.round((i + 0.5) / 2) % N_PORT];
+      var C = new THREE.Vector3(S.x * 0.45 + Pt.x * 0.55, S.y * 0.75 + Pt.y * 0.25 + 25, S.z * 0.45 + Pt.z * 0.55);
+      var curve = new THREE.QuadraticBezierCurve3(S, C, Pt);
+      net.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 96, 0.06, 6, false), tubeMat));
+      paths.push({ path: curve, length: curve.getLength() });
+      var ucol = i % 2 ? 0x19c3d9 : 0x2f9dff;
+      // floating ring gate: a white frame, a glowing inner ring, a spinning segmented halo and a portal the line leaves from
+      var gg = new THREE.Group(); gg.position.copy(S); net.add(gg);
+      var gacc = new THREE.MeshStandardMaterial({ color: ucol, emissive: ucol, emissiveIntensity: 0.9, roughness: 0.3 });
+      var gfr = new THREE.Mesh(new THREE.TorusGeometry(9, 0.55, 10, 64), white); gg.add(gfr);
+      var gin = new THREE.Mesh(new THREE.TorusGeometry(8.2, 0.14, 8, 64), gacc); gg.add(gin);
+      var gpt = new THREE.Mesh(new THREE.CircleGeometry(8.1, 48), new THREE.MeshBasicMaterial({ color: ucol, transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false })); gg.add(gpt);
+      var ghalo = new THREE.Group(); gg.add(ghalo);
+      for (var gs = 0; gs < 24; gs++) { var gsa = gs / 24 * TAU, gseg = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, 0.22), gs % 2 ? gacc : white); gseg.position.set(Math.cos(gsa) * 10.6, Math.sin(gsa) * 10.6, 0); gseg.rotation.z = gsa; ghalo.add(gseg); }
+      [-1, 1].forEach(function (sd) { var pr = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3, 0.5), white); pr.position.set(sd * 9, 0, 0); gg.add(pr); var pt = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 8), gacc); pt.position.set(sd * 9, 2.2, 0); gg.add(pt); });
+      var gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: ucol, transparent: true, opacity: 0.5, depthWrite: false })); gl.scale.setScalar(22); gg.add(gl);
+      var glab = makeLabel('UPLINK ' + 'ABCDEFGHIJKLMNOP'[i], ucol, 8, 1.7); glab.position.set(0, 13, 0); gg.add(glab);
+      gg.lookAt(0, S.y, 0);
+      skyNodes.push({ m: ghalo, portal: gpt, glow: gl, ph: i * 1.3 });
+    }
+    var boxGeo = new THREE.BoxGeometry(0.34, 0.34, 0.34), dotGeo = new THREE.SphereGeometry(0.19, 12, 10);
+    for (var n = 0; n < PACKETS; n++) {
+      var pth = pickPath(), dir = Math.random() < 0.85 ? 1 : -1, pc0 = packetColor();
+      var pm = new THREE.Mesh(
+        Math.random() < 0.5 ? boxGeo : dotGeo,
+        new THREE.MeshStandardMaterial({ color: pc0, emissive: pc0, emissiveIntensity: 0.6, roughness: 0.3, metalness: 0.2 })
+      );
+      var glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: pc0, transparent: true, opacity: 0.5, depthWrite: false }));
+      glow.scale.setScalar(1.7);
+      var tail = new THREE.Mesh(dotGeo, new THREE.MeshBasicMaterial({ color: pc0, transparent: true, opacity: 0.4 }));
+      tail.scale.setScalar(0.55);
+      net.add(pm); net.add(glow); net.add(tail);
+      packets.push({ m: pm, glow: glow, tail: tail, pth: pth, t: Math.random(), speed: 14 + Math.random() * 16, dir: dir });
+    }
+  })();
+  // ---- Status monitors: big live screens ring the tower hole, facing the users on the ground ----
+  var updateMonitors = (function () {
+    var MW = 26, MH = 14.625, MR = 44, CW = 1024, CH = 576;
+    var monitors = [], mi = 0, tmr = 0;
+    function monRR(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+    function T(g, s, px, py, size, color, weight, align, mono) {
+      g.font = (weight || 700) + ' ' + size + 'px ' + (mono ? 'ui-monospace, Menlo, Consolas, monospace' : 'Inter, system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif');
+      g.fillStyle = color; g.textAlign = align || 'left'; g.textBaseline = 'alphabetic'; g.fillText(s, px, py);
+    }
+    function base(p, title, sub, accent) {
+      var g = p.ctx, t = performance.now() / 1000;
+      var bg = g.createLinearGradient(0, 0, 0, CH); bg.addColorStop(0, '#0d2145'); bg.addColorStop(1, '#07122a');
+      g.fillStyle = bg; g.fillRect(0, 0, CW, CH);
+      T(g, title, 40, 74, 46, '#ffffff', 800); T(g, sub, 40, 106, 22, '#8fb4e3', 600);
+      T(g, new Date().toTimeString().slice(0, 8), 984, 64, 34, '#cfe6ff', 600, 'right', true);
+      var on = Math.floor(t * 1.6) % 2 === 0;
+      g.fillStyle = on ? '#ff3b4f' : '#7a2330'; g.beginPath(); g.arc(884, 96, 8, 0, 6.2832); g.fill(); T(g, 'LIVE', 984, 104, 22, '#cfe6ff', 700, 'right');
+      g.fillStyle = accent; g.fillRect(40, 124, 944, 4);
+      T(g, 'Blank World · status board', 40, 562, 16, '#5f82b0', 500);
+    }
+    function card(g, x, y, w, h, label, value, unit, col) {
+      monRR(g, x, y, w, h, 18); g.fillStyle = '#10264a'; g.fill(); g.fillStyle = col; g.fillRect(x + 20, y + 20, 36, 4);
+      T(g, label, x + 20, y + 54, 20, '#8fb4e3', 600);
+      T(g, value, x + 20, y + 112, 46, '#ffffff', 800);
+      if (unit) { g.font = '800 46px Inter, system-ui, sans-serif'; var vw = g.measureText(value).width; T(g, unit, x + 28 + vw, y + 112, 22, '#8fb4e3', 600); }
+    }
+    function drawOverview(p) {
+      var g = p.ctx, st = counts[3] > 0 ? 2 : (counts[2] >= 7 || load > 0.85 ? 1 : 0), col = ['#19c37d', '#ffa21a', '#ff3b6b'][st];
+      base(p, 'SERVER STATUS', 'サーバー稼働状況', col);
+      monRR(g, 40, 144, 944, 124, 24); g.globalAlpha = 0.16; g.fillStyle = col; g.fill(); g.globalAlpha = 1; g.lineWidth = 4; g.strokeStyle = col; g.stroke();
+      g.fillStyle = col; g.beginPath(); g.arc(88, 206, 20, 0, 6.2832); g.fill();
+      T(g, ['ALL SYSTEMS OPERATIONAL', 'HIGH LOAD', 'INCIDENT IN PROGRESS'][st], 128, 208, 48, '#ffffff', 800);
+      T(g, ['すべてのシステムは正常に稼働しています', 'アクセスが集中しています ・ 応答が遅くなる場合があります', '障害が発生しています ・ 復旧作業中です'][st], 128, 246, 24, '#d6e8ff', 600);
+      var online = servers.length - counts[3];
+      card(g, 40, 292, 218, 150, 'ONLINE', online + '/' + servers.length, '', '#1fb7e8');
+      card(g, 282, 292, 218, 150, 'TRAFFIC', traffic.toFixed(2), 'Tb/s', '#' + LC.getHexString());
+      card(g, 524, 292, 218, 150, 'LOAD', Math.round(load * 100) + '', '%', load > 0.8 ? '#ffa21a' : '#19c37d');
+      card(g, 766, 292, 218, 150, 'INCIDENTS', String(counts[3]), '', counts[3] ? '#ff3b6b' : '#19c37d');
+      var bx = 40, bw = 944, acc = 0, s;
+      for (s = 0; s < 4; s++) { var w = counts[s] / servers.length * bw; g.fillStyle = toHex(SCOL[s]); g.fillRect(bx + acc, 470, Math.max(0, w - 3), 26); acc += w; }
+      for (s = 0; s < 4; s++) { g.fillStyle = toHex(SCOL[s]); g.beginPath(); g.arc(52 + s * 236, 526, 8, 0, 6.2832); g.fill(); T(g, SNAME[s] + '  ' + counts[s], 68 + s * 236, 533, 22, '#d6e8ff', 600); }
+    }
+    function drawGrid(p) {
+      var g = p.ctx, t = performance.now() / 1000;
+      base(p, 'SERVER MAP', 'サーバーマップ(全' + servers.length + '台)', '#1fb7e8');
+      for (var i = 0; i < servers.length; i++) {
+        var c = i % 5, r = Math.floor(i / 5), x = 40 + c * 114, y = 146 + r * 78, st = servers[i].state;
+        var pulse = st === 3 ? 0.65 + 0.35 * Math.sin(t * 6) : 1;
+        monRR(g, x, y, 104, 68, 12); g.globalAlpha = pulse; g.fillStyle = toHex(SCOL[st]); g.fill(); g.globalAlpha = 1;
+        T(g, 'srv-' + pad2(servers[i].id), x + 52, y + 42, 24, st === 3 || st === 2 ? '#ffffff' : '#06203a', 800, 'center');
+      }
+      for (var s = 0; s < 4; s++) {
+        var yy = 190 + s * 88;
+        g.fillStyle = toHex(SCOL[s]); g.beginPath(); g.arc(660, yy - 10, 14, 0, 6.2832); g.fill();
+        T(g, SNAME[s], 690, yy, 32, '#ffffff', 700); T(g, String(counts[s]), 984, yy, 52, '#ffffff', 800, 'right');
+      }
+      T(g, counts[3] ? '赤いサーバーは障害中です' : 'すべてのサーバーが稼働中です', 640, 520, 22, counts[3] ? '#ff8aa3' : '#7fe0b4', 600);
+    }
+    function drawTraffic(p) {
+      var g = p.ctx, hc = '#' + LC.getHexString();
+      base(p, 'TRAFFIC', 'トラフィックと負荷', hc);
+      T(g, traffic.toFixed(2), 40, 270, 130, '#ffffff', 800); g.font = '800 130px Inter, system-ui, sans-serif'; var w = g.measureText(traffic.toFixed(2)).width; T(g, 'Tb/s', 56 + w, 270, 40, '#8fb4e3', 600);
+      T(g, 'LOAD', 984, 190, 22, '#8fb4e3', 600, 'right'); T(g, Math.round(load * 100) + '%', 984, 262, 84, load > 0.8 ? '#ffa21a' : '#19c37d', 800, 'right');
+      monRR(g, 40, 296, 944, 236, 18); g.fillStyle = '#0b1c3b'; g.fill();
+      g.strokeStyle = '#1c3763'; g.lineWidth = 1;
+      for (var k = 0; k < 4; k++) { g.beginPath(); g.moveTo(56, 316 + k * 56); g.lineTo(968, 316 + k * 56); g.stroke(); }
+      spark(g, trafficHist, 56, 312, 912, 176, hc);
+      T(g, 'last 40 samples', 56, 520, 16, '#5f82b0', 500);
+    }
+    function drawIncidents(p) {
+      var g = p.ctx, bad = counts[3] > 0;
+      base(p, 'INCIDENTS', '障害とアラートの履歴', bad ? '#ff3b6b' : '#19c37d');
+      T(g, 'ACTIVE', 984, 190, 22, '#8fb4e3', 600, 'right'); T(g, String(counts[3]), 984, 262, 84, bad ? '#ff3b6b' : '#19c37d', 800, 'right');
+      var shown = 0, i, LCOL = { ok: '#19c37d', warn: '#ffa21a', err: '#ff3b6b' };
+      for (i = logs.length - 1; i >= 0 && shown < 6; i--) {
+        if (logs[i].lv === 'info') continue;
+        var y = 176 + shown * 56;
+        g.fillStyle = LCOL[logs[i].lv]; g.beginPath(); g.arc(56, y - 10, 9, 0, 6.2832); g.fill();
+        T(g, logs[i].t, 80, y, 24, '#8fb4e3', 500, 'left', true); T(g, logs[i].text.slice(0, 30), 250, y, 28, '#ffffff', 600);
+        shown++;
+      }
+      if (!shown) T(g, 'No recent incidents', 40, 300, 40, '#7fe0b4', 700);
+    }
+    function drawDeploy(p) {
+      var g = p.ctx, done = dep.p >= 1;
+      base(p, 'DEPLOY', 'デプロイ状況', done ? '#19c37d' : '#1f8fff');
+      T(g, 'v2.4.' + dep.patch, 40, 236, 84, '#ffffff', 800); T(g, '→ production', 400, 236, 40, '#8fb4e3', 600);
+      var names = ['Build', 'Test', 'Package', 'Rollout'], stage = Math.min(3, Math.floor(dep.p * 4));
+      for (var i = 0; i < 4; i++) {
+        var x = 40 + i * 241, dn = done || i < stage, run = !dn && i === stage;
+        monRR(g, x, 268, 220, 72, 16); g.fillStyle = dn ? '#116b4a' : run ? '#8a5a00' : '#10264a'; g.fill();
+        T(g, (dn ? '✓ ' : run ? '▶ ' : '') + names[i], x + 110, 314, 28, dn || run ? '#ffffff' : '#6d8db8', 700, 'center');
+      }
+      monRR(g, 40, 372, 944, 36, 18); g.fillStyle = '#10264a'; g.fill();
+      monRR(g, 40, 372, Math.max(36, 944 * dep.p), 36, 18); g.fillStyle = done ? '#19c37d' : '#1f8fff'; g.fill();
+      T(g, done ? 'COMPLETE' : 'ROLLING OUT', 40, 490, 40, done ? '#7fe0b4' : '#8fc0f5', 800); T(g, Math.round(dep.p * 100) + '%', 984, 500, 80, '#ffffff', 800, 'right');
+    }
+    function drawUX(p) {
+      var g = p.ctx, t = performance.now() / 1000;
+      base(p, 'USER EXPERIENCE', '利用者の体感', '#8fc0f5');
+      var lat = liveMetrics.lat != null ? Math.round(liveMetrics.lat) : Math.round(22 + load * 140 + counts[2] * 3 + counts[3] * 40 + Math.sin(t * 0.7) * 3);
+      var err = 0.02 + counts[3] / servers.length * 6, users = liveMetrics.users != null ? Math.round(liveMetrics.users) : 1180 + Math.round(traffic * 820 + Math.sin(t * 0.5) * 14), avail = 100 - counts[3] * 0.35;
+      var rows = [
+        ['ログイン時間', 'LOGIN TIME', lat + ' ms', Math.min(1, lat / 250), lat < 90 ? '#19c37d' : lat < 160 ? '#ffa21a' : '#ff3b6b'],
+        ['エラー率', 'ERROR RATE', err.toFixed(2) + ' %', Math.min(1, err / 5), err < 0.5 ? '#19c37d' : err < 2 ? '#ffa21a' : '#ff3b6b'],
+        ['接続中のユーザー', 'ACTIVE USERS', users.toLocaleString(), Math.min(1, users / 3200), '#1fb7e8'],
+        ['稼働率', 'AVAILABILITY', avail.toFixed(2) + ' %', avail / 100, avail > 99.8 ? '#19c37d' : avail > 99 ? '#ffa21a' : '#ff3b6b']
+      ];
+      for (var i = 0; i < 4; i++) {
+        var y = 150 + i * 98;
+        T(g, rows[i][0], 40, y + 34, 30, '#ffffff', 700); T(g, rows[i][1], 40, y + 62, 18, '#8fb4e3', 600);
+        T(g, rows[i][2], 560, y + 52, 50, '#ffffff', 800, 'right');
+        monRR(g, 600, y + 22, 384, 22, 11); g.fillStyle = '#10264a'; g.fill();
+        monRR(g, 600, y + 22, Math.max(22, 384 * rows[i][3]), 22, 11); g.fillStyle = rows[i][4]; g.fill();
+      }
+    }
+    var DRAWS = [drawOverview, drawGrid, drawTraffic, drawIncidents, drawDeploy, drawUX];
+    // the monitors float in a ring and slowly orbit the tower
+    var FLOAT_Y = 26, ORBIT_SPEED = 0.03;
+    var orbit = new THREE.Group(); net.add(orbit);
+    for (var k = 0; k < DRAWS.length; k++) {
+      var a = Math.PI / 2 + Math.PI / 6 + k * Math.PI / 3, ca = Math.cos(a), sa = Math.sin(a);
+      var p = makePanel(MW, MH, CW, CH); p.mesh.material.transparent = false; p.mesh.material.side = THREE.FrontSide; p.mesh.material.depthWrite = true;
+      var g0 = new THREE.Group(); g0.position.set(ca * MR, FLOAT_Y, sa * MR); g0.rotation.y = Math.atan2(ca, sa);
+      p.mesh.position.set(0, 0, 0); g0.add(p.mesh);
+      // glowing underside strip and a soft halo so the screen reads as hovering
+      var under = new THREE.Mesh(new THREE.BoxGeometry(MW * 0.8, 0.12, 0.5), lcStrip); under.position.set(0, -MH / 2 - 0.5, 0); g0.add(under);
+      var halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x3a86ff, transparent: true, opacity: 0.35, depthWrite: false }));
+      halo.scale.set(MW * 1.5, 7, 1); halo.position.set(0, -MH / 2 - 1.6, 0); g0.add(halo);
+      orbit.add(g0);
+      monitors.push({ p: p, draw: DRAWS[k], g: g0, ph: k * 1.3, halo: halo });
+      DRAWS[k](p); p.tex.needsUpdate = true;
+    }
+    return function (dt, time, heroPos) {
+      orbit.rotation.y -= dt * ORBIT_SPEED;
+      for (var i = 0; i < monitors.length; i++) {
+        var mo = monitors[i];
+        mo.g.position.y = FLOAT_Y + Math.sin(time * 0.6 + mo.ph) * 0.9;
+        mo.halo.material.color.copy(LC);
+      }
+      tmr -= dt;
+      if (tmr > 0) return;
+      tmr = 0.12;
+      if (ugMode || Math.hypot(heroPos.x, heroPos.z) > 170) return;
+      var m = monitors[mi++ % monitors.length]; m.draw(m.p); m.p.tex.needsUpdate = true;
+    };
+  })();
+
+  // ---- ⑤ User islands (利用者の島): an avatar lobby on the ground, personal islands floating overhead ----
+  var updateUsers = (function () {
+    // one huge login gate on the user ground: pass through the arch to "log in"
+    var GZ = 100, PW = 13.4, PH = 16;
+    var gc = new THREE.Color(0x2f9dff), okC = new THREE.Color(0x2be08a), tc = new THREE.Color(), passed = false, flash = 0, curSt = -1;
+    var gAcc = new THREE.MeshStandardMaterial({ color: 0x2f9dff, emissive: 0x2f9dff, emissiveIntensity: 0.9, roughness: 0.3 });
+    var gGlow = new THREE.MeshBasicMaterial({ color: 0x2f9dff, transparent: true, opacity: 0.28, depthWrite: false });
+    var lg = new THREE.Group(); lg.position.set(0, 0, GZ); net.add(lg);
+    var gems = [];
+    // two slender hex columns with light slits, bands, a floating gem and a sky beam
+    [-15, 15].forEach(function (px) {
+      var s = px < 0 ? 1 : -1;
+      var plinth = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.9, 1.2, 6), white); plinth.position.set(px, 0.6, 0); lg.add(plinth);
+      var col = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.9, 27, 6), white); col.position.set(px, 14.7, 0); lg.add(col);
+      [s, -s].forEach(function (d) { var sl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 22, 0.6), gAcc); sl.position.set(px + d * 1.68, 14.7, 0); lg.add(sl); });
+      [5, 13, 21].forEach(function (by) { var bd = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.05, 0.3, 6), gAcc); bd.position.set(px, by, 0); lg.add(bd); });
+      var cap = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 1.9, 1.3, 6), white); cap.position.set(px, 28.9, 0); lg.add(cap);
+      var gem = new THREE.Mesh(new THREE.OctahedronGeometry(1.3), gAcc); gem.position.set(px, 32.5, 0); lg.add(gem); gems.push({ m: gem, ph: px });
+      var beam = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 46, 6), gGlow); beam.position.set(px, 56, 0); lg.add(beam);
+      var pad = new THREE.Mesh(new THREE.RingGeometry(3.4, 4.2, 6), gGlow); pad.rotation.x = -Math.PI / 2; pad.position.set(px, 0.07, 0); lg.add(pad);
+      colliders.push({ x: px, z: GZ, r: 2.4 });
+    });
+    // arch with an inner and an outer light line
+    var arch = new THREE.Mesh(new THREE.TorusGeometry(15, 0.85, 10, 72, Math.PI), white); arch.position.set(0, PH, 0); lg.add(arch);
+    var archIn = new THREE.Mesh(new THREE.TorusGeometry(14, 0.2, 8, 72, Math.PI), gAcc); archIn.position.set(0, PH, 0); lg.add(archIn);
+    var archOut = new THREE.Mesh(new THREE.TorusGeometry(16.1, 0.12, 8, 72, Math.PI), gAcc); archOut.position.set(0, PH, 0); lg.add(archOut);
+    // animated scan portal shaped like the arch
+    var sh = new THREE.Shape(); sh.moveTo(-PW, 0); sh.lineTo(PW, 0); sh.lineTo(PW, PH); sh.absarc(0, PH, PW, 0, Math.PI, false); sh.lineTo(-PW, 0);
+    var pU = { uTime: { value: 0 }, uColor: { value: new THREE.Color(0x2f9dff) }, uAlpha: { value: 0.8 }, uFlash: { value: 0 } };
+    var pMat = new THREE.ShaderMaterial({
+      uniforms: pU, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: [
+        'uniform float uTime; uniform vec3 uColor; uniform float uAlpha; uniform float uFlash; varying vec3 vP;',
+        'void main(){',
+        '  float d = vP.y > 16.0 ? 13.4 - length(vec2(vP.x, vP.y - 16.0)) : 13.4 - abs(vP.x);',
+        '  float edge = pow(1.0 - clamp(d / 4.5, 0.0, 1.0), 2.0);',
+        '  float scan = pow(max(0.0, 1.0 - abs(fract(vP.y / 32.0 - uTime * 0.14) - 0.5) * 12.0), 2.0);',
+        '  float lines = 0.5 + 0.5 * sin(vP.y * 2.2 - uTime * 2.0);',
+        '  float grid = max(step(0.93, fract(vP.x * 0.4)), step(0.93, fract(vP.y * 0.4)));',
+        '  float flo = pow(1.0 - clamp(vP.y / 18.0, 0.0, 1.0), 2.0);',
+        '  float a = uAlpha * (0.10 + 0.55 * edge + 0.35 * scan + 0.05 * lines + 0.07 * grid + 0.28 * flo) + 0.25 * uFlash;',
+        '  gl_FragColor = vec4(uColor * (1.0 + 0.6 * edge + 0.5 * uFlash), clamp(a, 0.0, 0.92));',
+        '}'
+      ].join('\n')
+    });
+    var portal = new THREE.Mesh(new THREE.ShapeGeometry(sh, 48), pMat); portal.renderOrder = 1; lg.add(portal);
+    var gRing = new THREE.Mesh(new THREE.TorusGeometry(9.5, 0.14, 10, 96), gAcc); gRing.position.set(0, 15, 0); lg.add(gRing);
+    var gRing2 = new THREE.Mesh(new THREE.TorusGeometry(7.6, 0.09, 10, 80), lcEmissive); gRing2.position.set(0, 15, 0); lg.add(gRing2);
+    // threshold plate and approach chevrons
+    var sillPlate = new THREE.Mesh(new THREE.PlaneGeometry(PW * 2, 6), gGlow); sillPlate.rotation.x = -Math.PI / 2; sillPlate.position.set(0, 0.06, 0); lg.add(sillPlate);
+    [-3, 3].forEach(function (zz) { var st = new THREE.Mesh(new THREE.BoxGeometry(PW * 2, 0.07, 0.25), gAcc); st.position.set(0, 0.07, zz); lg.add(st); });
+    var cs = new THREE.Shape(); cs.moveTo(-4, -1.4); cs.lineTo(0, 1.6); cs.lineTo(4, -1.4); cs.lineTo(4, -2.9); cs.lineTo(0, 0.1); cs.lineTo(-4, -2.9);
+    var cgeo = new THREE.ShapeGeometry(cs), chev = [];
+    for (var ci = 0; ci < 7; ci++) {
+      var cm = new THREE.Mesh(cgeo, new THREE.MeshBasicMaterial({ color: 0x2f9dff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+      cm.rotation.x = Math.PI / 2; cm.position.set(0, 0.08, -20); lg.add(cm); chev.push({ m: cm, ph: ci / 7 });
+    }
+    // rising light motes inside the portal
+    var NP = 70, pPos = new Float32Array(NP * 3), pSeed = [];
+    for (var pi2 = 0; pi2 < NP; pi2++) pSeed.push({ x: Math.random() * 2 - 1, y: Math.random() * 28, v: 1.6 + Math.random() * 2.4, z: Math.random() - 0.5 });
+    var pGeo = new THREE.BufferGeometry(); pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+    var pPtsMat = new THREE.PointsMaterial({ color: 0x2f9dff, size: 0.45, transparent: true, opacity: 0.85, depthWrite: false });
+    var pPts = new THREE.Points(pGeo, pPtsMat); pPts.frustumCulled = false; lg.add(pPts);
+    // sign above the arch (readable from both sides) and a lock emblem in the portal
+    function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+    function mkTex(w, h) { var c = document.createElement('canvas'); c.width = w; c.height = h; return { c: c, t: new THREE.CanvasTexture(c) }; }
+    var sgn = mkTex(1024, 300), emb = mkTex(256, 256);
+    var COLS = ['#1f8fff', '#e0283f', '#17b26a'];
+    function lockIcon(g, cx, cy, s, open, fill, hole) {
+      g.save(); g.translate(cx, cy); g.scale(s, s);
+      g.strokeStyle = fill; g.lineWidth = 16; g.lineCap = 'round'; g.beginPath();
+      if (open) { g.moveTo(-32, -24); g.arc(0, -32, 32, Math.PI, 0); g.lineTo(32, -8); } else { g.moveTo(-32, -8); g.lineTo(-32, -10); g.arc(0, -10, 32, Math.PI, 0); g.lineTo(32, -8); }
+      g.stroke(); rr(g, -52, -10, 104, 84, 14); g.fillStyle = fill; g.fill();
+      g.fillStyle = hole; g.beginPath(); g.arc(0, 26, 9, 0, 6.2832); g.fill(); g.fillRect(-4, 26, 8, 22);
+      g.restore();
+    }
+    function drawSign(st) {
+      var col = COLS[st], g = sgn.c.getContext('2d'), W = 1024, H = 300;
+      g.clearRect(0, 0, W, H);
+      rr(g, 6, 6, W - 12, H - 12, 40); g.fillStyle = 'rgba(255,255,255,0.94)'; g.fill(); g.lineWidth = 8; g.strokeStyle = col; g.stroke();
+      g.save(); rr(g, 6, 6, 262, H - 12, 40); g.clip(); g.fillStyle = col; g.fillRect(0, 0, 268, H); g.restore();
+      lockIcon(g, 137, 150, 1.25, st === 2, '#ffffff', col);
+      g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+      g.fillStyle = '#1c3a5e'; g.font = '800 128px Inter, system-ui, sans-serif'; g.fillText(st === 2 ? 'WELCOME' : 'LOGIN', 310, 160);
+      g.fillStyle = '#4a6a8f'; g.font = '600 40px Inter, system-ui, sans-serif';
+      g.fillText(['ゲートを通ってログイン', '混雑中 ・ 順番にお進みください', 'ACCESS GRANTED  ログイン完了'][st], 312, 228);
+      var chip = ['SECURE CONNECTION', 'HIGH LOAD', 'AUTHENTICATED'][st];
+      g.font = '700 22px Inter, system-ui, sans-serif'; var cw = g.measureText(chip).width + 36;
+      rr(g, W - 40 - cw, 26, cw, 36, 18); g.fillStyle = col; g.fill(); g.fillStyle = '#fff'; g.fillText(chip, W - 40 - cw + 18, 51);
+      sgn.t.needsUpdate = true;
+    }
+    function drawEmb(st) {
+      var col = COLS[st], g = emb.c.getContext('2d'); g.clearRect(0, 0, 256, 256);
+      var gr = g.createRadialGradient(128, 128, 10, 128, 128, 120); gr.addColorStop(0, col + '55'); gr.addColorStop(1, col + '00');
+      g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+      lockIcon(g, 128, 130, 1.1, st === 2, col, '#ffffff'); emb.t.needsUpdate = true;
+    }
+    var sMat = new THREE.MeshBasicMaterial({ map: sgn.t, transparent: true, depthWrite: false });
+    var sGeo = new THREE.PlaneGeometry(17, 17 * 300 / 1024);
+    var sFront = new THREE.Mesh(sGeo, sMat); sFront.rotation.y = Math.PI; sFront.position.set(0, 37.5, -0.1); lg.add(sFront);
+    var sBack = new THREE.Mesh(sGeo, sMat); sBack.position.set(0, 37.5, 0.1); lg.add(sBack);
+    [-5, 5].forEach(function (sx) { var po = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 4, 6), gAcc); po.position.set(sx, 33.5, 0); lg.add(po); });
+    var embM = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), new THREE.MeshBasicMaterial({ map: emb.t, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    embM.position.set(0, 15, 0.04); embM.renderOrder = 2; lg.add(embM);
+    return function (dt, time, heroPos) {
+      var e = smooth01(emT * 1.2), bv = Math.min(1, beatV);
+      var inGate = !ugMode && Math.abs(heroPos.x) < 13 && Math.abs(heroPos.z - GZ) < 2.5;
+      if (inGate && !passed) { passed = true; flash = 1; pushLog('ok', 'login: avatar passed the gate'); }
+      else if (!inGate && Math.abs(heroPos.z - GZ) > 6) passed = false;
+      flash = Math.max(0, flash - dt * 0.45);
+      var g = Math.min(1, flash * 1.8), nearK = ugMode ? 0 : 1 - Math.max(0, Math.min(1, (Math.hypot(heroPos.x, heroPos.z - GZ) - 6) / 30));
+      tc.copy(gc).lerp(EMRED, e).lerp(okC, g);
+      gAcc.color.copy(tc); gAcc.emissive.copy(tc); gGlow.color.copy(tc); pPtsMat.color.copy(tc);
+      gAcc.emissiveIntensity = 0.7 + 0.3 * Math.sin(time * 2) + e * 0.8 * bv + g * 0.7;
+      gGlow.opacity = 0.2 + 0.1 * nearK + 0.12 * g;
+      pU.uTime.value = time; pU.uColor.value.copy(tc); pU.uAlpha.value = 0.7 + 0.3 * nearK + 0.2 * e * bv; pU.uFlash.value = g;
+      var st = flash > 0.12 ? 2 : (emLv >= 2 ? 1 : 0);
+      if (st !== curSt) { curSt = st; drawSign(st); drawEmb(st); }
+      gRing.rotation.z += dt * (0.4 + load + g * 2); gRing2.rotation.z -= dt * (0.8 + load * 2 + g * 3);
+      for (var i = 0; i < gems.length; i++) { gems[i].m.rotation.y += dt * 1.2; gems[i].m.position.y = 32.5 + 0.5 * Math.sin(time * 1.6 + gems[i].ph); }
+      for (i = 0; i < chev.length; i++) {
+        var f = (chev[i].ph + time * 0.22) % 1; chev[i].m.position.z = -31 + f * 27;
+        chev[i].m.material.opacity = Math.sin(Math.PI * f) * (0.5 + 0.3 * nearK + 0.2 * g); chev[i].m.material.color.copy(tc);
+      }
+      var lim0 = PW - 0.8;
+      for (i = 0; i < NP; i++) {
+        var s2 = pSeed[i]; s2.y += s2.v * dt * (1 + g * 2); if (s2.y > 29) { s2.y = 0; s2.x = Math.random() * 2 - 1; }
+        var lim = s2.y <= PH ? lim0 : Math.sqrt(Math.max(0, lim0 * lim0 - (s2.y - PH) * (s2.y - PH)));
+        pPos[i * 3] = s2.x * lim; pPos[i * 3 + 1] = s2.y; pPos[i * 3 + 2] = s2.z * 0.6;
+      }
+      pGeo.attributes.position.needsUpdate = true;
+    };
+  })();
 
   // ---- Per-frame update --------------------------------------------------------------------
   var lastPct = -1, panelTimer = 0, logTimer = 1, statTimer = 0, histTimer = 0;
-  var barEl = document.getElementById('loadbar'), valEl = document.getElementById('loadval');
   var tmpC = new THREE.Color();
+
+  // ---- Regional towers (N / E / W / S) and the arched data lines tied to the central tower --------
+  // Four white regional towers stand on the ground at the compass points. Thin parabolic light lines
+  // run from the central tower's top cap and status ring to each regional tower's top and mid level,
+  // and glowing data packets travel along them in both directions (faster and denser under load).
+  var updateRegions = (function () {
+    var RD = 128, CT_Y = 43.7, CT_R = 6.1, CM_Y = 27, CM_R = 13.45;
+    var REG = [
+      { tag: 'N  STORAGE', kind: 'storage', dx: 0, dz: -1, col: 0x2f9dff, H: 62, R: 4.4 },
+      { tag: 'E  NETWORK', kind: 'network', dx: 1, dz: 0, col: 0x19c3d9, H: 70, R: 3.8 },
+      { tag: 'W  WORLD / ENGINE', kind: 'engine', dx: -1, dz: 0, col: 0x8b5cf6, H: 56, R: 5.0 },
+      { tag: 'S  SECURITY', kind: 'security', dx: 0, dz: 1, col: 0x1fcf8a, H: 54, R: 4.4 }
+    ];
+    var spinners = [], pulsers = [], threads = [], packets2 = [];
+    var tubeMat = new THREE.MeshBasicMaterial({ color: 0xd6f1ff, transparent: true, opacity: 0.55, depthWrite: false });
+    var pGeo = new THREE.SphereGeometry(0.17, 8, 6);
+    var dishMat = white.clone(); dishMat.side = THREE.DoubleSide;
+
+    REG.forEach(function (rg) {
+      var ox = rg.dx * RD, oz = rg.dz * RD, R = rg.R, H = rg.H, g = new THREE.Group();
+      g.position.set(ox, 0, oz); net.add(g);
+      var acc = new THREE.MeshBasicMaterial({ color: rg.col });
+      var accE = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: rg.col, emissiveIntensity: 0.9, roughness: 0.3 });
+      // plinth with a glowing ring and a soft ground glow
+      var pl1 = new THREE.Mesh(new THREE.CylinderGeometry(R * 2.7, R * 3.1, 0.9, 32), white); pl1.position.y = 0.45; g.add(pl1);
+      var pl2 = new THREE.Mesh(new THREE.CylinderGeometry(R * 1.9, R * 2.3, 0.9, 32), white); pl2.position.y = 1.35; g.add(pl2);
+      var pr = new THREE.Mesh(new THREE.TorusGeometry(R * 2.75, 0.12, 8, 72), acc); pr.rotation.x = Math.PI / 2; pr.position.y = 0.95; g.add(pr);
+      var gd = new THREE.Mesh(new THREE.CircleGeometry(R * 4.4, 40), new THREE.MeshBasicMaterial({ color: rg.col, transparent: true, opacity: 0.1, depthWrite: false }));
+      gd.rotation.x = -Math.PI / 2; gd.position.y = 0.05; g.add(gd);
+      // pure white tapered shaft
+      var y0 = 1.8;
+      var shaft = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.78, R, H, 16), white); shaft.position.y = y0 + H / 2; g.add(shaft);
+      for (var sl = 0; sl < 4; sl++) {
+        var sa = sl * Math.PI / 2 + Math.PI / 4, slit = new THREE.Mesh(new THREE.BoxGeometry(0.14, H * 0.82, 0.14), acc);
+        slit.position.set(Math.cos(sa) * R * 0.9, y0 + H * 0.5, Math.sin(sa) * R * 0.9); g.add(slit);
+      }
+      function rAt(f) { return R * (1 - 0.22 * f); }
+      [0.28, 0.5, 0.78].forEach(function (f) {
+        var band = new THREE.Mesh(new THREE.TorusGeometry(rAt(f) + 0.12, 0.13, 8, 48), accE); band.rotation.x = Math.PI / 2; band.position.y = y0 + H * f; g.add(band);
+      });
+      // region flair
+      if (rg.kind === 'storage') {
+        for (var dk = 0; dk < 5; dk++) { var disc = new THREE.Mesh(new THREE.CylinderGeometry(R * 1.55, R * 1.55, 0.5, 24), white); disc.position.y = y0 + H * (0.12 + dk * 0.045); g.add(disc); var dr = new THREE.Mesh(new THREE.TorusGeometry(R * 1.55, 0.06, 6, 40), acc); dr.rotation.x = Math.PI / 2; dr.position.y = disc.position.y + 0.26; g.add(dr); }
+      } else if (rg.kind === 'network') {
+        for (var dsh = 0; dsh < 3; dsh++) {
+          var da = dsh * Math.PI * 2 / 3 + 0.5, dish = new THREE.Mesh(new THREE.SphereGeometry(1.5, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), dishMat);
+          dish.position.set(Math.cos(da) * R * 1.35, y0 + H * 0.64, Math.sin(da) * R * 1.35); dish.rotation.set(Math.PI * 0.62, -da + Math.PI / 2, 0); g.add(dish);
+          var arm = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, R * 0.7, 6), white); arm.position.set(Math.cos(da) * R * 0.95, y0 + H * 0.64, Math.sin(da) * R * 0.95); arm.rotation.z = Math.PI / 2; arm.rotation.y = -da; g.add(arm);
+        }
+      } else if (rg.kind === 'engine') {
+        [[R * 1.9, 0.9, 0.55], [R * 2.4, -0.9, -0.4]].forEach(function (s, si) {
+          var sp = new THREE.Group(); sp.position.y = y0 + H * 0.88; var gr = new THREE.Mesh(new THREE.TorusGeometry(s[0], 0.12, 8, 64), accE); gr.rotation.x = s[1]; sp.add(gr);
+          var nd = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 8), white); nd.position.x = s[0]; gr.add(nd); g.add(sp); spinners.push({ g: sp, sy: s[2], sx: 0 });
+        });
+      } else {
+        var radar = new THREE.Group(); radar.position.y = y0 + H + 1.6;
+        var arc = new THREE.Mesh(new THREE.TorusGeometry(R * 1.5, 0.1, 8, 40, Math.PI), accE); radar.add(arc);
+        var bar = new THREE.Mesh(new THREE.BoxGeometry(R * 1.5, 0.08, 0.16), acc); bar.position.x = R * 0.75; radar.add(bar); g.add(radar); spinners.push({ g: radar, sy: 1.1, sx: 0 });
+        var sh = new THREE.Mesh(new THREE.TorusGeometry(R * 1.35, 0.07, 6, 6), acc); sh.rotation.x = Math.PI / 2; sh.position.y = y0 + H * 0.4; g.add(sh); spinners.push({ g: sh, sy: 0, sz: -0.5 });
+      }
+      // cap, beacon, needle and label
+      var cap = new THREE.Mesh(new THREE.CylinderGeometry(R * 1.05, R * 0.8, 0.8, 16), white); cap.position.y = y0 + H + 0.4; g.add(cap);
+      var needle = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.16, 7, 6), white); needle.position.y = y0 + H + 4.3; g.add(needle);
+      var beacon = new THREE.Mesh(new THREE.SphereGeometry(0.6, 16, 12), accE); beacon.position.y = y0 + H + 8; g.add(beacon);
+      var bglow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: rg.col, transparent: true, opacity: 0.55, depthWrite: false })); bglow.scale.setScalar(7); bglow.position.copy(beacon.position); g.add(bglow);
+      var lab = makeLabel(rg.tag, rg.col, 19, 3.4); lab.position.y = y0 + H + 14; g.add(lab);
+      colliders.push({ x: ox, z: oz, r: R * 3 });
+      rg.flash = 0; pulsers.push({ rg: rg, beacon: beacon, glow: bglow, ring: pr });
+
+      // arched light lines: top <-> top and ring <-> mid level, three fine threads each
+      var tx = -rg.dz, tz = rg.dx; // tangent, to fan the threads out sideways
+      [[CT_R, CT_Y, y0 + H - 1.2, R * 0.85], [CM_R, CM_Y, y0 + H * 0.5, R * 1.1]].forEach(function (an) {
+        for (var th = -1; th <= 1; th++) {
+          var off0 = th * 0.55, off1 = th * 1.5;
+          var a = new THREE.Vector3(rg.dx * an[0] + tx * off0, an[1], rg.dz * an[0] + tz * off0);
+          var b = new THREE.Vector3(ox - rg.dx * an[3] + tx * off1, an[2], oz - rg.dz * an[3] + tz * off1);
+          var len = a.distanceTo(b), lift = len * (0.15 + (th === 0 ? 0.03 : 0));
+          var c = a.clone().add(b).multiplyScalar(0.5); c.y += lift * 2;
+          var curve = new THREE.QuadraticBezierCurve3(a, c, b);
+          net.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 64, 0.045, 4, false), tubeMat));
+          threads.push({ curve: curve, length: curve.getLength(), rg: rg });
+        }
+      });
+    });
+
+    // data packets: dir +1 = central tower -> region, dir -1 = region -> central tower
+    for (var n = 0; n < 96; n++) {
+      var th2 = threads[n % threads.length], c0 = packetColor();
+      var pm = new THREE.Mesh(pGeo, new THREE.MeshBasicMaterial({ color: c0 }));
+      var pg = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: c0, transparent: true, opacity: 0.6, depthWrite: false })); pg.scale.setScalar(1.5);
+      net.add(pm); net.add(pg);
+      packets2.push({ m: pm, glow: pg, th: th2, t: Math.random(), dir: Math.random() < 0.5 ? 1 : -1, speed: 14 + Math.random() * 14 });
+    }
+
+    return function (dt, time) {
+      // the lines take the tower's live color; they turn red during an emergency
+      tubeMat.color.setHex(0xd6f1ff).lerp(LC, 0.25 + 0.4 * load).lerp(EMRED, smooth01(emT * 1.2));
+      tubeMat.opacity = 0.45 + 0.15 * Math.sin(time * 1.6) + 0.2 * load;
+      var active = Math.floor(packets2.length * (0.35 + 0.65 * load)), i;
+      for (i = 0; i < packets2.length; i++) {
+        var p = packets2[i], on = i < active;
+        p.m.visible = p.glow.visible = on;
+        if (!on) continue;
+        p.t += (p.speed * speedMul / p.th.length) * p.dir * dt;
+        if (p.t > 1 || p.t < 0) {
+          if (p.dir > 0 && p.t > 1) p.th.rg.flash = 1;
+          p.th = threads[Math.floor(Math.random() * threads.length)];
+          p.dir = Math.random() < 0.5 ? 1 : -1; p.t = p.dir > 0 ? 0 : 1;
+          var pc = packetColor(); p.m.material.color.setHex(pc); p.glow.material.color.setHex(pc);
+        }
+        p.m.position.copy(ptOn(p.th.curve, p.t)); p.glow.position.copy(p.m.position);
+      }
+      for (i = 0; i < spinners.length; i++) { var sp = spinners[i]; if (sp.sy) sp.g.rotation.y += dt * sp.sy * (0.6 + load * 1.4); if (sp.sz) sp.g.rotation.z += dt * sp.sz; }
+      for (i = 0; i < pulsers.length; i++) {
+        var q = pulsers[i]; q.rg.flash = Math.max(0, q.rg.flash - dt * 2.2);
+        var s = 1 + 0.12 * Math.sin(time * 3 + i) + 0.5 * q.rg.flash;
+        q.beacon.scale.setScalar(s); q.glow.scale.setScalar(7 * (1 + 0.5 * q.rg.flash)); q.glow.material.opacity = 0.4 + 0.5 * q.rg.flash;
+      }
+    };
+  })();
 
   function stepServers(time) {
     for (var i = 0; i < servers.length; i++) {
@@ -1342,7 +2498,7 @@
         continue;
       }
       var r = Math.random(), prev = s.state;
-      var pErr = 0.006 + Math.max(0, load - 0.7) * 0.15, pBusy = 0.04 + load * 0.5, pFast = 0.22;
+      var pErr = 0.004 + Math.max(0, load - 0.88) * 0.15, pBusy = 0.02 + Math.max(0, load - 0.5) * 0.9, pFast = 0.22;
       if (r < pErr) { s.state = 3; s.errUntil = time + 24 + Math.random() * 20; pushLog('err', 'srv-' + pad2(s.id) + ' health check failed'); }
       else if (r < pErr + pBusy) s.state = 2;
       else if (r < pErr + pBusy + pFast) s.state = 1;
@@ -1351,6 +2507,12 @@
     }
   }
   function restartFailed() {
+    if (OZGate.isLive()) {
+      var ids = servers.filter(function (s) { return s.state === 3; }).map(function (s) { return s.id; });
+      pushLog('info', 'restart requested' + (ids.length ? ' (' + ids.length + ')' : ''));
+      OZGate.restartFailed(ids).catch(function (e) { pushLog('err', 'restart failed: ' + e.message); });
+      return;   // the new server states arrive through the gateway
+    }
     var n = 0;
     for (var i = 0; i < servers.length; i++) {
       if (servers[i].state === 3) { servers[i].state = 1; servers[i].next = performance.now() / 1000 + 4; pushLog('ok', 'restart srv-' + pad2(servers[i].id) + ' OK'); n++; }
@@ -1359,20 +2521,20 @@
   }
 
   function updateNet(dt, time, heroPos) {
-    // traffic load drifts on its own and jumps when surged
-    burst = Math.max(0, burst - dt * 0.35);
-    var drift = 0.45 + 0.25 * Math.sin(time * 0.3) + 0.15 * Math.sin(time * 0.83 + 1.3) + 0.06 * Math.sin(time * 2.1);
-    var target = Math.max(0.05, Math.min(1, drift + burst * 0.7));
+    // traffic load: live = value from the server, mock = drifts on its own
+    var live = OZGate.isLive(), target;
+    if (live) target = liveLoad;
+    else {
+      var drift = 0.34 + 0.12 * Math.sin(time * 0.3) + 0.08 * Math.sin(time * 0.83 + 1.3) + 0.03 * Math.sin(time * 2.1);
+      target = Math.max(0.05, Math.min(1, drift));
+    }
     load += (target - load) * Math.min(1, dt * 2.5);
     applyLoad();
     speedMul = 0.6 + load * 1.8;
-    var pct = Math.round(load * 100);
-    if (pct !== lastPct) {
-      lastPct = pct; valEl.textContent = pct + '%'; barEl.style.width = pct + '%'; barEl.style.background = '#' + LC.getHexString();
-    }
+    updateRegions(dt, time);
 
     // server model: states, logs, deploy
-    stepServers(time);
+    if (!live) stepServers(time);
     statTimer -= dt;
     if (statTimer <= 0) {
       statTimer = 0.25; recount();
@@ -1380,18 +2542,19 @@
       if (sig !== ringSig) { ringSig = sig; applyStatusRing(); }
     }
     histTimer -= dt;
-    if (histTimer <= 0) { histTimer = 0.6; trafficHist.push(traffic + (Math.random() - 0.5) * 0.12); if (trafficHist.length > 40) trafficHist.shift(); }
+    if (histTimer <= 0) { histTimer = 0.6; trafficHist.push(live ? load * 1.2 : traffic + (Math.random() - 0.5) * 0.12); if (trafficHist.length > 40) trafficHist.shift(); }
     logTimer -= dt;
-    if (logTimer <= 0) {
+    if (!live && logTimer <= 0) {
       logTimer = 0.7 + Math.random() * 0.9 / (0.5 + load);
       var ev = Math.random(), gl = 'ABCDEFGH'[Math.floor(Math.random() * 8)];
-      if (ev < 0.4) pushLog('info', 'GATE-' + gl + ' accept 200 ' + (20 + Math.floor(Math.random() * 60 * (0.5 + load))) + 'ms');
+      if (ev < 0.4) pushLog('info', 'UPLINK-' + gl + ' accept 200 ' + (20 + Math.floor(Math.random() * 60 * (0.5 + load))) + 'ms');
       else if (ev < 0.62) pushLog('ok', 'sync ' + pick(['media', 'docs', 'models']) + ' done');
       else if (ev < 0.82) pushLog('info', 'cache hit ' + (88 + Math.floor(Math.random() * 11)) + '%');
-      else if (load > 0.7) pushLog('warn', 'rate limit near on GATE-' + gl);
+      else if (load > 0.7) pushLog('warn', 'rate limit near on UPLINK-' + gl);
       else pushLog('info', 'heartbeat srv-' + pad2(1 + Math.floor(Math.random() * NSRV)));
     }
-    if (dep.hold > 0) {
+    if (live) { dep.hold = 0; }   // deploy progress comes from the gateway
+    else if (dep.hold > 0) {
       dep.hold -= dt;
       if (dep.hold <= 0) { dep.patch++; dep.p = 0; pushLog('info', 'deploy v2.4.' + dep.patch + ' started'); }
     } else {
@@ -1402,7 +2565,7 @@
     // hub: tower rings, blinking modules, status ring, pointer, panels
     for (var r = 0; r < towerRings.length; r++) {
       var tr2 = towerRings[r];
-      tr2.phase += dt * (0.18 + load * 0.5);
+      tr2.phase += dt * (0.18 + load * 0.5 + emT * 0.8);
       var v = Math.abs((((tr2.phase % 2) + 2) % 2) - 1);
       tr2.g.position.y = T_Y0 + 1 + v * (T_H - 2);
     }
@@ -1414,6 +2577,9 @@
     updateTowerDetail(dt, time);
     updateStatusViz(dt, time, heroPos);
     updateEmergency(dt, time, heroPos);
+    updateTransform(dt, time);
+    updateUsers(dt, time, heroPos);
+    updateMonitors(dt, time, heroPos);
     statusRing.rotation.y += dt * 0.05;
     pointer.rotation.y -= dt * (0.3 + traffic * 0.25);
     pointerGlow.material.color.copy(LC);
@@ -1422,14 +2588,15 @@
       hpn.g.rotation.y = Math.atan2(camera.position.x - hpn.g.position.x, camera.position.z - hpn.g.position.z);
     }
 
-    // gateways
-    for (var g = 0; g < gates.length; g++) {
-      var gt = gates[g];
-      gt.portal.material.opacity = 0.2 + 0.08 * Math.sin(time * 2 + gt.ph);
-      gt.beacon.scale.setScalar(1 + 0.15 * Math.sin(time * 3 + gt.ph));
+    // sky uplink nodes
+    for (var sn = 0; sn < skyNodes.length; sn++) {
+      var nd0 = skyNodes[sn];
+      nd0.m.rotation.z += dt * (0.5 + load * 1.2);
+      nd0.portal.material.opacity = 0.18 + 0.08 * Math.sin(time * 2 + nd0.ph) + 0.14 * load;
+      nd0.glow.material.opacity = 0.35 + 0.15 * Math.sin(time * 2 + nd0.ph) + 0.2 * load;
     }
 
-    // data particles on the gateway paths
+    // data particles streaming in from the sky
     var active = Math.floor(40 + load * (PACKETS - 40));
     for (var j = 0; j < packets.length; j++) {
       var p = packets[j];
@@ -1439,7 +2606,7 @@
       p.t += (p.speed * speedMul / p.pth.length) * p.dir * dt;
       if (p.t > 1 || p.t < 0) {
         p.pth = pickPath();
-        p.dir = Math.random() < 0.6 ? 1 : -1;
+        p.dir = Math.random() < 0.85 ? 1 : -1;
         p.t = p.dir > 0 ? 0 : 1;
         var pcn = packetColor();
         p.m.material.color.setHex(pcn); p.m.material.emissive.setHex(pcn);
@@ -1468,7 +2635,7 @@
     // archive: files orbit their island and face the camera
     for (var f = 0; f < fileItems.length; f++) {
       var fi2 = fileItems[f], a2 = fi2.th + time * fi2.w;
-      fi2.g.position.set(fi2.cx + Math.cos(a2) * fi2.R + (Math.random() - 0.5) * emT * 0.4, fi2.y + Math.sin(time * 1.1 + fi2.ph) * 0.25 + (Math.random() - 0.5) * emT * 0.4, fi2.cz + Math.sin(a2) * fi2.R + (Math.random() - 0.5) * emT * 0.4);
+      fi2.g.position.set(fi2.cx + fi2.isl.ox + Math.cos(a2) * fi2.R, fi2.y + fi2.isl.oy + Math.sin(time * 1.1 + fi2.ph) * 0.25, fi2.cz + fi2.isl.oz + Math.sin(a2) * fi2.R);
       if (fi2.kind === '3d') { fi2.g.rotation.y += dt * 0.8; fi2.g.rotation.x += dt * 0.4; }
       else fi2.g.rotation.y = Math.atan2(camera.position.x - fi2.g.position.x, camera.position.z - fi2.g.position.z);
     }
@@ -1505,36 +2672,126 @@
   }
 
   // ---- Input ------------------------------------------------------------------------------
-  var keys = {}, flying = false;
+  var keys = {};
   var map = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
   var AREAS = {
-    hub: { x: 0, z: 18, face: Math.PI }, farm: { x: 0, z: -62, face: Math.PI },
-    archive: { x: 62, z: 0, face: Math.PI / 2 }, deck: { x: -62, z: 0, face: -Math.PI / 2 }
+    hub: { x: 0, z: 18, face: Math.PI }, farm: { x: -62, z: 0, face: -Math.PI / 2 },
+    archive: { x: 0, z: -62, face: Math.PI }, deck: { x: 62, z: 0, face: Math.PI / 2 }, users: { x: 0, z: 90, face: 0 }
   };
   var facing = Math.PI, yaw = 0, pitch = -0.3, dist = 9;
-  hero.position.set(AREAS.hub.x, 0, AREAS.hub.z);
+  hero.position.set(AREAS.hub.x, 0, AREAS.hub.z + 72);
   hero.rotation.y = facing;
   function jump(name) {
     var a = AREAS[name]; if (!a) return;
-    hero.position.set(a.x, 0, a.z); facing = a.face; hero.rotation.y = facing; yaw = a.face + Math.PI;
+    verticalOffset = 0; verticalSpeed = 0;
+    ugMode = name === 'farm' || name === 'archive' || name === 'deck';
+    var js = ugMode ? ugG.scale.x : 1;
+    hero.position.set(a.x * js, ugMode ? ugG.position.y : 0, a.z * js + (a === AREAS.hub ? 72 : 0)); facing = a.face; hero.rotation.y = facing; yaw = a.face + Math.PI;
   }
-  var AREA_KEYS = { Digit1: 'hub', Digit2: 'farm', Digit3: 'archive', Digit4: 'deck' };
+  var AREA_KEYS = { Digit1: 'hub', Digit2: 'archive', Digit3: 'deck', Digit4: 'farm', Digit5: 'users' };
+  var flying = false, verticalSpeed = 0;
+  var flyBtn = document.getElementById('flyBtn'), riseBtn = document.getElementById('riseBtn'), fallBtn = document.getElementById('fallBtn');
+  function setFlight(on) {
+    flying = !!on;
+    flyBtn.classList.toggle('on', flying); flyBtn.setAttribute('aria-pressed', flying ? 'true' : 'false');
+    riseBtn.hidden = fallBtn.hidden = !flying;   // up / down only while flying
+    if (!flying) { keys.up = false; keys.down = false; }
+    pushLog('info', flying ? 'flight mode enabled' : 'flight mode disabled');
+  }
   window.addEventListener('keydown', function (e) {
     keys.run = e.shiftKey;
     if (map[e.code]) { keys[map[e.code]] = true; e.preventDefault(); }
-    else if (e.code === 'Space') { if (flying) keys.flyUp = true; else burst = 1; e.preventDefault(); }
-    else if (e.code === 'ControlLeft' || e.code === 'ControlRight') { if (flying) keys.flyDown = true; }
+    else if (e.code === 'Space') {
+      e.preventDefault();
+      if (flying) keys.up = true;
+      else if (!keys.jumpHeld && verticalOffset <= 0.001) { verticalSpeed = 8.5; keys.jumpHeld = true; }
+    }
+    else if (e.code === 'KeyX') { keys.down = true; e.preventDefault(); }
+    else if (e.code === 'KeyF' && !e.repeat) setFlight(!flying);
+    else if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat) { e.preventDefault(); openChat(); }
     else if (AREA_KEYS[e.code]) jump(AREA_KEYS[e.code]);
-    else if (e.code === 'KeyE' && nearDeck) restartFailed();
+    else if (e.code === 'KeyE' && (nearDeck || emLv >= 1)) restartFailed();
+    else if (e.code === 'KeyT') toggleAdmin();
   });
-  window.addEventListener('keyup', function (e) { keys.run = e.shiftKey; if (map[e.code]) keys[map[e.code]] = false; if (e.code === 'Space') keys.flyUp = false; if (e.code === 'ControlLeft' || e.code === 'ControlRight') keys.flyDown = false; });
+  var gateMsg = document.createElement('p'); gateMsg.hidden = true; document.querySelector('.top').appendChild(gateMsg);
+  function setAdmin(v) {
+    v = !!v; if (v === adminPass) return;
+    adminPass = v; pushLog(v ? 'warn' : 'info', v ? 'admin pass granted: tower bridge open' : 'admin pass dropped');
+  }
+  function toggleAdmin() {
+    var want = !adminPass;
+    if (!OZGate.isLive()) { setAdmin(want); return; }
+    // live: the server decides (answer here, or later as an 'admin' event)
+    OZGate.requestAdmin(want).then(function (granted) { if (granted !== null) setAdmin(granted); }, function (e) { pushLog('err', 'admin pass denied: ' + e.message); });
+  }
+  window.addEventListener('keyup', function (e) { if (e.code === 'Space') { keys.up = false; keys.jumpHeld = false; } if (e.code === 'KeyX') keys.down = false; keys.run = e.shiftKey; if (map[e.code]) keys[map[e.code]] = false; });
   window.addEventListener('blur', function () { keys = {}; });
-  document.getElementById('surge').addEventListener('click', function () { burst = 1; });
   document.getElementById('restart').addEventListener('click', restartFailed);
-  Array.prototype.forEach.call(document.querySelectorAll('.nav button'), function (btn) {
-    btn.addEventListener('click', function () { jump(btn.getAttribute('data-area')); });
-  });
   var nearDeck = false, ctxEl = document.getElementById('ctx'), restartEl = document.getElementById('restart');
+
+
+  // ---- Chat: a speech bubble above your own character (local only, nothing is sent) ----------------
+  var chatBar = document.getElementById('chatBar'), chatInput = document.getElementById('chatInput');
+  var bubble = null, bubbleT = 0, bubbleLife = 0, bubbleW = 1, bubbleH = 1, BUBBLE_Y = 3.0;
+  function clearBubble() {
+    if (!bubble) return;
+    hero.remove(bubble); bubble.material.map.dispose(); bubble.material.dispose(); bubble = null;
+  }
+  function showBubble(text) {
+    clearBubble();
+    var FS = 30, PAD = 22, LH = 40, MAXW = 440, TAIL = 16, font = '600 ' + FS + 'px system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif';
+    var cv = document.createElement('canvas'), g = cv.getContext('2d'), lines = [], cur = '', chars = Array.from(text);
+    g.font = font;
+    for (var i = 0; i < chars.length; i++) {
+      if (cur && g.measureText(cur + chars[i]).width > MAXW) { lines.push(cur); cur = chars[i]; } else cur += chars[i];
+    }
+    if (cur) lines.push(cur);
+    if (lines.length > 4) { lines = lines.slice(0, 4); lines[3] = lines[3].slice(0, -1) + '…'; }
+    var tw = 0; lines.forEach(function (l) { tw = Math.max(tw, g.measureText(l).width); });
+    var bw = Math.ceil(tw + PAD * 2), bh = lines.length * LH + PAD * 2;
+    cv.width = bw + 8; cv.height = bh + TAIL + 8;
+    g.font = font; g.textBaseline = 'middle';
+    g.beginPath();
+    if (g.roundRect) g.roundRect(4, 4, bw, bh, 26); else g.rect(4, 4, bw, bh);
+    g.moveTo(4 + bw / 2 - 12, 4 + bh - 1); g.lineTo(4 + bw / 2, 4 + bh + TAIL); g.lineTo(4 + bw / 2 + 12, 4 + bh - 1);
+    g.fillStyle = 'rgba(255,255,255,0.96)'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#8ccfff'; g.stroke();
+    g.fillStyle = '#103d70';
+    lines.forEach(function (l, k) { g.fillText(l, 4 + PAD, 4 + PAD + LH * k + LH / 2); });
+    var tex = new THREE.CanvasTexture(cv); tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
+    bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
+    bubble.center.set(0.5, 0); bubble.renderOrder = 999; bubble.position.set(0, BUBBLE_Y, 0);
+    bubbleW = cv.width * 0.0085; bubbleH = cv.height * 0.0085;
+    bubble.scale.set(0.01, 0.01, 1);
+    hero.add(bubble);
+    bubbleT = 0; bubbleLife = 4 + Math.min(6, chars.length * 0.12);
+  }
+  function updateBubble(dt) {
+    if (!bubble) return;
+    bubbleT += dt;
+    var rem = bubbleLife - bubbleT;
+    if (rem <= 0) { clearBubble(); return; }
+    var pop = Math.min(1, bubbleT / 0.18), k = 1 - Math.pow(1 - pop, 3);
+    bubble.scale.set(bubbleW * k, bubbleH * k, 1);
+    bubble.material.opacity = rem < 0.6 ? rem / 0.6 : 1;
+  }
+  function openChat() { chatBar.hidden = false; chatInput.focus(); }
+  function closeChat() { chatBar.hidden = true; chatInput.blur(); }
+  function submitChat() {
+    var text = chatInput.value.trim();
+    chatInput.value = '';
+    if (text) showBubble(text);
+    closeChat();
+  }
+  document.getElementById('chatBtn').addEventListener('click', function () { if (chatBar.hidden) openChat(); else closeChat(); });
+  document.getElementById('chatSend').addEventListener('click', submitChat);
+  // typing must never move the hero: swallow key events here, and clear any held keys on focus
+  chatInput.addEventListener('keydown', function (e) {
+    e.stopPropagation();
+    if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submitChat(); }   // not while converting Japanese
+    else if (e.code === 'Escape') closeChat();
+  });
+  chatInput.addEventListener('keyup', function (e) { e.stopPropagation(); });
+  chatInput.addEventListener('focus', function () { keys = {}; });
 
   // Touch stick
   var stick = document.getElementById('stick'), knob = document.getElementById('knob');
@@ -1552,36 +2809,12 @@
   function stickEnd(e) { if (e.pointerId !== stickId) return; stickId = null; sv.x = sv.y = 0; knob.style.transform = ''; }
   stick.addEventListener('pointerup', stickEnd);
   stick.addEventListener('pointercancel', stickEnd);
-
-  // Flight controls are mounted on this actual world page (not the separate world-engine module).
-  var flightPanel = document.createElement('div');
-  flightPanel.id = 'worldFlightControls';
-  flightPanel.style.cssText = 'position:fixed;z-index:30;right:max(16px,env(safe-area-inset-right));bottom:max(22px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;align-items:stretch;';
-  function flightButton(id, label, color) {
-    var b = document.createElement('button'); b.id = id; b.type = 'button'; b.textContent = label;
-    b.style.cssText = 'min-width:112px;padding:11px 14px;border:0;border-radius:12px;background:'+color+';color:#fff;font:700 14px system-ui,sans-serif;box-shadow:0 3px 12px #0004;touch-action:none;cursor:pointer;';
-    flightPanel.appendChild(b); return b;
-  }
-  var flightToggle = flightButton('worldFlyToggle', '✈ 飛行する', '#5367d8');
-  var flightUp = flightButton('worldFlyUp', '▲ 上昇', '#34445f');
-  var flightDown = flightButton('worldFlyDown', '▼ 下降', '#34445f');
-  flightUp.hidden = flightDown.hidden = true;
-  flightToggle.addEventListener('click', function () {
-    flying = !flying; keys.flyUp = keys.flyDown = false;
-    if (!flying) hero.position.y = 0;
-    flightToggle.textContent = flying ? '飛行をやめる' : '✈ 飛行する';
-    flightToggle.style.background = flying ? '#278b69' : '#5367d8';
-    flightToggle.setAttribute('aria-pressed', String(flying));
-    flightUp.hidden = flightDown.hidden = !flying;
-  });
-  function bindFlightHold(button, key) {
-    function start(e) { e.preventDefault(); if (flying) keys[key] = true; }
-    function stop(e) { e.preventDefault(); keys[key] = false; }
-    button.addEventListener('pointerdown', start);
-    ['pointerup','pointercancel','pointerleave'].forEach(function (name) { button.addEventListener(name, stop); });
-  }
-  bindFlightHold(flightUp, 'flyUp'); bindFlightHold(flightDown, 'flyDown');
-  document.body.appendChild(flightPanel);
+  var jumpBtn = document.getElementById('jumpBtn');
+  flyBtn.addEventListener('click', function () { setFlight(!flying); flyBtn.blur(); });
+  jumpBtn.addEventListener('pointerdown', function (e) { e.preventDefault(); if (flying) keys.up = true; else if (verticalOffset <= 0.001) verticalSpeed = jumpPower; });
+  ['pointerup','pointercancel','pointerleave'].forEach(function (ev) { jumpBtn.addEventListener(ev, function () { keys.up = false; }); });
+  function bindHold(btn, key) { btn.addEventListener('pointerdown', function (e) { e.preventDefault(); keys[key] = true; btn.setPointerCapture(e.pointerId); }); ['pointerup','pointercancel','lostpointercapture'].forEach(function (ev) { btn.addEventListener(ev, function () { keys[key] = false; }); }); }
+  bindHold(riseBtn, 'up'); bindHold(fallBtn, 'down');
 
   // Orbit camera: drag to rotate, scroll to zoom
   var dragging = false, lx = 0, ly = 0;
@@ -1589,7 +2822,7 @@
   canvas.addEventListener('pointermove', function (e) {
     if (!dragging) return;
     yaw -= (e.clientX - lx) * 0.006;
-    pitch = Math.max(-0.9, Math.min(1.25, pitch + (e.clientY - ly) * 0.005));
+    pitch = Math.max(-1.4, Math.min(1.25, pitch + (e.clientY - ly) * 0.005));
     lx = e.clientX; ly = e.clientY;
   });
   function dragEnd() { dragging = false; canvas.classList.remove('drag'); }
@@ -1597,7 +2830,7 @@
   canvas.addEventListener('pointercancel', dragEnd);
   canvas.addEventListener('wheel', function (e) {
     e.preventDefault();
-    dist = Math.max(4, Math.min(20, dist + e.deltaY * 0.01));
+    dist = Math.max(4, Math.min(48, dist + e.deltaY * 0.01));
   }, { passive: false });
 
   function resize() {
@@ -1609,7 +2842,37 @@
 
   // ---- Loop -------------------------------------------------------------------------------
   var SPEED = 6, clock = new THREE.Clock(), phase = 0, swing = 0;
+  var verticalOffset = 0, gravity = 21, jumpPower = 8.5, flightSpeed = 10;
   applyLoad(); applyStatusRing();
+
+  // ---- Gateway wiring: events from the server -> world state ------------------------------------
+  var linkEl = document.getElementById('link'), LINK_TXT = { connecting: 'CONNECTING', online: 'LIVE', offline: 'RECONNECTING', mock: '' };
+  function findServer(id, idx) {
+    for (var i = 0; i < servers.length; i++) if (String(servers[i].id) === String(id)) return servers[i];
+    return servers[idx] || null;   // ids that do not match 1..N fall back to list order
+  }
+  function setServerState(s, st) { if (!s) return; s.state = st; if (st !== 3) s.errUntil = 0; statTimer = 0; }
+  function setMetrics(m) { ['cpu', 'mem', 'lat', 'users'].forEach(function (k) { if (m[k] != null) liveMetrics[k] = m[k]; }); }
+  function setDeploy(d) { if (d.patch != null) dep.patch = d.patch; if (d.p != null) dep.p = d.p; dep.hold = 0; }
+  OZGate.on('snapshot', function (m) {
+    if (m.load != null) liveLoad = m.load;
+    if (m.servers) m.servers.forEach(function (it, i) { setServerState(findServer(it.id, i), it.state); });
+    if (m.deploy) setDeploy(m.deploy);
+    if (m.metrics) setMetrics(m.metrics);
+    if (m.logs) m.logs.forEach(function (l) { pushLog(l.lv, l.text, l.t); });
+  });
+  OZGate.on('load', function (v) { liveLoad = v; });
+  OZGate.on('server', function (m) { setServerState(findServer(m.id, Number(m.id) - 1), m.state); });
+  OZGate.on('log', function (l) { pushLog(l.lv, l.text, l.t); });
+  OZGate.on('deploy', setDeploy);
+  OZGate.on('metrics', setMetrics);
+  OZGate.on('admin', setAdmin);
+  OZGate.on('status', function (s) {
+    linkEl.hidden = s === 'mock'; linkEl.className = s; linkEl.lastChild.textContent = LINK_TXT[s] || '';
+    if (s !== 'mock') pushLog(s === 'online' ? 'ok' : 'warn', 'gateway ' + s);
+  });
+  OZGate.connect();
+
   function loop() {
     requestAnimationFrame(loop);
     var dt = Math.min(clock.getDelta(), 0.05);
@@ -1617,17 +2880,13 @@
     var ix = (keys.r ? 1 : 0) - (keys.l ? 1 : 0) + sv.x;
     var iz = (keys.b ? 1 : 0) - (keys.f ? 1 : 0) + sv.y;
     var mag = Math.min(1, Math.hypot(ix, iz));
-    if (flying) {
-      var vertical = (keys.flyUp ? 1 : 0) - (keys.flyDown ? 1 : 0);
-      hero.position.y = Math.max(0, Math.min(80, hero.position.y + vertical * 5.5 * dt));
-    }
     if (mag > 0.05) {
       var sin = Math.sin(yaw), cos = Math.cos(yaw);
       var dx = ix * cos + iz * sin;
       var dz = -ix * sin + iz * cos;
       var len = Math.hypot(dx, dz);
       dx /= len; dz /= len;
-      var sp3 = SPEED * (keys.run ? 2 : 1);
+      var sp3 = (flying ? SPEED * 1.65 : SPEED) * (keys.run ? 2 : 1);
       hero.position.x += dx * sp3 * mag * dt;
       hero.position.z += dz * sp3 * mag * dt;
       var target = Math.atan2(dx, dz);
@@ -1638,11 +2897,22 @@
     }
     // solid things: the core tower, the server towers and the deck pedestal
     for (var ci = 0; ci < colliders.length; ci++) {
-      var c = colliders[ci], cx = hero.position.x - c.x, cz = hero.position.z - c.z, cd = Math.hypot(cx, cz);
-      if (cd < c.r + 0.4) {
-        if (cd < 0.001) { hero.position.z = c.z + c.r + 0.4; }
-        else { hero.position.x = c.x + cx / cd * (c.r + 0.4); hero.position.z = c.z + cz / cd * (c.r + 0.4); }
+      var c = colliders[ci]; if (!c.both && !!c.ug !== ugMode) continue; if (c.hole && !ugMode && adminPass && Math.abs(hero.position.x) < 1.7 && hero.position.z > 0) continue; var q = c.ug ? ugG.scale.x : 1, qx = c.x * q, qz = c.z * q, qr = c.r * q + 0.4 * hero.scale.x, cx = hero.position.x - qx, cz = hero.position.z - qz, cd = Math.hypot(cx, cz);
+      if (cd < qr) {
+        if (cd < 0.001) { hero.position.z = qz + qr; }
+        else { hero.position.x = qx + cx / cd * qr; hero.position.z = qz + cz / cd * qr; }
       }
+    }
+
+    // Jump physics and free flight. The ground height follows the current world layer.
+    if (flying) {
+      var verticalInput = (keys.up ? 1 : 0) - (keys.down ? 1 : 0);
+      verticalOffset = Math.max(0, Math.min(90, verticalOffset + verticalInput * flightSpeed * (keys.run ? 1.5 : 1) * dt));
+      verticalSpeed = 0;
+    } else if (verticalOffset > 0 || verticalSpeed > 0) {
+      verticalSpeed -= gravity * dt;
+      verticalOffset = Math.max(0, verticalOffset + verticalSpeed * dt);
+      if (verticalOffset === 0) verticalSpeed = 0;
     }
 
     var amp = mag > 0.05 ? 0.75 * mag : 0;
@@ -1652,21 +2922,29 @@
     legL.rotation.x = -s; legR.rotation.x = s;
     body.position.y = Math.abs(Math.cos(phase)) * 0.07 * (swing / 0.75);
 
-    var cp = Math.max(pitch, 0.05), up = Math.max(0, -pitch);
+    hero.position.y = (ugMode ? ugG.position.y : 0) + verticalOffset; hero.scale.setScalar(ugMode ? ugG.scale.x : 1);
+    var hs = hero.scale.x, dd = dist * hs, cp = Math.max(pitch, 0.05), up = Math.max(0, -pitch);
     camera.position.set(
-      hero.position.x + Math.sin(yaw) * Math.cos(cp) * dist,
-      hero.position.y + 1.5 + Math.sin(cp) * dist,
-      hero.position.z + Math.cos(yaw) * Math.cos(cp) * dist
+      hero.position.x + Math.sin(yaw) * Math.cos(cp) * dd,
+      hero.position.y + 1.5 * hs + Math.sin(cp) * dd,
+      hero.position.z + Math.cos(yaw) * Math.cos(cp) * dd
     );
-    camera.lookAt(hero.position.x, hero.position.y + 1.5 + up * dist * 1.6, hero.position.z);
+    camera.lookAt(hero.position.x, hero.position.y + 1.5 * hs + (up <= 0.9 ? up * 1.6 : 1.44 + (up - 0.9) * 8) * dd, hero.position.z);
     sky.position.copy(camera.position);
+    for (var oz = 0; oz < ozFloaters.length; oz++) {
+      var of = ozFloaters[oz];
+      of.g.position.y = of.y + Math.sin(clock.elapsedTime * of.speed + of.phase) * 1.35;
+      of.ring.rotation.z += dt * (0.12 + of.speed * 0.25);
+    }
 
+    updateBubble(dt);
     sun.position.set(hero.position.x + 6, 12, hero.position.z + 4);
     sun.target.position.copy(hero.position);
     sun.target.updateMatrixWorld();
 
     // deck context: show the restart controls only when you are at the deck
-    var nd = Math.hypot(hero.position.x - DECK.x, hero.position.z - DECK.z) < 22;
+    var nd = ugMode && Math.hypot(hero.position.x - DECK.x * ugG.scale.x, hero.position.z - DECK.z * ugG.scale.x) < 22 * ugG.scale.x;
+    var ng = Math.hypot(hero.position.x, hero.position.z - (HOLE_R + 6)) < 14; gateMsg.hidden = !ng; if (ng) { var gm = adminPass ? '<b>Control tower</b>: admin pass ON, the bridge to the tower is open. Press <b>T</b> to drop it.' : '<b>Control tower</b>: ADMINS ONLY. You can look, but not enter. Press <b>T</b> for an admin pass.'; if (gateMsg.dataset.m !== gm) { gateMsg.dataset.m = gm; gateMsg.innerHTML = gm; } }
     if (nd !== nearDeck) { nearDeck = nd; ctxEl.hidden = !nd; restartEl.hidden = !nd; }
 
     updateNet(dt, clock.elapsedTime, hero.position);
