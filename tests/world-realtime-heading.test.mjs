@@ -1,0 +1,38 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { normalizeWorldYaw, shortestWorldYawDelta } from "../world-realtime/heading.js";
+
+const workerSource = readFileSync(new URL("../world-realtime/worker.js", import.meta.url), "utf8");
+const pageSource = readFileSync(new URL("../world/index.html", import.meta.url), "utf8");
+
+test("normalizes yaw values outside the signed PI range without clamping", () => {
+  assert.ok(Math.abs(normalizeWorldYaw(5 * Math.PI / 2) - Math.PI / 2) < 1e-10);
+  assert.ok(Math.abs(normalizeWorldYaw(-5 * Math.PI / 2) + Math.PI / 2) < 1e-10);
+  assert.ok(Math.abs(normalizeWorldYaw(3 * Math.PI) + Math.PI) < 1e-10);
+});
+
+test("rejects invalid heading values", () => {
+  assert.equal(normalizeWorldYaw(Number.NaN), null);
+  assert.equal(normalizeWorldYaw(Number.POSITIVE_INFINITY), null);
+  assert.equal(normalizeWorldYaw("not-an-angle"), null);
+});
+
+test("uses the shortest turn across the PI boundary", () => {
+  const degree = Math.PI / 180;
+  assert.ok(Math.abs(shortestWorldYawDelta(179 * degree, -179 * degree) - 2 * degree) < 1e-10);
+  assert.ok(Math.abs(shortestWorldYawDelta(-179 * degree, 179 * degree) + 2 * degree) < 1e-10);
+});
+
+test("realtime Worker normalizes rather than clamps incoming yaw", () => {
+  assert.match(workerSource, /import\s*\{\s*normalizeWorldYaw\s*\}\s*from\s*["']\.\/heading\.js["']/);
+  assert.match(workerSource, /const yaw = normalizeWorldYaw\(data\.yaw\)/);
+  assert.match(workerSource, /player\.yaw = yaw;/);
+  assert.doesNotMatch(workerSource, /player\.yaw\s*=\s*Math\.max\(-Math\.PI/);
+});
+
+test("browser sends and interpolates normalized yaw values", () => {
+  assert.match(pageSource, /var r=normalizeWorldYaw\(hero\.rotation\.y\)/);
+  assert.match(pageSource, /Math\.atan2\(Math\.sin\(r-worldLastSent\.r\),Math\.cos\(r-worldLastSent\.r\)\)/);
+  assert.match(pageSource, /avatar\.rotation\.y = normalizeWorldYaw\(avatar\.rotation\.y \+ delta\*alpha\)/);
+});
