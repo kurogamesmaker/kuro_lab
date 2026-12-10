@@ -1878,7 +1878,8 @@ html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!import
       <div class="stories" id="stories" aria-label="ストーリー一覧" tabindex="0"></div>
       <div class="composer"><span id="myav"></span><div class="box">
         <label class="sr" for="composer">投稿内容</label>
-        <textarea id="composer" maxlength="200" placeholder="いまどうしてる?(Ctrl+Enterで投稿)"></textarea>\n        <div id="hashtag-suggest" class="hashtag-suggest" role="listbox" aria-label="ハッシュタグ候補" hidden></div>
+        <textarea id="composer" maxlength="200" placeholder="いまどうしてる?(Ctrl+Enterで投稿)"></textarea>
+        <div id="hashtag-suggest" class="hashtag-suggest" role="listbox" aria-label="ハッシュタグ候補" hidden></div>
         <div class="prev" id="prev"></div>
         <div class="bar"><div class="tools"><button type="button" class="iconbtn" id="imgbtn" aria-label="写真を添付"><svg class="i"><use href="#image"/></svg></button><button type="button" class="post-tool" id="videobtn" aria-label="動画を添付">動画</button><button type="button" class="post-tool" id="draft-shortcut">下書き</button><button type="button" class="post-tool" id="schedule-shortcut">予約投稿</button><button type="button" class="post-tool" id="poll-shortcut">投票を作成</button></div>
         <div style="display:flex;align-items:center;gap:12px"><span id="cnt2" role="status" aria-live="polite" aria-label="投稿文字数" style="font-size:12px;color:var(--muted)">0/200</span><button class="btn" id="postbtn" disabled>投稿</button></div></div>
@@ -4295,34 +4296,30 @@ const hashtagSuggest=$('#hashtag-suggest');
 let hashtagSuggestItems=[],hashtagSuggestActive=0,hashtagSuggestToken=null,hashtagSuggestTimer=0,hashtagSuggestRequest=0;
 function hideHashtagSuggestions(){hashtagSuggest.hidden=true;hashtagSuggestItems=[];hashtagSuggestToken=null;hashtagSuggestActive=0}
 function hashtagTokenAtCaret(){
- const caret=ta.selectionStart||0,before=ta.value.slice(0,caret),match=before.match(/(?:^|\s)[#＃]([\p{L}\p{N}_-]{0,30})$/u);
+ const caret=ta.selectionStart||0,before=ta.value.slice(0,caret),match=before.match(/(?:^|[\\s([{「『.,!?、。！？])([#＃])([\\p{L}\\p{N}_-]{0,30})$/u);
  if(!match)return null;
- const token=match[0],hashOffset=Math.max(token.lastIndexOf('#'),token.lastIndexOf('＃'));
+ const token=match[0],hashOffset=token.lastIndexOf(match[1]);
  const start=before.length-token.length+hashOffset;
  let end=caret;
- while(end<ta.value.length&&/[\p{L}\p{N}_-]/u.test(ta.value[end]))end++;
- return {start,end,query:match[1]||''};
+ while(end<ta.value.length&&/[\\p{L}\\p{N}_-]/u.test(ta.value[end]))end++;
+ return {start,end,query:match[2]||''};
 }
 function renderHashtagSuggestions(items,query){
- hashtagSuggest.replaceChildren();hashtagSuggestItems=items;hashtagSuggestActive=0;
+ const suggestions=items.length?items:(query?[{tag:query,count:null,custom:true}]:[]);
+ hashtagSuggest.replaceChildren();hashtagSuggestItems=suggestions;hashtagSuggestActive=0;
+ if(!suggestions.length){hideHashtagSuggestions();return}
  const head=h('div','hashtag-suggest-head',query?'ハッシュタグ候補':'人気のハッシュタグ');
  hashtagSuggest.appendChild(head);
- items.forEach((item,index)=>{
+ suggestions.forEach((item,index)=>{
   const tag=String(item.tag||'').replace(/^#/,'');
-  const button=h('button',index===0?'':'','');
+  const button=h('button');
   button.type='button';button.setAttribute('role','option');button.setAttribute('aria-selected',String(index===0));
-  const label=h('span',null,'#'+tag),count=h('small',null,Number(item.count||0)+'件');
-  button.append(label,count);
+  button.appendChild(h('span',null,'#'+tag));
+  button.appendChild(h('small',null,item.count===null||item.count===undefined?'新しいタグ':Number(item.count||0)+'件'));
   button.addEventListener('mousedown',event=>event.preventDefault());
   button.addEventListener('click',()=>insertHashtagSuggestion(tag));
   hashtagSuggest.appendChild(button);
  });
- if(!items.length&&query){
-  const button=h('button','','#'+query+' を使用');
-  button.type='button';button.addEventListener('mousedown',event=>event.preventDefault());
-  button.addEventListener('click',()=>insertHashtagSuggestion(query));
-  hashtagSuggest.appendChild(button);
- }
  hashtagSuggest.hidden=false;
 }
 function insertHashtagSuggestion(value){
@@ -4352,7 +4349,8 @@ function scheduleHashtagSuggestions(){
     }
     items=[...counts.entries()].filter(([tag])=>!token.query||tag.startsWith(normalizeSearchTag(token.query))).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([tag,count])=>({tag,count}));
    }
-   if(requestId!==hashtagSuggestRequest||!hashtagTokenAtCaret())return;
+   const currentToken=hashtagTokenAtCaret();
+   if(requestId!==hashtagSuggestRequest||!currentToken||currentToken.start!==token.start||currentToken.end!==token.end||currentToken.query!==token.query)return;
    renderHashtagSuggestions(Array.isArray(items)?items.slice(0,8):[],token.query);
   }catch(error){if(requestId===hashtagSuggestRequest)hideHashtagSuggestions()}
  },120);
