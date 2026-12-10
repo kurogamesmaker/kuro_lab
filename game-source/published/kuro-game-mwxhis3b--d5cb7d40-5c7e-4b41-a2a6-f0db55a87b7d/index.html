@@ -22,6 +22,7 @@ button:focus-visible{outline:3px solid var(--go);outline-offset:2px}
 #stick,#jump{touch-action:none;user-select:none;-webkit-user-select:none}
 .touch #hot{bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:20}
 .touch #xp{bottom:calc(66px + env(safe-area-inset-bottom,0px));z-index:5}
+@media(max-width:700px){#stick,#jump{display:block!important;z-index:30!important;pointer-events:auto!important;visibility:visible!important;opacity:1!important}}
 .touch #bar{bottom:12px}
 @media (max-width:520px){#map{width:96px;height:96px}}
 #palette{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(72px + env(safe-area-inset-bottom,0px));width:min(360px,calc(100% - 32px));box-sizing:border-box;display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px;max-height:55%;overflow:auto;touch-action:pan-y}
