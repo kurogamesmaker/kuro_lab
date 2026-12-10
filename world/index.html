@@ -2794,9 +2794,7 @@
     if (!Number.isFinite(angle)) return null;
     return Math.atan2(Math.sin(angle), Math.cos(angle));
   }
-  // The network yaw is converted to the visible front-facing direction for remote clones.
-  // This 180-degree correction is isolated to remote rendering; local movement and server coordinates stay unchanged.
-  var WORLD_REMOTE_YAW_OFFSET = Math.PI;
+  // Remote avatars use the exact same world yaw as the local avatar.
   function worldStatus(text, online) {
     worldOnlineText.textContent = text;
     worldOnlineEl.classList.toggle('online', !!online);
@@ -2823,8 +2821,7 @@
   function createWorldRemote(player) {
     var avatar = hero.clone(true);
     avatar.position.set(Number(player.x)||0,Number(player.y)||0,Number(player.z)||0);
-    var receivedYaw = normalizeWorldYaw(player.yaw);
-    var initialYaw = receivedYaw === null ? 0 : normalizeWorldYaw(receivedYaw + WORLD_REMOTE_YAW_OFFSET);
+    var initialYaw = normalizeWorldYaw(player.yaw);
     avatar.rotation.y = initialYaw === null ? 0 : initialYaw;
     avatar.scale.setScalar(Math.max(0.2,Math.min(1,Number(player.scale)||1)));
     avatar.add(makeWorldNameTag(player.name));
@@ -2849,7 +2846,7 @@
     worldTargets.set(String(player.id),{
       x:avatar.position.x,y:avatar.position.y,z:avatar.position.z,
       yaw:avatar.rotation.y,scale:avatar.scale.x,
-      speed:0,updated:now
+      vx:0,vy:0,vz:0,speed:0,updated:now
     });
     return avatar;
   }
@@ -2870,12 +2867,23 @@
     if (!target) return;
     var now = performance.now();
     var nextX = Number(player.x)||0, nextY = Number(player.y)||0, nextZ = Number(player.z)||0;
-    var sampleSeconds = Math.max(0.05, (now - target.updated) / 1000);
-    var sampleDistance = Math.hypot(nextX - target.x, nextZ - target.z);
-    target.speed = sampleDistance > 0.012 ? Math.min(14, sampleDistance / sampleSeconds) : 0;
+    var sampleSeconds = Math.max(0.03, Math.min(0.3, (now - target.updated) / 1000));
+    var dx = nextX - target.x, dy = nextY - target.y, dz = nextZ - target.z;
+    var sampleDistance = Math.hypot(dx, dz);
+    if (sampleDistance > 0.012 || Math.abs(dy) > 0.025) {
+      var rawVx = dx / sampleSeconds, rawVy = dy / sampleSeconds, rawVz = dz / sampleSeconds;
+      var rawSpeed = Math.hypot(rawVx, rawVz);
+      if (rawSpeed > 14) { rawVx *= 14 / rawSpeed; rawVz *= 14 / rawSpeed; }
+      target.vx = target.vx * 0.25 + rawVx * 0.75;
+      target.vy = target.vy * 0.25 + Math.max(-12, Math.min(12, rawVy)) * 0.75;
+      target.vz = target.vz * 0.25 + rawVz * 0.75;
+      target.speed = Math.min(14, sampleDistance / sampleSeconds);
+    } else {
+      target.speed = 0;
+    }
     target.x = nextX; target.y = nextY; target.z = nextZ;
     var nextYaw = normalizeWorldYaw(player.yaw);
-    if (nextYaw !== null) target.yaw = normalizeWorldYaw(nextYaw + WORLD_REMOTE_YAW_OFFSET);
+    if (nextYaw !== null) target.yaw = nextYaw;
     target.scale = Math.max(0.2,Math.min(1,Number(player.scale)||1));
     target.updated = now;
     worldCount();
@@ -3058,7 +3066,8 @@
     var moved=!worldLastSent || Math.abs(x-worldLastSent.x)>0.025 || Math.abs(y-worldLastSent.y)>0.025 ||
       Math.abs(z-worldLastSent.z)>0.025 || Math.abs(rotationDelta)>0.025 || Math.abs(sc-worldLastSent.sc)>0.001;
     if(!moved && now-worldLastSend<2500) return;
-    if(now-worldLastSend<90) return;
+    // Send near the room's 45ms server throttle instead of waiting 90ms between movement samples.
+    if(now-worldLastSend<55) return;
     worldLastSend=now; worldLastSent={x:x,y:y,z:z,r:r,sc:sc};
     try { worldSocket.send(JSON.stringify({type:'move',x:x,y:y,z:z,yaw:r,scale:sc})); } catch (_) {}
   }
@@ -3069,12 +3078,21 @@
   function updateWorldRemotes(dt, now) {
     worldRemotes.forEach(function(avatar,id){
       var target=worldTargets.get(id); if(!target) return;
-      var alpha=1-Math.exp(-16*dt);
-      avatar.position.x += (target.x-avatar.position.x)*alpha;
-      avatar.position.y += (target.y-avatar.position.y)*alpha;
-      avatar.position.z += (target.z-avatar.position.z)*alpha;
+      var ageSeconds = Math.max(0, (now - target.updated) / 1000);
+      // Predict only a short distance to compensate for packet interval and visual smoothing.
+      // Prediction fades quickly when updates stop, so an idle avatar does not drift.
+      var predictionFade = Math.max(0, 1 - Math.max(0, ageSeconds - 0.10) / 0.18);
+      var leadSeconds = Math.min(0.075, ageSeconds + 0.025) * predictionFade;
+      var aimX = target.x + target.vx * leadSeconds;
+      var aimY = target.y + target.vy * leadSeconds;
+      var aimZ = target.z + target.vz * leadSeconds;
+      var positionAlpha = 1 - Math.exp(-28 * dt);
+      avatar.position.x += (aimX-avatar.position.x)*positionAlpha;
+      avatar.position.y += (aimY-avatar.position.y)*positionAlpha;
+      avatar.position.z += (aimZ-avatar.position.z)*positionAlpha;
+      var rotationAlpha = 1 - Math.exp(-24 * dt);
       var delta=Math.atan2(Math.sin(target.yaw-avatar.rotation.y),Math.cos(target.yaw-avatar.rotation.y));
-      avatar.rotation.y = normalizeWorldYaw(avatar.rotation.y + delta*alpha);
+      avatar.rotation.y = normalizeWorldYaw(avatar.rotation.y + delta*rotationAlpha);
       var scale=avatar.scale.x+(target.scale-avatar.scale.x)*alpha; avatar.scale.setScalar(scale);
 
       // Animate cloned avatars from the movement speed inferred from their received position updates.
