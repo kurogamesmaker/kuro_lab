@@ -185,7 +185,7 @@ function loadWallet(){try{const v=JSON.parse(localStorage.getItem(walletKey())||
 function saveWallet(){localStorage.setItem(walletKey(),JSON.stringify(wallet))}
 function num(v){return Number(v)||0}
 function fmt(v,d=2){return num(v).toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d})}
-function allAssets(){return config.stocks.map(x=>({...x,type:"stock",symbol:x.ticker,label:x.name})).concat(config.fx.map(x=>({...x,type:"fx",symbol:x.pair,label:x.name})))}
+function allAssets(){config.stocks.forEach(x=>{x.type="stock";x.symbol=x.ticker;x.label=x.name});config.fx.forEach(x=>{x.type="fx";x.symbol=x.pair;x.label=x.name});return config.stocks.concat(config.fx)}
 function assetById(id){return allAssets().find(x=>x.id===id)}
 function money(v){return fmt(v,2)+" KCO"}
 function position(id){return wallet.positions[id]||{qty:0,avg:0}}
