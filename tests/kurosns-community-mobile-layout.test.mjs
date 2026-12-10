@@ -21,6 +21,17 @@ test("mobile community stacks community and channel selection above the full-wid
   assert.ok(html.includes('body.kuro-mobile-app #view-community.mobile-channel-open>.msgpane'));
 });
 
+test("mobile-only helper controls stay hidden on wider layouts", () => {
+  assert.ok(html.includes(".community-mobile-back,.community-mobile-members-head{display:none}"));
+  assert.ok(html.includes("body.kuro-mobile-app #view-community .community-mobile-members-head{"));
+});
+
+test("mobile community management and chat controls have practical touch targets", () => {
+  assert.ok(html.includes("min-height:38px;padding:0 10px"));
+  assert.ok(html.includes("min-height:40px;padding:0 8px"));
+  assert.ok(html.includes("width:40px;height:40px;min-width:40px"));
+});
+
 test("mobile community member list is a closable slide-over panel", () => {
   assert.ok(html.includes('id="community-members-close"'));
   assert.ok(html.includes("$('#community-members-close').onclick"));
