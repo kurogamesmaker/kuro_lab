@@ -63,7 +63,17 @@ async function authenticateAccessToken(accessToken) {
     method: "GET",
     headers
   });
-  if (!authResponse.ok) return null;
+  if (!authResponse.ok) {
+    // Invalid/expired sessions are normal 401s. A 403 or 5xx usually means
+    // the Kurogamesmaker gateway rejected or could not reach its auth upstream.
+    if (authResponse.status === 403 || authResponse.status >= 500) {
+      console.error("world auth gateway rejected upstream request", {
+        status: authResponse.status
+      });
+      throw new Error("AUTH_PROXY_UNAVAILABLE");
+    }
+    return null;
+  }
 
   const user = await authResponse.json();
   if (!user || typeof user.id !== "string" || user.is_anonymous) return null;
