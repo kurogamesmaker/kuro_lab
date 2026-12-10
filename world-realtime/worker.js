@@ -123,6 +123,18 @@ export class KuroWorldRoom extends DurableObject {
     super(ctx, env);
   }
 
+  async notifyUpdateOnce() {
+    const version = "2026-12-10-live-notice-1";
+    const key = "world-release-notice-version";
+    const previous = await this.ctx.storage.get(key);
+    if (previous === version) return;
+    await this.ctx.storage.put(key, version);
+    const message = "KURO WORLDが更新されました。再接続すると最新版が適用されます。";
+    this.broadcast({ type: "server:update", message });
+    // Older already-open clients do not know server:update, but they display error messages.
+    this.broadcast({ type: "error", message });
+  }
+
   getPlayers() {
     return this.ctx.getWebSockets().map((ws) => {
       try {
@@ -171,6 +183,7 @@ export class KuroWorldRoom extends DurableObject {
       return json({ error: "ROOM_FULL", capacity: ROOM_CAPACITY }, 503);
     }
 
+    await this.notifyUpdateOnce();
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
@@ -224,6 +237,7 @@ export class KuroWorldRoom extends DurableObject {
     }
     if (!player?.id) return;
 
+    await this.notifyUpdateOnce();
     const now = Date.now();
     if (data?.type === "move") {
       if (now - player.lastMoveAt < 45) return;
