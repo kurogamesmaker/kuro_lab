@@ -4627,7 +4627,18 @@ function scheduleHashtagSuggestions(){
   try{
    let items=[];
    try{items=await R('GET','/hashtags/suggest?q='+encodeURIComponent(token.query))}
-   catch(error){const trends=await API.trends();items=(trends||[]).filter(item=>String(item.tag||'').replace(/^#/,'').toLocaleLowerCase('ja-JP').startsWith(token.query.toLocaleLowerCase('ja-JP')))}
+   catch(error){
+    const [trends,recent]=await Promise.all([API.trends().catch(()=>[]),R('GET','/posts?limit=50').catch(()=>({items:[]}))]);
+    const counts=new Map();
+    const posts=Array.isArray(recent)?recent:(Array.isArray(recent&&recent.items)?recent.items:[]);
+    for(const post of posts)for(const match of String(post.text||post.body||post.content||'').matchAll(/#([\\p{L}\\p{N}_-]{1,64})/gu)){
+     const tag=normalizeSearchTag(match[1]);if(tag)counts.set(tag,(counts.get(tag)||0)+1);
+    }
+    for(const item of trends||[]){
+     const tag=normalizeSearchTag(item.tag);if(tag&&!counts.has(tag))counts.set(tag,Number(item.count||0));
+    }
+    items=[...counts.entries()].filter(([tag])=>!token.query||tag.startsWith(normalizeSearchTag(token.query))).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([tag,count])=>({tag,count}));
+   }
    if(requestId!==hashtagSuggestRequest||!hashtagTokenAtCaret())return;
    renderHashtagSuggestions(Array.isArray(items)?items.slice(0,8):[],token.query);
   }catch(error){if(requestId===hashtagSuggestRequest)hideHashtagSuggestions()}
