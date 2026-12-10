@@ -1595,7 +1595,7 @@ async function route(request,env,u,ctx){
   await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_members(community_id,user_id,role_id,joined_at) VALUES(?,?,?,?)",cid,u.id,roleIds.owner,ts));
   await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_channels(id,community_id,name,position,created_at) VALUES(?,?,?,?,?)",chid,cid,"雑談",0,ts));
   await appendCommunitySystemEvent(env,cid,u.id,{type:"community_created",actorName:u.name,text:u.name+"さんがコミュニティを作成しました"});
-  return json({id:cid,name:b.name,desc:b.desc||"",role:"owner",roleId:roleIds.owner,members:1,invite,iconImage:""},201);
+  return json({id:cid,name:b.name,desc:b.desc||"",role:"owner",roleId:roleIds.owner,members:1,invite,iconImage:initialSettings.iconImage,joinApproval:initialSettings.joinApproval,welcomeMessage:initialSettings.welcomeMessage},201);
  }
  if(p==="/communities/official/join"&&m==="POST"){
   const adminId=await ensureOfficialCommunity(env,u._accessToken,u.id);
