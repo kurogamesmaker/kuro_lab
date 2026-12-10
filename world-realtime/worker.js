@@ -152,8 +152,10 @@ export class KuroWorldRoom extends DurableObject {
       userId: player.userId,
       name: player.name,
       x: player.x,
+      y: player.y,
       z: player.z,
-      yaw: player.yaw
+      yaw: player.yaw,
+      scale: player.scale
     };
   }
 
@@ -192,8 +194,10 @@ export class KuroWorldRoom extends DurableObject {
       userId,
       name: String(name).slice(0, 18),
       x: 0,
+      y: 0,
       z: 8,
       yaw: 0,
+      scale: 1,
       lastMoveAt: 0,
       lastChatAt: 0
     };
@@ -242,13 +246,17 @@ export class KuroWorldRoom extends DurableObject {
     if (data?.type === "move") {
       if (now - player.lastMoveAt < 45) return;
       const x = Number(data.x);
+      const y = Number(data.y ?? 0);
       const z = Number(data.z);
       const yaw = Number(data.yaw);
-      if (![x, z, yaw].every(Number.isFinite)) return;
+      const scale = Number(data.scale ?? 1);
+      if (![x, y, z, yaw, scale].every(Number.isFinite)) return;
 
-      player.x = Math.max(-38, Math.min(38, x));
-      player.z = Math.max(-38, Math.min(38, z));
+      player.x = Math.max(-260, Math.min(260, x));
+      player.y = Math.max(-100, Math.min(120, y));
+      player.z = Math.max(-260, Math.min(260, z));
       player.yaw = Math.max(-Math.PI, Math.min(Math.PI, yaw));
+      player.scale = Math.max(0.2, Math.min(1, scale));
       player.lastMoveAt = now;
       ws.serializeAttachment(player);
       this.broadcast({
