@@ -11,7 +11,7 @@ const worker = fs.readFileSync(path.join(root, "cloudflare", "kuro-sns-api", "wo
 test("community invitations send all selected profile IDs to the member-invites API", () => {
   assert.match(html, /inviteCommunityMembers:\(id,userIds,message=''\)=>R\('POST','\/communities\/'\+id\+'\/member-invites',\{userIds,message\}\)/);
   assert.match(html, /const selectedUsers=picker\.getSelected\(\)\.filter\(user=>user&&user\.id\)/);
-  assert.match(html, /const userIds=\[\.\.\.new Set\(selectedUsers\.map\(user=>String\(user\.id\|\|' '\)\.filter\(Boolean\)\)\)\]/);
+  assert.match(html, /const userIds=\[\.\.\.new Set\(selectedUsers\.map\(user=>String\(user\.id\|\|''\)\)\.filter\(Boolean\)\)\]/);
   assert.match(html, /API\.inviteCommunityMembers\(c\.id,userIds,note\.value\.trim\(\)\)/);
   assert.match(html, /if\(userIds\.length>50\)return toast\('一度に招待できるのは50人までです/);
   assert.doesNotMatch(html, /API\.inviteCommunityMembers\(c\.id,handles,/);
