@@ -52,6 +52,11 @@
   }
   #link[hidden] { display: none; }
   #link i { width: 7px; height: 7px; border-radius: 50%; background: #9db4c9; }
+  #worldOnline { position:fixed; right:max(16px,env(safe-area-inset-right,0px)); top:calc(env(safe-area-inset-top,0px) + 48px); z-index:8; display:flex; align-items:center; gap:8px; padding:7px 11px; border:1px solid rgba(255,255,255,.9); border-radius:999px; background:rgba(255,255,255,.82); color:#103d70; font:600 11px/1 system-ui,sans-serif; box-shadow:0 4px 16px rgba(31,112,176,.12); -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); pointer-events:none; }
+  #worldOnline[hidden] { display:none; }
+  #worldOnline i { width:7px; height:7px; flex:none; border-radius:50%; background:#f59e0b; }
+  #worldOnline.online i { background:#19c37d; box-shadow:0 0 7px #19c37d; }
+  #worldOnline b { min-width:18px; text-align:center; color:#087ec2; }
   #link.online i { background: #19c37d; box-shadow: 0 0 6px #19c37d; }
   #link.connecting i, #link.offline i { background: #ffa21a; box-shadow: 0 0 6px #ffa21a; }
   #stick {
@@ -86,6 +91,7 @@
 </div>
 <button id="restart" type="button" hidden>Restart failed</button>
 <div id="link" hidden aria-live="polite"><i></i><span></span></div>
+<div id="worldOnline" class="connecting" aria-live="polite"><i></i><span>オンライン接続準備中</span><b>0人</b></div>
 <div id="stick" aria-label="Move stick"><div id="knob"></div></div>
 <div id="airControls">
   <button id="chatBtn" type="button">CHAT</button>
@@ -2774,12 +2780,224 @@
     bubble.scale.set(bubbleW * k, bubbleH * k, 1);
     bubble.material.opacity = rem < 0.6 ? rem / 0.6 : 1;
   }
+  // ---- KURO WORLD MULTIPLAYER CLIENT -----------------------------------------------------
+  // Authenticated Supabase session -> Cloudflare Durable Object room.
+  var worldSocket = null, worldDb = null, worldConnected = false, worldPlayerId = '';
+  var worldRemotes = new Map(), worldTargets = new Map(), worldRetryTimer = null;
+  var worldLastSend = 0, worldLastSent = null, worldRetryDelay = 1000;
+  var worldOnlineEl = document.getElementById('worldOnline');
+  var worldOnlineText = worldOnlineEl.querySelector('span'), worldOnlineCount = worldOnlineEl.querySelector('b');
+  var WORLD_REALTIME_URL = 'wss://kuro-world-realtime.kurogamesmaker.workers.dev/ws';
+  function worldStatus(text, online) {
+    worldOnlineText.textContent = text;
+    worldOnlineEl.classList.toggle('online', !!online);
+    worldOnlineEl.classList.toggle('connecting', !online);
+  }
+  function worldCount() {
+    var count = worldConnected ? worldRemotes.size + 1 : 0;
+    worldOnlineCount.textContent = count + '人';
+  }
+  function makeWorldNameTag(name) {
+    var cv = document.createElement('canvas'); cv.width = 512; cv.height = 112;
+    var g = cv.getContext('2d');
+    g.fillStyle = 'rgba(13,20,36,.82)'; g.beginPath();
+    if (g.roundRect) g.roundRect(8, 8, 496, 96, 42); else g.rect(8, 8, 496, 96);
+    g.fill(); g.strokeStyle = '#83d8c7'; g.lineWidth = 5; g.stroke();
+    g.fillStyle = '#fff'; g.font = '700 38px system-ui,sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(name || 'KURO USER').slice(0,18),256,56);
+    var texture = new THREE.CanvasTexture(cv); texture.minFilter = THREE.LinearFilter;
+    var sprite = new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthWrite:false}));
+    sprite.position.set(0,3.35,0); sprite.scale.set(2.8,0.62,1);
+    sprite.userData.worldTexture = texture;
+    return sprite;
+  }
+  function createWorldRemote(player) {
+    var avatar = hero.clone(true);
+    avatar.position.set(Number(player.x)||0,Number(player.y)||0,Number(player.z)||0);
+    avatar.rotation.y = Number(player.yaw)||0;
+    avatar.scale.setScalar(Math.max(0.2,Math.min(1,Number(player.scale)||1)));
+    avatar.add(makeWorldNameTag(player.name));
+    avatar.userData.worldName = String(player.name||'KURO USER');
+    scene.add(avatar);
+    worldRemotes.set(String(player.id),avatar);
+    worldTargets.set(String(player.id),{x:avatar.position.x,y:avatar.position.y,z:avatar.position.z,yaw:avatar.rotation.y,scale:avatar.scale.x,updated:performance.now()});
+    return avatar;
+  }
+  function removeWorldRemote(id) {
+    id = String(id||'');
+    var avatar = worldRemotes.get(id);
+    if (avatar) {
+      scene.remove(avatar);
+      avatar.traverse(function(node){ if(node.isSprite && node.material){ if(node.material.map) node.material.map.dispose(); node.material.dispose(); } });
+    }
+    worldRemotes.delete(id); worldTargets.delete(id); worldCount();
+  }
+  function updateWorldRemote(player) {
+    if (!player || !player.id || String(player.id) === worldPlayerId) return;
+    var id = String(player.id), avatar = worldRemotes.get(id);
+    if (!avatar) avatar = createWorldRemote(player);
+    var target = worldTargets.get(id);
+    if (!target) return;
+    target.x = Number(player.x)||0; target.y = Number(player.y)||0; target.z = Number(player.z)||0;
+    target.yaw = Number(player.yaw)||0; target.scale = Math.max(0.2,Math.min(1,Number(player.scale)||1));
+    target.updated = performance.now();
+    worldCount();
+  }
+  function showWorldRemoteBubble(id, text) {
+    var avatar = worldRemotes.get(String(id));
+    if (!avatar) return;
+    var old = avatar.getObjectByName('worldChatBubble');
+    if (old) { avatar.remove(old); if(old.material.map) old.material.map.dispose(); old.material.dispose(); }
+    var cv = document.createElement('canvas'); cv.width = 600; cv.height = 150;
+    var g = cv.getContext('2d');
+    g.fillStyle = 'rgba(255,255,255,.97)'; g.beginPath();
+    if(g.roundRect) g.roundRect(5,5,590,130,28); else g.rect(5,5,590,130);
+    g.fill(); g.strokeStyle = '#8ccfff'; g.lineWidth = 5; g.stroke();
+    g.fillStyle = '#103d70'; g.font = '600 34px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    var message = String(text||'').slice(0,60); g.fillText(message,300,70,550);
+    var tex = new THREE.CanvasTexture(cv);
+    var sprite = new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false,depthWrite:false}));
+    sprite.name='worldChatBubble'; sprite.position.set(0,4.25,0); sprite.scale.set(3.5,0.9,1);
+    sprite.userData.expiresAt = performance.now()+5000; avatar.add(sprite);
+  }
+  function handleWorldMessage(raw) {
+    var m; try { m=JSON.parse(raw); } catch (_) { return; }
+    if (!m || typeof m.type !== 'string') return;
+    if (m.type === 'welcome') { worldPlayerId=String(m.playerId||''); worldCount(); }
+    else if (m.type === 'snapshot') {
+      (Array.isArray(m.players)?m.players:[]).forEach(updateWorldRemote); worldCount();
+    } else if (m.type === 'player:joined' || m.type === 'player:update') {
+      updateWorldRemote(m.player);
+    } else if (m.type === 'player:left') {
+      removeWorldRemote(m.playerId);
+    } else if (m.type === 'chat') {
+      if (m.senderId !== worldPlayerId && typeof m.text === 'string') showWorldRemoteBubble(m.senderId,m.text);
+    } else if (m.type === 'error') {
+      worldStatus(String(m.message||'通信エラー'),false);
+    } else if (m.type === 'server:update') {
+      pushLog('info',String(m.message||'ワールドが更新されました'));
+    }
+  }
+  async function loadWorldAuth() {
+    var configScript = document.createElement('script');
+    configScript.src = '/kurosns/kuro-sns-config.js?v=20261207-sameorigin1';
+    document.head.append(configScript);
+    await new Promise(function(resolve,reject){configScript.onload=resolve;configScript.onerror=reject;});
+    await new Promise(function(resolve,reject){
+      var script=document.createElement('script');
+      script.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0';
+      script.onload=resolve; script.onerror=reject; document.head.append(script);
+    });
+    var cfg=window.KURO_SNS_CONFIG;
+    if(!cfg || !cfg.supabaseUrl || !cfg.supabaseAnonKey) throw new Error('KURO SNS認証設定が見つかりません');
+    var proxyFetch=async function(input,init){
+      var source=new Request(input,init), sourceUrl=new URL(source.url);
+      var proxyBase=new URL(cfg.supabaseUrl).pathname.replace(/\/$/,'');
+      var relativePath=sourceUrl.pathname.startsWith(proxyBase)?sourceUrl.pathname.slice(proxyBase.length):sourceUrl.pathname;
+      var target=cfg.apiBase+'/supabase-proxy'+relativePath+sourceUrl.search;
+      var headers=new Headers(source.headers);
+      var body=['GET','HEAD'].includes(source.method)?undefined:await source.arrayBuffer();
+      return fetch(target,{method:source.method,headers:headers,body:body,redirect:'manual'});
+    };
+    worldDb=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey,{
+      global:{fetch:proxyFetch},auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}
+    });
+    var result=await worldDb.auth.getSession();
+    if(result.error) throw result.error;
+    if(!result.data.session || !result.data.session.user || result.data.session.user.is_anonymous) {
+      worldStatus('KURO SNSログインが必要',false);
+      worldOnlineText.textContent='KURO SNSにログインしてください';
+      worldOnlineEl.style.cursor='pointer'; worldOnlineEl.style.pointerEvents='auto';
+      worldOnlineEl.title='クリックしてKURO SNSを開く';
+      worldOnlineEl.addEventListener('click',function(){location.href='/kurosns/';},{once:true});
+      return false;
+    }
+    var user=result.data.session.user, profile=null;
+    try {
+      var p=await worldDb.from('profiles').select('username,display_name').eq('id',user.id).maybeSingle();
+      if(!p.error) profile=p.data;
+    } catch (_) {}
+    currentWorldUser={id:user.id,name:String(profile&& (profile.display_name||profile.username) || user.user_metadata?.display_name || user.user_metadata?.name || 'KURO USER').slice(0,18)};
+    return true;
+  }
+  var currentWorldUser = null;
+  async function connectWorldRealtime() {
+    if(!worldDb) return;
+    var sessionResult=await worldDb.auth.getSession();
+    var session=sessionResult.data && sessionResult.data.session;
+    if(!session || !session.access_token) { worldStatus('ログイン状態を確認できません',false); return; }
+    if(worldSocket && worldSocket.readyState < WebSocket.CLOSING) { try{worldSocket.close(1000,'reconnect');}catch(_){} }
+    worldStatus('オンライン接続中…',false);
+    var url=new URL(WORLD_REALTIME_URL); url.searchParams.set('room','kuro_world');
+    var ws=new WebSocket(url.toString(),['kuro-world',session.access_token]);
+    worldSocket=ws;
+    ws.addEventListener('open',function(){
+      if(worldSocket!==ws) return;
+      worldConnected=true; worldRetryDelay=1000; worldStatus('オンライン',true); worldCount();
+    });
+    ws.addEventListener('message',function(event){if(worldSocket===ws && typeof event.data==='string') handleWorldMessage(event.data);});
+    ws.addEventListener('error',function(){if(worldSocket===ws) worldStatus('通信エラー・再接続中',false);});
+    ws.addEventListener('close',function(){
+      if(worldSocket!==ws) return;
+      worldConnected=false; worldPlayerId='';
+      Array.from(worldRemotes.keys()).forEach(removeWorldRemote);
+      worldCount();
+      if(!document.hidden) {
+        worldStatus('再接続中…',false);
+        clearTimeout(worldRetryTimer);
+        worldRetryTimer=setTimeout(connectWorldRealtime,worldRetryDelay);
+        worldRetryDelay=Math.min(15000,worldRetryDelay*1.8);
+      }
+    });
+  }
+  function sendWorldPosition(now) {
+    if(!worldConnected || !worldSocket || worldSocket.readyState!==WebSocket.OPEN) return;
+    var x=hero.position.x,y=hero.position.y,z=hero.position.z,r=hero.rotation.y,sc=hero.scale.x;
+    var moved=!worldLastSent || Math.abs(x-worldLastSent.x)>0.025 || Math.abs(y-worldLastSent.y)>0.025 ||
+      Math.abs(z-worldLastSent.z)>0.025 || Math.abs(r-worldLastSent.r)>0.025 || Math.abs(sc-worldLastSent.sc)>0.001;
+    if(!moved && now-worldLastSend<2500) return;
+    if(now-worldLastSend<90) return;
+    worldLastSend=now; worldLastSent={x:x,y:y,z:z,r:r,sc:sc};
+    try { worldSocket.send(JSON.stringify({type:'move',x:x,y:y,z:z,yaw:r,scale:sc})); } catch (_) {}
+  }
+  function sendWorldChat(text) {
+    if(!worldConnected || !worldSocket || worldSocket.readyState!==WebSocket.OPEN) return false;
+    try { worldSocket.send(JSON.stringify({type:'chat',text:String(text||'').slice(0,120)})); return true; } catch (_) { return false; }
+  }
+  function updateWorldRemotes(dt, now) {
+    worldRemotes.forEach(function(avatar,id){
+      var target=worldTargets.get(id); if(!target) return;
+      var alpha=1-Math.exp(-16*dt);
+      avatar.position.x += (target.x-avatar.position.x)*alpha;
+      avatar.position.y += (target.y-avatar.position.y)*alpha;
+      avatar.position.z += (target.z-avatar.position.z)*alpha;
+      var delta=Math.atan2(Math.sin(target.yaw-avatar.rotation.y),Math.cos(target.yaw-avatar.rotation.y));
+      avatar.rotation.y += delta*alpha;
+      var scale=avatar.scale.x+(target.scale-avatar.scale.x)*alpha; avatar.scale.setScalar(scale);
+      if(now-target.updated>10000) removeWorldRemote(id);
+      var bubble=avatar.getObjectByName('worldChatBubble');
+      if(bubble && now>bubble.userData.expiresAt){avatar.remove(bubble);if(bubble.material.map)bubble.material.map.dispose();bubble.material.dispose();}
+    });
+  }
+  loadWorldAuth().then(function(ok){if(ok) connectWorldRealtime();}).catch(function(error){
+    console.error('[KURO WORLD multiplayer]',error); worldStatus('オンライン認証エラー',false);
+    worldOnlineText.textContent='オンライン認証に失敗しました';
+  });
+  window.addEventListener('pagehide',function(){
+    clearTimeout(worldRetryTimer);
+    if(worldSocket && worldSocket.readyState<WebSocket.CLOSING){try{worldSocket.close(1000,'pagehide');}catch(_){}}
+  });
+  // ---- end KURO WORLD MULTIPLAYER CLIENT --------------------------------------------------
+
   function openChat() { chatBar.hidden = false; chatInput.focus(); }
   function closeChat() { chatBar.hidden = true; chatInput.blur(); }
   function submitChat() {
     var text = chatInput.value.trim();
     chatInput.value = '';
-    if (text) showBubble(text);
+    if (text) {
+      showBubble(text);
+      if (!sendWorldChat(text) && worldOnlineText) worldStatus('チャット未送信・接続待ち',false);
+    }
     closeChat();
   }
   document.getElementById('chatBtn').addEventListener('click', function () { if (chatBar.hidden) openChat(); else closeChat(); });
@@ -2923,6 +3141,8 @@
     body.position.y = Math.abs(Math.cos(phase)) * 0.07 * (swing / 0.75);
 
     hero.position.y = (ugMode ? ugG.position.y : 0) + verticalOffset; hero.scale.setScalar(ugMode ? ugG.scale.x : 1);
+    sendWorldPosition(performance.now());
+    updateWorldRemotes(dt, performance.now());
     var hs = hero.scale.x, dd = dist * hs, cp = Math.max(pitch, 0.05), up = Math.max(0, -pitch);
     camera.position.set(
       hero.position.x + Math.sin(yaw) * Math.cos(cp) * dd,
