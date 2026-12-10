@@ -6411,7 +6411,7 @@ function openCommSettings(){
           const form=h('div','group-settings-add');
           const submit=bx('選択した人に招待をDMで送る','',async()=>{
             const handles=picker.getHandles();if(!handles.length)return toast('招待するユーザーを選んでください');
-            if(!await ask('選択した'+userIds.length+'人に、コミュニティ招待をDMで送信しますか？',false))return;
+            if(!await ask('選択した'+handles.length+'人に、コミュニティ招待をDMで送信しますか？',false))return;
             await runDialogAction(submit,'DMを送信中…',async()=>{
               const result=await API.inviteCommunityMembers(c.id,handles,note.value.trim());sendKuroPushNotificationsFromResponse(result);
               const sent=(result.invited||[]).length;
