@@ -1153,10 +1153,20 @@ function interact(o,d,what){
     if(addBed(a,b,c,dx,dz))swing=.25;else note('ベッドは平らな床の2マスに置いてね');
     return;
   }
-  if(color===SIGN||color===RAIL){
-    if(!isBlock(get(a,b-1,c))){note((color===SIGN?'看板':'レール')+'はブロックの上に置いてね');return}
-    if(color===SIGN){openEditor(a,b,c);return}
-    put(a,b,c,RAIL+1);
+  if(color===SIGN){
+    if(!isBlock(get(a,b-1,c))){note('看板はブロックの上に置いてね');return}
+    openEditor(a,b,c);return;
+  }
+  if(color===RAIL){
+    // 通常は足元のブロック上へ。坂では隣の高いブロックの側面から1段上に敷ける。
+    let railY=b;
+    if(!isBlock(get(a,railY-1,c))){
+      const sideSupport=Math.abs(a-x)+Math.abs(c-z)===1&&b===y&&isBlock(get(x,y,z));
+      if(sideSupport)railY=b+1;
+      else{note('レールはブロックの上、または坂の側面から置いてね');return}
+    }
+    if(!inside(a,railY,c)||get(a,railY,c)!==EMPTY){note('そこにはレールを置けないよ');return}
+    put(a,railY,c,RAIL+1);
   }else{
     block(a,b,c,color===FENCE?FENCE:color);
     if(color===PISTON){const ax=-Math.sin(yaw),az=-Math.cos(yaw);pdir.set(rk(a,b,c),Math.abs(ax)>Math.abs(az)?[Math.sign(ax),0]:[0,Math.sign(az)])}
