@@ -710,6 +710,7 @@ addEventListener('storage',e=>{if(e.key===KEY)syncServerMarketState(true)});\nbu
  async function updateAccount(user){
   const seq=++requestSeq;
   currentUser=user&&!user.is_anonymous?user:null;
+  window.setTimeout(()=>syncServerMarketState(true),0);
   if(!currentUser){
    fallbackIcon("");
    button.title="ログイン / KURO共通アカウント";
