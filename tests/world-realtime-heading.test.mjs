@@ -34,7 +34,8 @@ test("realtime Worker normalizes rather than clamps incoming yaw", () => {
 test("browser sends and interpolates normalized yaw values", () => {
   assert.match(pageSource, /var r=normalizeWorldYaw\(hero\.rotation\.y\)/);
   assert.match(pageSource, /Math\.atan2\(Math\.sin\(r-worldLastSent\.r\),Math\.cos\(r-worldLastSent\.r\)\)/);
-  assert.match(pageSource, /avatar\.rotation\.y = normalizeWorldYaw\(avatar\.rotation\.y \+ delta\*alpha\)/);
+  assert.match(pageSource, /var rotationAlpha = 1 - Math\.exp\(-24 \* dt\)/);
+  assert.match(pageSource, /avatar\.rotation\.y = normalizeWorldYaw\(avatar\.rotation\.y \+ delta\*rotationAlpha\)/);
 });
 
 test("remote avatars use the same yaw as the local avatar without a facing offset", () => {
@@ -44,7 +45,8 @@ test("remote avatars use the same yaw as the local avatar without a facing offse
 });
 
 test("remote avatars animate arms and legs from received movement speed", () => {
-  assert.match(pageSource, /target\.speed = sampleDistance > 0\.012/);
+  assert.match(pageSource, /if \(sampleDistance > 0\.012 \|\| Math\.abs\(dy\) > 0\.025\)/);
+  assert.match(pageSource, /target\.speed = Math\.min\(14, sampleDistance \/ sampleSeconds\)/);
   assert.match(pageSource, /var desiredBlend = speedRatio > 0\.06/);
   assert.match(pageSource, /animation\.armL\.rotation\.x = swing/);
   assert.match(pageSource, /animation\.legL\.rotation\.x = -swing/);
