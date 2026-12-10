@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>KURO MARKET 企業管理</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3f5f8;--panel:#fff;--ink:#141a24;--sub:#667085;--line:#e1e5ec;--brand:#12374a;--gold:#b5862a;--up:#d4303f;--down:#1d6fd0;--hover:#f0f4fa;--ok:#1a8a5a;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1219;--panel:#151c26;--ink:#e8edf4;--sub:#8c98aa;--line:#26303f;--brand:#0c2a38;--gold:#d9a94a;--up:#ff6070;--down:#5aa2ff;--hover:#1b2432;--ok:#3cc68a;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 "IBM Plex Sans JP",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.num{font-family:"IBM Plex Mono",ui-monospace,monospace;font-weight:500}
+.up{color:var(--up)}.down{color:var(--down)}.ok{color:var(--ok)}
+header{background:var(--brand);color:#fff}
+.bar{max-width:1180px;margin:0 auto;padding:0 16px;display:flex;align-items:center;gap:14px;height:54px}
+.logo{font-weight:700;font-size:18px;letter-spacing:.04em;white-space:nowrap}.logo b{color:var(--gold)}
+.badge{font-size:11px;background:var(--gold);color:#fff;padding:2px 8px;border-radius:2px;font-weight:500;white-space:nowrap}
+.who{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp{margin-left:auto;display:flex;gap:8px;align-items:center}
+.hb{border:1px solid #ffffff55;background:none;color:#fff;border-radius:3px;padding:6px 12px;font:inherit;font-size:12px;cursor:pointer;text-decoration:none;white-space:nowrap}
+.hb:hover{background:#ffffff1f}
+.hb.int{background:var(--gold);border-color:var(--gold);font-weight:700;padding:6px 18px}.hb.int.on{background:var(--up);border-color:var(--up)}
+.bn{text-align:center;font-size:12.5px;padding:6px 12px;background:var(--hover);color:var(--sub);border-bottom:1px solid var(--line)}.bn.on{background:var(--up);color:#fff;font-weight:700}
+nav{background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+nav .in{max-width:1180px;margin:0 auto;padding:0 8px;display:flex;overflow-x:auto}
+nav button{background:none;border:0;border-bottom:3px solid transparent;padding:13px 16px;font:inherit;font-weight:500;color:var(--sub);cursor:pointer;white-space:nowrap}
+nav button:hover{color:var(--ink)}nav button[aria-selected=true]{color:var(--ink);border-color:var(--gold)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+button:disabled,input:disabled,select:disabled,textarea:disabled{opacity:.55;cursor:not-allowed}
+main{max-width:1180px;margin:0 auto;padding:16px}
+.halt{background:var(--up);color:#fff;text-align:center;padding:7px;font-weight:700;font-size:13px}
+.grid{display:grid;gap:16px}.g2{grid-template-columns:1fr 1fr}.g4{grid-template-columns:repeat(4,1fr)}
+@media(max-width:860px){.g2,.g4{grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.g2,.g4{grid-template-columns:1fr}}
+.mt{margin-top:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:4px;min-width:0}
+.card h2{margin:0;padding:12px 16px;font-size:14px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.body{padding:16px}
+.kpi small{color:var(--sub);display:block}.kpi .big{font-size:26px;line-height:1.3;margin:4px 0}.kpi .unit{font-size:13px;color:var(--sub);margin-left:4px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;color:var(--sub);font-weight:500;text-align:right;padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap;background:var(--bg)}
+td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+td.l,th.l{text-align:left}td.w{white-space:normal}
+.kv td:first-child{color:var(--sub);width:46%}
+.frm{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end}
+.frm label,.lb{display:block;font-size:12px;color:var(--sub);margin-bottom:4px}
+.full{grid-column:1/-1}
+input,select,textarea{width:100%;padding:8px 10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:3px;font:inherit}
+textarea{min-height:92px;resize:vertical}
+.btn{padding:9px 18px;border:0;border-radius:3px;font:inherit;font-weight:700;color:#fff;cursor:pointer;background:var(--brand);white-space:nowrap}
+.btn.r{background:var(--up)}.btn.g{background:var(--ok)}.btn.o{background:none;border:1px solid var(--line);color:var(--ink);font-weight:500}
+.btn.sm{padding:5px 11px;font-size:12px}.btn:active{transform:translateY(1px)}
+.sub{padding:8px 16px;background:var(--bg);font-size:12px;color:var(--sub);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.note{font-size:12px;color:var(--sub);margin:10px 0 0}
+.hint{font-size:12px;color:var(--sub);font-weight:400}
+.empty{text-align:center;color:var(--sub);padding:26px!important}
+.chk{display:flex;align-items:center;gap:8px;font-size:13px}.chk input{width:auto}
+.txt{white-space:pre-wrap;overflow-wrap:anywhere}
+.stack{display:flex;height:22px;border-radius:3px;overflow:hidden;border:1px solid var(--line);margin:8px 0}
+.stack i{display:block;height:100%}
+.leg{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--sub)}.leg b{display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:2px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);background:var(--brand);color:#fff;padding:10px 20px;border-radius:4px;font-size:13px;opacity:0;pointer-events:none;transition:.2s;z-index:150;max-width:90vw}
+#toast.show{opacity:1;transform:translate(-50%,0)}#toast.err{background:var(--up)}
+#md{position:fixed;inset:0;background:#0009;z-index:100;display:flex;align-items:center;justify-content:center;padding:16px}#md[hidden]{display:none}
+.mb{background:var(--panel);color:var(--ink);border-radius:6px;max-width:480px;width:100%;box-shadow:0 12px 40px #0006;overflow:hidden}
+.mh{padding:14px 18px;font-weight:700;font-size:15px;border-bottom:1px solid var(--line)}.mh.dg{background:var(--up);color:#fff}
+.mc{padding:16px 18px;max-height:55vh;overflow:auto}.mc p{margin:0 0 8px;overflow-wrap:anywhere}.mc .mw{margin-top:14px}
+.mf{display:flex;justify-content:flex-end;gap:10px;padding:12px 18px;border-top:1px solid var(--line)}
+.tabs{display:flex;gap:4px;flex-wrap:wrap}
+.tabs button{border:1px solid var(--line);background:var(--panel);color:var(--sub);padding:3px 11px;border-radius:2px;cursor:pointer;font:inherit;font-size:12px}
+.tabs button[aria-pressed=true]{background:var(--brand);color:#fff;border-color:var(--brand)}
+canvas{width:100%;display:block;touch-action:pan-y}
+details.card summary.dt{padding:12px 16px;cursor:pointer;font-weight:700;font-size:14px}details[open] summary.dt{border-bottom:1px solid var(--line)}
+.lock{max-width:400px;margin:10vh auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){#toast{transition:none}}
+</style>
+</head>
+<body>
+<header><div class="bar"><div class="logo">KURO <b>MARKET</b></div><span class="badge">企業管理</span><span class="who" id="who"></span>
+<div class="sp"><button class="hb" onclick="reload()">最新に更新</button><a class="hb" href="index.html">市場画面へ</a><button class="hb" id="lo" onclick="logout()" hidden>企業一覧へ戻る</button><button class="hb int" id="iv" onclick="toggleEdit()" hidden>経営操作</button></div></div></header>
+<div id="bn" class="bn" hidden></div>
+<div id="hl"></div>
+<nav id="nav" hidden><div class="in" id="navin" role="tablist"></div></nav>
+<main id="view"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="md" hidden></div>
+
+<script>
+/* ===== デモ用：index.html と同じブラウザの localStorage を直接編集します。
+   パスコードはブラウザ内だけの簡易ロックで、安全な認証ではありません。
+   本番ではサーバー側で企業ごとの権限を検証し、全操作を台帳に記録してください。 ===== */
+const KEY='kuro_market_v2',SKS='kuro_corp_sym',SKO='kuro_corp_ok',PW='kuro_corp_pw_',LIMIT=.2;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const f=(n,d=2)=>Number(n).toLocaleString('ja-JP',{minimumFractionDigits:d,maximumFractionDigits:d});
+const sg=v=>(v>=0?'+':'')+f(v),cls=v=>v>=0?'up':'down',arw=v=>v>=0?'▲':'▼';
+const pct=c=>(c.p/c.o-1)*100;
+const val=id=>$(id).value,txt=id=>$(id).value.trim(),inp=id=>$(id).value.trim()===''?NaN:+$(id).value;
+function hash(s){let h=7;for(const c of String(s))h=h*31+c.charCodeAt(0)|0;return h}
+function rd(){try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&Array.isArray(j.cos)){['ord','hist','fxh','log','news','fx'].forEach(k=>j[k]=j[k]||[]);j.hold=j.hold||{};j.wal=j.wal||{};j.peg=j.peg||{c:'USD',n:1};j.corp=j.corp||{};return j}}catch(e){}return null}
+/* 企業ごとの経営データ（無ければ既定値を作る） */
+function ens(s,sym){const c=s.cos.find(x=>x.s===sym);if(!c)return null;let k=s.corp[sym];
+ if(!k)k=s.corp[sym]={info:{legal:c.n+' 株式会社',ceo:'',founded:'',hq:'',biz:'',emp:100,url:''},policy:{vision:'',mid:'',div:'stable',payout:30,ret:''},cash:Math.round(c.p*c.sh*.05),treasury:0,auth:c.sh*4,fin:[],ir:[],log:[]};
+ k.info=k.info||{};k.policy=k.policy||{};k.fin=k.fin||[];k.ir=k.ir||[];k.log=k.log||[];k.treasury=k.treasury||0;k.auth=Math.max(k.auth||0,c.sh);return k}
+let S=rd(),SYM=sessionStorage.getItem(SKS)||'',tab='dash';
+const authed=()=>sessionStorage.getItem(SKO)==='1'&&!!S&&S.cos.some(c=>c.s===SYM);
+const cur=()=>S.cos.find(c=>c.s===SYM),K=()=>ens(S,SYM);
+const TABS=[['dash','概要'],['info','会社情報'],['policy','経営方針'],['shares','株式管理'],['fin','財務・決算'],['holders','株主'],['ir','IR発表'],['log','操作ログ']];
+function toast(m,err){const t=$('toast');t.textContent=m;t.className='show'+(err?' err':'');clearTimeout(toast.h);toast.h=setTimeout(()=>t.className='',3400)}
+/* ===== 経営操作モード・確認ダイアログ ===== */
+let edit=false,editEnd=0,editTimer=null;const EDIT_MS=10*60*1000;
+const need=()=>edit||(toast('閲覧モードです。右上の「経営操作」を押すと変更できます',1),false);
+function ask(o){return new Promise(res=>{const m=$('md');
+ m.innerHTML=`<div class="mb" role="alertdialog" aria-modal="true" aria-labelledby="mt"><div class="mh ${o.danger?'dg':''}" id="mt">${o.danger?'⚠ ':''}${esc(o.title)}</div><div class="mc">${(o.lines||[]).map(l=>`<p>${esc(l)}</p>`).join('')}${o.word?`<p class="mw">続行するには「<b>${esc(o.word)}</b>」と入力してください。</p><input id="mw" autocomplete="off" aria-label="確認入力">`:''}</div><div class="mf"><button class="btn o" id="mx">キャンセル</button><button class="btn ${o.danger?'r':''}" id="mo" ${o.word?'disabled':''}>${esc(o.ok||'実行する')}</button></div></div>`;
+ m.hidden=false;const kd=e=>{if(e.key==='Escape')done(false)};
+ const done=v=>{document.removeEventListener('keydown',kd);m.hidden=true;m.innerHTML='';res(v)};
+ document.addEventListener('keydown',kd);$('mx').onclick=()=>done(false);$('mo').onclick=()=>done(true);
+ if(o.word){const w=$('mw');w.oninput=()=>{$('mo').disabled=w.value.trim()!==o.word};w.focus()}else $('mx').focus()})}
+const SAFE='※ この変更は市場画面にただちに反映され、元に戻せない場合があります。';
+async function go(o,fn){if(!need())return;o.lines=[...(o.lines||[]),SAFE];if(o.danger&&!o.word)o.word='実行';if(await ask(o))fn()}
+function save(s,a){const t=new Date().toLocaleString('ja-JP'),k=ens(s,SYM);if(k){k.log.unshift({t,a});k.log=k.log.slice(0,200)}
+ s.log.unshift({t,a:`[企業 ${SYM}] ${a}`});s.log=s.log.slice(0,300);try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){return false}S=s;return true}
+function addLog(a){const s=rd();if(s&&save(s,a))S=s}
+/* 変更は必ず最新の保存データを読み直して適用する。fn(s,k,c) は {e}（失敗）か {m}（ログ文）を返す */
+function mut(fn){if(!edit){toast('閲覧モードです。右上の「経営操作」を押すと変更できます',1);return false}
+ const s=rd();if(!s){toast('市場データがありません',1);return false}const c=s.cos.find(x=>x.s===SYM),k=ens(s,SYM);if(!c){toast('この企業は上場廃止になっています',1);return false}
+ const r=fn(s,k,c)||{};if(r.e){toast(r.e,1);return false}
+ if(!save(s,r.m||'更新')){toast('保存に失敗しました（容量超過の可能性）',1);return false}
+ toast(r.m||'更新しました');render();return true}
+const mmss=()=>{const r=Math.max(0,editEnd-Date.now()),m=Math.floor(r/6e4),s=Math.floor(r%6e4/1e3);return m+':'+String(s).padStart(2,'0')};
+function tickEdit(){if(Date.now()>=editEnd)return endEdit('時間切れのため経営操作モードを終了しました');const b=$('iv');if(b)b.textContent='操作中 '+mmss()+' ・終了'}
+function endEdit(m){edit=false;clearInterval(editTimer);addLog('経営操作モード終了');render();toast(m)}
+async function toggleEdit(){if(edit)return endEdit('経営操作モードを終了しました');
+ const ok=await ask({title:'経営操作モードを開始します',danger:1,word:'操作',ok:'操作を開始する',lines:[`${cur().n} の会社情報・方針・株式・財務を変更できる状態になります。`,'増資・自社株買い・分割・配当などは、株価や株主の資産に直接影響します。','すべての操作は操作ログに記録されます。','10分で自動的に終了します。']});
+ if(!ok)return;edit=true;editEnd=Date.now()+EDIT_MS;clearInterval(editTimer);editTimer=setInterval(tickEdit,1000);addLog('経営操作モード開始');render();toast('経営操作モードを開始しました（10分間）')}
+function reload(){S=rd();render();toast('最新の状態に更新しました')}
+/* ===== ログイン前の最初の画面：KURO平均株価ポータル ===== */
+const GR={'1日':{ms:3e5,vis:78,v:.004},'1週間':{ms:36e5,vis:72,v:.008},'1か月':{ms:864e5,vis:60,v:.016},'1年':{ms:6048e5,vis:52,v:.035}};
+const NC=420;let lrg='1か月';const LS={d:[],hov:null};
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function candles(sym,r,curP,open){const g=GR[r],gv=g.v,rn=rng(hash(sym+r)),a=[];let p=100;
+ for(let i=0;i<NC;i++){const o=p,c=o*(1+(rn()-.5)*2*gv);a.push({o,c,h:Math.max(o,c)*(1+rn()*gv*.6),l:Math.min(o,c)*(1-rn()*gv*.6),v:Math.round(200+rn()*800)});p=c}
+ const k=open/a[NC-2].c;a.forEach(x=>{x.o*=k;x.c*=k;x.h*=k;x.l*=k});
+ const T=Math.floor(Date.now()/g.ms)*g.ms,e=a[NC-1];e.c=curP;e.h=Math.max(e.h,e.o,curP);e.l=Math.min(e.l,e.o,curP);
+ a.forEach((x,i)=>x.t=T-(NC-1-i)*g.ms);return a}
+function idxSeries(r){const L=S.cos.map(c=>candles(c.s,r,c.p,c.o));if(!L.length)return[];return L[0].map((k,i)=>({t:k.t,c:L.reduce((t,x)=>t+x[i].c,0)/L.length}))}
+const pd2=n=>String(n).padStart(2,'0');
+const tshort={'1日':t=>{const d=new Date(t);return pd2(d.getHours())+':'+pd2(d.getMinutes())},'1週間':t=>{const d=new Date(t);return(d.getMonth()+1)+'/'+d.getDate()+' '+pd2(d.getHours())+'時'},'1か月':t=>{const d=new Date(t);return(d.getMonth()+1)+'/'+d.getDate()},'1年':t=>{const d=new Date(t);return String(d.getFullYear()).slice(2)+'/'+(d.getMonth()+1)}};
+function tfull(t,r){const d=new Date(t),y=d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate();return(r==='1日'||r==='1週間')?y+' '+pd2(d.getHours())+':'+pd2(d.getMinutes()):y}
+function paintLanding(){const cv=$('lcv');if(!cv||!LS.d.length)return;const d=LS.d,dpr=devicePixelRatio||1,W=cv.clientWidth,H=260;if(!W)return;
+ cv.style.height=H+'px';cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);
+ const vis=Math.min(d.length,GR[lrg].vis),vs=d.slice(-vis),L=6,R=64,T=24,AX=18,PB=H-AX,step=(W-L-R)/vis;
+ const css=getComputedStyle(document.documentElement),C=n=>css.getPropertyValue(n).trim(),UP=C('--up'),DN=C('--down'),LN=C('--line'),SB=C('--sub'),INK=C('--ink');
+ let mn=Math.min(...vs.map(k=>k.c)),mx=Math.max(...vs.map(k=>k.c));const pad=(mx-mn||1)*.1;mn-=pad;mx+=pad;
+ const y=p=>T+(1-(p-mn)/(mx-mn))*(PB-T),X=i=>L+(i+.5)*step;
+ g.font='11px "IBM Plex Mono",ui-monospace,monospace';g.textBaseline='middle';g.lineWidth=1;g.strokeStyle=LN;g.fillStyle=SB;g.textAlign='left';
+ for(let i=0;i<=4;i++){const p=mn+(mx-mn)*i/4,yy=Math.round(y(p))+.5;g.beginPath();g.moveTo(L,yy);g.lineTo(W-R,yy);g.stroke();g.fillText(f(p),W-R+6,yy)}
+ const k0=Math.max(1,Math.ceil(84/step));g.textAlign='center';for(let i=0;i<vs.length;i++)if((d.length-vis+i)%k0===0)g.fillText(tshort[lrg](vs[i].t),X(i),H-8);
+ const col=vs[vs.length-1].c>=vs[0].c?UP:DN;g.beginPath();vs.forEach((k,i)=>i?g.lineTo(X(i),y(k.c)):g.moveTo(X(i),y(k.c)));g.strokeStyle=col;g.lineWidth=2;g.stroke();
+ g.lineTo(X(vs.length-1),PB);g.lineTo(X(0),PB);const gr=g.createLinearGradient(0,T,0,PB);gr.addColorStop(0,col+'44');gr.addColorStop(1,col+'00');g.fillStyle=gr;g.fill();
+ const last=vs[vs.length-1],yy=Math.round(y(last.c))+.5;g.setLineDash([4,3]);g.strokeStyle=col;g.lineWidth=1;g.beginPath();g.moveTo(L,yy);g.lineTo(W-R,yy);g.stroke();g.setLineDash([]);
+ g.fillStyle=col;g.fillRect(W-R+1,yy-9,R-2,18);g.fillStyle='#fff';g.textAlign='left';g.fillText(f(last.c),W-R+5,yy);
+ let hi=vs.length-1;if(LS.hov!=null){const j=Math.floor((LS.hov-L)/step);if(j>=0&&j<vs.length){hi=j;const x=X(j);g.setLineDash([3,3]);g.strokeStyle=SB;g.beginPath();g.moveTo(x,T-4);g.lineTo(x,PB);g.stroke();g.setLineDash([]);g.fillStyle=col;g.beginPath();g.arc(x,y(vs[j].c),3.5,0,7);g.fill()}}
+ g.textAlign='left';g.fillStyle=INK;g.fillText(tfull(vs[hi].t,lrg)+'　平均株価 '+f(vs[hi].c),L+2,10)}
+function setLr(r){lrg=r;updLanding()}
+function updLanding(){if(!$('lk')||!S)return;const L=S.cos,n=L.length||1,ap=L.reduce((t,c)=>t+c.p,0)/n,ao=L.reduce((t,c)=>t+c.o,0)/n,ac=(ap/(ao||1)-1)*100,u=L.filter(c=>c.p>c.o).length,dn=L.filter(c=>c.p<c.o).length,cap=L.reduce((t,c)=>t+c.p*c.sh,0);
+ const kp=(t,v,un,sub)=>`<div class="card kpi body"><small>${t}</small><div class="big num">${v}<span class="unit">${un}</span></div><small>${sub}</small></div>`;
+ $('lk').innerHTML=kp('KURO平均株価',f(ap),'KCO',`<span class="${cls(ac)} num">${arw(ac)} ${sg(ap-ao)}（${sg(ac)}%）</span>`)+kp('上場企業数',L.length,'社',`上昇 <b class="up">${u}</b> ／ 下落 <b class="down">${dn}</b> ／ 変わらず ${L.length-u-dn}`)+kp('時価総額合計',f(cap/1e6,1),'百万KCO','全銘柄の 株価×発行済株式数')+kp('あなたのKCO残高',f(S.cash,0),'KCO','会社設立の出資に使えます');
+ $('lr').innerHTML=Object.keys(GR).map(r=>`<button aria-pressed="${r===lrg}" onclick="setLr('${r}')">${r}</button>`).join('');
+ $('lt').innerHTML=trow(L.map(c=>{const k=S.corp[c.s],ceo=k&&k.info&&k.info.ceo;return`<tr><td class="l"><b>${esc(c.n)}</b><small style="display:block;color:var(--sub)">${esc(c.s)} ・ ${esc(c.sec)}</small></td><td class="num">${f(c.p)}</td><td class="num ${cls(c.p-c.o)}">${arw(c.p-c.o)} ${f(Math.abs(pct(c)))}%</td><td class="num">${f(c.p*c.sh/1e6,1)}</td><td class="l">${ceo?esc(ceo):'<span style="color:var(--sub)">-</span>'}</td><td><button class="btn sm" onclick="openLogin('${esc(c.s)}')">ログイン</button></td></tr>`}).join(''),6,'上場している企業がありません。下のフォームから会社を設立できます。');
+ const nb=$('nf_bal');if(nb)nb.textContent=f(S.cash);
+ LS.d=idxSeries(lrg);paintLanding()}
+function initLanding(){const cv=$('lcv');if(cv){cv.onpointermove=e=>{LS.hov=e.clientX-cv.getBoundingClientRect().left;paintLanding()};cv.onpointerleave=()=>{LS.hov=null;paintLanding()}}updLanding()}
+addEventListener('resize',()=>paintLanding());
+/* ===== ログイン ===== */
+function openLogin(sym){const c=S.cos.find(x=>x.s===sym);if(!c)return;const first=!localStorage.getItem(PW+sym),m=$('md');
+ m.innerHTML=`<div class="mb" role="dialog" aria-modal="true" aria-labelledby="mt"><div class="mh" id="mt">${esc(c.n)}（${esc(c.s)}）にログイン</div><div class="mc"><label class="lb" for="pw">パスコード${first?'（初回です。入力した内容がこの会社のパスコードになります・4文字以上）':''}</label><input id="pw" type="password" autocomplete="off"><p class="note">デモ用の簡易ロックで、安全な認証ではありません。</p></div><div class="mf"><button class="btn o" id="mx">キャンセル</button><button class="btn" id="mo">${first?'設定してログイン':'ログイン'}</button></div></div>`;
+ m.hidden=false;const kd=e=>{if(e.key==='Escape')done()},done=()=>{document.removeEventListener('keydown',kd);m.hidden=true;m.innerHTML=''};
+ document.addEventListener('keydown',kd);$('mx').onclick=done;$('mo').onclick=()=>{if(unlock(sym,val('pw')))done()};$('pw').onkeydown=e=>{if(e.key==='Enter')$('mo').click()};$('pw').focus()}
+function unlock(sym,p){const pk=PW+sym,h=localStorage.getItem(pk);
+ if(!h){if(p.length<4){toast('4文字以上のパスコードを設定してください',1);return false}localStorage.setItem(pk,String(hash(p)))}
+ else if(String(hash(p))!==h){toast('パスコードが違います',1);return false}
+ login(sym);return true}
+function login(sym){SYM=sym;sessionStorage.setItem(SKS,sym);sessionStorage.setItem(SKO,'1');tab='dash';render();scrollTo(0,0)}
+function logout(){sessionStorage.removeItem(SKO);edit=false;clearInterval(editTimer);render()}
+function lockView(){if(!S)return'<div class="lock"><div class="card body">市場データがまだありません。先に <a href="index.html">index.html</a> を開いてから更新してください。</div></div>';
+ return`<div id="lk" class="grid g4"></div>
+ <div class="card mt"><h2>KURO平均株価チャート<span class="tabs" id="lr"></span></h2><div class="body"><canvas id="lcv" aria-label="KURO平均株価チャート"></canvas><div class="hint">カーソルを重ねると各時点の平均株価を表示します</div></div></div>
+ <div class="card mt"><h2>上場企業一覧<span class="hint">企業を選んでログインすると、その会社の管理画面が開きます</span></h2><div class="scroll"><table><thead><tr><th class="l">企業</th><th>株価 (KCO)</th><th>前日比</th><th>時価総額 (百万)</th><th class="l">代表者</th><th></th></tr></thead><tbody id="lt"></tbody></table></div></div>
+ <details class="card mt" id="fd"><summary class="dt">＋ 新しく会社を設立する<span class="hint"> ※ 設立すると市場に新規上場されます</span></summary><div class="body"><div class="frm">${field('企業名','<input id="nf_n" maxlength="40" placeholder="例：KURO AIR">')}${field('コード（英数字2〜6）','<input id="nf_c" maxlength="6" placeholder="例：KRAR" style="text-transform:uppercase">')}${field('業種','<input id="nf_s" maxlength="20" placeholder="例：運輸">')}${field('代表者（創業者）','<input id="nf_ceo" maxlength="40">')}${field('初値 (KCO)','<input id="nf_p" type="number" min="0.01" step="0.01">')}${field('発行済株式数（1,000株以上）','<input id="nf_h" type="number" min="1000" step="1" value="1000000">')}${field('創業者の出資額 (KCO)','<input id="nf_cap" type="number" min="0" step="0.01" placeholder="0＝出資しない">')}${field('会社のパスコード（4文字以上）','<input id="nf_pw" type="password" autocomplete="new-password">')}${field('パスコード（確認）','<input id="nf_pw2" type="password" autocomplete="new-password">')}</div>
+ <p class="note">出資額はあなたのKCO残高（現在 <b class="num" id="nf_bal">-</b> KCO）から支払われ、そのまま会社資金になります。出資額 ÷ 初値 の株数があなたの持株になります（取得単価は初値）。残りの株式は市場に流通する分として扱われます。</p>
+ <button class="btn mt" onclick="foundCo()">確認へ進む</button></div></details>`}
+/* ===== 会社設立 ===== */
+async function foundCo(){if(!S)return;const n=txt('nf_n'),code=txt('nf_c').toUpperCase(),sec=txt('nf_s')||'その他',ceo=txt('nf_ceo'),p=inp('nf_p'),sh=Math.floor(inp('nf_h')),cap=$('nf_cap').value.trim()===''?0:+$('nf_cap').value,pw=val('nf_pw');
+ if(!n||!(p>0)||!(sh>=1000))return toast('企業名・初値・発行済株式数（1,000株以上）を入力してください',1);
+ if(!/^[A-Z0-9]{2,6}$/.test(code))return toast('コードは英数字2〜6文字で入力してください',1);
+ if(S.cos.some(c=>c.s===code))return toast('そのコードは既に使われています',1);
+ if(!(cap>=0))return toast('出資額は0以上で入力してください',1);
+ const q=cap>0?Math.floor(cap/p):0;if(cap>0&&q<1)return toast('出資額が初値より小さいため、株を引き受けられません',1);if(q>sh)return toast('出資額が発行総額を超えています',1);
+ const inv=q*p;if(inv>S.cash)return toast('KCO残高が不足しています',1);
+ if(pw.length<4)return toast('パスコードは4文字以上で入力してください',1);if(pw!==val('nf_pw2'))return toast('パスコードが一致しません',1);
+ const danger=inv>0&&inv>=S.cash*.5,o={title:'新しい会社を設立・上場します',danger,ok:'設立する',lines:[`${n}（${code}）／ ${sec}`,`初値 ${f(p)} KCO ／ 発行済株式数 ${f(sh,0)}株 ／ 時価総額 ${f(p*sh/1e6,1)}百万KCO`,inv>0?`創業者の出資：${f(inv)} KCO（KCO残高 ${f(S.cash)} → ${f(S.cash-inv)}）。会社資金になり、持株は ${f(q,0)}株です。`:'創業者の出資はありません（持株なし・会社資金0）。','設立するとただちに市場に上場され、ニュースにも載ります。上場廃止は市場管理者が行います。']};
+ if(danger)o.word='実行';if(!await ask(o))return;
+ const s=rd();if(!s)return toast('市場データがありません',1);if(s.cos.some(c=>c.s===code))return toast('そのコードは既に使われています',1);if(inv>s.cash)return toast('KCO残高が不足しています',1);
+ const t=new Date().toLocaleString('ja-JP');s.cash-=inv;s.cos.push({s:code,n,sec,p,o:p,op:p,h:p,l:p,vol:0,sh});if(q>0)s.hold[code]={q,a:p};
+ s.corp[code]={info:{legal:n+' 株式会社',ceo,founded:new Date().toISOString().slice(0,10),hq:'',biz:'',emp:1,url:''},policy:{vision:'',mid:'',div:'stable',payout:30,ret:''},cash:inv,treasury:0,auth:sh*4,fin:[],ir:[],log:[{t,a:`会社を設立・上場（初値 ${f(p)} KCO ／ 発行済 ${f(sh,0)}株 ／ 創業者出資 ${f(inv)} KCO）`}]};
+ s.news.unshift(['本日',`${n}（${code}）が新規上場しました`]);s.news=s.news.slice(0,20);s.log.unshift({t,a:`[企業 ${code}] 会社を設立・上場（初値 ${f(p)}、出資 ${f(inv)} KCO）`});s.log=s.log.slice(0,300);
+ try{localStorage.setItem(KEY,JSON.stringify(s));localStorage.setItem(PW+code,String(hash(pw)))}catch(e){return toast('保存に失敗しました（容量超過の可能性）',1)}
+ S=s;login(code);toast(`${n} を設立・上場しました`)}
+/* ===== 共通部品 ===== */
+const field=(l,h,c)=>`<div${c?` class="${c}"`:''}><label>${l}</label>${h}</div>`;
+const trow=(rows,span,msg)=>rows||`<tr><td colspan="${span}" class="empty">${msg}</td></tr>`;
+const kv=rows=>`<table class="kv"><tbody>${rows.map(([a,b])=>`<tr><td>${a}</td><td class="num">${b}</td></tr>`).join('')}</tbody></table>`;
+const DIVP={none:'無配（内部留保を優先）',stable:'安定配当（毎期安定した配当を維持）',perf:'業績連動（配当性向を目安に配分）'};
+function stats(c,k){const free=Math.max(1,c.sh-k.treasury),f4=k.fin.slice(0,4),ttm=f4.length?f4.reduce((t,x)=>t+x.net,0):null,eps=ttm!=null?ttm/free:null;
+ return{free,f4,ttm,eps,per:eps>0?c.p/eps:null,bps:null}}
+/* ===== 画面 ===== */
+const views={
+dash(){const c=cur(),k=K(),st=stats(c,k),l=k.fin[0],h=S.hold[SYM];
+ const kp=(t,v,u,sub)=>`<div class="card kpi body"><small>${t}</small><div class="big num">${v}<span class="unit">${u}</span></div><small>${sub}</small></div>`;
+ return`<div class="grid g4">${kp('株価',f(c.p),'KCO',`<span class="${cls(c.p-c.o)} num">${arw(c.p-c.o)} ${sg(pct(c))}%</span>`)}
+ ${kp('時価総額',f(c.p*c.sh/1e6,1),'百万KCO','株価 × 発行済株式数')}
+ ${kp('会社資金',f(k.cash,0),'KCO','増資・自社株買い・配当に使われます')}
+ ${kp('発行済株式数',f(c.sh,0),'株','発行可能 '+f(k.auth,0)+'株の '+f(c.sh/k.auth*100,1)+'%')}</div>
+ <div class="grid g2 mt"><div class="card"><h2>株式の概況</h2>${kv([['発行可能株式総数',f(k.auth,0)+' 株'],['発行済株式数',f(c.sh,0)+' 株'],['自己株式',f(k.treasury,0)+' 株'],['流通株式数',f(st.free,0)+' 株'],['最新の株主（ユーザー）',h?f(h.q,0)+' 株（'+f(h.q/c.sh*100,2)+'%）':'保有なし']])}</div>
+ <div class="card"><h2>業績と株価指標<span class="hint">${l?esc(l.q):'決算は未登録です'}</span></h2>${l?kv([['売上',f(l.rev)+' KCO'],['営業利益',f(l.op)+' KCO'],['純利益',f(l.net)+' KCO'],['直近'+st.f4.length+'期の1株利益(EPS)',st.eps!=null?f(st.eps,3)+' KCO':'-'],['株価収益率(PER)',st.per?f(st.per,1)+' 倍':'-']]):'<div class="body" style="color:var(--sub)">「財務・決算」から決算を登録すると表示されます。</div>'}</div></div>
+ <div class="grid g2 mt"><div class="card"><h2>経営方針</h2><div class="body">${k.policy.vision?`<div class="txt">${esc(k.policy.vision)}</div>`:'<span style="color:var(--sub)">未設定です</span>'}<p class="note">配当方針：${esc(DIVP[k.policy.div]||'-')}${k.policy.div==='perf'?'（配当性向の目標 '+f(k.policy.payout,0)+'%）':''}</p></div></div>
+ <div class="card"><h2>直近の経営操作</h2><div class="scroll"><table><tbody>${trow(k.log.slice(0,5).map(x=>`<tr><td class="l w"><small style="color:var(--sub)">${esc(x.t)}</small><br>${esc(x.a)}</td></tr>`).join(''),1,'操作履歴はまだありません')}</tbody></table></div></div></div>`},
+info(){const c=cur(),i=K().info;
+ return`<div class="card"><h2>会社情報<span class="hint">投資家向けの会社概要です</span></h2><div class="body"><div class="frm">${field('正式名称','<input id="i_legal" maxlength="60" value="'+esc(i.legal)+'">')}${field('代表者','<input id="i_ceo" maxlength="40" value="'+esc(i.ceo)+'">')}${field('設立日','<input id="i_found" type="date" value="'+esc(i.founded)+'">')}${field('本店所在地','<input id="i_hq" maxlength="80" value="'+esc(i.hq)+'">')}${field('業種','<input id="i_sec" maxlength="20" value="'+esc(c.sec)+'">')}${field('公式サイト（https://…）','<input id="i_url" maxlength="120" value="'+esc(i.url)+'">')}${field('事業内容','<textarea id="i_biz" maxlength="400">'+esc(i.biz)+'</textarea>','full')}</div>
+ <button class="btn mt" onclick="saveInfo()">確認へ進む</button></div></div>
+ <div class="card mt"><h2>従業員数<span class="num">現在 ${f(i.emp,0)} 人</span></h2><div class="body"><div class="frm">${field('採用・退職（＋/−人）','<input id="e_d" type="number" step="1" placeholder="例 +20 / -5">')}<button class="btn" onclick="adjEmp()">確認へ進む</button></div></div></div>`},
+policy(){const p=K().policy;
+ return`<div class="card"><h2>経営方針<span class="hint">株主・投資家に向けた会社の方針です</span></h2><div class="body"><div class="frm">${field('経営理念・ビジョン','<textarea id="p_vis" maxlength="500">'+esc(p.vision)+'</textarea>','full')}${field('中期経営計画','<textarea id="p_mid" maxlength="500">'+esc(p.mid)+'</textarea>','full')}${field('株主還元方針','<textarea id="p_ret" maxlength="300">'+esc(p.ret)+'</textarea>','full')}${field('配当方針','<select id="p_div">'+Object.entries(DIVP).map(([k,v])=>`<option value="${k}" ${k===p.div?'selected':''}>${v}</option>`).join('')+'</select>')}${field('配当性向の目標 (%)','<input id="p_pay" type="number" min="0" max="100" step="1" value="'+esc(p.payout)+'">')}</div>
+ <button class="btn mt" onclick="savePolicy()">確認へ進む</button><p class="note">方針は記録・表示のためのもので、配当などの実行は「株式管理」から行います。</p></div></div>`},
+shares(){const c=cur(),k=K(),st=stats(c,k);
+ return`<div class="grid g4"><div class="card kpi body"><small>発行済株式数</small><div class="big num">${f(c.sh,0)}<span class="unit">株</span></div><small>発行可能 ${f(k.auth,0)}株</small></div><div class="card kpi body"><small>自己株式</small><div class="big num">${f(k.treasury,0)}<span class="unit">株</span></div><small>流通 ${f(st.free,0)}株</small></div><div class="card kpi body"><small>会社資金</small><div class="big num">${f(k.cash,0)}<span class="unit">KCO</span></div><small>すべての実行に使われます</small></div><div class="card kpi body"><small>株価</small><div class="big num">${f(c.p)}<span class="unit">KCO</span></div><small>時価総額 ${f(c.p*c.sh/1e6,1)}百万</small></div></div>
+ <div class="grid g2 mt"><div class="card"><h2>増資（新株の発行）</h2><div class="body"><div class="frm">${field('発行株数','<input id="r_q" type="number" min="1" step="1" placeholder="例 10000">')}${field('発行価格 (KCO)','<input id="r_p" type="number" min="0.01" step="0.01" placeholder="空欄＝現在値">')}</div><button class="btn mt" onclick="raise()">確認へ進む</button><p class="note">調達額（株数×価格）が会社資金に入ります。株価は自動では変わりません。</p></div></div>
+ <div class="card"><h2>自社株買い</h2><div class="body"><div class="frm">${field('取得株数','<input id="b_q" type="number" min="1" step="1" placeholder="例 5000">')}${field('取得価格 (KCO)','<input id="b_p" type="number" min="0.01" step="0.01" placeholder="空欄＝現在値">')}</div><button class="btn mt" onclick="buyback()">確認へ進む</button><p class="note">会社資金を支払い、自己株式が増えます。自己株式は配当の対象になりません。</p></div></div>
+ <div class="card"><h2>自己株式の消却</h2><div class="body"><div class="frm">${field('消却株数（自己株式 '+f(k.treasury,0)+'株まで）','<input id="x_q" type="number" min="1" step="1" placeholder="例 1000">')}</div><button class="btn mt" onclick="retire()">確認へ進む</button><p class="note">自己株式を消し、発行済株式数を減らします。</p></div></div>
+ <div class="card"><h2>株式分割</h2><div class="body"><div class="frm">${field('分割倍率（2＝1株を2株に）','<input id="s_n" type="number" min="2" step="1" placeholder="例 2">')}</div><button class="btn mt" onclick="splitCo()">確認へ進む</button><p class="note">株価は1/倍率、株式数・自己株式・発行可能株式総数・保有数量は倍率倍になります。時価総額は変わりません。</p></div></div>
+ <div class="card"><h2>配当の実施</h2><div class="body"><div class="frm">${field('1株あたり配当 (KCO)','<input id="d_d" type="number" min="0.01" step="0.01" placeholder="例 1">')}</div><button class="btn mt" onclick="payDiv()">確認へ進む</button><p class="note">支払総額＝配当 ×（発行済株式数 − 自己株式）を会社資金から支払い、株主の残高に加算します。</p></div></div>
+ <div class="card"><h2>発行可能株式総数の変更（定款変更）</h2><div class="body"><div class="frm">${field('増減（＋/−）','<input id="a_v" type="number" step="any" placeholder="例 +100000 / -10">')}${field('単位','<select id="a_u"><option value="%">％</option><option value="s">株</option></select>')}</div><button class="btn mt" onclick="chgAuth()">確認へ進む</button><p class="note">現在 ${f(k.auth,0)} 株。発行済株式数を下回る変更はできません。</p></div></div></div>`},
+fin(){const c=cur(),k=K(),st=stats(c,k);
+ return`<div class="grid g4"><div class="card kpi body"><small>直近${st.f4.length}期の純利益</small><div class="big num ${st.ttm!=null?cls(st.ttm):''}">${st.ttm!=null?f(st.ttm,0):'-'}<span class="unit">KCO</span></div><small>${k.fin.length?'最大4期の合計':'決算が未登録です'}</small></div>
+ <div class="card kpi body"><small>1株利益 (EPS)</small><div class="big num">${st.eps!=null?f(st.eps,3):'-'}<span class="unit">KCO</span></div><small>流通株式数 ${f(st.free,0)}株で計算</small></div>
+ <div class="card kpi body"><small>株価収益率 (PER)</small><div class="big num">${st.per?f(st.per,1):'-'}<span class="unit">倍</span></div><small>赤字・未登録のときは表示なし</small></div>
+ <div class="card kpi body"><small>会社資金</small><div class="big num">${f(k.cash,0)}<span class="unit">KCO</span></div><small>増資や配当で増減します</small></div></div>
+ <div class="card mt"><h2>決算を登録</h2><div class="body"><div class="frm">${field('期','<input id="f_l" maxlength="30" placeholder="例：2026年第4四半期">')}${field('売上 (KCO)','<input id="f_r" type="number" min="0" step="any">')}${field('営業利益 (KCO)','<input id="f_o" type="number" step="any">')}${field('純利益 (KCO)','<input id="f_n" type="number" step="any">')}</div>
+ <label class="chk" style="margin-top:12px"><input type="checkbox" id="f_p" checked>市場のニュースにも掲載する</label><button class="btn mt" onclick="addFin()">確認へ進む</button></div></div>
+ <div class="card mt"><h2>決算履歴</h2><div class="scroll"><table><thead><tr><th>期</th><th>売上</th><th>営業利益</th><th>純利益</th><th>営業利益率</th><th></th></tr></thead><tbody>${trow(k.fin.map((x,i)=>`<tr><td>${esc(x.q)}</td><td class="num">${f(x.rev)}</td><td class="num ${cls(x.op)}">${f(x.op)}</td><td class="num ${cls(x.net)}">${f(x.net)}</td><td class="num">${x.rev>0?f(x.op/x.rev*100,1)+'%':'-'}</td><td><button class="btn sm r" onclick="delFin(${i})">削除</button></td></tr>`).join(''),6,'決算はまだ登録されていません')}</tbody></table></div></div>`},
+holders(){const c=cur(),k=K(),h=S.hold[SYM],u=h?h.q:0,tr=k.treasury,ot=Math.max(0,c.sh-u-tr),P=x=>c.sh?x/c.sh*100:0;
+ return`<div class="card"><h2>株主構成<span class="hint">発行済 ${f(c.sh,0)}株</span></h2><div class="body"><div class="stack" role="img" aria-label="株主構成"><i style="width:${P(u)}%;background:var(--gold)"></i><i style="width:${P(tr)}%;background:var(--sub)"></i><i style="width:${P(ot)}%;background:var(--down);opacity:.55"></i></div>
+ <div class="leg"><span><b style="background:var(--gold)"></b>ユーザー ${f(P(u),2)}%</span><span><b style="background:var(--sub)"></b>自己株式 ${f(P(tr),2)}%</span><span><b style="background:var(--down);opacity:.55"></b>その他（市場流通）${f(P(ot),2)}%</span></div></div>
+ <div class="scroll"><table><thead><tr><th>区分</th><th>株数</th><th>持株比率</th><th>評価額 (KCO)</th></tr></thead><tbody><tr><td>ユーザー（平均取得 ${h?f(h.a):'-'}）</td><td class="num">${f(u,0)}</td><td class="num">${f(P(u),2)}%</td><td class="num">${f(u*c.p)}</td></tr><tr><td>自己株式</td><td class="num">${f(tr,0)}</td><td class="num">${f(P(tr),2)}%</td><td class="num">${f(tr*c.p)}</td></tr><tr><td>その他（市場流通）</td><td class="num">${f(ot,0)}</td><td class="num">${f(P(ot),2)}%</td><td class="num">${f(ot*c.p)}</td></tr></tbody></table></div></div>`},
+ir(){const k=K();
+ return`<div class="card"><h2>IRを発表する<span class="hint">投資家向けのお知らせです</span></h2><div class="body"><div class="frm">${field('見出し','<input id="n_t" maxlength="80" placeholder="例：新工場の建設を決定">','full')}${field('本文','<textarea id="n_b" maxlength="500"></textarea>','full')}</div>
+ <label class="chk" style="margin-top:12px"><input type="checkbox" id="n_p" checked>市場のニュースにも掲載する</label><button class="btn mt" onclick="postIr()">確認へ進む</button></div></div>
+ <div class="card mt"><h2>発表履歴</h2><div class="scroll"><table><tbody>${trow(k.ir.map((x,i)=>`<tr><td class="l w"><small style="color:var(--sub)">${esc(x.t)}</small><br><b>${esc(x.title)}</b>${x.body?`<div class="txt">${esc(x.body)}</div>`:''}</td><td style="vertical-align:top"><button class="btn sm r" onclick="delIr(${i})">削除</button></td></tr>`).join(''),2,'発表はまだありません')}</tbody></table></div></div>`},
+log(){const k=K();return`<div class="card"><h2>操作ログ（直近${k.log.length}件）</h2><div class="scroll"><table><thead><tr><th class="l">日時</th><th class="l">内容</th></tr></thead><tbody>${trow(k.log.map(x=>`<tr><td class="l">${esc(x.t)}</td><td class="l w">${esc(x.a)}</td></tr>`).join(''),2,'操作ログはありません')}</tbody></table></div><p class="note" style="padding:0 16px 14px">この記録は市場管理者（admin）の操作ログにも残ります。</p></div>`}};
+/* ===== 操作：会社情報・方針 ===== */
+function saveInfo(){const c=cur(),i=K().info,v={legal:txt('i_legal'),ceo:txt('i_ceo'),founded:val('i_found'),hq:txt('i_hq'),biz:txt('i_biz'),url:txt('i_url')},sec=txt('i_sec')||'その他';
+ if(!v.legal)return toast('正式名称を入力してください',1);if(v.url&&!/^https?:\/\/\S+$/.test(v.url))return toast('公式サイトは https:// から始まるURLを入力してください',1);
+ const nm={legal:'正式名称',ceo:'代表者',founded:'設立日',hq:'本店所在地',biz:'事業内容',url:'公式サイト'},L=[];
+ Object.keys(v).forEach(x=>{if((i[x]||'')!==v[x])L.push(x==='biz'?'事業内容を変更':`${nm[x]}：${i[x]||'（未設定）'} → ${v[x]||'（削除）'}`)});if(sec!==c.sec)L.push(`業種：${c.sec} → ${sec}`);
+ if(!L.length)return toast('変更がありません',1);
+ go({title:'会社情報を更新します',ok:'更新する',lines:L},()=>mut((s,k,cc)=>{Object.assign(k.info,v);cc.sec=sec;return{m:'会社情報を更新（'+L.map(x=>x.split('：')[0]).join('、')+'）'}}))}
+function adjEmp(){const i=K().info,d=Math.trunc(inp('e_d'));if(!d)return toast('増減を入れてください（例：+20 または -5）',1);const n=i.emp+d;if(n<0)return toast('従業員数がマイナスになります',1);
+ go({title:d>0?'採用を行います':'人員を削減します',danger:Math.abs(d)/Math.max(1,i.emp)>=.2,ok:'実行する',lines:[`従業員数：${f(i.emp,0)} → ${f(n,0)} 人（${sg(d).replace(/\.00$/,'')}人）`]},
+  ()=>mut((s,k)=>{const nn=k.info.emp+d;if(nn<0)return{e:'従業員数がマイナスになります'};const b=k.info.emp;k.info.emp=nn;return{m:`従業員数：${f(b,0)} → ${f(nn,0)} 人`}}))}
+function savePolicy(){const p=K().policy,v={vision:txt('p_vis'),mid:txt('p_mid'),ret:txt('p_ret'),div:val('p_div')},pay=inp('p_pay');
+ if(!(pay>=0&&pay<=100))return toast('配当性向は0〜100で入力してください',1);const L=[];
+ if(v.vision!==p.vision)L.push('経営理念・ビジョンを変更');if(v.mid!==p.mid)L.push('中期経営計画を変更');if(v.ret!==p.ret)L.push('株主還元方針を変更');
+ if(v.div!==p.div)L.push(`配当方針：${DIVP[p.div]||'-'} → ${DIVP[v.div]}`);if(pay!==p.payout)L.push(`配当性向の目標：${f(p.payout,0)}% → ${f(pay,0)}%`);
+ if(!L.length)return toast('変更がありません',1);
+ go({title:'経営方針を更新します',danger:v.div!==p.div,ok:'更新する',lines:L},()=>mut((s,k)=>{Object.assign(k.policy,v,{payout:pay});return{m:'経営方針を更新（'+L.map(x=>x.split('：')[0]).join('、')+'）'}}))}
+/* ===== 操作：株式 ===== */
+function raise(){const c=cur(),k=K(),q=Math.floor(inp('r_q')),pp=txt('r_p'),pr=pp?+pp:c.p;if(!(q>0)||!(pr>0))return toast('発行株数と発行価格を正しく入力してください',1);
+ if(c.sh+q>k.auth)return toast(`発行可能株式総数（${f(k.auth,0)}株）を超えます。先に定款変更で上限を引き上げてください`,1);
+ const amt=q*pr,dil=q/(c.sh+q)*100;
+ go({title:'新株を発行して増資します',danger:dil>=10,ok:'発行する',lines:[`${f(q,0)}株を1株 ${f(pr)} KCO で発行`,`調達額：${f(amt)} KCO（会社資金 ${f(k.cash)} → ${f(k.cash+amt)}）`,`発行済株式数：${f(c.sh,0)} → ${f(c.sh+q,0)}（既存株主の希薄化 ${f(dil)}%）`,'株価は自動では変わりません。']},
+  ()=>mut((s,kk,cc)=>{if(cc.sh+q>kk.auth)return{e:'発行可能株式総数を超えます'};cc.sh+=q;kk.cash+=amt;return{m:`増資：${f(q,0)}株 × ${f(pr)} KCO ＝ ${f(amt)} KCO調達`}}))}
+function buyback(){const c=cur(),k=K(),q=Math.floor(inp('b_q')),pp=txt('b_p'),pr=pp?+pp:c.p;if(!(q>0)||!(pr>0))return toast('取得株数と取得価格を正しく入力してください',1);
+ const cost=q*pr;if(cost>k.cash)return toast('会社資金が不足しています',1);if(k.treasury+q>c.sh)return toast('自己株式が発行済株式数を超えます',1);
+ go({title:'自社株買いを行います',danger:cost>=k.cash*.5,ok:'取得する',lines:[`${f(q,0)}株を1株 ${f(pr)} KCO で取得（支払い ${f(cost)} KCO）`,`会社資金：${f(k.cash)} → ${f(k.cash-cost)} KCO`,`自己株式：${f(k.treasury,0)} → ${f(k.treasury+q,0)} 株`]},
+  ()=>mut((s,kk,cc)=>{if(cost>kk.cash)return{e:'会社資金が不足しています'};if(kk.treasury+q>cc.sh)return{e:'自己株式が発行済株式数を超えます'};kk.cash-=cost;kk.treasury+=q;return{m:`自社株買い：${f(q,0)}株 × ${f(pr)} KCO ＝ ${f(cost)} KCO`}}))}
+function retire(){const c=cur(),k=K(),q=Math.floor(inp('x_q'));if(!(q>0))return toast('消却株数を入力してください',1);if(q>k.treasury)return toast('自己株式を超える消却はできません',1);if(c.sh-q<1)return toast('発行済株式数が1未満になります',1);
+ go({title:'自己株式を消却します',danger:1,ok:'消却する',lines:[`${f(q,0)}株を消却`,`発行済株式数：${f(c.sh,0)} → ${f(c.sh-q,0)}`,`自己株式：${f(k.treasury,0)} → ${f(k.treasury-q,0)}`,'消却した株式は元に戻せません。']},
+  ()=>mut((s,kk,cc)=>{if(q>kk.treasury)return{e:'自己株式を超える消却はできません'};if(cc.sh-q<1)return{e:'発行済株式数が1未満になります'};cc.sh-=q;kk.treasury-=q;return{m:`自己株式を消却：${f(q,0)}株`}}))}
+function splitCo(){const c=cur(),k=K(),n=Math.floor(inp('s_n'));if(!(n>=2))return toast('2以上の整数の倍率を入力してください',1);
+ go({title:'株式分割を実行します',danger:1,ok:'分割する',lines:[`1株 → ${n}株`,`株価：${f(c.p)} → ${f(c.p/n)} KCO`,`発行済株式数：${f(c.sh,0)} → ${f(c.sh*n,0)}`,'株主の保有数量・注文数量・自己株式・発行可能株式総数も倍率倍になります。']},
+  ()=>mut((s,kk,cc)=>{['p','o','op','h','l'].forEach(q=>cc[q]/=n);cc.sh*=n;cc.vol*=n;kk.treasury*=n;kk.auth*=n;const h=s.hold[SYM];if(h){h.q*=n;h.a/=n}s.ord.forEach(o=>{if(o.sym===SYM){o.q*=n;o.lp/=n}});return{m:`株式分割：1株→${n}株`}}))}
+function payDiv(){const c=cur(),k=K(),d=inp('d_d');if(!(d>0))return toast('1株あたり配当を入力してください',1);
+ const free=c.sh-k.treasury,tot=d*free,h=S.hold[SYM],mine=h?h.q*d:0;if(tot>k.cash)return toast(`会社資金が不足しています（必要 ${f(tot)} KCO）`,1);
+ go({title:'配当を実施します',danger:tot>=k.cash*.3,ok:'支払う',lines:[`1株 ${f(d)} KCO × ${f(free,0)}株（自己株式を除く）＝ ${f(tot)} KCO`,`会社資金：${f(k.cash)} → ${f(k.cash-tot)} KCO`,`株主（ユーザー）への支払い：${f(mine)} KCO`]},
+  ()=>mut((s,kk,cc)=>{const t=d*(cc.sh-kk.treasury);if(t>kk.cash)return{e:'会社資金が不足しています'};const hh=s.hold[SYM];kk.cash-=t;if(hh)s.cash+=hh.q*d;return{m:`配当を実施：1株 ${f(d)} KCO（総額 ${f(t)} KCO）`}}))}
+function chgAuth(){const c=cur(),k=K(),v=inp('a_v'),u=val('a_u');if(!isFinite(v)||!v)return toast('増減を入れてください（例：+100000 または -10）',1);
+ const n=u==='%'?Math.round(k.auth*(1+v/100)):k.auth+Math.trunc(v);if(n<c.sh)return toast('発行済株式数を下回る変更はできません',1);
+ go({title:'発行可能株式総数を変更します（定款変更）',danger:1,ok:'変更する',lines:[`${f(k.auth,0)} → ${f(n,0)} 株`,`発行済株式数 ${f(c.sh,0)}株に対する上限の余裕：${f(n-c.sh,0)}株`]},
+  ()=>mut((s,kk,cc)=>{const nn=u==='%'?Math.round(kk.auth*(1+v/100)):kk.auth+Math.trunc(v);if(nn<cc.sh)return{e:'発行済株式数を下回る変更はできません'};const b=kk.auth;kk.auth=nn;return{m:`発行可能株式総数を変更：${f(b,0)} → ${f(nn,0)} 株`}}))}
+/* ===== 操作：財務・IR ===== */
+function addFin(){const lb=txt('f_l'),rev=inp('f_r'),op=inp('f_o'),net=inp('f_n'),pub=$('f_p').checked;
+ if(!lb||![rev,op,net].every(isFinite)||rev<0)return toast('期・売上・営業利益・純利益を入力してください',1);
+ go({title:'決算を登録します',ok:'登録する',lines:[lb,`売上 ${f(rev)} ／ 営業利益 ${f(op)} ／ 純利益 ${f(net)} KCO`,...(pub?['市場のニュースにも掲載します。']:[])]},
+  ()=>mut((s,k,c)=>{k.fin.unshift({q:lb,rev,op,net});k.fin=k.fin.slice(0,40);if(pub){s.news.unshift(['本日',`${c.n}、${lb}決算：売上${f(rev,0)}・純利益${f(net,0)} KCO`]);s.news=s.news.slice(0,20)}return{m:`決算を登録：${lb}`}}))}
+function delFin(i){const x=K().fin[i];if(!x)return;go({title:'決算を削除します',danger:1,ok:'削除する',lines:[`${x.q}（売上 ${f(x.rev)} ／ 純利益 ${f(x.net)}）`]},()=>mut((s,k)=>{const y=k.fin.splice(i,1)[0];return{m:'決算を削除：'+(y?y.q:'')}}))}
+function postIr(){const t=txt('n_t'),b=txt('n_b'),pub=$('n_p').checked;if(!t)return toast('見出しを入力してください',1);
+ go({title:'IRを発表します',ok:'発表する',lines:[t,...(b?[b]:[]),...(pub?['市場のニュースにも掲載します。']:[])]},
+  ()=>mut((s,k,c)=>{k.ir.unshift({t:new Date().toLocaleString('ja-JP'),title:t,body:b});k.ir=k.ir.slice(0,50);if(pub){s.news.unshift(['本日',`${c.n}：${t}`]);s.news=s.news.slice(0,20)}return{m:'IRを発表：'+t}}))}
+function delIr(i){const x=K().ir[i];if(!x)return;go({title:'IRを削除します',ok:'削除する',lines:[x.title,'市場のニュースに掲載済みの分は、市場管理者が削除します。']},()=>mut((s,k)=>{const y=k.ir.splice(i,1)[0];return{m:'IRを削除：'+(y?y.title:'')}}))}
+/* ===== 描画 ===== */
+function setTab(t){tab=t;render();scrollTo(0,0)}
+function render(){const ok=authed();$('lo').hidden=!ok;$('iv').hidden=!ok;$('nav').hidden=!ok;const bn=$('bn');
+ if(!ok){$('hl').innerHTML='';bn.hidden=true;$('who').textContent='';$('view').innerHTML=lockView();if(S)initLanding();return}
+ const c=cur();$('who').textContent=c.n+'（'+c.s+'）';
+ $('navin').innerHTML=TABS.map(([k,l])=>`<button role="tab" aria-selected="${k===tab}" onclick="setTab('${k}')">${l}</button>`).join('');
+ $('hl').innerHTML=S.halt?'<div class="halt">市場の取引は現在停止中です</div>':'';
+ bn.hidden=false;bn.className='bn'+(edit?' on':'');bn.textContent=edit?'経営操作モード中：変更はただちに市場へ反映されます。すべての操作はログに記録されます。':'閲覧モード：変更はできません。変更するには右上の「経営操作」を押してください。';
+ const iv=$('iv');iv.className='hb int'+(edit?' on':'');iv.textContent=edit?'操作中 '+mmss()+' ・終了':'経営操作';
+ $('view').innerHTML=views[tab]();
+ if(!edit)$('view').querySelectorAll('input,select,textarea,button').forEach(e=>{e.disabled=true})}
+/* 市場画面が価格を保存するたびに、入力欄のない画面だけ自動更新 */
+addEventListener('storage',e=>{if(e.key!==KEY)return;if(authed()){if(tab==='dash'||tab==='holders'||tab==='log'){S=rd();render()}}else{S=rd();if(S&&$('lk'))updLanding();else render()}});
+render();
+</script>
+</body>
+</html>
