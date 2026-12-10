@@ -79,22 +79,59 @@ details.card summary.dt{padding:12px 16px;cursor:pointer;font-weight:700;font-si
 .lock{max-width:400px;margin:10vh auto;padding:0 16px}
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
 </style>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="/security/kuro-security-gate.js?v=20261128gate3"></script>
+<style>
+.auth-screen{min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--bg)}
+.auth-card{width:min(440px,100%);padding:30px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 18px 55px #0002}
+.auth-brand{font-size:12px;font-weight:700;letter-spacing:.16em;color:var(--gold)}
+.auth-card h1{margin:8px 0 6px;font-size:24px}
+.auth-lead,.auth-foot{color:var(--sub);font-size:12px;line-height:1.8}
+.auth-form{display:grid;gap:13px;margin-top:22px}
+.auth-form label{display:grid;gap:5px;color:var(--sub);font-size:12px}
+.auth-form input{min-height:44px}
+.auth-submit{width:100%;min-height:44px;margin-top:3px}
+.auth-error{min-height:22px;margin:10px 0 0;color:var(--up);font-size:12px}
+.auth-foot{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+#companyApp[hidden],#loginView[hidden]{display:none!important}
+</style>
 </head>
 <body>
+<div class="auth-screen" id="loginView">
+ <section class="auth-card" aria-labelledby="companyLoginTitle">
+  <div class="auth-brand">KURO MARKET</div>
+  <h1 id="companyLoginTitle">企業管理ログイン</h1>
+  <p class="auth-lead">KUROADMINで管理者として登録されているアカウントのみログインできます。KUROADMINと同じユーザーIDまたはメールアドレス、パスワードを入力してください。</p>
+  <form class="auth-form" id="companyLoginForm">
+   <label for="companyIdentity">ユーザーID / メールアドレス
+    <input id="companyIdentity" name="identity" type="text" autocomplete="username" required>
+   </label>
+   <label for="companyPassword">パスワード
+    <input id="companyPassword" name="password" type="password" autocomplete="current-password" required>
+   </label>
+   <button class="btn auth-submit" id="companyLoginButton" type="submit">ログイン</button>
+  </form>
+  <p class="auth-error" id="companyLoginError" role="alert" aria-live="polite"></p>
+  <div class="auth-foot">ログイン後、KUROADMINの管理者権限をCloudflare側で再確認します。権限がないアカウントは企業管理画面を開けません。</div>
+ </section>
+</div>
+<div id="companyApp" hidden>
 <header><div class="bar"><div class="logo">KURO <b>MARKET</b></div><span class="badge">企業管理</span><span class="who" id="who"></span>
-<div class="sp"><button class="hb" onclick="reload()">最新に更新</button><a class="hb" href="index.html">市場画面へ</a><button class="hb" id="lo" onclick="logout()" hidden>企業一覧へ戻る</button><button class="hb int" id="iv" onclick="toggleEdit()" hidden>経営操作</button></div></div></header>
+<div class="sp"><button class="hb" onclick="reload()">最新に更新</button><a class="hb" href="index.html">市場画面へ</a><button class="hb" id="lo" onclick="logout()" hidden>企業一覧へ戻る</button><button class="hb int" id="iv" onclick="toggleEdit()" hidden>経営操作</button><button class="hb" id="companySignout" type="button" onclick="companyAdminLogout()">ログアウト</button></div></div></header>
 <div id="bn" class="bn" hidden></div>
 <div id="hl"></div>
 <nav id="nav" hidden><div class="in" id="navin" role="tablist"></div></nav>
 <main id="view"></main>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="md" hidden></div>
+</div><!-- /#companyApp -->
 
 <script>
 /* ===== デモ用：index.html と同じブラウザの localStorage を直接編集します。
    パスコードはブラウザ内だけの簡易ロックで、安全な認証ではありません。
    本番ではサーバー側で企業ごとの権限を検証し、全操作を台帳に記録してください。 ===== */
-const KEY='kuro_market_v2',SKS='kuro_corp_sym',SKO='kuro_corp_ok',PW='kuro_corp_pw_',LIMIT=.2;
+const KEY='kuro_market_v2',SKS='kuro_corp_sym',SKO='kuro_corp_ok',LIMIT=.2;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const f=(n,d=2)=>Number(n).toLocaleString('ja-JP',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -108,13 +145,13 @@ function ens(s,sym){const c=s.cos.find(x=>x.s===sym);if(!c)return null;let k=s.c
  if(!k)k=s.corp[sym]={info:{legal:c.n+' 株式会社',ceo:'',founded:'',hq:'',biz:'',emp:100,url:''},policy:{vision:'',mid:'',div:'stable',payout:30,ret:''},cash:Math.round(c.p*c.sh*.05),treasury:0,auth:c.sh*4,fin:[],ir:[],log:[]};
  k.info=k.info||{};k.policy=k.policy||{};k.fin=k.fin||[];k.ir=k.ir||[];k.log=k.log||[];k.treasury=k.treasury||0;k.auth=Math.max(k.auth||0,c.sh);return k}
 let S=rd(),SYM=sessionStorage.getItem(SKS)||'',tab='dash';
-const authed=()=>sessionStorage.getItem(SKO)==='1'&&!!S&&S.cos.some(c=>c.s===SYM);
+const authed=()=>window.companyAdminVerified===true&&sessionStorage.getItem(SKO)==='1'&&!!S&&S.cos.some(c=>c.s===SYM);
 const cur=()=>S.cos.find(c=>c.s===SYM),K=()=>ens(S,SYM);
 const TABS=[['dash','概要'],['info','会社情報'],['policy','経営方針'],['shares','株式管理'],['fin','財務・決算'],['holders','株主'],['ir','IR発表'],['log','操作ログ']];
 function toast(m,err){const t=$('toast');t.textContent=m;t.className='show'+(err?' err':'');clearTimeout(toast.h);toast.h=setTimeout(()=>t.className='',3400)}
 /* ===== 経営操作モード・確認ダイアログ ===== */
 let edit=false,editEnd=0,editTimer=null;const EDIT_MS=10*60*1000;
-const need=()=>edit||(toast('閲覧モードです。右上の「経営操作」を押すと変更できます',1),false);
+const need=()=>window.companyAdminVerified===true&&edit||(toast(window.companyAdminVerified===true?'閲覧モードです。右上の「経営操作」を押すと変更できます':'KUROADMINの管理者認証が必要です',1),false);
 function ask(o){return new Promise(res=>{const m=$('md');
  m.innerHTML=`<div class="mb" role="alertdialog" aria-modal="true" aria-labelledby="mt"><div class="mh ${o.danger?'dg':''}" id="mt">${o.danger?'⚠ ':''}${esc(o.title)}</div><div class="mc">${(o.lines||[]).map(l=>`<p>${esc(l)}</p>`).join('')}${o.word?`<p class="mw">続行するには「<b>${esc(o.word)}</b>」と入力してください。</p><input id="mw" autocomplete="off" aria-label="確認入力">`:''}</div><div class="mf"><button class="btn o" id="mx">キャンセル</button><button class="btn ${o.danger?'r':''}" id="mo" ${o.word?'disabled':''}>${esc(o.ok||'実行する')}</button></div></div>`;
  m.hidden=false;const kd=e=>{if(e.key==='Escape')done(false)};
@@ -127,7 +164,7 @@ function save(s,a){const t=new Date().toLocaleString('ja-JP'),k=ens(s,SYM);if(k)
  s.log.unshift({t,a:`[企業 ${SYM}] ${a}`});s.log=s.log.slice(0,300);try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){return false}S=s;return true}
 function addLog(a){const s=rd();if(s&&save(s,a))S=s}
 /* 変更は必ず最新の保存データを読み直して適用する。fn(s,k,c) は {e}（失敗）か {m}（ログ文）を返す */
-function mut(fn){if(!edit){toast('閲覧モードです。右上の「経営操作」を押すと変更できます',1);return false}
+function mut(fn){if(window.companyAdminVerified!==true){toast('KUROADMINの管理者認証が必要です',1);return false}if(!edit){toast('閲覧モードです。右上の「経営操作」を押すと変更できます',1);return false}
  const s=rd();if(!s){toast('市場データがありません',1);return false}const c=s.cos.find(x=>x.s===SYM),k=ens(s,SYM);if(!c){toast('この企業は上場廃止になっています',1);return false}
  const r=fn(s,k,c)||{};if(r.e){toast(r.e,1);return false}
  if(!save(s,r.m||'更新')){toast('保存に失敗しました（容量超過の可能性）',1);return false}
@@ -135,7 +172,7 @@ function mut(fn){if(!edit){toast('閲覧モードです。右上の「経営操�
 const mmss=()=>{const r=Math.max(0,editEnd-Date.now()),m=Math.floor(r/6e4),s=Math.floor(r%6e4/1e3);return m+':'+String(s).padStart(2,'0')};
 function tickEdit(){if(Date.now()>=editEnd)return endEdit('時間切れのため経営操作モードを終了しました');const b=$('iv');if(b)b.textContent='操作中 '+mmss()+' ・終了'}
 function endEdit(m){edit=false;clearInterval(editTimer);addLog('経営操作モード終了');render();toast(m)}
-async function toggleEdit(){if(edit)return endEdit('経営操作モードを終了しました');
+async function toggleEdit(){if(window.companyAdminVerified!==true)return toast('KUROADMINの管理者認証が必要です',1);if(edit)return endEdit('経営操作モードを終了しました');
  const ok=await ask({title:'経営操作モードを開始します',danger:1,word:'操作',ok:'操作を開始する',lines:[`${cur().n} の会社情報・方針・株式・財務を変更できる状態になります。`,'増資・自社株買い・分割・配当などは、株価や株主の資産に直接影響します。','すべての操作は操作ログに記録されます。','10分で自動的に終了します。']});
  if(!ok)return;edit=true;editEnd=Date.now()+EDIT_MS;clearInterval(editTimer);editTimer=setInterval(tickEdit,1000);addLog('経営操作モード開始');render();toast('経営操作モードを開始しました（10分間）')}
 function reload(){S=rd();render();toast('最新の状態に更新しました')}
@@ -172,45 +209,37 @@ function updLanding(){if(!$('lk')||!S)return;const L=S.cos,n=L.length||1,ap=L.re
  const kp=(t,v,un,sub)=>`<div class="card kpi body"><small>${t}</small><div class="big num">${v}<span class="unit">${un}</span></div><small>${sub}</small></div>`;
  $('lk').innerHTML=kp('KURO平均株価',f(ap),'KCO',`<span class="${cls(ac)} num">${arw(ac)} ${sg(ap-ao)}（${sg(ac)}%）</span>`)+kp('上場企業数',L.length,'社',`上昇 <b class="up">${u}</b> ／ 下落 <b class="down">${dn}</b> ／ 変わらず ${L.length-u-dn}`)+kp('時価総額合計',f(cap/1e6,1),'百万KCO','全銘柄の 株価×発行済株式数')+kp('あなたのKCO残高',f(S.cash,0),'KCO','会社設立の出資に使えます');
  $('lr').innerHTML=Object.keys(GR).map(r=>`<button aria-pressed="${r===lrg}" onclick="setLr('${r}')">${r}</button>`).join('');
- $('lt').innerHTML=trow(L.map(c=>{const k=S.corp[c.s],ceo=k&&k.info&&k.info.ceo;return`<tr><td class="l"><b>${esc(c.n)}</b><small style="display:block;color:var(--sub)">${esc(c.s)} ・ ${esc(c.sec)}</small></td><td class="num">${f(c.p)}</td><td class="num ${cls(c.p-c.o)}">${arw(c.p-c.o)} ${f(Math.abs(pct(c)))}%</td><td class="num">${f(c.p*c.sh/1e6,1)}</td><td class="l">${ceo?esc(ceo):'<span style="color:var(--sub)">-</span>'}</td><td><button class="btn sm" onclick="openLogin('${esc(c.s)}')">ログイン</button></td></tr>`}).join(''),6,'上場している企業がありません。下のフォームから会社を設立できます。');
+ $('lt').innerHTML=trow(L.map(c=>{const k=S.corp[c.s],ceo=k&&k.info&&k.info.ceo;return`<tr><td class="l"><b>${esc(c.n)}</b><small style="display:block;color:var(--sub)">${esc(c.s)} ・ ${esc(c.sec)}</small></td><td class="num">${f(c.p)}</td><td class="num ${cls(c.p-c.o)}">${arw(c.p-c.o)} ${f(Math.abs(pct(c)))}%</td><td class="num">${f(c.p*c.sh/1e6,1)}</td><td class="l">${ceo?esc(ceo):'<span style="color:var(--sub)">-</span>'}</td><td><button class="btn sm" onclick="openLogin('${esc(c.s)}')">開く</button></td></tr>`}).join(''),6,'上場している企業がありません。下のフォームから会社を設立できます。');
  const nb=$('nf_bal');if(nb)nb.textContent=f(S.cash);
  LS.d=idxSeries(lrg);paintLanding()}
 function initLanding(){const cv=$('lcv');if(cv){cv.onpointermove=e=>{LS.hov=e.clientX-cv.getBoundingClientRect().left;paintLanding()};cv.onpointerleave=()=>{LS.hov=null;paintLanding()}}updLanding()}
 addEventListener('resize',()=>paintLanding());
 /* ===== ログイン ===== */
-function openLogin(sym){const c=S.cos.find(x=>x.s===sym);if(!c)return;const first=!localStorage.getItem(PW+sym),m=$('md');
- m.innerHTML=`<div class="mb" role="dialog" aria-modal="true" aria-labelledby="mt"><div class="mh" id="mt">${esc(c.n)}（${esc(c.s)}）にログイン</div><div class="mc"><label class="lb" for="pw">パスコード${first?'（初回です。入力した内容がこの会社のパスコードになります・4文字以上）':''}</label><input id="pw" type="password" autocomplete="off"><p class="note">デモ用の簡易ロックで、安全な認証ではありません。</p></div><div class="mf"><button class="btn o" id="mx">キャンセル</button><button class="btn" id="mo">${first?'設定してログイン':'ログイン'}</button></div></div>`;
- m.hidden=false;const kd=e=>{if(e.key==='Escape')done()},done=()=>{document.removeEventListener('keydown',kd);m.hidden=true;m.innerHTML=''};
- document.addEventListener('keydown',kd);$('mx').onclick=done;$('mo').onclick=()=>{if(unlock(sym,val('pw')))done()};$('pw').onkeydown=e=>{if(e.key==='Enter')$('mo').click()};$('pw').focus()}
-function unlock(sym,p){const pk=PW+sym,h=localStorage.getItem(pk);
- if(!h){if(p.length<4){toast('4文字以上のパスコードを設定してください',1);return false}localStorage.setItem(pk,String(hash(p)))}
- else if(String(hash(p))!==h){toast('パスコードが違います',1);return false}
- login(sym);return true}
+function openLogin(sym){const c=S&&S.cos.find(x=>x.s===sym);if(!c)return;login(sym)}
 function login(sym){SYM=sym;sessionStorage.setItem(SKS,sym);sessionStorage.setItem(SKO,'1');tab='dash';render();scrollTo(0,0)}
-function logout(){sessionStorage.removeItem(SKO);edit=false;clearInterval(editTimer);render()}
+function logout(){sessionStorage.removeItem(SKO);sessionStorage.removeItem(SKS);SYM='';edit=false;clearInterval(editTimer);render()}
 function lockView(){if(!S)return'<div class="lock"><div class="card body">市場データがまだありません。先に <a href="index.html">index.html</a> を開いてから更新してください。</div></div>';
  return`<div id="lk" class="grid g4"></div>
  <div class="card mt"><h2>KURO平均株価チャート<span class="tabs" id="lr"></span></h2><div class="body"><canvas id="lcv" aria-label="KURO平均株価チャート"></canvas><div class="hint">カーソルを重ねると各時点の平均株価を表示します</div></div></div>
- <div class="card mt"><h2>上場企業一覧<span class="hint">企業を選んでログインすると、その会社の管理画面が開きます</span></h2><div class="scroll"><table><thead><tr><th class="l">企業</th><th>株価 (KCO)</th><th>前日比</th><th>時価総額 (百万)</th><th class="l">代表者</th><th></th></tr></thead><tbody id="lt"></tbody></table></div></div>
- <details class="card mt" id="fd"><summary class="dt">＋ 新しく会社を設立する<span class="hint"> ※ 設立すると市場に新規上場されます</span></summary><div class="body"><div class="frm">${field('企業名','<input id="nf_n" maxlength="40" placeholder="例：KURO AIR">')}${field('コード（英数字2〜6）','<input id="nf_c" maxlength="6" placeholder="例：KRAR" style="text-transform:uppercase">')}${field('業種','<input id="nf_s" maxlength="20" placeholder="例：運輸">')}${field('代表者（創業者）','<input id="nf_ceo" maxlength="40">')}${field('初値 (KCO)','<input id="nf_p" type="number" min="0.01" step="0.01">')}${field('発行済株式数（1,000株以上）','<input id="nf_h" type="number" min="1000" step="1" value="1000000">')}${field('創業者の出資額 (KCO)','<input id="nf_cap" type="number" min="0" step="0.01" placeholder="0＝出資しない">')}${field('会社のパスコード（4文字以上）','<input id="nf_pw" type="password" autocomplete="new-password">')}${field('パスコード（確認）','<input id="nf_pw2" type="password" autocomplete="new-password">')}</div>
+ <div class="card mt"><h2>上場企業一覧<span class="hint">企業を選ぶと、その会社の管理画面が開きます</span></h2><div class="scroll"><table><thead><tr><th class="l">企業</th><th>株価 (KCO)</th><th>前日比</th><th>時価総額 (百万)</th><th class="l">代表者</th><th></th></tr></thead><tbody id="lt"></tbody></table></div></div>
+ <details class="card mt" id="fd"><summary class="dt">＋ 新しく会社を設立する<span class="hint"> ※ 設立すると市場に新規上場されます</span></summary><div class="body"><div class="frm">${field('企業名','<input id="nf_n" maxlength="40" placeholder="例：KURO AIR">')}${field('コード（英数字2〜6）','<input id="nf_c" maxlength="6" placeholder="例：KRAR" style="text-transform:uppercase">')}${field('業種','<input id="nf_s" maxlength="20" placeholder="例：運輸">')}${field('代表者（創業者）','<input id="nf_ceo" maxlength="40">')}${field('初値 (KCO)','<input id="nf_p" type="number" min="0.01" step="0.01">')}${field('発行済株式数（1,000株以上）','<input id="nf_h" type="number" min="1000" step="1" value="1000000">')}${field('創業者の出資額 (KCO)','<input id="nf_cap" type="number" min="0" step="0.01" placeholder="0＝出資しない">')}</div>
  <p class="note">出資額はあなたのKCO残高（現在 <b class="num" id="nf_bal">-</b> KCO）から支払われ、そのまま会社資金になります。出資額 ÷ 初値 の株数があなたの持株になります（取得単価は初値）。残りの株式は市場に流通する分として扱われます。</p>
  <button class="btn mt" onclick="foundCo()">確認へ進む</button></div></details>`}
 /* ===== 会社設立 ===== */
-async function foundCo(){if(!S)return;const n=txt('nf_n'),code=txt('nf_c').toUpperCase(),sec=txt('nf_s')||'その他',ceo=txt('nf_ceo'),p=inp('nf_p'),sh=Math.floor(inp('nf_h')),cap=$('nf_cap').value.trim()===''?0:+$('nf_cap').value,pw=val('nf_pw');
+async function foundCo(){if(window.companyAdminVerified!==true)return toast('KUROADMINの管理者認証が必要です',1);if(!S)return;const n=txt('nf_n'),code=txt('nf_c').toUpperCase(),sec=txt('nf_s')||'その他',ceo=txt('nf_ceo'),p=inp('nf_p'),sh=Math.floor(inp('nf_h')),cap=$('nf_cap').value.trim()===''?0:+$('nf_cap').value;
  if(!n||!(p>0)||!(sh>=1000))return toast('企業名・初値・発行済株式数（1,000株以上）を入力してください',1);
  if(!/^[A-Z0-9]{2,6}$/.test(code))return toast('コードは英数字2〜6文字で入力してください',1);
  if(S.cos.some(c=>c.s===code))return toast('そのコードは既に使われています',1);
  if(!(cap>=0))return toast('出資額は0以上で入力してください',1);
  const q=cap>0?Math.floor(cap/p):0;if(cap>0&&q<1)return toast('出資額が初値より小さいため、株を引き受けられません',1);if(q>sh)return toast('出資額が発行総額を超えています',1);
  const inv=q*p;if(inv>S.cash)return toast('KCO残高が不足しています',1);
- if(pw.length<4)return toast('パスコードは4文字以上で入力してください',1);if(pw!==val('nf_pw2'))return toast('パスコードが一致しません',1);
  const danger=inv>0&&inv>=S.cash*.5,o={title:'新しい会社を設立・上場します',danger,ok:'設立する',lines:[`${n}（${code}）／ ${sec}`,`初値 ${f(p)} KCO ／ 発行済株式数 ${f(sh,0)}株 ／ 時価総額 ${f(p*sh/1e6,1)}百万KCO`,inv>0?`創業者の出資：${f(inv)} KCO（KCO残高 ${f(S.cash)} → ${f(S.cash-inv)}）。会社資金になり、持株は ${f(q,0)}株です。`:'創業者の出資はありません（持株なし・会社資金0）。','設立するとただちに市場に上場され、ニュースにも載ります。上場廃止は市場管理者が行います。']};
  if(danger)o.word='実行';if(!await ask(o))return;
  const s=rd();if(!s)return toast('市場データがありません',1);if(s.cos.some(c=>c.s===code))return toast('そのコードは既に使われています',1);if(inv>s.cash)return toast('KCO残高が不足しています',1);
  const t=new Date().toLocaleString('ja-JP');s.cash-=inv;s.cos.push({s:code,n,sec,p,o:p,op:p,h:p,l:p,vol:0,sh});if(q>0)s.hold[code]={q,a:p};
  s.corp[code]={info:{legal:n+' 株式会社',ceo,founded:new Date().toISOString().slice(0,10),hq:'',biz:'',emp:1,url:''},policy:{vision:'',mid:'',div:'stable',payout:30,ret:''},cash:inv,treasury:0,auth:sh*4,fin:[],ir:[],log:[{t,a:`会社を設立・上場（初値 ${f(p)} KCO ／ 発行済 ${f(sh,0)}株 ／ 創業者出資 ${f(inv)} KCO）`}]};
  s.news.unshift(['本日',`${n}（${code}）が新規上場しました`]);s.news=s.news.slice(0,20);s.log.unshift({t,a:`[企業 ${code}] 会社を設立・上場（初値 ${f(p)}、出資 ${f(inv)} KCO）`});s.log=s.log.slice(0,300);
- try{localStorage.setItem(KEY,JSON.stringify(s));localStorage.setItem(PW+code,String(hash(pw)))}catch(e){return toast('保存に失敗しました（容量超過の可能性）',1)}
+ try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){return toast('保存に失敗しました（容量超過の可能性）',1)}
  S=s;login(code);toast(`${n} を設立・上場しました`)}
 /* ===== 共通部品 ===== */
 const field=(l,h,c)=>`<div${c?` class="${c}"`:''}><label>${l}</label>${h}</div>`;
@@ -327,6 +356,162 @@ function render(){const ok=authed();$('lo').hidden=!ok;$('iv').hidden=!ok;$('nav
 /* 市場画面が価格を保存するたびに、入力欄のない画面だけ自動更新 */
 addEventListener('storage',e=>{if(e.key!==KEY)return;if(authed()){if(tab==='dash'||tab==='holders'||tab==='log'){S=rd();render()}}else{S=rd();if(S&&$('lk'))updLanding();else render()}});
 render();
+</script>
+
+<script>
+(() => {
+ "use strict";
+ const SUPABASE_URL="https://cprvpphlfpmiegjiutjn.supabase.co";
+ const PUBLISHABLE_KEY="sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
+ const loginView=document.getElementById("loginView");
+ const companyApp=document.getElementById("companyApp");
+ const loginForm=document.getElementById("companyLoginForm");
+ const identityField=document.getElementById("companyIdentity");
+ const passwordField=document.getElementById("companyPassword");
+ const loginButton=document.getElementById("companyLoginButton");
+ const loginError=document.getElementById("companyLoginError");
+ window.companyAdminVerified=false;
+
+ async function cloudflareFetch(input,init={}){
+  const request=new Request(input,init),target=new URL(request.url);
+  if(target.origin!==SUPABASE_URL)return fetch(request);
+  const bodyBuffer=["GET","HEAD"].includes(request.method)?new ArrayBuffer(0):await request.clone().arrayBuffer();
+  const bytes=new Uint8Array(bodyBuffer);let binary="";
+  for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
+  const headers=Object.fromEntries(request.headers.entries());
+  const response=await fetch("/api/cloudflare-relay",{
+   method:"POST",headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({path:target.pathname+target.search,method:request.method,headers,bodyBase64:bytes.length?btoa(binary):"",clientId:"admin-console"})
+  });
+  const result=await response.json().catch(()=>null);
+  if(!response.ok||!result||typeof result.status!=="number")throw new Error(result?.error||"Cloudflare経由の認証通信に失敗しました。");
+  let body=result.bodyText??"";
+  if(result.isBinary&&result.bodyBase64){
+   const raw=atob(result.bodyBase64),out=new Uint8Array(raw.length);
+   for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);
+   body=out;
+  }
+  return new Response([204,205,304].includes(result.status)?null:body,{status:result.status,headers:result.headers||{}});
+ }
+
+ let authDb=null;
+ function showLogin(message=""){
+  window.companyAdminVerified=false;
+  companyApp.hidden=true;
+  loginView.hidden=false;
+  identityField.value="";
+  passwordField.value="";
+  loginError.textContent=message;
+  loginButton.disabled=false;
+  loginButton.textContent="ログイン";
+ }
+ function showCompanyApp(user){
+  loginView.hidden=true;
+  companyApp.hidden=false;
+  loginError.textContent="";
+  // 古いブラウザ内の企業選択状態を引き継がず、必ず企業一覧から開始する。
+  sessionStorage.removeItem("kuro_corp_ok");
+  sessionStorage.removeItem("kuro_corp_sym");
+  if(typeof SYM!=="undefined")SYM="";
+  if(typeof S!=="undefined")S=rd();
+  window.companyAdminVerified=true;
+  render();
+  const account=document.getElementById("companySignout");
+  if(account)account.title=user?.email||user?.user_metadata?.username||"KUROADMIN管理者";
+ }
+ async function checkAdmin(user){
+  const {data:sessionData,error:sessionError}=await authDb.auth.getSession();
+  if(sessionError)throw sessionError;
+  const accessToken=sessionData.session?.access_token;
+  if(!accessToken)throw new Error("ログイン状態を確認できません。再ログインしてください。");
+  const response=await fetch("/api/kuro-d1/admin-check",{
+   method:"GET",
+   headers:{"Authorization":"Bearer "+accessToken,"Accept":"application/json"},
+   credentials:"same-origin",cache:"no-store"
+  });
+  const result=await response.json().catch(()=>null);
+  if(!response.ok)throw new Error(result?.error||"KUROADMINの管理者権限を確認できませんでした。");
+  if(result?.isAdmin!==true||result.userId!==user.id)throw new Error("このアカウントはKUROADMINで管理者に設定されていません。");
+ }
+ async function enterCompanyAdmin(user){
+  try{
+   if(!window.KuroSecurityGate)throw new Error("KURO Security Gateを読み込めませんでした。");
+   await window.KuroSecurityGate.verify(authDb,"center");
+   await checkAdmin(user);
+   showCompanyApp(user);
+  }catch(error){
+   try{await authDb.auth.signOut({scope:"local"});}catch(signOutError){console.warn("Company admin local sign-out failed",signOutError?.message||signOutError);}
+   showLogin(error?.message||"管理者認証に失敗しました。");
+   throw error;
+  }
+ }
+ async function signInWithKuroD1(identity,password){
+  const gateResponse=await fetch("/api/kuro-auth/gate",{
+   method:"POST",headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({operation:"issue",authAction:"login",identity})
+  });
+  const gate=await gateResponse.json().catch(()=>({}));
+  if(!gateResponse.ok||!gate.success||!gate.token)throw new Error(gate.message||"認証保護サービスで確認できませんでした。再度お試しください。");
+  const {data,error}=await authDb.functions.invoke("username-auth",{
+   body:{action:"login",identity,username:identity,password,gateToken:gate.token}
+  });
+  if(error){
+   let message=data?.error||error.message||"ログインに失敗しました。";
+   try{if(error.context?.clone){const detail=await error.context.clone().json();if(detail?.error)message=detail.error;}}catch(_){}
+   throw new Error(message);
+  }
+  if(!data?.session?.access_token||!data?.session?.refresh_token)throw new Error(data?.error||"ログインセッションを作成できませんでした。");
+  const applied=await authDb.auth.setSession({access_token:data.session.access_token,refresh_token:data.session.refresh_token});
+  if(applied.error)throw applied.error;
+  return applied.data.user;
+ }
+ loginForm.addEventListener("submit",async event=>{
+  event.preventDefault();
+  const identity=identityField.value.trim(),password=passwordField.value;
+  if(!identity||!password){loginError.textContent="ユーザーIDまたはメールアドレスとパスワードを入力してください。";return;}
+  loginButton.disabled=true;loginButton.textContent="認証中…";loginError.textContent="";
+  try{
+   const user=await signInWithKuroD1(identity,password);
+   await enterCompanyAdmin(user);
+  }catch(error){
+   loginError.textContent=error?.message||"ログインできませんでした。";
+   passwordField.value="";
+  }finally{
+   loginButton.disabled=false;loginButton.textContent="ログイン";
+  }
+ });
+ window.companyAdminLogout=async function(){
+  window.companyAdminVerified=false;
+  try{if(authDb)await authDb.auth.signOut({scope:"local"});}catch(error){console.warn("Company admin sign-out failed",error?.message||error);}
+  sessionStorage.removeItem("kuro_corp_ok");
+  sessionStorage.removeItem("kuro_corp_sym");
+  if(typeof edit!=="undefined"){edit=false;clearInterval(editTimer);}
+  if(typeof SYM!=="undefined")SYM="";
+  showLogin("ログアウトしました。");
+ };
+ async function initialize(){
+  try{
+   if(!window.supabase||!window.KuroSecurityGate)throw new Error("認証モジュールを読み込めませんでした。ページを再読み込みしてください。");
+   authDb=window.supabase.createClient(SUPABASE_URL,PUBLISHABLE_KEY,{
+    auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true},
+    global:{fetch:cloudflareFetch}
+   });
+   loginButton.disabled=true;loginButton.textContent="セッション確認中…";
+   const {data,error}=await authDb.auth.getSession();
+   if(error)throw error;
+   if(data.session?.user){
+    try{await enterCompanyAdmin(data.session.user);}catch(_){}
+   }else{
+    showLogin("");
+   }
+  }catch(error){
+   showLogin(error?.message||"認証を初期化できませんでした。");
+  }finally{
+   if(!window.companyAdminVerified){loginButton.disabled=false;loginButton.textContent="ログイン";}
+  }
+ }
+ initialize();
+})();
 </script>
 </body>
 </html>
