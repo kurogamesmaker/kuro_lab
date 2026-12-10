@@ -1804,6 +1804,36 @@ async function route(request,env,u,ctx){
   }
   return json({ok:invited.length>0||failed.length===0,invited,alreadyMember,alreadyInvited,notFollowing,failed},invited.length?201:200);
  }
+ x=p.match(/^\/communities\/([^/]+)\/transfer-owner$/);
+ if(x&&m==="POST"){
+  const communityId=String(x[1]);
+  if(communityId===OFFICIAL_COMMUNITY_ID)return bad("公式コミュニティのオーナーは移行できません",403);
+  const b=await body(request),targetId=String(b.userId||b.targetUserId||"");
+  if(!targetId||targetId===u.id)return bad("移行先のメンバーを選択してください");
+  const community=await first(stmt(env.DB_COMMUNITY,"SELECT owner_id FROM communities WHERE id=?",communityId));
+  if(!community)return bad("コミュニティが見つかりません",404);
+  if(String(community.owner_id)!==String(u.id))return bad("オーナー本人のみ移行できます",403);
+  const [oldOwner,target,ownerRole,adminRole]=await Promise.all([
+   first(stmt(env.DB_COMMUNITY,"SELECT user_id FROM community_members WHERE community_id=? AND user_id=?",communityId,u.id)),
+   first(stmt(env.DB_COMMUNITY,"SELECT user_id FROM community_members WHERE community_id=? AND user_id=?",communityId,targetId)),
+   first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_roles WHERE community_id=? AND name='owner'",communityId)),
+   first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_roles WHERE community_id=? AND name='admin'",communityId))
+  ]);
+  if(!oldOwner)return bad("現在のオーナーのメンバー情報が見つかりません",409);
+  if(!target)return bad("移行先はこのコミュニティの参加メンバーではありません",404);
+  if(!ownerRole||!adminRole)return bad("オーナーまたは管理者ロールが見つかりません",409);
+  if(typeof env.DB_COMMUNITY.batch!=="function")return bad("権限移行を実行できるデータベース機能がありません",503);
+  const ts=now();
+  const transferResults=await env.DB_COMMUNITY.batch([
+   stmt(env.DB_COMMUNITY,"UPDATE community_members SET role_id=? WHERE community_id=? AND user_id=? AND EXISTS (SELECT 1 FROM communities WHERE id=? AND owner_id=?) AND EXISTS (SELECT 1 FROM community_members WHERE community_id=? AND user_id=?)",adminRole.id,communityId,u.id,communityId,u.id,communityId,targetId),
+   stmt(env.DB_COMMUNITY,"UPDATE community_members SET role_id=? WHERE community_id=? AND user_id=? AND EXISTS (SELECT 1 FROM communities WHERE id=? AND owner_id=?) AND EXISTS (SELECT 1 FROM community_members WHERE community_id=? AND user_id=?)",ownerRole.id,communityId,targetId,communityId,u.id,communityId,u.id),
+   stmt(env.DB_COMMUNITY,"UPDATE communities SET owner_id=?,updated_at=? WHERE id=? AND owner_id=? AND EXISTS (SELECT 1 FROM community_members WHERE community_id=? AND user_id=?) AND EXISTS (SELECT 1 FROM community_members WHERE community_id=? AND user_id=?)",targetId,ts,communityId,u.id,communityId,u.id,communityId,targetId)
+  ]);
+  if(!Array.isArray(transferResults)||transferResults.length!==3||transferResults.some(result=>result?.success===false||Number(result?.meta?.changes??0)<1))return bad("オーナー移行が競合しました。画面を更新して再度お試しください",409);
+  try{await appendCommunitySystemEvent(env,communityId,u.id,{type:"owner_transferred",actorName:u.name,targetId,text:u.name+"さんが"+targetId+"さんにコミュニティのオーナーを移行しました。旧オーナーは管理者になりました。"})}
+  catch(error){console.warn("[community-owner-transfer] system event delivery failed",String(error&&error.message||error))}
+  return json({ok:true,communityId,previousOwnerId:u.id,ownerId:targetId,previousOwnerRole:"admin",role:"owner"});
+ }
  x=p.match(/^\/communities\/([^/]+)\/members\/([^/]+)$/);
  if(x&&m==="PUT"){
   const adminId=String(x[1])===OFFICIAL_COMMUNITY_ID?await resolveOfficialCommunityAdminId(env,u._accessToken):"",b=await body(request),actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));

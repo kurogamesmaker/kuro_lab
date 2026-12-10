@@ -2542,7 +2542,8 @@ const LocalAPI={
   joinCommunity:async code=>mut(d=>{const c=d.comms.find(x=>String(x.invite||'').toLowerCase()===String(code||'').trim().toLowerCase());if(!c)throw friendly('招待コードが見つかりません');if((c.bans||[]).map(String).includes(String(d.user.id)))throw friendly('このコミュニティには参加できません');if((c.members||[]).some(m=>String(m.id)===String(d.user.id)))throw friendly('既に参加しています');c.members.push({id:d.user.id,name:d.user.name,handle:d.user.handle,avatar:d.user.avatar||'',role:'member',online:true});return localCommunitySummary(c,d)}),
   leaveCommunity:async id=>mut(d=>{const c=d.comms.find(x=>String(x.id)===String(id));if(!c)throw friendly('コミュニティが見つかりません');const index=(c.members||[]).findIndex(m=>String(m.id)===String(d.user.id));if(index<0)throw friendly('参加していません');const wasOwner=c.members[index].role==='owner';c.members.splice(index,1);if(wasOwner&&c.members.length)c.members[0].role='owner';if(!c.members.length){c.channels.forEach(ch=>delete d.chm[ch.id]);d.comms=d.comms.filter(x=>x!==c)}}),
   resetInvite:async id=>mut(d=>{const c=d.comms.find(x=>String(x.id)===String(id)),me=c&&(c.members||[]).find(m=>String(m.id)===String(d.user.id));if(!me||!['owner','admin'].includes(me.role))throw friendly('招待コードを再発行する権限がありません');c.invite='KURO-'+uid().toUpperCase();return{invite:c.invite}}),
-  setRole:async(cId,uId,role)=>mut(d=>{const c=d.comms.find(x=>String(x.id)===String(cId)),me=c&&(c.members||[]).find(m=>String(m.id)===String(d.user.id)),target=c&&(c.members||[]).find(m=>String(m.id)===String(uId));if(!me||me.role!=='owner'||!target||String(target.id)===String(me.id))throw friendly('役職を変更する権限がありません');if(role==='owner'){me.role='admin';target.role='owner'}else if(['admin','moderator','member'].includes(role)){if(target.role==='owner')throw friendly('オーナーの役職はここから変更できません');target.role=role}else throw friendly('無効な役職です')}),
+  setRole:async(cId,uId,role)=>mut(d=>{const c=d.comms.find(x=>String(x.id)===String(cId)),me=c&&(c.members||[]).find(m=>String(m.id)===String(d.user.id)),target=c&&(c.members||[]).find(m=>String(m.id)===String(uId));if(!me||me.role!=='owner'||!target||String(target.id)===String(me.id))throw friendly('役職を変更する権限がありません');if(['admin','moderator','member'].includes(role)){if(target.role==='owner')throw friendly('オーナーの役職はここから変更できません');target.role=role}else throw friendly('無効な役職です')}),
+  transferCommunityOwner:async(cId,uId)=>mut(d=>{const c=d.comms.find(x=>String(x.id)===String(cId)),me=c&&(c.members||[]).find(m=>String(m.id)===String(d.user.id)),target=c&&(c.members||[]).find(m=>String(m.id)===String(uId));if(!c||!me||me.role!=='owner'||!target||String(target.id)===String(me.id))throw friendly('オーナーを移行する権限がありません');me.role='admin';target.role='owner';c.ownerId=String(uId);return{ok:true,ownerId:String(uId)}}),
   kick:async(cId,uId,ban)=>mut(d=>{const c=d.comms.find(x=>String(x.id)===String(cId)),me=c&&(c.members||[]).find(m=>String(m.id)===String(d.user.id)),index=c&&(c.members||[]).findIndex(m=>String(m.id)===String(uId)),target=c&&c.members[index],rank={owner:4,admin:3,moderator:2,member:1};if(!me||!target||String(target.id)===String(me.id)||rank[me.role]<=rank[target.role]||rank[me.role]<2)throw friendly('このメンバーを退出させる権限がありません');c.members.splice(index,1);if(ban){c.bans=c.bans||[];if(!c.bans.map(String).includes(String(uId)))c.bans.push(String(uId))}}),
   bans:async id=>{const d=db(),c=d.comms.find(x=>String(x.id)===String(id));if(!c)return[];const lookup=localCommunityUsers(d);return(c.bans||[]).map(uid=>lookup.get(String(uid))).filter(Boolean).map(u=>({id:u.id,name:u.name,handle:u.handle,avatar:u.avatar||''}))},
   unban:async(cId,uId)=>mut(d=>{const c=d.comms.find(x=>String(x.id)===String(cId)),me=c&&(c.members||[]).find(m=>String(m.id)===String(d.user.id));if(!me||!['owner','admin','moderator'].includes(me.role))throw friendly('BANを解除する権限がありません');c.bans=(c.bans||[]).filter(id=>String(id)!==String(uId))}),
@@ -2936,6 +2937,7 @@ const RemoteAPI={
   updateCommunityRole:(id,roleId,patch)=>R('PATCH','/communities/'+id+'/roles/'+encodeURIComponent(roleId),patch),
   deleteCommunityRole:(id,roleId)=>R('DELETE','/communities/'+id+'/roles/'+encodeURIComponent(roleId)),
   setRole:(c,u,role)=>R('PUT','/communities/'+c+'/members/'+u,{role,roleId:role}),
+  transferCommunityOwner:(c,u)=>R('POST','/communities/'+encodeURIComponent(c)+'/transfer-owner',{userId:String(u)}),
   kick:(c,u,ban)=>R('DELETE','/communities/'+c+'/members/'+u+(ban?'?ban=1':'')),
   bans:c=>R('GET','/communities/'+c+'/bans'),unban:(c,u)=>R('DELETE','/communities/'+c+'/bans/'+u),
   searchComm:(c,q)=>R('GET','/communities/'+c+'/search?q='+encodeURIComponent(q)),
@@ -6669,7 +6671,17 @@ function openCommSettings(){
             };
             item.appendChild(select);
           }
-          const detail=settingButton('詳細','ghost',()=>openMember(member));item.appendChild(detail);list.appendChild(item);
+          const detail=settingButton('詳細','ghost',()=>openMember(member));item.appendChild(detail);
+          if(c.role==='owner'&&String(c.id)!=='kuro-sns-official-v1'&&String(member.id)!==String(ME.id)&&member.role!=='owner'){
+            const transfer=settingButton('オーナーを移行','ghost',async()=>runDialogAction(transfer,'移行中…',async()=>{
+              if(!await ask((member.name||'このメンバー')+'さんにオーナーを移行しますか？移行後、あなたは管理者になります。',false))return;
+              await API.transferCommunityOwner(c.id,member.id);
+              recordCommunityAudit(c,'オーナーを移行',member.name||member.handle||String(member.id));
+              close();await loadComms();toast('オーナーを移行しました。あなたは管理者になりました。');
+            }));
+            item.appendChild(transfer);
+          }
+          list.appendChild(item);
         });
         if(!rows.length)list.appendChild(h('div','community-settings-empty','該当するメンバーがいません。'));
       }
@@ -6863,7 +6875,7 @@ function openMember(m){
       const adminRole=bx(m.role==='admin'?'管理者を解除':'管理者に設定','ghost',async()=>runDialogAction(adminRole,'更新中…',async()=>{await API.setRole(c.id,m.id,m.role==='admin'?'member':'admin');recordCommunityAudit(c,'メンバーの役職を変更',m.name+' → '+RL[m.role==='admin'?'member':'admin']);close();await loadComms();toast('メンバーの役職を更新しました')}));
       const moderatorRole=bx(m.role==='moderator'?'モデレーターを解除':'モデレーターに設定','ghost',async()=>runDialogAction(moderatorRole,'更新中…',async()=>{await API.setRole(c.id,m.id,m.role==='moderator'?'member':'moderator');recordCommunityAudit(c,'メンバーの役職を変更',m.name+' → '+RL[m.role==='moderator'?'member':'moderator']);close();await loadComms();toast('メンバーの役職を更新しました')}));
       actions.append(adminRole,moderatorRole);
-      const transfer=bx('オーナーを譲る','ghost',async()=>runDialogAction(transfer,'変更中…',async()=>{if(!await ask(m.name+'さんにオーナーを譲りますか? あなたは管理者になります。',false))return;await API.setRole(c.id,m.id,'owner');recordCommunityAudit(c,'オーナーを移譲',m.name);close();await loadComms();toast('オーナーを譲りました')}));actions.appendChild(transfer);
+      const transfer=bx('オーナーを譲る','ghost',async()=>runDialogAction(transfer,'変更中…',async()=>{if(!await ask(m.name+'さんにオーナーを譲りますか? あなたは管理者になります。',false))return;await API.transferCommunityOwner(c.id,m.id);recordCommunityAudit(c,'オーナーを移譲',m.name);close();await loadComms();toast('オーナーを譲りました')}));actions.appendChild(transfer);
     }
     if(!self&&mine>=2&&mine>targetRole&&hasCommunityPermission(c,'manageMembers')){
       const kick=bx('キック（退出させる）','danger',async()=>runDialogAction(kick,'退出中…',async()=>{if(!await ask(m.name+'さんをキックしますか？招待コードで再参加できます。',false))return;await API.kick(c.id,m.id,false);recordCommunityAudit(c,'メンバーをキック',m.name+' @'+m.handle);close();await loadComms();toast('メンバーを退出させました')}));
