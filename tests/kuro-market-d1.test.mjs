@@ -163,7 +163,7 @@ test("AI news generation saves a fact-linked draft, never auto-publishes it", as
     assert.equal(result.article.status, "draft");
     assert.deepEqual(result.article.factIds, ["quote-KRTC"]);
     assert.equal(result.articles[0].status, "draft");
-    assert.ok(db.calls.some(call => /market_news_generated/.test(call.sql)));
+    assert.ok(db.calls.some(call => call.values?.[2] === "market_news_generated"));
   });
 });
 
