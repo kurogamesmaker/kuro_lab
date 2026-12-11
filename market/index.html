@@ -250,19 +250,12 @@ const pd=n=>String(n).padStart(2,'0');
 const cur=()=>S.cos.find(x=>x.s===sel)||S.cos[0];
 const avgP=()=>S.cos.length?S.cos.reduce((t,c)=>t+c.p,0)/S.cos.length:0;
 const avgO=()=>S.cos.length?S.cos.reduce((t,c)=>t+c.o,0)/S.cos.length:0;
-function series(sym,end,n,vol){const r=rng(hash(sym+n+(S.chartEpoch||0)));let v=[end];for(let i=1;i<n;i++)v.unshift(v[0]*(1+(r()-.5)*vol));return v}
-function spark(sym,end,up){const v=series(sym,end,28,.05),mn=Math.min(...v),mx=Math.max(...v);
- const pts=v.map((y,i)=>`${i*3.3},${24-(y-mn)/(mx-mn||1)*22}`).join(' ');
- return`<svg width="90" height="26" viewBox="0 0 90 26"><polyline points="${pts}" fill="none" stroke="var(--${up?'up':'down'})" stroke-width="1.6"/></svg>`}
+function series(){return []}
+function spark(){return '<span class="note">値動きデータなし</span>'}
 /* ===== ローソク足データ（足種：1日=5分足 / 1週間=1時間足 / 1か月=日足 / 1年=週足） ===== */
 const GR={'1日':{ms:3e5,vis:78,v:.004},'1週間':{ms:36e5,vis:72,v:.008},'1か月':{ms:864e5,vis:60,v:.016},'1年':{ms:6048e5,vis:52,v:.035}};
 const N=420;
-function candles(sym,r,curP,open,vs){const g=GR[r],gv=g.v*(vs||1),epoch=Number(S.chartEpoch)||Date.now(),T=Math.floor(Date.now()/g.ms)*g.ms;
- const count=Math.max(1,Math.min(N,Math.floor(Math.max(0,T-epoch)/g.ms)+1)),rn=rng(hash(sym+r+epoch)),a=[];let p=100;
- for(let i=0;i<count;i++){const o=p,c=o*(1+(rn()-.5)*2*gv);a.push({o,c,h:Math.max(o,c)*(1+rn()*gv*.6),l:Math.min(o,c)*(1-rn()*gv*.6),v:Math.round(200+rn()*800)});p=c}
- const k=open/(a[Math.max(0,count-2)].c||1);a.forEach(x=>{x.o*=k;x.c*=k;x.h*=k;x.l*=k});
- const e=a[count-1];if(count===1)e.o=open;e.c=curP;e.h=Math.max(e.h,e.o,curP);e.l=Math.min(e.l,e.o,curP);
- a.forEach((x,i)=>x.t=T-(count-1-i)*g.ms);return a}
+function candles(){return []}
 function idxData(r){const L=S.cos.map(c=>candles(c.s,r,c.p,c.o));if(!L.length)return[];const n=L.length;
  return L[0].map((k,i)=>{const s={t:k.t,o:0,h:0,l:0,c:0,v:0};L.forEach(x=>{s.o+=x[i].o/n;s.h+=x[i].h/n;s.l+=x[i].l/n;s.c+=x[i].c/n;s.v+=x[i].v});return s})}
 const tshort={'1日':t=>{const d=new Date(t);return pd(d.getHours())+':'+pd(d.getMinutes())},
@@ -272,7 +265,8 @@ const tshort={'1日':t=>{const d=new Date(t);return pd(d.getHours())+':'+pd(d.ge
 function tfull(t,r){const d=new Date(t),ymd=d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate();return(r==='1日'||r==='1週間')?ymd+' '+pd(d.getHours())+':'+pd(d.getMinutes()):ymd}
 /* ===== チャート描画：ドラッグで過去へ移動・ホイール/ボタンで拡大縮小・十字カーソル ===== */
 const CS={};
-function chart(id,data,o){const cv=$(id);if(!cv||!data.length)return;
+function chart(id,data,o){const cv=$(id);if(!cv)return;
+ if(!data.length){const dpr=devicePixelRatio||1,W=cv.clientWidth,H=o.h;cv.style.height=H+'px';cv.width=Math.max(1,Math.round(W*dpr));cv.height=Math.round(H*dpr);const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);g.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--sub').trim()||'#888';g.font='14px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('値動きデータはありません',W/2,H/2);delete CS[id];return}
  const st=CS[id]||(CS[id]={off:0,vis:o.vis,hov:null,drag:null});st.data=data;st.o=o;
  st.draw=()=>paintChart(cv,st);
  if(!cv._bound){cv._bound=1;
