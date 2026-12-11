@@ -419,7 +419,7 @@ function saveInfoField(id){
  const [key,label]=entry,value=val(id).trim(),before=String(i[key]??'');
  if(key==='legal'&&!value)return toast('正式名称を空欄にはできません',1);
  if(value===before)return toast('変更がありません');
- if(key==='url'&&value&&!/^https?:\\/\\/\\S+$/.test(value))return toast('公式サイトは https:// から始まるURLを入力してください',1);
+ if(key==='url'&&value&&!/^https?:\/\/\S+$/.test(value))return toast('公式サイトは https:// から始まるURLを入力してください',1);
  go({title:label+'だけを変更します',ok:'保存する',lines:[label+'：'+(before||'（未設定）')+' → '+(value||'（削除）')]},()=>mut((s,k)=>{k.info[key]=value;return{m:label+'を更新'}}));
 }
 function savePolicyField(id){
