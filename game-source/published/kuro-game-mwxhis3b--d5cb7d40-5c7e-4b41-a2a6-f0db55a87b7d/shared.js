@@ -390,20 +390,28 @@ function climb(b,dx,dz){
   }
   return false;
 }
-function move(b,dx,dz,dt){
-  let blocked=false;const swim=wet(b.p)||inLava(b.p)&&get(Math.floor(b.p.x),Math.floor(b.p.y+.1),Math.floor(b.p.z))===LAVA;
+function move(b,dx,dz,dt,flightInput){
+  let blocked=false;const flying=flightInput!==undefined;const swim=!flying&&(wet(b.p)||inLava(b.p)&&get(Math.floor(b.p.x),Math.floor(b.p.y+.1),Math.floor(b.p.z))===LAVA);
   for(const [axis,d] of [['x',dx],['z',dz]]){const old=b.p[axis];b.p[axis]+=swim?d*.65:d;if(collides(b.p)){b.p[axis]=old;if(d)blocked=true}}
-  if(swim){ // 自然に水面へ浮く
-    const deep=isFluid(get(Math.floor(b.p.x),Math.floor(b.p.y+.9),Math.floor(b.p.z)));
-    b.vy+=((deep?3:0)-b.vy)*Math.min(1,dt*6);
-  }else if(onLadder(b.p))b.vy=b.climbing?3:Math.max(-1.5,b.vy-22*dt);
-  else b.vy-=22*dt;
-  const oy=b.p.y,fall=b.vy;b.p.y+=b.vy*dt;b.ground=false;b.impact=0;
-  if(collides(b.p)||b.p.y<0){
-    if(b.vy<0){b.ground=true;if(!swim)b.impact=-fall;b.p.y=Math.max(0,Math.floor(oy+.001));if(collides(b.p))b.p.y=oy}else b.p.y=oy;
-    b.vy=0;
+  if(flying){
+    const oldY=b.p.y;
+    b.vy=(Number(flightInput)||0)*8.5;
+    b.p.y=Math.max(0,Math.min(TOP-H-.02,b.p.y+b.vy*dt));
+    if(collides(b.p)){b.p.y=oldY;b.vy=0}
+    b.ground=false;b.impact=0;
+  }else{
+    if(swim){
+      const deep=isFluid(get(Math.floor(b.p.x),Math.floor(b.p.y+.9),Math.floor(b.p.z)));
+      b.vy+=((deep?3:0)-b.vy)*Math.min(1,dt*6);
+    }else if(onLadder(b.p))b.vy=b.climbing?3:Math.max(-1.5,b.vy-22*dt);
+    else b.vy-=22*dt;
+    const oy=b.p.y,fall=b.vy;b.p.y+=b.vy*dt;b.ground=false;b.impact=0;
+    if(collides(b.p)||b.p.y<0){
+      if(b.vy<0){b.ground=true;if(!swim)b.impact=-fall;b.p.y=Math.max(0,Math.floor(oy+.001));if(collides(b.p))b.p.y=oy}else b.p.y=oy;
+      b.vy=0;
+    }
   }
-  if(blocked&&(swim||wet({x:b.p.x,y:b.p.y-.8,z:b.p.z})))climb(b,dx,dz);
+  if(blocked&&!flying&&(swim||wet({x:b.p.x,y:b.p.y-.8,z:b.p.z})))climb(b,dx,dz);
   b.g.position.copy(b.p);
   return blocked;
 }
@@ -982,9 +990,27 @@ $('setSound').onclick=()=>{soundOn=!soundOn;settingsText()};
 $('goHome').onclick=()=>{home();$('goHome').blur()};
 
 // ---- 入力 ----
-const keys={};let jumpHeld=false,doubleJumpReady=true,jumpQueued=false;
+const keys={};let jumpHeld=false,doubleJumpReady=true,jumpQueued=false,flying=false,flightDownHeld=false;
+const flightToggle=$('flightToggle'),flightDown=$('flightDown');
+function syncFlightControls(){
+  if(flightToggle){flightToggle.textContent=flying?'✈ 飛行中 (G)':'✈ 飛行 (G)';flightToggle.setAttribute('aria-pressed',flying?'true':'false');}
+  if(flightDown)flightDown.hidden=!flying;
+  if(jb)jb.textContent=flying?'▲ 上昇':'ジャンプ';
+}
+function setFlying(on){
+  const next=!!on;if(next===flying)return;
+  if(next){
+    if(ride)dismount();
+    mount=null;player.vy=0;
+    player.p.y=Math.min(TOP-H-.02,player.p.y+.45);
+    player.g.position.copy(player.p);player.ground=false;jumpQueued=false;
+  }else{player.vy=0;flightDownHeld=false;}
+  flying=next;syncFlightControls();
+  note(flying?'飛行開始: Space / ▲で上昇、Shift / ▼で下降、Gで切替':'飛行を終了しました',2200,true);
+}
 addEventListener('keydown',e=>{if(titleOpen)return;if(chatting){if(e.code==='Escape')closeChat();return}if(editing){if(e.code==='Escape')closeEditor();return}keys[e.code]=true;if(!e.repeat){
   if(e.code==='KeyV')setView(!first);
+  if(e.code==='KeyG'){e.preventDefault();setFlying(!flying);}
   if(e.code==='F3'){e.preventDefault();toggleDbg();return}
   if(e.code==='KeyT'||e.code==='Enter'){e.preventDefault();openChat()}
   if(e.code==='KeyE')showPalette(palette.hidden);
@@ -993,12 +1019,18 @@ addEventListener('keydown',e=>{if(titleOpen)return;if(chatting){if(e.code==='Esc
   if((e.code==='ShiftLeft'||e.code==='ShiftRight')&&ride)dismount();
   if(e.code==='KeyF')startMine();
   if(e.code==='KeyW'){if(performance.now()-lastW<300)running=true;lastW=performance.now()}
-}if(e.code==='Space'&&!e.repeat){if(!player.ground&&doubleJumpReady){player.vy=8;doubleJumpReady=false}else if(player.ground)jumpQueued=true}if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault();const n=+e.key;if(n>=1&&n<=9)select(n-1);});
+}if(e.code==='Space'&&!e.repeat){if(flying){jumpQueued=false}else if(!player.ground&&doubleJumpReady){player.vy=8;doubleJumpReady=false}else if(player.ground)jumpQueued=true}if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault();const n=+e.key;if(n>=1&&n<=9)select(n-1);});
 addEventListener('keyup',e=>{keys[e.code]=false;if(e.code==='KeyW')running=false;if(e.code==='KeyF')stopMine()});
 addEventListener('blur',()=>{for(const k in keys)keys[k]=false;jumpHeld=false;jumpQueued=false;running=false;drag=null;stopMine()});
 const jb=$('jump');
-jb.onpointerdown=e=>{if(!jumpHeld){if(!player.ground&&doubleJumpReady){player.vy=8;doubleJumpReady=false}else if(player.ground)jumpQueued=true}jumpHeld=true;jb.setPointerCapture(e.pointerId)};
+jb.onpointerdown=e=>{e.preventDefault();if(!jumpHeld){if(flying){jumpQueued=false}else if(!player.ground&&doubleJumpReady){player.vy=8;doubleJumpReady=false}else if(player.ground)jumpQueued=true}jumpHeld=true;jb.setPointerCapture(e.pointerId)};
 jb.onpointerup=jb.onpointercancel=()=>jumpHeld=false;
+if(flightToggle)flightToggle.addEventListener('click',e=>{e.preventDefault();setFlying(!flying);flightToggle.blur()});
+if(flightDown){
+  flightDown.onpointerdown=e=>{e.preventDefault();flightDownHeld=true;flightDown.setPointerCapture(e.pointerId)};
+  flightDown.onpointerup=flightDown.onpointercancel=flightDown.onlostpointercapture=()=>{flightDownHeld=false};
+}
+syncFlightControls();
 const stick=$('stick'),knob=$('knob');let sx=0,sy=0,sid=null;
 function stickMove(e){const r=stick.getBoundingClientRect();let x=(e.clientX-r.left-r.width/2)/45,y=(e.clientY-r.top-r.height/2)/45;const l=Math.hypot(x,y);if(l>1){x/=l;y/=l}sx=x;sy=y;knob.style.transform='translate('+x*34+'px,'+y*34+'px)'}
 stick.onpointerdown=e=>{sid=e.pointerId;stick.setPointerCapture(sid);stickMove(e)};
@@ -1285,10 +1317,17 @@ function frame(now){
   const l=Math.hypot(f,s);if(l>1){f/=l;s/=l}
   const vx=-Math.sin(yaw)*f+Math.cos(yaw)*s,vz=-Math.cos(yaw)*f-Math.sin(yaw)*s;
   if(player.ground)doubleJumpReady=true;
-  const jumping=keys.Space||jumpHeld||jumpQueued;
-  const dash=running||keys.ShiftLeft||keys.ShiftRight||Math.hypot(sx,sy)>.97;
+  const jumpPressed=keys.Space||jumpHeld;
+  const jumping=flying?jumpPressed:(jumpPressed||jumpQueued);
+  const dash=flying?(running||Math.hypot(sx,sy)>.97):(running||keys.ShiftLeft||keys.ShiftRight||Math.hypot(sx,sy)>.97);
   if(ride)rideStep(dt,vx,vz,f,s);
-  else{
+  else if(flying){
+    const vertical=(jumpPressed?1:0)-((keys.ShiftLeft||keys.ShiftRight||flightDownHeld)?1:0);
+    const speed=dash?9:6.5;
+    player.climbing=false;
+    move(player,vx*speed*dt,vz*speed*dt,dt,vertical);
+    jumpQueued=false;
+  }else{
     if(jumping&&player.ground){player.vy=mount?10:8;jumpQueued=false}
     else if(jumping&&(wet(player.p)||inLava(player.p)))player.vy=4;
     player.climbing=jumping||f>.2;
