@@ -115,6 +115,7 @@ Deno.serve(async (req: Request) => {
     const identity = norm(body?.identity || body?.username);
     const password = String(body?.password || "");
     const gateToken = String(body?.gateToken || "");
+    const registrationEmail = norm(body?.email);
     const clientApp = String(body?.clientApp || "");
     if (clientApp && clientApp !== "kuro-sns") return reply({ error: "不正な認証リクエストです。" }, 400, origin);
     if (clientApp === "kuro-sns" && origin !== "https://kurosns.cc.cd" && origin !== "https://www.kurosns.cc.cd" && origin !== "https://kurolab.cc.cd") return reply({ error: "Origin not allowed" }, 403, origin);
@@ -162,11 +163,14 @@ Deno.serve(async (req: Request) => {
 
     if (action === "register") {
       const username = identity;
+      if (registrationEmail && (registrationEmail.length > 254 || !EMAIL_PATTERN.test(registrationEmail))) {
+        return reply({ error: "有効なメールアドレスを入力してください。" }, 400, origin);
+      }
       const duplicate = await admin.from("profiles").select("id").ilike("username", escapeLike(username)).maybeSingle();
       if (duplicate.error) throw duplicate.error;
       if (duplicate.data) return reply({ error: "このユーザーネームは既に使用されています。" }, 409, origin);
 
-      const authEmail = username.toLowerCase() + "@username.kurolab.invalid";
+      const authEmail = registrationEmail || (username.toLowerCase() + "@username.kurolab.invalid");
       const created = await admin.auth.admin.createUser({
         email: authEmail,
         password,
@@ -176,6 +180,7 @@ Deno.serve(async (req: Request) => {
           handle: username,
           kuro_username_login: true,
           kuro_password_configured: true,
+          ...(registrationEmail ? { contact_email: registrationEmail } : {}),
         },
       });
       if (created.error || !created.data?.user) {
