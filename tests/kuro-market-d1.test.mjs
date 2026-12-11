@@ -375,6 +375,37 @@ test("market trading rejects unauthenticated callers", async () => {
   assert.equal(response.status, 401);
 });
 
+test("market admin can publish the first quote for an unpriced company", async () => {
+  await withAuthFetch(async () => {
+    const unpricedState = {
+      ...STATE,
+      cos: [{
+        ...STATE.cos[0], p: null, o: null, op: null, h: null, l: null, sh: 0, vol: 0
+      }],
+      priceHistory: {}
+    };
+    const db = fakeDb({ state: unpricedState });
+    const response = await handleKuroMarketRequest(request("/api/kuro-market/admin", "POST", {
+      action: "save",
+      state: {
+        ...unpricedState,
+        cos: [{
+          ...unpricedState.cos[0], p: 120.5, o: 120.5, op: 120.5,
+          h: 120.5, l: 120.5, sh: 1000000, vol: 0
+        }]
+      },
+      configVersion: 1,
+      priceChanges: [{ symbol: "KRTC", p: 120.5, o: 120.5 }]
+    }), { KURO_BACKEND_DB: db, KURO_ADMIN_DB: db });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.ok, true);
+    assert.equal(result.state.cos[0].p, 120.5);
+    assert.equal(result.state.cos[0].o, 120.5);
+    assert.equal(result.state.cos[0].sh, 1000000);
+  });
+});
+
 test("market admin endpoints reject support/moderator roles", async () => {
   await withAuthFetch(async () => {
     for (const role of ["support", "moderator"]) {
