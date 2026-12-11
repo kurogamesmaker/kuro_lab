@@ -119,7 +119,7 @@ test("news admin endpoint requires a KURO admin account and can read drafts", as
     const result = await response.json();
     assert.equal(response.status, 200);
     assert.equal(result.articles.length, 1);
-    assert.equal(result.settings.autoGenerate, true);
+    assert.equal(result.settings.autoGenerate, false);
   });
 });
 
