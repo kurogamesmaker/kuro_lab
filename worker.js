@@ -5681,7 +5681,7 @@ export default {
       }
     }
 
-    if (["/api/kuro-market/state", "/api/kuro-market/trade", "/api/kuro-market/admin", "/api/kuro-market/news"].includes(url.pathname)) {
+    if (["/api/kuro-market/state", "/api/kuro-market/trade", "/api/kuro-market/admin", "/api/kuro-market/news", "/api/kuro-market/exchange"].includes(url.pathname)) {
       try {
         return await handleKuroMarketRequest(request, env);
       } catch (error) {
