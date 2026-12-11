@@ -140,16 +140,15 @@ details.card summary.dt{padding:12px 16px;cursor:pointer;font-weight:700;font-si
 const SKS='kuro_corp_sym',SKO='kuro_corp_ok',LIMIT=.2;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-const f=(n,d=2)=>Number(n).toLocaleString('ja-JP',{minimumFractionDigits:d,maximumFractionDigits:d});
-const sg=v=>(v>=0?'+':'')+f(v),cls=v=>v>=0?'up':'down',arw=v=>v>=0?'▲':'▼';
-const pct=c=>(c.p/c.o-1)*100;
+const f=(n,d=2)=>n===null||n===undefined||n===''||!Number.isFinite(Number(n))?'—':Number(n).toLocaleString('ja-JP',{minimumFractionDigits:d,maximumFractionDigits:d});
+const sg=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'—':(v>=0?'+':'')+f(v),cls=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'':v>=0?'up':'down',arw=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'':v>=0?'▲':'▼';
+const pct=c=>c&&Number(c.p)>0&&Number(c.o)>0?(Number(c.p)/Number(c.o)-1)*100:null;
 const val=id=>$(id).value,txt=id=>$(id).value.trim(),inp=id=>$(id).value.trim()===''?NaN:+$(id).value;
-function hash(s){let h=7;for(const c of String(s))h=h*31+c.charCodeAt(0)|0;return h}
 function rd(){return S?JSON.parse(JSON.stringify(S)):null}
-/* 企業ごとの経営データ（無ければ既定値を作る） */
+/* 企業ごとの経営データ。未登録の数値は推測で補わない。 */
 function ens(s,sym){const c=s.cos.find(x=>x.s===sym);if(!c)return null;let k=s.corp[sym];
- if(!k)k=s.corp[sym]={info:{legal:c.n+' 株式会社',ceo:'',founded:'',hq:'',biz:'',emp:100,url:''},policy:{vision:'',mid:'',div:'stable',payout:30,ret:''},cash:Math.round(c.p*c.sh*.05),treasury:0,auth:c.sh*4,fin:[],ir:[],log:[]};
- k.info=k.info||{};k.policy=k.policy||{};k.fin=k.fin||[];k.ir=k.ir||[];k.log=k.log||[];k.treasury=k.treasury||0;k.auth=Math.max(k.auth||0,c.sh);return k}
+ if(!k)k=s.corp[sym]={info:{legal:c.n+' 株式会社',ceo:'',founded:'',hq:'',biz:'',emp:0,url:''},policy:{vision:'',mid:'',div:'none',payout:0,ret:''},cash:0,treasury:0,auth:0,fin:[],ir:[],log:[]};
+ k.info=k.info||{};k.policy=k.policy||{};k.fin=k.fin||[];k.ir=k.ir||[];k.log=k.log||[];k.treasury=Number(k.treasury)||0;k.auth=Number(k.auth)||0;return k}
 let S=null,SYM=sessionStorage.getItem(SKS)||'',tab='dash',marketSharedVersion=1;
 const authed=()=>window.companyAdminVerified===true&&window.companySessionVerified===true&&window.companySessionSymbol===SYM&&sessionStorage.getItem(SKO)==='1'&&!!S&&S.cos.some(c=>c.s===SYM);
 const cur=()=>S.cos.find(c=>c.s===SYM),K=()=>ens(S,SYM);
@@ -167,7 +166,7 @@ function ask(o){return new Promise(res=>{const m=$('md');
 const SAFE='※ この変更は市場画面にただちに反映され、元に戻せない場合があります。';
 async function go(o,fn){if(!need())return;o.lines=[...(o.lines||[]),SAFE];if(o.danger&&!o.word)o.word='実行';if(await ask(o))fn()}
 function marketStatePayload(s){
- return{cos:s.cos,fx:s.fx,news:s.news,newsArticles:s.newsArticles,newsSettings:s.newsSettings,notice:s.notice,halt:s.halt,peg:s.peg,corp:s.corp,fxUpdatedAt:s.fxUpdatedAt};
+ return{cos:s.cos,fx:s.fx,news:s.news,newsArticles:s.newsArticles,newsSettings:s.newsSettings,notice:s.notice,halt:s.halt,peg:s.peg,corp:s.corp,fxUpdatedAt:s.fxUpdatedAt,priceHistory:s.priceHistory||{}};
 }
 async function save(s,a){
  const t=new Date().toLocaleString('ja-JP'),k=ens(s,SYM);
@@ -218,7 +217,6 @@ async function reload(){
 /* ===== ログイン前の最初の画面：KURO平均株価ポータル ===== */
 const GR={'1日':{ms:3e5,vis:78,v:.004},'1週間':{ms:36e5,vis:72,v:.008},'1か月':{ms:864e5,vis:60,v:.016},'1年':{ms:6048e5,vis:52,v:.035}};
 const NC=420;let lrg='1か月';const LS={d:[],hov:null};
-function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function candles(sym,range,price,open){
  const points=Array.isArray(S.priceHistory?.[sym])?S.priceHistory[sym]:[];
  if(!points.length)return [];
@@ -226,7 +224,18 @@ function candles(sym,range,price,open){
  const cutoff=Date.now()-span;
  return points.filter(p=>Number(p[0])>=cutoff).map(p=>({t:Number(p[0]),o:Number(p[1]),h:Number(p[1]),l:Number(p[1]),c:Number(p[1]),v:0}));
 }
-function idxSeries(){return []}
+function idxSeries(range){
+ const events=[];
+ for(const c of (S?.cos||[])){
+  const rows=Array.isArray(S.priceHistory?.[c.s])?S.priceHistory[c.s]:[];
+  for(const point of rows){const t=Number(point?.[0]),price=Number(point?.[1]);if(t>0&&price>0)events.push({t,sym:c.s,price})}
+ }
+ events.sort((a,b)=>a.t-b.t);if(!events.length)return[];
+ const latest=new Map(),out=[];
+ for(const event of events){latest.set(event.sym,event.price);const values=[...latest.values()],average=values.reduce((sum,value)=>sum+value,0)/values.length;out.push({t:event.t,o:average,h:average,l:average,c:average,v:0})}
+ const span=({"1日":86400000,"1週間":604800000,"1か月":2592000000,"1年":31536000000})[range]||31536000000;
+ const cutoff=Date.now()-span;return out.filter(point=>point.t>=cutoff);
+}
 const pd2=n=>String(n).padStart(2,'0');
 const tshort={'1日':t=>{const d=new Date(t);return pd2(d.getHours())+':'+pd2(d.getMinutes())},'1週間':t=>{const d=new Date(t);return(d.getMonth()+1)+'/'+d.getDate()+' '+pd2(d.getHours())+'時'},'1か月':t=>{const d=new Date(t);return(d.getMonth()+1)+'/'+d.getDate()},'1年':t=>{const d=new Date(t);return String(d.getFullYear()).slice(2)+'/'+(d.getMonth()+1)}};
 function tfull(t,r){const d=new Date(t),y=d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate();return(r==='1日'||r==='1週間')?y+' '+pd2(d.getHours())+':'+pd2(d.getMinutes()):y}
@@ -248,11 +257,14 @@ function paintLanding(){const cv=$('lcv');if(!cv)return;const dpr=devicePixelRat
  let hi=vs.length-1;if(LS.hov!=null){const j=Math.floor((LS.hov-L)/step);if(j>=0&&j<vs.length){hi=j;const x=X(j);g.setLineDash([3,3]);g.strokeStyle=SB;g.beginPath();g.moveTo(x,T-4);g.lineTo(x,PB);g.stroke();g.setLineDash([]);g.fillStyle=col;g.beginPath();g.arc(x,y(vs[j].c),3.5,0,7);g.fill()}}
  g.textAlign='left';g.fillStyle=INK;g.fillText(tfull(vs[hi].t,lrg)+'　平均株価 '+f(vs[hi].c),L+2,10)}
 function setLr(r){lrg=r;updLanding()}
-function updLanding(){if(!$('lk')||!S)return;const L=S.cos,n=L.length||1,ap=L.reduce((t,c)=>t+c.p,0)/n,ao=L.reduce((t,c)=>t+c.o,0)/n,ac=(ap/(ao||1)-1)*100,u=L.filter(c=>c.p>c.o).length,dn=L.filter(c=>c.p<c.o).length,cap=L.reduce((t,c)=>t+c.p*c.sh,0);
+function updLanding(){if(!$('lk')||!S)return;
+ const L=S.cos,quoted=L.filter(c=>Number(c.p)>0&&Number(c.o)>0),traded=quoted.filter(c=>Array.isArray(S.priceHistory?.[c.s])&&S.priceHistory[c.s].length>0);
+ const ap=traded.length?traded.reduce((t,c)=>t+Number(c.p),0)/traded.length:null,base=traded.filter(c=>Number(c.o)>0),ao=base.length?base.reduce((t,c)=>t+Number(c.o),0)/base.length:null,ac=ap!==null&&ao!==null?(ap/ao-1)*100:null;
+ const u=traded.filter(c=>pct(c)>0).length,dn=traded.filter(c=>pct(c)<0).length,capCompanies=quoted.filter(c=>Number(c.sh)>0),cap=capCompanies.reduce((t,c)=>t+Number(c.p)*Number(c.sh),0);
  const kp=(t,v,un,sub)=>`<div class="card kpi body"><small>${t}</small><div class="big num">${v}<span class="unit">${un}</span></div><small>${sub}</small></div>`;
- $('lk').innerHTML=kp('KURO平均株価',f(ap),'KCO',`<span class="${cls(ac)} num">${arw(ac)} ${sg(ap-ao)}（${sg(ac)}%）</span>`)+kp('上場企業数',L.length,'社',`上昇 <b class="up">${u}</b> ／ 下落 <b class="down">${dn}</b> ／ 変わらず ${L.length-u-dn}`)+kp('時価総額合計',f(cap/1e6,1),'百万KCO','全銘柄の 株価×発行済株式数')+kp('あなたのKCO残高',f(S.cash,0),'KCO','会社設立の出資に使えます');
+ $('lk').innerHTML=kp('KURO平均株価',f(ap),'KCO',ap===null?'実際の約定データはありません':`実際に約定した銘柄 ${traded.length}社 ／ 前日比 ${sg(ap-ao)}（${sg(ac)}%）`)+kp('上場企業数',L.length,'社',`上昇 ${u} ／ 下落 ${dn} ／ 変わらず ${Math.max(0,traded.length-u-dn)}（約定済み銘柄のみ）`)+kp('時価総額合計',capCompanies.length?f(cap/1e6,1):'—','百万KCO','株価・発行済株式数が設定された企業のみ')+kp('あなたのKCO残高',f(S.cash,0),'KCO','会社設立の出資に使えます');
  $('lr').innerHTML=Object.keys(GR).map(r=>`<button aria-pressed="${r===lrg}" onclick="setLr('${r}')">${r}</button>`).join('');
- $('lt').innerHTML=trow(L.map(c=>{const k=S.corp[c.s],ceo=k&&k.info&&k.info.ceo;return`<tr><td class="l"><b>${esc(c.n)}</b><small style="display:block;color:var(--sub)">${esc(c.s)} ・ ${esc(c.sec)}</small></td><td class="num">${f(c.p)}</td><td class="num ${cls(c.p-c.o)}">${arw(c.p-c.o)} ${f(Math.abs(pct(c)))}%</td><td class="num">${f(c.p*c.sh/1e6,1)}</td><td class="l">${ceo?esc(ceo):'<span style="color:var(--sub)">-</span>'}</td><td><button class="btn sm" onclick="openLogin('${esc(c.s)}')">開く</button></td></tr>`}).join(''),6,'上場している企業がありません。下のフォームから会社を設立できます。');
+ $('lt').innerHTML=trow(L.map(c=>{const k=S.corp[c.s],ceo=k&&k.info&&k.info.ceo,change=pct(c),hasQuote=Number(c.p)>0;return`<tr><td class="l"><b>${esc(c.n)}</b><small style="display:block;color:var(--sub)">${esc(c.s)} ・ ${esc(c.sec)}</small></td><td class="num">${f(c.p)}</td><td class="num ${cls(change)}">${change===null?'—':arw(change)+' '+f(Math.abs(change))+'%'}</td><td class="num">${hasQuote&&Number(c.sh)>0?f(c.p*c.sh/1e6,1):'—'}</td><td class="l">${ceo?esc(ceo):'<span style="color:var(--sub)">-</span>'}</td><td><button class="btn sm" onclick="openLogin('${esc(c.s)}')">開く</button></td></tr>`}).join(''),6,'上場している企業がありません。下のフォームから会社を設立できます。');
  const nb=$('nf_bal');if(nb)nb.textContent=f(S.cash);
  LS.d=idxSeries(lrg);paintLanding()}
 function initLanding(){const cv=$('lcv');if(cv){cv.onpointermove=e=>{LS.hov=e.clientX-cv.getBoundingClientRect().left;paintLanding()};cv.onpointerleave=()=>{LS.hov=null;paintLanding()}}updLanding()}
@@ -325,8 +337,8 @@ const field=(l,h,c)=>`<div${c?` class="${c}"`:''}><label>${l}</label>${h}</div>`
 const trow=(rows,span,msg)=>rows||`<tr><td colspan="${span}" class="empty">${msg}</td></tr>`;
 const kv=rows=>`<table class="kv"><tbody>${rows.map(([a,b])=>`<tr><td>${a}</td><td class="num">${b}</td></tr>`).join('')}</tbody></table>`;
 const DIVP={none:'無配（内部留保を優先）',stable:'安定配当（毎期安定した配当を維持）',perf:'業績連動（配当性向を目安に配分）'};
-function stats(c,k){const free=Math.max(1,c.sh-k.treasury),f4=k.fin.slice(0,4),ttm=f4.length?f4.reduce((t,x)=>t+x.net,0):null,eps=ttm!=null?ttm/free:null;
- return{free,f4,ttm,eps,per:eps>0?c.p/eps:null,bps:null}}
+function stats(c,k){const free=Number(c.sh)>0?Math.max(0,Number(c.sh)-Number(k.treasury||0)):null,f4=k.fin.slice(0,4),ttm=f4.length?f4.reduce((t,x)=>t+x.net,0):null,eps=ttm!=null&&free>0?ttm/free:null;
+ return{free,f4,ttm,eps,per:eps>0&&Number(c.p)>0?c.p/eps:null,bps:null}}
 /* ===== 画面 ===== */
 const views={
 dash(){const c=cur(),k=K(),st=stats(c,k),l=k.fin[0],h=S.hold[SYM];
