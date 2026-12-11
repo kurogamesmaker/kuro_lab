@@ -234,6 +234,54 @@ async function marketTradeAction(payload){
  save();
  return{account:data.account,state:data.state||null};
 }
+
+let exchangeDirection='kc_to_kco',exchangeBusy=false,exchangeRequestId=null;
+function setExchangeDirection(value){exchangeDirection=value;exchangeRequestId=null;updateExchangePreview()}
+function updateExchangePreview(){
+ const amount=Math.floor(Number($('ex_amount')?.value)||0),out=$('ex_receive');
+ if(out)out.textContent=amount>0?(exchangeDirection==='kc_to_kco'?f(amount*100,0)+' KCO':f(amount,0)+' KC'):'—';
+}
+function exchangeRows(items){
+ if(!Array.isArray(items)||!items.length)return '<tr><td colspan="4" class="note">交換履歴はありません。</td></tr>';
+ return items.map(x=>'<tr><td>'+esc(new Date(x.created_at).toLocaleString('ja-JP'))+'</td><td>'+ (x.direction==='kc_to_kco'?'KC → KCO':'KCO → KC')+'</td><td class="num">'+f(x.kc_amount,0)+' KC / '+f(x.kco_amount,0)+' KCO</td><td>'+(x.status==='completed'?'完了':x.status==='failed'?'失敗':'処理中')+'</td></tr>').join('');
+}
+async function loadExchangeView(){
+ const token=await marketAccessToken();
+ if(!token){if($('ex_message'))$('ex_message').textContent='交換にはKURO共通アカウントへのログインが必要です。';return}
+ try{
+  const response=await fetch('/api/kuro-market/exchange',{headers:{Accept:'application/json',Authorization:'Bearer '+token},cache:'no-store'});
+  const data=await response.json().catch(()=>null);
+  if(!response.ok||!data?.ok)throw new Error(data?.error||'交換情報を読み込めませんでした。');
+  if(tab!=='exchange')return;
+  $('ex_kc_balance').textContent=f(data.kcBalance,0)+' KC';
+  $('ex_kco_balance').textContent=f(data.kcoBalance,0)+' KCO';
+  $('ex_history').innerHTML=exchangeRows(data.history);
+  updateExchangePreview();
+ }catch(error){if($('ex_message'))$('ex_message').textContent=error?.message||'交換情報を読み込めませんでした。'}
+}
+async function executeExchange(){
+ if(exchangeBusy)return;
+ const amount=Math.floor(Number($('ex_amount')?.value)||0),message=$('ex_message'),button=$('ex_submit');
+ if(!Number.isSafeInteger(amount)||amount<1||amount>100000){message.textContent='1〜100,000 KCの範囲で入力してください。';return}
+ const token=await marketAccessToken();
+ if(!token){message.textContent='交換にはKURO共通アカウントへのログインが必要です。';return}
+ if(!exchangeRequestId)exchangeRequestId=crypto.randomUUID();
+ exchangeBusy=true;button.disabled=true;message.textContent='交換処理中…';
+ try{
+  const response=await fetch('/api/kuro-market/exchange',{method:'POST',credentials:'same-origin',cache:'no-store',
+   headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+   body:JSON.stringify({exchangeId:exchangeRequestId,direction:exchangeDirection,kcAmount:amount})});
+  const data=await response.json().catch(()=>null);
+  if(!response.ok||!data?.ok)throw new Error(data?.error||'交換を完了できませんでした。');
+  exchangeRequestId=null;
+  applyMarketAccount(data.account);
+  $('cash').textContent=f(S.cash)+' KCO';
+  message.textContent=f(data.kcAmount,0)+' KC と '+f(data.kcoAmount,0)+' KCO の交換が完了しました。';
+  await loadExchangeView();
+ }catch(error){message.textContent=(error?.message||'交換処理に失敗しました。')+' 未完了の場合は再読み込み時に確認されます。'}
+ finally{exchangeBusy=false;if(button)button.disabled=false}
+}
+
 const f=(n,d=2)=>n===null||n===undefined||n===''||!Number.isFinite(Number(n))?'—':Number(n).toLocaleString('ja-JP',{minimumFractionDigits:d,maximumFractionDigits:d});
 const pct=c=>c&&Number(c.p)>0&&Number(c.o)>0?(Number(c.p)/Number(c.o)-1)*100:null;
 const cls=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'':Number(v)>=0?'up':'down';
@@ -369,12 +417,12 @@ function pickFirst(){const b=$('sr').querySelector('button');if(b)b.click()}
 function pick(s){sel=s;delete CS.ch;$('sq').value='';$('sr').hidden=true;setTab('market')}
 addEventListener('click',e=>{if(!e.target.closest('.search'))$('sr').hidden=true});
 /* ===== 画面 ===== */
-const TABS=[['home','ホーム'],['market','市場'],['hold','保有資産'],['rank','ランキング'],['hist','履歴']];
+const TABS=[['home','ホーム'],['market','市場'],['hold','保有資産'],['rank','ランキング'],['hist','履歴'],['exchange','ポイント交換']];
 let mode='stock',fsel='KCO/USD',fr='1か月',tab='home',sel='KRTC',rg='1日',ixr='1か月',ctype='candle';
 function setTab(t){tab=t;render();scrollTo(0,0)}
 function chrome(){const T=mode==='fx'?FTABS:TABS,b=([k,l])=>`<button role="tab" aria-selected="${k===tab}" onclick="setTab('${k}')">${l}</button>`;
  $('nav').innerHTML=T.map(b).join('');
- $('mnav').innerHTML=(mode==='fx'?T:T.filter(t=>['home','market','hold','hist'].includes(t[0]))).map(([k,l])=>`<button aria-selected="${k===tab}" onclick="setTab('${k}')">${l}</button>`).join('');
+ $('mnav').innerHTML=(mode==='fx'?T:T.filter(t=>['home','market','hold','hist','exchange'].includes(t[0]))).map(([k,l])=>`<button aria-selected="${k===tab}" onclick="setTab('${k}')">${l}</button>`).join('');
  $('m_s').setAttribute('aria-pressed',mode==='stock');$('m_f').setAttribute('aria-pressed',mode==='fx')}
 function table(rows,empty){return rows||`<tr><td colspan="9" style="text-align:center;color:var(--sub);padding:28px">${empty}</td></tr>`}
 function mrows(list){return list.map(c=>{const change=pct(c),hasQuote=Number(c.p)>0;return`<tr class="row" onclick="pick('${c.s}')"><td><span class="nm">${c.n}</span><span class="sec">${c.s} ・ ${c.sec}</span></td><td class="num">${f(c.p)}</td><td class="num ${cls(change)}">${change===null?'—':sg(Number(c.p)-Number(c.o))}</td><td class="num ${cls(change)}">${change===null?'—':arw(change)+' '+f(Math.abs(change))+'%'}</td><td>${hasQuote?spark(c.s,c.p,c.p>=c.o):'<span class="note">未設定</span>'}</td></tr>`}).join('')}
@@ -412,7 +460,7 @@ home(){return`<div class="grid g3" id="hk">${homeKpi()}</div>
  <div class="card"><h2>騰落ランキング</h2><div id="hm">${homeMov()}</div></div></div>
  <div class="grid g2" style="margin-top:16px"><div class="card"><h2>市場一覧</h2><div class="scroll"><table>${mhead}<tbody id="hl">${mrows(S.cos)}</tbody></table></div></div>
  <div class="card news"><h2>経済ニュース</h2><ul>${(S.news||[]).map(n=>`<li><time>${esc(n[0])}</time>${esc(n[1])}</li>`).join('')||'<li>現在ニュースはありません。</li>'}</ul></div></div>
- <p class="note">KCOはKUROポイントとは別の通貨です。相互交換はできません。</p>`},
+ <p class="note">KURO COIN（KC）とKCOは「ポイント交換」から交換できます。レート：1 KC = 100 KCO。</p>`},
 market(){const c=cur();if(!c)return'<div class="card body">銘柄がありません。現在、表示できる銘柄はありません。</div>';
  return`<div class="grid g2"><div class="card"><h2><span>${c.n}<span class="tag">${c.s}</span><span class="tag">${c.sec}</span></span>${tabsHtml(rg,'setRg')}</h2>
  <div class="body"><div id="hp">${mHead(c)}</div>${chartTools('ch')}<canvas id="ch"></canvas>${hintTxt}</div></div>
@@ -437,6 +485,30 @@ hist(){const od=S.ord.map(o=>{const c=S.cos.find(x=>x.s===o.sym);return`<tr><td 
  const rows=S.hist.map(h=>`<tr><td>${h.t}</td><td class="${h.side==='buy'?'buy':'sell'}" style="text-align:left">${h.side==='buy'?'買い':'売り'}</td><td style="text-align:left">${h.n}</td><td class="num">${f(h.q,0)}</td><td class="num">${f(h.p)}</td><td class="num">${f(h.p*h.q)}</td><td class="num">${f(h.fee||0)}</td></tr>`).join('');
  return`<div class="card" style="margin-bottom:16px"><h2>注文中（指値）</h2><div class="scroll"><table><thead><tr><th>銘柄</th><th style="text-align:left">種別</th><th>数量</th><th>指値</th><th>現在値</th><th></th></tr></thead><tbody>${table(od,'注文中の指値注文はありません。')}</tbody></table></div></div>
  <div class="card"><h2>売買履歴</h2><div class="scroll"><table><thead><tr><th>日時</th><th style="text-align:left">売買</th><th style="text-align:left">銘柄</th><th>数量</th><th>約定価格</th><th>約定金額 (KCO)</th><th>手数料</th></tr></thead><tbody>${table(rows,'まだ取引がありません。')}</tbody></table></div></div>`}};
+Object.assign(views,{
+exchange(){return `<div class="grid g2">
+ <div class="card"><h2>KUROポイント交換</h2><div class="body">
+  <p class="note">KURO COIN（KC）とKURO MARKET（KCO）を交換できます。</p>
+  <div class="grid g2">
+   <div class="card kpi body"><small>KURO COIN</small><div class="big num" id="ex_kc_balance">読み込み中…</div><small>共通ポイント</small></div>
+   <div class="card kpi body"><small>KURO MARKET</small><div class="big num" id="ex_kco_balance">${f(S.cash,0)}</div><small>KCO 現金残高</small></div>
+  </div>
+  <label for="ex_direction">交換方向</label>
+  <select id="ex_direction" onchange="setExchangeDirection(this.value)">
+   <option value="kc_to_kco" ${exchangeDirection==='kc_to_kco'?'selected':''}>KC → KCO（ポイントをKCOへ）</option>
+   <option value="kco_to_kc" ${exchangeDirection==='kco_to_kc'?'selected':''}>KCO → KC（KCOをポイントへ）</option>
+  </select>
+  <label for="ex_amount">交換するKC数量</label>
+  <input id="ex_amount" type="number" min="1" max="100000" step="1" value="1" oninput="updateExchangePreview()">
+  <div class="est"><span>交換レート</span><span class="num">1 KC = 100 KCO</span></div>
+  <div class="est"><span>交換後の受取額</span><span class="num" id="ex_receive">100 KCO</span></div>
+  <div class="est"><span>手数料</span><span class="num">無料</span></div>
+  <button class="btn b" id="ex_submit" onclick="executeExchange()">交換する</button>
+  <div class="msg" id="ex_message" role="status"></div>
+ </div></div>
+ <div class="card"><h2>交換履歴</h2><div class="scroll"><table><thead><tr><th>日時</th><th>方向</th><th>数量</th><th>状態</th></tr></thead><tbody id="ex_history"><tr><td colspan="4" class="note">読み込み中…</td></tr></tbody></table></div></div>
+ </div><p class="note">交換はKURO共通アカウントにログインしている本人の残高にのみ反映されます。交換処理中に通信が切れた場合は、再読み込み時に未完了分を確認して再開します。</p>`;}
+});
 /* ===== 操作 ===== */
 function setRg(r){rg=r;delete CS.ch;render()}
 function setIx(r){ixr=r;delete CS.ix;render()}
@@ -468,7 +540,7 @@ function notice(){const e=$('nt');if(!e)return;e.textContent='';
  const add=(t,bg)=>{const d=document.createElement('div');d.textContent=t;d.style.cssText='background:'+bg+';color:#fff;padding:8px 16px;text-align:center;font-size:13px;font-weight:700';e.appendChild(d)};
  if(S.halt)add('現在、市場は取引停止中です（売買・株価変動は停止しています）','#d4303f');
  if(S.notice&&S.notice.text)add(S.notice.text,S.notice.lv==='warn'?'#b5862a':'#0c2b4b')}
-function render(){notice();chrome();$('view').innerHTML=views[tab]();$('cash').textContent=f(S.cash)+' KCO';
+function render(){notice();chrome();$('view').innerHTML=views[tab]();$('cash').textContent=f(S.cash)+' KCO';if(tab==='exchange')loadExchangeView();
  if(tab==='home')drawIx();if(tab==='fxtrade')drawFx();if(tab==='market'){drawMain();otc()}}
 function refresh(){$('cash').textContent=f(S.cash)+' KCO';updTape();
  if(tab==='home'){$('hk').innerHTML=homeKpi();$('hm').innerHTML=homeMov();$('hl').innerHTML=mrows(S.cos);$('hc').textContent=idxData(ixr).length?'実際の約定データ':'約定データ待ち';drawIx()}
