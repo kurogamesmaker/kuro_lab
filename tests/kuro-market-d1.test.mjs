@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleKuroMarketRequest, handleKuroMarketScheduledNews } from "../kuro-market-d1.js";
+import { handleKuroMarketBotsRequest } from "../market-bots-d1.js";
 
 const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const ORIGIN = "https://kurolab.cc.cd";
@@ -111,6 +112,16 @@ function request(path, method = "GET", body = null, withAuth = true, origin = OR
   return new Request("https://kurolab.cc.cd" + path, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}) });
 }
 
+
+test("market BOT API requires a full KURO MARKET admin role", async () => {
+  await withAuthFetch(async () => {
+    const db = fakeDb({ role: "support" });
+    const response = await handleKuroMarketBotsRequest(request("/api/kuro-market/bots", "GET"), {
+      KURO_BACKEND_DB: db, KURO_ADMIN_DB: db
+    });
+    assert.equal(response.status, 403);
+  });
+});
 
 test("public market news endpoint only returns published AI articles", async () => {
   const state = {

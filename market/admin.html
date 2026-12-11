@@ -254,8 +254,9 @@ const pct=c=>c&&Number(c.p)>0&&Number(c.o)>0?(Number(c.p)/Number(c.o)-1)*100:nul
 const val=id=>$(id).value,num=id=>+$(id).value,txt=id=>$(id).value.trim();
 let S=null,tab='dash',marketAccounts=[],marketAudit=[],marketTargetUserId='',marketStateVersion=1,marketAccountVersion=1;
 let marketAccountPage=1,marketAccountTotal=0,marketAccountHasMore=false,marketAccountSearch='';
+let marketBotData={settings:{enabled:false,maxTradesPerTick:3,cooldownSeconds:180},summary:{},bots:[],trades:[]},marketBotError='';
 const MARKET_ACCOUNT_PAGE_SIZE=100;
-const TABS=[['dash','ダッシュボード'],['co','企業管理'],['ops','市場操作'],['asset','資産管理'],['ord','注文・取引'],['fx','為替'],['news','AIニュース編集部'],['sys','ログ・バックアップ']];
+const TABS=[['dash','ダッシュボード'],['co','企業管理'],['ops','市場操作'],['asset','資産管理'],['ord','注文・取引'],['fx','為替'],['news','AIニュース編集部'],['bots','AIトレーダー'],['sys','ログ・バックアップ']];
 const SHARED_FIELDS=['cos','fx','news','newsArticles','newsSettings','notice','halt','peg','corp','fxUpdatedAt','priceHistory'];
 const ACCOUNT_FIELDS=['cash','hold','wal','ord','hist','fxh'];
 function pickFields(source,keys){
@@ -372,6 +373,29 @@ const trow=(rows,span,msg)=>rows||`<tr><td colspan="${span}" class="empty">${msg
 const capOf=s=>{const rows=(Array.isArray(s?.cos)?s.cos:[]).filter(c=>Number(c?.p)>0&&Number(c?.sh)>0);return rows.length?rows.reduce((t,c)=>t+Number(c.p)*Number(c.sh),0):null};
 const holdVal=s=>Object.entries(s?.hold&&typeof s.hold==='object'?s.hold:{}).reduce((t,[k,h])=>t+(Number(h?.q)||0)*((Array.isArray(s?.cos)?s.cos:[]).find(c=>c?.s===k)?.p||0),0);
 function fxVal(s){const pairs=Array.isArray(s?.fx)?s.fx:[];return Object.entries(s?.wal&&typeof s.wal==='object'?s.wal:{}).reduce((t,[c,w])=>{const x=pairs.find(y=>y?.k==='KCO/'+c),rate=Number(x?.v);return t+(rate>0&&Number.isFinite(rate)?(Number(w?.q)||0)/rate:0)},0)}
+
+async function loadMarketBots(){
+ try{marketBotData=await window.marketAdminApi('GET',null,null,'/api/kuro-market/bots');marketBotError='';}
+ catch(error){marketBotError=error?.message||'BOT情報を読み込めませんでした';}
+ if(tab==='bots')render();
+}
+function saveMarketBotSettings(){
+ if(!need())return;
+ const settings=marketBotData.settings||{},maxTrades=Number($('marketBotMaxTrades')?.value||settings.maxTradesPerTick||3);
+ const cooldown=Number($('marketBotCooldown')?.value||settings.cooldownSeconds||180),enabled=$('marketBotEnabled')?.checked===true;
+ go({title:'AIトレーダー設定を保存します',ok:'保存する',lines:['全体稼働：'+(enabled?'ON':'OFF'),'1回の実行あたり：'+maxTrades+'件','BOTごとの待機：'+Math.round(cooldown/60)+'分']},()=>{(async()=>{
+  try{marketBotData=await window.marketAdminApi('POST',{action:'settings',enabled,maxTradesPerTick:maxTrades,cooldownSeconds:cooldown},null,'/api/kuro-market/bots');marketBotError='';render();toast('AIトレーダー設定を保存しました');}
+  catch(error){toast(error?.message||'BOT設定を保存できませんでした',1);}
+ })()});
+}
+function toggleMarketBot(botId,enabled){
+ if(!need())return;
+ const bot=marketBotData.bots.find(item=>item.botId===botId);if(!bot)return;
+ go({title:'BOTの稼働状態を変更します',ok:'変更する',lines:[bot.name+'（'+bot.strategyLabel+'）','稼働状態：'+(enabled?'ON':'OFF'),'BOT専用資金・保有株・履歴は保持されます。']},()=>{(async()=>{
+  try{marketBotData=await window.marketAdminApi('POST',{action:'bot',botId,enabled},null,'/api/kuro-market/bots');marketBotError='';render();toast('BOTの稼働状態を変更しました');}
+  catch(error){toast(error?.message||'BOT設定を変更できませんでした',1);}
+ })()});
+}
 /* ===== 画面 ===== */
 const views={
 dash(){const s=S,cap=capOf(s),hv=holdVal(s),fv=fxVal(s),secs={};
@@ -444,6 +468,22 @@ news(){const s=S,n=s.notice||{},settings=s.newsSettings||{},articles=Array.isArr
  </div></div>
  <div class="section-head mt"><h2>AIニュース記事管理（'+articles.length+'件）</h2></div>
  <div id="kuroMarketNewsArticles">${articleCards}</div>`},
+bots(){
+ const data=marketBotData||{},settings=data.settings||{},summary=data.summary||{},bots=Array.isArray(data.bots)?data.bots:[],trades=Array.isArray(data.trades)?data.trades:[];
+ const k=(label,value,sub)=>'<div class="card kpi body"><small>'+label+'</small><div class="big num">'+value+'</div><small>'+sub+'</small></div>';
+ const botRows=bots.map(bot=>'<tr><td class="l"><strong>'+esc(bot.name)+'</strong><span class="sec">'+esc(bot.botId)+'</span></td><td>'+esc(bot.strategyLabel)+'</td><td><span class="pill '+(bot.enabled?'on':'off')+'">'+(bot.enabled?'稼働':'停止')+'</span></td><td class="num">'+f(bot.cash,0)+' KCO</td><td class="num">'+f(bot.tradeCount,0)+'</td><td>'+(bot.lastTradeAt?esc(new Date(bot.lastTradeAt).toLocaleString('ja-JP')):'未取引')+'</td><td><button class="btn sm '+(bot.enabled?'r':'g')+'" onclick="toggleMarketBot(\''+esc(bot.botId)+'\','+(bot.enabled?'false':'true')+')">'+(bot.enabled?'停止':'稼働')+'</button></td></tr>').join('');
+ const tradeRows=trades.map(x=>'<tr><td>'+esc(new Date(x.created_at).toLocaleString('ja-JP'))+'</td><td class="l">'+esc(x.bot_name||x.bot_id)+'</td><td>'+esc(x.symbol)+'</td><td class="'+(x.side==='buy'?'up':'down')+'">'+(x.side==='buy'?'買い':'売り')+'</td><td class="num">'+f(x.quantity,0)+'</td><td class="num">'+f(x.price)+'</td><td class="num">'+f(x.notional)+'</td></tr>').join('');
+ return (marketBotError?'<div class="card body"><p class="note">'+esc(marketBotError)+'</p><button class="btn" onclick="loadMarketBots()">再読み込み</button></div>':'')+
+ '<div class="grid g4">'+k('登録BOT',f(summary.botCount||bots.length,0),'5種類')+k('稼働中',f(summary.enabledCount||0,0),'個別停止を含む')+k('累計BOT取引',f(summary.tradeCount||0,0),'専用約定履歴')+k('BOT取引数量',f(summary.volume||0,0),'BOT分を別集計')+'</div>'+
+ '<div class="card mt"><h2>全体設定</h2><div class="body"><p class="note">BOTは専用KCO口座を使用し、通常ユーザーの残高・保有株・ポイント交換履歴とは分離されています。市場停止中はBOTも停止し、約定履歴にはBOT名が記録されます。</p>'+
+ '<div class="frm mt" style="grid-template-columns:1fr 1fr 1fr auto">'+field('自動売買','<label class="chk"><input type="checkbox" id="marketBotEnabled" '+(settings.enabled?'checked':'')+'> BOT全体を稼働</label>')+
+ field('1回のCronでの最大取引','<select id="marketBotMaxTrades">'+[1,2,3,4,5,6].map(v=>'<option value="'+v+'" '+(Number(settings.maxTradesPerTick||3)===v?'selected':'')+'>'+v+'件</option>').join('')+'</select>')+
+ field('BOTごとの待機時間','<select id="marketBotCooldown">'+[120,180,300,600,900,1800,3600].map(v=>'<option value="'+v+'" '+(Number(settings.cooldownSeconds||180)===v?'selected':'')+'>'+Math.round(v/60)+'分</option>').join('')+'</select>')+
+ '<button class="btn" style="align-self:end" onclick="saveMarketBotSettings()">設定を保存</button></div>'+
+ '<p class="note mt">最終設定更新：'+(settings.updatedAt?esc(new Date(settings.updatedAt).toLocaleString('ja-JP')):'—')+'</p></div></div>'+
+ '<div class="card mt"><h2>BOT一覧（'+bots.length+'体）</h2><div class="scroll"><table><thead><tr><th class="l">BOT</th><th>戦略</th><th>状態</th><th>専用残高</th><th>取引回数</th><th>最終取引</th><th>操作</th></tr></thead><tbody>'+(botRows||'<tr><td colspan="7" class="note">BOTが登録されていません。</td></tr>')+'</tbody></table></div></div>'+
+ '<div class="card mt"><h2>直近のBOT約定（'+trades.length+'件）</h2><div class="scroll"><table><thead><tr><th>日時</th><th class="l">BOT</th><th>銘柄</th><th>売買</th><th>数量</th><th>約定価格</th><th>取引金額</th></tr></thead><tbody>'+(tradeRows||'<tr><td colspan="7" class="note">まだBOT取引はありません。</td></tr>')+'</tbody></table></div></div>';
+},
 sys(){const s=S;
  return`<div class="grid g2"><div class="card"><h2>バックアップ</h2><div class="body"><button class="btn" onclick="exportData()">データを書き出す（JSON）</button>
  <div style="margin:16px 0 6px;font-size:12px;color:var(--sub)">バックアップから復元（現在のデータは上書きされます）</div><input type="file" id="imp" accept="application/json,.json" onchange="importData(this)"></div></div>
@@ -692,7 +732,7 @@ function importData(el){
 }
 function changePw(){toast('管理画面のログインはKURO共通アカウントで管理しています。パスワードはKURO Labのアカウント設定から変更してください。',1)}
 /* ===== 描画 ===== */
-function setTab(t){tab=t;render();scrollTo(0,0);if(t==='news')refreshKuroMarketNewsAdmin().catch(error=>toast(error?.message||'AIニュース状態を取得できませんでした',1))}
+function setTab(t){tab=t;render();scrollTo(0,0);if(t==='news')refreshKuroMarketNewsAdmin().catch(error=>toast(error?.message||'AIニュース状態を取得できませんでした',1));if(t==='bots')loadMarketBots()}
 function render(){
  const ok=authed();$('lo').hidden=!ok;$('iv').hidden=!ok;$('nav').hidden=!ok;const bn=$('bn');
  if(!ok){$('hl').innerHTML='';bn.hidden=true;$('view').innerHTML=lockView();return}

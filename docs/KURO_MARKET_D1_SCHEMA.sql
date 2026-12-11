@@ -34,3 +34,26 @@ CREATE INDEX IF NOT EXISTS idx_market_audit_created ON market_admin_audit(create
 CREATE TABLE IF NOT EXISTS market_tx_guard (
   ok INTEGER NOT NULL CHECK (ok = 1)
 );
+
+
+-- BOT-only virtual accounts and execution history (separate from human accounts).
+CREATE TABLE IF NOT EXISTS market_bot_settings (
+ id INTEGER PRIMARY KEY CHECK (id=1), enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+ max_trades_per_tick INTEGER NOT NULL DEFAULT 3 CHECK (max_trades_per_tick BETWEEN 1 AND 6),
+ cooldown_seconds INTEGER NOT NULL DEFAULT 180 CHECK (cooldown_seconds BETWEEN 120 AND 3600),
+ updated_at TEXT NOT NULL, updated_by TEXT
+);
+CREATE TABLE IF NOT EXISTS market_bot_accounts (
+ bot_id TEXT PRIMARY KEY, name TEXT NOT NULL, strategy TEXT NOT NULL,
+ enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)), cash REAL NOT NULL DEFAULT 10000,
+ holdings_json TEXT NOT NULL DEFAULT '{}', history_json TEXT NOT NULL DEFAULT '[]',
+ trade_count INTEGER NOT NULL DEFAULT 0, last_trade_at TEXT, last_error TEXT NOT NULL DEFAULT '',
+ version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS market_bot_trades (
+ id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, symbol TEXT NOT NULL,
+ side TEXT NOT NULL CHECK (side IN ('buy','sell')), quantity INTEGER NOT NULL,
+ price REAL NOT NULL, notional REAL NOT NULL, fee REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_market_bots_schedule ON market_bot_accounts(enabled,last_trade_at,bot_id);
+CREATE INDEX IF NOT EXISTS idx_market_bot_trades_created ON market_bot_trades(created_at DESC);

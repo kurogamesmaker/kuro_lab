@@ -2158,3 +2158,13 @@ export async function handleKuroMarketRequest(request, env) {
     return json({ error: error?.message || "市場処理に失敗しました。" }, status, origin);
   }
 }
+
+
+// Internal shared helpers for the isolated KURO MARKET BOT service.
+export {
+ json as marketJson, parseJson as marketParseJson, getAll as marketGetAll,
+ requireMarketAdmin as marketRequireAdmin, getSharedRow as marketGetSharedRow,
+ executePendingOrders as marketExecutePendingOrders, applyStockTrade as marketApplyStockTrade,
+ guardedBatch as marketGuardedBatch, adminAudit as marketAdminAudit,
+ normalizeMarketState as marketNormalizeState
+};

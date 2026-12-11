@@ -5,6 +5,7 @@ import { findKuroIpBan } from "./kuro-ip-utils.js";
 import { handleKuroD1AdminActivity, handleKuroD1AdminCheck, handleKuroD1SecurityGate } from "./kuro-security-d1.js";
 import { handleKuroMarketCompanyAuth } from "./kuro-market-company-auth-d1.js";
 import { handleKuroMarketRequest, handleKuroMarketScheduledNews } from "./kuro-market-d1.js";
+import { handleKuroMarketBotsRequest, handleKuroMarketScheduledBots } from "./market-bots-d1.js";
 import { handleKuroD1AdminContent } from "./kuro-admin-content-d1.js";
 import { handleKuroD1PortalAnnouncements } from "./kuro-portal-announcements-d1.js";
 import { handleKuroD1UsageEvents } from "./kuro-usage-events-d1.js";
@@ -5681,6 +5682,10 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/kuro-market/bots") {
+      return await handleKuroMarketBotsRequest(request, env);
+    }
+
     if (["/api/kuro-market/state", "/api/kuro-market/trade", "/api/kuro-market/admin", "/api/kuro-market/news", "/api/kuro-market/exchange"].includes(url.pathname)) {
       try {
         return await handleKuroMarketRequest(request, env);
@@ -6263,6 +6268,8 @@ export default {
         // The hourly tick additionally performs the existing periodic AI summary.
         marketNews = await handleKuroMarketScheduledNews(env, { periodic: isHourlyMaintenance });
 
+        const marketBots = await handleKuroMarketScheduledBots(env);
+
         // Emergency AI shutdown: do not load AI runtime settings, inspect bot queues,
         // reconcile permanent pools, create bot matches, or advance AI-only rooms.
         // Normal authenticated human-vs-human game requests are unaffected.
@@ -6277,6 +6284,7 @@ export default {
           cron: controller?.cron || null,
           maintenance,
           marketNews,
+          marketBots,
           aiAutonomous,
           aiLab: { skipped: true, reason: "hard_kill_switch" }
         });
