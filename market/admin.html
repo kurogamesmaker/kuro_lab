@@ -126,7 +126,8 @@ window.marketAdminAuthReady=(async()=>{
   });
   const result=await response.json().catch(()=>null);
   if(!response.ok)throw new Error(result?.error||"管理者権限を確認できませんでした。");
-  if(result?.isAdmin!==true||result.userId!==data.session.user.id)throw new Error("このアカウントには管理者権限がありません。");
+  const adminRole=String(result?.role||"").trim().toLowerCase();
+  if(result?.isAdmin!==true||result.userId!==data.session.user.id||!["admin","owner"].includes(adminRole))throw new Error("KURO MARKETの管理画面はKUROADMINのadmin/owner権限を持つアカウントのみ利用できます。");
   window.marketAdminAuthorized=true;
   window.marketAdminApi=async function(method,body){
    const {data:current,error:sessionError}=await db.auth.getSession();
