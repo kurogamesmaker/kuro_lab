@@ -215,8 +215,8 @@ async function reload(){
  }catch(error){toast(error?.message||'再読み込みに失敗しました',1)}
 }
 /* ===== ログイン前の最初の画面：KURO平均株価ポータル ===== */
-const GR={'1日':{ms:3e5,vis:78,v:.004},'1週間':{ms:36e5,vis:72,v:.008},'1か月':{ms:864e5,vis:60,v:.016},'1年':{ms:6048e5,vis:52,v:.035}};
-const NC=420;let lrg='1か月';const LS={d:[],hov:null};
+const GR={'1日':{vis:78},'1週間':{vis:72},'1か月':{vis:60},'1年':{vis:52}};
+let lrg='1か月';const LS={d:[],hov:null};
 function candles(sym,range,price,open){
  const points=Array.isArray(S.priceHistory?.[sym])?S.priceHistory[sym]:[];
  if(!points.length)return [];
