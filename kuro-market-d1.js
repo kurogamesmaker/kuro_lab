@@ -1148,6 +1148,32 @@ export async function handleKuroMarketRequest(request, env) {
       if (new TextEncoder().encode(raw).byteLength > 100000) throw Object.assign(new Error("リクエストが大きすぎます。"), { status: 413 });
       let body;
       try { body = raw ? JSON.parse(raw) : {}; } catch (_) { throw Object.assign(new Error("JSONが正しくありません。"), { status: 400 }); }
+      if (body.action === "reset_stock_prices") {
+        const sharedRow = await ensureSharedState(db);
+        const state = normalizeMarketState(parseJson(sharedRow.state_json, {}));
+        if (!state.cos.length) throw Object.assign(new Error("リセット対象の銘柄がありません。"), { status: 400 });
+        const now = new Date().toISOString();
+        for (const company of state.cos) {
+          const baseline = Number(company.op) > 0 ? Number(company.op) : (Number(company.o) > 0 ? Number(company.o) : Number(company.p));
+          company.p = baseline;
+          company.o = baseline;
+          company.op = baseline;
+          company.h = baseline;
+          company.l = baseline;
+          company.vol = 0;
+        }
+        const result = await db.prepare(
+          "UPDATE market_shared_state SET state_json=?,version=version+1,config_version=config_version+1,last_tick_ms=?,updated_at=?,updated_by=? WHERE id=1 AND config_version=?"
+        ).bind(JSON.stringify(state), Date.now(), now, auth.user.id,
+          Number(body.configVersion || body.stateVersion || sharedRow.config_version || 1)).run();
+        if (Number(result?.meta?.changes || 0) === 0) {
+          throw Object.assign(new Error("市場データが別の操作で更新されました。最新データを読み込んで再試行してください。"), { status: 409 });
+        }
+        await adminAudit(db, auth.user.id, "reset_stock_prices", null, {
+          companies: state.cos.length, baseline: "opening_price", volumeReset: true
+        });
+        return json({ ok: true, ...sharedStateForClient(await getSharedRow(db)), source: "cloudflare-d1" }, 200, origin);
+      }
       if (body.action === "split_company" || body.action === "remove_company") {
         const symbol = String(body.symbol || "").trim().toUpperCase();
         if (!/^[A-Z0-9]{2,6}$/.test(symbol)) throw Object.assign(new Error("企業コードが正しくありません。"), { status: 400 });
