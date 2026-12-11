@@ -8,13 +8,6 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 const ALLOWED_ORIGINS = new Set([
   "https://kurolab.cc.cd", "https://www.kurolab.cc.cd", "https://admin.kurolab.cc.cd"
 ]);
-const DEFAULT_NEWS = [
-  ["本日", "KURO TECH、新型サーバー事業の黒字化を発表"],
-  ["本日", "KURO市場の景況感指数が3か月ぶりに上昇"],
-  ["昨日", "KURO ENERGY、第3四半期は減益見通し"],
-  ["昨日", "KURO BANK、KCO預金の金利引き上げを検討"],
-  ["2日前", "KURO MOTORS、新工場の建設を承認"]
-];
 const DEFAULT_FX = [
   ["USD", 1], ["EUR", 0.86], ["JPY", 155], ["GBP", 0.75],
   ["AUD", 1.52], ["CAD", 1.38], ["CHF", 0.8], ["CNY", 7.2], ["KRW", 1400]
@@ -626,16 +619,33 @@ export async function handleKuroMarketRequest(request, env) {
       let shared = await ensureSharedState(db);
       shared = await maybeRefreshFx(db, shared);
       const state = sharedStateForClient(shared);
-      const accountRows = await getAll(db.prepare("SELECT * FROM market_user_accounts ORDER BY updated_at DESC LIMIT 500"));
-      const profiles = await getAll(db.prepare("SELECT id,username,display_name FROM profiles WHERE id IN (SELECT user_id FROM market_user_accounts)"));
-      const profileById = new Map(profiles.map(item => [item.id, item]));
+      const page = Math.max(1, Math.min(1000000, Math.floor(Number(url.searchParams.get("page")) || 1)));
+      const pageSize = Math.max(10, Math.min(100, Math.floor(Number(url.searchParams.get("limit")) || 100)));
+      const search = String(url.searchParams.get("search") || "").trim().slice(0, 100);
+      const where = search
+        ? "WHERE (a.user_id LIKE ? OR COALESCE(p.username,'') LIKE ? OR COALESCE(p.display_name,'') LIKE ?)"
+        : "";
+      const searchPattern = "%" + search + "%";
+      const filterArgs = search ? [searchPattern,searchPattern,searchPattern] : [];
+      const totalRow = await db.prepare(
+        "SELECT COUNT(*) AS total FROM market_user_accounts a LEFT JOIN profiles p ON p.id=a.user_id " + where
+      ).bind(...filterArgs).first();
+      const total = Number(totalRow?.total || 0);
+      const accountRows = await getAll(db.prepare(
+        "SELECT a.*,COALESCE(p.username,'') AS username,COALESCE(p.display_name,'') AS display_name " +
+        "FROM market_user_accounts a LEFT JOIN profiles p ON p.id=a.user_id " + where +
+        " ORDER BY a.updated_at DESC,a.user_id DESC LIMIT ? OFFSET ?"
+      ).bind(...filterArgs,pageSize,(page-1)*pageSize));
       const accounts = accountRows.map(row => ({
-        ...safeAccountForClient(row),
-        username: profileById.get(row.user_id)?.username || "",
-        displayName: profileById.get(row.user_id)?.display_name || ""
+        ...safeAccountForClient(row),username:row.username||"",displayName:row.display_name||""
       }));
       const audit = await getAll(db.prepare("SELECT id,actor_user_id,action,target_user_id,metadata_json,created_at FROM market_admin_audit ORDER BY created_at DESC LIMIT 200"));
-      return json({ ...state, accounts, audit: audit.map(row => ({ ...row, metadata: parseJson(row.metadata_json, {}) })), actorUserId: auth.user.id, source: "cloudflare-d1" }, 200, origin);
+      return json({
+        ...state,accounts,
+        pagination:{page,pageSize,total,hasMore:page*pageSize<total,search},
+        audit:audit.map(row=>({...row,metadata:parseJson(row.metadata_json,{})})),
+        actorUserId:auth.user.id,source:"cloudflare-d1"
+      },200,origin);
     }
     if (url.pathname === "/api/kuro-market/trade" && request.method === "POST") {
       const auth = await authenticate(request, env);
@@ -801,6 +811,89 @@ export async function handleKuroMarketRequest(request, env) {
         if (!message) throw Object.assign(new Error("監査ログの内容が空です。"), { status: 400 });
         await adminAudit(db, auth.user.id, "admin_action", targetUserId, { message });
         return json({ ok: true, source: "cloudflare-d1" }, 200, origin);
+      }
+      if (body.action === "restore") {
+        const stateInput = body.state && typeof body.state === "object" && !Array.isArray(body.state) ? body.state : null;
+        const accountInput = body.account && typeof body.account === "object" && !Array.isArray(body.account) ? body.account : null;
+        const targetUserId = String(body.targetUserId || "");
+        if (!stateInput || !accountInput || !UUID_RE.test(targetUserId)) {
+          throw Object.assign(new Error("バックアップの市場設定・ユーザー資産・対象IDを確認してください。"), { status: 400 });
+        }
+        const sharedRow = await ensureSharedState(db);
+        const expectedConfigVersion = Number(body.configVersion);
+        const expectedAccountVersion = Number(body.accountVersion || 1);
+        if (!Number.isSafeInteger(expectedConfigVersion) || expectedConfigVersion < 1 ||
+            !Number.isSafeInteger(expectedAccountVersion) || expectedAccountVersion < 1) {
+          throw Object.assign(new Error("データのバージョンが正しくありません。最新データを読み込んでください。"), { status: 400 });
+        }
+        const nextState = normalizeMarketState(stateInput);
+        const nextAccount = {
+          cash:Number(accountInput.cash),
+          hold:accountInput.hold && typeof accountInput.hold === "object" && !Array.isArray(accountInput.hold) ? accountInput.hold : null,
+          wal:accountInput.wal && typeof accountInput.wal === "object" && !Array.isArray(accountInput.wal) ? accountInput.wal : null,
+          ord:Array.isArray(accountInput.ord) ? accountInput.ord.slice(0,100) : null,
+          hist:Array.isArray(accountInput.hist) ? accountInput.hist.slice(0,100) : null,
+          fxh:Array.isArray(accountInput.fxh) ? accountInput.fxh.slice(0,100) : null
+        };
+        if (!Number.isFinite(nextAccount.cash) || nextAccount.cash < 0 || nextAccount.cash > 1e15 ||
+            !nextAccount.hold || !nextAccount.wal || !nextAccount.ord || !nextAccount.hist || !nextAccount.fxh) {
+          throw Object.assign(new Error("バックアップ内のユーザー資産が正しくありません。"), { status: 400 });
+        }
+        const currentState = normalizeMarketState(parseJson(sharedRow.state_json, {}));
+        const requestedPriceChanges = new Map((Array.isArray(body.priceChanges) ? body.priceChanges : [])
+          .filter(item => item && typeof item.symbol === "string")
+          .map(item => [String(item.symbol).toUpperCase(), item]));
+        const liveCompanies = new Map(currentState.cos.map(item => [item.s,item]));
+        nextState.cos = nextState.cos.map(company => {
+          const live = liveCompanies.get(company.s);
+          if (!live) return company;
+          const change = requestedPriceChanges.get(company.s);
+          const nextOpen = change && Number.isFinite(Number(change.o)) ? Number(change.o) : Number(live.o);
+          const requestedPrice = change && Number.isFinite(Number(change.p)) ? Number(change.p) : Number(live.p);
+          const nextPrice = clampPrice({...live,o:nextOpen},requestedPrice);
+          return {...company,p:nextPrice,o:nextOpen,op:live.op,h:Math.max(Number(live.h)||nextPrice,nextPrice),
+            l:Math.min(Number(live.l)||nextPrice,nextPrice),vol:Number(live.vol)||0};
+        });
+        const now = new Date().toISOString();
+        const backupId = crypto.randomUUID();
+        await db.prepare("CREATE TABLE IF NOT EXISTS market_restore_backups (id TEXT PRIMARY KEY,actor_user_id TEXT NOT NULL,target_user_id TEXT NOT NULL,shared_state_json TEXT NOT NULL,shared_version INTEGER NOT NULL,shared_config_version INTEGER NOT NULL,account_json TEXT NOT NULL,created_at TEXT NOT NULL)").run();
+        await db.prepare("CREATE INDEX IF NOT EXISTS idx_market_restore_backups_created ON market_restore_backups(created_at DESC)").run();
+        const backupSnapshot = db.prepare(
+          "INSERT INTO market_restore_backups (id,actor_user_id,target_user_id,shared_state_json,shared_version,shared_config_version,account_json,created_at) " +
+          "SELECT ?,?,?,s.state_json,s.version,s.config_version," +
+          "json_object('cash',COALESCE(a.cash,10000),'hold',json(COALESCE(a.holdings_json,'{}'))," +
+          "'wal',json(COALESCE(a.wallets_json,'{}')),'ord',json(COALESCE(a.orders_json,'[]'))," +
+          "'hist',json(COALESCE(a.history_json,'[]')),'fxh',json(COALESCE(a.fx_history_json,'[]'))," +
+          "'version',COALESCE(a.version,0)),? FROM market_shared_state s " +
+          "LEFT JOIN market_user_accounts a ON a.user_id=? WHERE s.id=1 AND s.config_version=?"
+        ).bind(backupId,auth.user.id,targetUserId,now,targetUserId,expectedConfigVersion);
+        const sharedUpdate = db.prepare(
+          "UPDATE market_shared_state SET state_json=?,version=version+1,config_version=config_version+1,updated_at=?,updated_by=? WHERE id=1 AND config_version=?"
+        ).bind(JSON.stringify(nextState),now,auth.user.id,expectedConfigVersion);
+        const accountUpsert = db.prepare(
+          "INSERT INTO market_user_accounts (user_id,cash,holdings_json,wallets_json,orders_json,history_json,fx_history_json,version,created_at,updated_at) " +
+          "VALUES(?,?,?,?,?,?,?,1,?,?) ON CONFLICT(user_id) DO UPDATE SET " +
+          "cash=excluded.cash,holdings_json=excluded.holdings_json,wallets_json=excluded.wallets_json," +
+          "orders_json=excluded.orders_json,history_json=excluded.history_json,fx_history_json=excluded.fx_history_json," +
+          "version=market_user_accounts.version+1,updated_at=excluded.updated_at WHERE market_user_accounts.version=?"
+        ).bind(
+          targetUserId,nextAccount.cash,JSON.stringify(nextAccount.hold),JSON.stringify(nextAccount.wal),
+          JSON.stringify(nextAccount.ord),JSON.stringify(nextAccount.hist),JSON.stringify(nextAccount.fxh),
+          now,now,expectedAccountVersion
+        );
+        const auditInsert = db.prepare(
+          "INSERT INTO market_admin_audit(id,actor_user_id,action,target_user_id,metadata_json,created_at) VALUES(?,?,?,?,?,?)"
+        ).bind(crypto.randomUUID(),auth.user.id,"restore_market_backup",targetUserId,
+          JSON.stringify({backupId,targetUserId,atomic:true}),now);
+        try {
+          await guardedBatch(db,[backupSnapshot,sharedUpdate,accountUpsert,auditInsert]);
+        } catch (error) {
+          throw Object.assign(new Error("復元前のデータ退避、または市場設定・ユーザー資産の更新に失敗しました。データは変更されていません。最新データを読み込んで再試行してください。"),{status:409});
+        }
+        const restoredShared=await getSharedRow(db);
+        const restoredAccount=await db.prepare("SELECT * FROM market_user_accounts WHERE user_id=? LIMIT 1").bind(targetUserId).first();
+        return json({ok:true,...sharedStateForClient(restoredShared),account:safeAccountForClient(restoredAccount),
+          targetUserId,backupId,restore:"atomic",source:"cloudflare-d1"},200,origin);
       }
       if (body.action !== "save") throw Object.assign(new Error("未対応の管理操作です。"), { status: 400 });
       const hasState = body.state && typeof body.state === "object" && !Array.isArray(body.state);
