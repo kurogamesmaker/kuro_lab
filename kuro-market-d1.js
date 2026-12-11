@@ -997,21 +997,22 @@ async function generateKuroMarketNews(db, env, { force = false, scheduled = fals
       await persistMarketNewsState(db, currentState, currentRow, actorUserId);
       return { skipped: true, reason: "duplicate_article" };
     }
+    const publishedAt = new Date().toISOString();
     const article = {
       id: crypto.randomUUID(),
-      status: "draft",
+      status: "published",
       category,
       importance,
       title, summary, body, factIds,
       sourceFacts: evidence.facts.filter(item => factIds.includes(item.id)),
       generatedBy: "KURO AI編集部",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      publishedAt: null
+      createdAt: publishedAt,
+      updatedAt: publishedAt,
+      publishedAt
     };
     currentState.newsArticles = [article, ...currentState.newsArticles].slice(0, 100);
     currentSettings.lastGeneratedAt = Date.now();
-    currentSettings.lastStatus = "下書きを生成";
+    currentSettings.lastStatus = "自動公開しました";
     currentSettings.lastError = "";
     currentState.newsSettings = currentSettings;
     await persistMarketNewsState(db, currentState, currentRow, actorUserId);
