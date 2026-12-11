@@ -396,7 +396,7 @@ home(){return`<div class="grid g3" id="hk">${homeKpi()}</div>
  <div class="body">${chartTools('ix')}<canvas id="ix"></canvas>${hintTxt}</div></div>
  <div class="card"><h2>騰落ランキング</h2><div id="hm">${homeMov()}</div></div></div>
  <div class="grid g2" style="margin-top:16px"><div class="card"><h2>市場一覧</h2><div class="scroll"><table>${mhead}<tbody id="hl">${mrows(S.cos)}</tbody></table></div></div>
- <div class="card news"><h2>経済ニュース</h2><ul>${(S.news||[]).map(n=>`<li><time>${esc(n[0])}</time>${esc(n[1])}</li>`).join('')}</ul></div></div>
+ <div class="card news"><h2>経済ニュース</h2><ul>${(S.news||[]).map(n=>`<li><time>${esc(n[0])}</time>${esc(n[1])}</li>`).join('')||'<li>現在ニュースはありません。</li>'}</ul></div></div>
  <p class="note">KCOはKUROポイントとは別の通貨です。相互交換はできません。</p>`},
 market(){const c=cur();if(!c)return'<div class="card body">銘柄がありません。現在、表示できる銘柄はありません。</div>';
  return`<div class="grid g2"><div class="card"><h2><span>${c.n}<span class="tag">${c.s}</span><span class="tag">${c.sec}</span></span>${tabsHtml(rg,'setRg')}</h2>
