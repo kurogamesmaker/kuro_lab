@@ -1,6 +1,7 @@
 const SUPABASE_URL = "https://cprvpphlfpmiegjiutjn.supabase.co";
 const SUPABASE_KEY = "sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn";
 const MARKET_FEE = 0.001;
+const MARKET_INITIAL_CASH = 10000;
 const FX_SPREAD = 0.0004;
 const MARKET_TICK_MS = 3000;
 const MARKET_LIMIT = 0.2;
@@ -181,8 +182,16 @@ async function ensureSharedState(db) {
 async function ensureUserAccount(db, userId) {
   const now = new Date().toISOString();
   await db.prepare(
-    "INSERT OR IGNORE INTO market_user_accounts(user_id,cash,holdings_json,wallets_json,orders_json,history_json,fx_history_json,version,created_at,updated_at) VALUES(?,0,'{}','{}','[]','[]','[]',1,?,?)"
-  ).bind(userId, now, now).run();
+    "INSERT OR IGNORE INTO market_user_accounts(user_id,cash,holdings_json,wallets_json,orders_json,history_json,fx_history_json,version,created_at,updated_at) VALUES(?,?,'{}','{}','[]','[]','[]',1,?,?)"
+  ).bind(userId, MARKET_INITIAL_CASH, now, now).run();
+
+  // Upgrade untouched zero-balance accounts created before initial capital was enabled.
+  // The empty-wallet + version + matching timestamps guard prevents re-granting funds
+  // to users who have already traded, transferred, or had their account adjusted.
+  await db.prepare(
+    "UPDATE market_user_accounts SET cash=?,version=version+1,updated_at=? WHERE user_id=? AND cash=0 AND version=1 AND holdings_json='{}' AND wallets_json='{}' AND orders_json='[]' AND history_json='[]' AND fx_history_json='[]' AND updated_at=created_at"
+  ).bind(MARKET_INITIAL_CASH, now, userId).run();
+
   return await db.prepare("SELECT * FROM market_user_accounts WHERE user_id=? LIMIT 1").bind(userId).first();
 }
 function clampPrice(company, price) {
@@ -306,7 +315,7 @@ function applyStockTrade(account, state, side, symbol, quantity, price) {
   const points = Array.isArray(state.priceHistory[symbol]) ? state.priceHistory[symbol] : [];
   points.push([Date.now(), company.p]);
   state.priceHistory[symbol] = points.slice(-500);
-  account.hist.unshift({ t: new Date().toLocaleString("ja-JP"), side, sym: symbol, n: company.n, q, p: company.p, fee });
+  account.hist.unshift({ t: new Date().toLocaleString("ja-JP"), side, sym: symbol, n: company.n, q, p: price, fee });
   account.hist = account.hist.slice(0, 100);
   return { error: null };
 }
@@ -1142,7 +1151,14 @@ export async function handleKuroMarketRequest(request, env) {
         throw Object.assign(new Error("市場価格または口座残高が同時に更新されました。最新データを読み込んで再試行してください。"), { status: 409 });
       }
       const updated = await db.prepare("SELECT * FROM market_user_accounts WHERE user_id=? LIMIT 1").bind(auth.user.id).first();
-      return json({ ok: true, account: safeAccountForClient(updated), source: "cloudflare-d1" }, 200, origin);
+      const latestShared = sharedMarketChanged ? await getSharedRow(db) : null;
+      const latestState = latestShared ? sharedStateForClient(latestShared) : null;
+      return json({
+        ok: true,
+        account: safeAccountForClient(updated),
+        ...(latestState ? { state: latestState.state, marketVersion: latestState.version } : {}),
+        source: "cloudflare-d1"
+      }, 200, origin);
     }
     if (url.pathname === "/api/kuro-market/admin" && request.method === "POST") {
       const auth = await requireMarketAdmin(request, env);
