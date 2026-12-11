@@ -345,7 +345,7 @@ news(){const s=S,n=s.notice||{},settings=s.newsSettings||{},articles=Array.isArr
  <div class="card mt"><h2><span>KURO AI編集部</span><span class="pill">Workers AI</span></h2><div class="body">
  <p class="note">KURO Marketの株価・企業情報・決算／IR登録内容・管理者のお知らせだけを根拠に記事を作成します。ユーザーの個人情報や取引口座の明細はAIへ渡しません。生成記事は下書きになり、管理者が確認してから公開します。</p>
  <div class="frm mt" style="grid-template-columns:1fr 1fr 2fr">
- ${field('自動生成','<label class="chk"><input type="checkbox" id="marketNewsAuto" '+(settings.autoGenerate!==false?'checked':'')+'> 定期的にAIで記事を作成</label>')}
+ ${field('自動生成','<label class="chk"><input type="checkbox" id="marketNewsAuto" '+(settings.autoGenerate===true?'checked':'')+'> 定期的にAIで記事を作成</label>')}
  ${field('生成間隔','<select id="marketNewsInterval"><option value="6" '+(Number(settings.intervalHours||6)===6?'selected':'')+'>6時間ごと</option><option value="12" '+(Number(settings.intervalHours||6)===12?'selected':'')+'>12時間ごと</option><option value="24" '+(Number(settings.intervalHours||6)===24?'selected':'')+'>1日ごと</option></select>')}
  <div style="align-self:end;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="saveKuroMarketNewsSettings()">設定を保存</button><button class="btn g" onclick="generateKuroMarketNewsNow()">AI記事を生成</button></div>
  </div>
