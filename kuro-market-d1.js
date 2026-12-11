@@ -529,6 +529,7 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
   if (!company) throw Object.assign(new Error("この企業は上場していません。"), { status: 404 });
   if (body.action === "save") {
     const next = normalizeMarketState(body.state);
+    next.priceHistory = current.priceHistory;
     const liveCompanies = new Map(current.cos.map(item => [item.s, item]));
     next.cos = next.cos.map(item => {
       const live = liveCompanies.get(item.s);
@@ -1154,6 +1155,7 @@ export async function handleKuroMarketRequest(request, env) {
           company.op = null;
           company.h = null;
           company.l = null;
+          company.sh = 0;
           company.vol = 0;
         }
         const result = await db.prepare(
@@ -1164,7 +1166,7 @@ export async function handleKuroMarketRequest(request, env) {
           throw Object.assign(new Error("市場データが別の操作で更新されました。最新データを読み込んで再試行してください。"), { status: 409 });
         }
         await adminAudit(db, auth.user.id, "reset_stock_prices", null, {
-          companies: state.cos.length, baseline: "opening_price", volumeReset: true
+          companies: state.cos.length, quoteValuesCleared: true, sharesReset: true, historyCleared: true
         });
         return json({ ok: true, ...sharedStateForClient(await getSharedRow(db)), source: "cloudflare-d1" }, 200, origin);
       }
@@ -1322,6 +1324,7 @@ export async function handleKuroMarketRequest(request, env) {
       if (hasState) {
         const currentState = normalizeMarketState(parseJson(sharedRow.state_json, {}));
         const nextState = normalizeMarketState(body.state);
+        nextState.priceHistory = currentState.priceHistory;
         const requestedPriceChanges = new Map((Array.isArray(body.priceChanges) ? body.priceChanges : [])
           .filter(item => item && typeof item.symbol === "string")
           .map(item => [String(item.symbol).toUpperCase(), item]));
