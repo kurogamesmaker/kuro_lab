@@ -381,16 +381,13 @@ function homeMov(){const L=[...S.cos].sort((a,b)=>pct(b)-pct(a)),u=S.cos.filter(
  return`<div class="sub">値上がり率上位</div>${L.slice(0,3).map(row).join('')}<div class="sub">値下がり率上位</div>${L.slice(-3).reverse().map(row).join('')}
  <div class="sub">上昇 <b class="up">${u}</b> ／ 下落 <b class="down">${dn}</b> ／ 変わらず ${S.cos.length-u-dn}</div>`}
 function mHead(c){return`<div class="num" style="font-size:30px">${f(c.p)} <small style="font-size:14px;color:var(--sub)">KCO</small><span class="${cls(c.p-c.o)}" style="font-size:16px;margin-left:10px">${arw(c.p-c.o)} ${sg(c.p-c.o)}（${sg(pct(c))}%）</span></div>`}
-function mBoard(c){const ts=.05,bid=Math.floor(c.p/ts)*ts,r=rng(hash(c.s)+Math.floor(Date.now()/3000)),rows=[];
- const qs=[...Array(5)].map(()=>Math.round(100+r()*900)),qb=[...Array(5)].map(()=>Math.round(100+r()*900)),mx=Math.max(...qs,...qb);
- const cell=(p,q,side)=>`<tr onclick="setLp(${p.toFixed(2)})"><td class="q num">${side==='a'?f(q,0)+`<span class="bar2" style="right:0;width:${q/mx*100}%;background:var(--down)"></span>`:''}</td><td class="p num ${side==='a'?'down':'up'}">${f(p)}</td><td class="q num" style="text-align:right">${side==='b'?f(q,0)+`<span class="bar2" style="left:0;width:${q/mx*100}%;background:var(--up)"></span>`:''}</td></tr>`;
- for(let i=4;i>=0;i--)rows.push(cell(bid+ts*(i+1),qs[i],'a'));
- rows.push(`<tr class="cur"><td></td><td class="p num">${f(c.p)}</td><td></td></tr>`);
- for(let i=0;i<5;i++)rows.push(cell(bid-ts*i,qb[i],'b'));
- return`<table class="board"><thead><tr><th style="text-align:left">売数量</th><th style="text-align:center">気配値</th><th>買数量</th></tr></thead><tbody>${rows.join('')}</tbody></table><div class="note">価格をクリックすると指値に入力されます</div>`}
-function mStats(c){const w=candles(c.s,'1年',c.p,c.o),hi=Math.max(...w.map(k=>k.h)),lo=Math.min(...w.map(k=>k.l)),hh=Math.abs(hash(c.s));
+function mBoard(c){
+ const empty='<tr><td colspan="3" class="note" style="text-align:center;padding:18px">実際の注文はまだありません</td></tr>';
+ return `<table class="board"><thead><tr><th style="text-align:left">売数量</th><th style="text-align:center">気配値</th><th>買数量</th></tr></thead><tbody>${empty}</tbody></table><div class="note">実際の未約定注文が入ると、ここに板情報が表示されます。</div>`
+}
+function mStats(c){const w=candles(c.s,'1年',c.p,c.o),hi=w.length?Math.max(...w.map(k=>k.h)):null,lo=w.length?Math.min(...w.map(k=>k.l)):null,hh=Math.abs(hash(c.s));
  const it=[['始値',f(c.op)],['高値',f(c.h)],['安値',f(c.l)],['前日終値',f(c.o)],['出来高',f(c.vol,0)+' 株'],['売買代金',f(c.vol*(c.p+c.op)/2,0)+' KCO'],
-  ['時価総額',f(c.p*c.sh/1e6,1)+' 百万KCO'],['発行済株式数',f(c.sh,0)],['年初来高値',f(hi)],['年初来安値',f(lo)],['PER（予想）',f(8+hh%22,1)+' 倍'],['配当利回り',f(.5+hh%35/10,2)+' %']];
+  ['時価総額',f(c.p*c.sh/1e6,1)+' 百万KCO'],['発行済株式数',f(c.sh,0)],['年初来高値',hi===null?'—':f(hi)],['年初来安値',lo===null?'—':f(lo)],['PER（予想）',f(8+hh%22,1)+' 倍'],['配当利回り',f(.5+hh%35/10,2)+' %']];
  return it.map(([a,b])=>`<div><small>${a}</small><span class="num">${b}</span></div>`).join('')}
 const holdTxt=c=>{const h=S.hold[c.s];return`<span>保有</span><span class="num">${h?f(h.q,0)+'株 ／ 平均 '+f(h.a):'なし'}</span>`};
 const views={
