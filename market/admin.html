@@ -7,7 +7,17 @@
 <title>KURO MARKET 管理コンソール</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="/security/kuro-security-gate.js?v=20261128gate3"></script>
-<style>html{visibility:hidden}html.market-admin-authorized{visibility:visible}</style>
+<style>
+html{visibility:hidden}
+html.market-admin-authorized,html.market-admin-denied{visibility:visible}
+#market-admin-access-denied[hidden]{display:none!important}
+#market-admin-access-denied{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;padding:24px;background:#f3f5f8;color:#172033;font:15px/1.8 system-ui,sans-serif}
+#market-admin-access-denied section{width:min(460px,100%);padding:28px;border:1px solid #dbe2ec;border-radius:12px;background:#fff;box-shadow:0 18px 50px #102b4a18}
+#market-admin-access-denied h1{font-size:20px;margin:0 0 12px}
+#market-admin-access-denied p{color:#596779}
+#market-admin-access-denied a{color:#145b95}
+html.market-admin-denied body>*:not(#market-admin-access-denied){display:none!important}
+</style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
 <style>
@@ -78,6 +88,7 @@ details.card summary.dt{padding:12px 16px;cursor:pointer;font-weight:700;font-si
 </style>
 </head>
 <body>
+<div id="market-admin-access-denied" hidden><section><h1>管理画面を利用できません</h1><p data-market-admin-message>KUROLAB共通アカウントの管理者権限を確認できませんでした。</p><a href="/market/">マーケットへ戻る</a></section></div>
 <header><div class="bar"><div class="logo">KURO <b>MARKET</b></div><span class="badge">管理コンソール</span>
 <div class="sp"><select id="marketUserSelect" class="account-select" aria-label="資産管理対象ユーザー"><option value="">ユーザーを読み込み中…</option></select><button class="hb" onclick="reload()">最新に更新</button><a class="hb" href="/admin-center/">管理センター</a><a class="hb" href="index.html">市場画面へ</a><button class="hb" id="lo" onclick="logout()" hidden>ロック</button><button class="hb int" id="iv" onclick="toggleEdit()" hidden>介入</button></div></div></header>
 <div id="bn" class="bn" hidden></div>
@@ -116,7 +127,7 @@ window.marketAdminAuthReady=(async()=>{
   const {data,error}=await db.auth.getSession();
   if(error)throw error;
   if(!data.session?.user){
-   location.replace("/admin-center/?returnTo="+encodeURIComponent(location.pathname+location.search));
+   location.replace("/?auth=1&next="+encodeURIComponent(location.pathname+location.search+location.hash));
    return false;
   }
   await window.KuroSecurityGate.verify(db,"center");
@@ -145,13 +156,17 @@ window.marketAdminAuthReady=(async()=>{
   };
   window.marketAdminLogout=async function(){
    try{await db.auth.signOut({scope:"local"});}catch(error){console.warn("Market admin signout failed",error);}
-   location.replace("/admin-center/");
+   location.replace("/");
   };
   document.documentElement.classList.add("market-admin-authorized");
   return true;
  }catch(error){
   console.error("KURO MARKET admin authorization failed:",error);
-  location.replace("/admin-center/");
+  const denied=document.getElementById("market-admin-access-denied");
+  const message=denied?.querySelector("[data-market-admin-message]");
+  if(message)message.textContent=error?.message||"KUROLAB共通アカウントのadmin / owner権限が必要です。";
+  if(denied)denied.hidden=false;
+  document.documentElement.classList.add("market-admin-denied");
   return false;
  }
 })();
