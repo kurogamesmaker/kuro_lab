@@ -184,9 +184,9 @@ async function save(s,a){
  try{
   const result=await window.kuroMarketCompanyApi('POST',{
    action:'save',symbol:SYM,state:marketStatePayload(s),
-   stateVersion:marketSharedVersion,message:a
+   configVersion:marketSharedVersion,message:a
   });
-  marketSharedVersion=Number(result.version)||marketSharedVersion+1;
+  marketSharedVersion=Number(result.configVersion)||marketSharedVersion+1;
   const account=S?{cash:S.cash,hold:S.hold,wal:S.wal,ord:S.ord,hist:S.hist,fxh:S.fxh}:{};
   S={...(result.state||{}),...account};
   return true;
@@ -313,7 +313,7 @@ async function foundCo(){
   const result=await window.kuroMarketCompanyApi('POST',{
    action:'found',symbol:code,name:n,sector:sec,price:p,shares:sh,contribution:used,founder:ceo
   });
-  marketSharedVersion=Number(result.version)||marketSharedVersion+1;
+  marketSharedVersion=Number(result.configVersion)||marketSharedVersion+1;
   S={...(result.state||{}),...(result.account||{})};
   try{
    const provision=await window.kuroCompanyAuthAction('initialize',{symbol:code,password:companyPassword});
@@ -432,8 +432,8 @@ function splitCo(){
   '全ユーザーの保有株・指値注文・自己株式・発行可能株式総数もサーバー側で調整します。'
  ]},()=>{void (async()=>{
   try{
-   const result=await window.kuroMarketCompanyApi('POST',{action:'split',symbol:SYM,multiplier:n,stateVersion:marketSharedVersion});
-   marketSharedVersion=Number(result.version)||marketSharedVersion+1;
+   const result=await window.kuroMarketCompanyApi('POST',{action:'split',symbol:SYM,multiplier:n,configVersion:marketSharedVersion});
+   marketSharedVersion=Number(result.configVersion)||marketSharedVersion+1;
    const account={cash:S.cash,hold:S.hold,wal:S.wal,ord:S.ord,hist:S.hist,fxh:S.fxh};
    S={...(result.state||{}),...account};render();toast(`株式分割：1株→${n}株`);
   }catch(error){toast(error?.message||'株式分割に失敗しました',1)}
@@ -449,8 +449,8 @@ function payDiv(){
   `会社資金：現在 ${f(k.cash)} KCO`
  ]},()=>{void (async()=>{
   try{
-   const result=await window.kuroMarketCompanyApi('POST',{action:'dividend',symbol:SYM,perShare:d,stateVersion:marketSharedVersion});
-   marketSharedVersion=Number(result.version)||marketSharedVersion+1;
+   const result=await window.kuroMarketCompanyApi('POST',{action:'dividend',symbol:SYM,perShare:d,configVersion:marketSharedVersion});
+   marketSharedVersion=Number(result.configVersion)||marketSharedVersion+1;
    await window.loadCompanyMarketState(SYM,sessionStorage.getItem(COMPANY_SESSION_PREFIX+SYM)||'');
    render();toast(`配当を実施しました：総額 ${f(result.total)} KCO／対象株数 ${f(result.totalShares,0)}株`);
   }catch(error){toast(error?.message||'配当を保存できませんでした',1)}
@@ -522,11 +522,11 @@ render();
   const response=await fetch("/api/kuro-market/state",{method:"GET",headers:{Authorization:"Bearer "+token,Accept:"application/json"},credentials:"same-origin",cache:"no-store"});
   const result=await response.json().catch(()=>null);
   if(!response.ok||!result?.state)throw new Error(result?.error||"共有市場データを読み込めませんでした。");
-  marketSharedVersion=Number(result.version)||1;S={...(result.state||{}),...(result.account||{})};return result;
+  marketSharedVersion=Number(result.configVersion)||1;S={...(result.state||{}),...(result.account||{})};return result;
  };
  window.loadCompanyMarketState=async function(symbol,companyToken){
   const result=await window.kuroMarketCompanyApi("GET",{symbol,companySessionToken:companyToken});
-  marketSharedVersion=Number(result.version)||1;S={...(result.state||{}),...(result.account||{})};return result;
+  marketSharedVersion=Number(result.configVersion)||1;S={...(result.state||{}),...(result.account||{})};return result;
  };
  function safeAssetUrl(value){if(!value)return "";try{const url=new URL(String(value),location.origin);if(url.origin===SUPABASE_URL&&url.pathname.startsWith("/storage/v1/object/public/"))return location.origin+"/api/kuro-storage-relay?resource="+encodeURIComponent(url.pathname+url.search);if(url.protocol==="https:"||(url.protocol==="http:"&&url.origin===location.origin))return url.href;}catch(_){}return "";}
  async function renderCommonAccount(user){const nameNode=document.getElementById("commonAccountName"),wrap=document.getElementById("commonAccountAvatarWrap"),image=document.getElementById("commonAccountAvatar"),fallback=document.getElementById("commonAccountFallback");let profile={},cosmetics={};try{const results=await Promise.all([authDb.from("profiles").select("username,display_name,avatar_url").eq("id",user.id).maybeSingle(),typeof window.kuroLoadPublicStoreCosmetics==="function"?window.kuroLoadPublicStoreCosmetics(user.id).then(data=>({data,error:null}),error=>({data:{},error})):Promise.resolve({data:{},error:null})]);if(!results[0].error)profile=results[0].data||{};cosmetics=results[1].data||{};}catch(error){console.warn("KURO account avatar load failed",error);}const avatarItem=cosmetics.avatar&&typeof cosmetics.avatar==="object"?cosmetics.avatar:{},frameItem=cosmetics.frame&&typeof cosmetics.frame==="object"?cosmetics.frame:{},avatarUrl=safeAssetUrl(avatarItem.imageUrl||profile.avatar_url||""),icon=String(avatarItem.icon||"");nameNode.textContent=profile.display_name||profile.username||user.user_metadata?.display_name||user.user_metadata?.username||"KUROアカウント";document.getElementById("commonAccountLink").title=(profile.username?"@"+profile.username+" · ":"")+"KUROLAB共通アカウント";if(avatarUrl){image.src=avatarUrl;image.hidden=false;fallback.hidden=true;image.onerror=()=>{image.hidden=true;fallback.hidden=false;fallback.textContent=icon||"👤";};}else{image.removeAttribute("src");image.hidden=true;fallback.hidden=false;fallback.textContent=icon||"👤";}const frameUrl=safeAssetUrl(frameItem.imageUrl||"");if(frameUrl){wrap.classList.add("has-frame");wrap.style.setProperty("--common-avatar-frame",'url("'+frameUrl.replace(/["\\]/g,"\\$&")+'")');}else{wrap.classList.remove("has-frame");wrap.style.removeProperty("--common-avatar-frame");}}
