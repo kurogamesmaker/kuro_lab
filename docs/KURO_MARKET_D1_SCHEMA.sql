@@ -30,3 +30,6 @@ CREATE TABLE IF NOT EXISTS market_admin_audit (
 );
 CREATE INDEX IF NOT EXISTS idx_market_accounts_updated ON market_user_accounts(updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_market_audit_created ON market_admin_audit(created_at DESC);
+CREATE TABLE IF NOT EXISTS market_tx_guard (
+  ok INTEGER NOT NULL CHECK (ok = 1)
+);
