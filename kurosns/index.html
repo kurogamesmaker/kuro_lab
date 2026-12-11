@@ -1811,13 +1811,16 @@ html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!import
       <h2>アカウントを作成</h2>
       <p class="auth-description">ユーザーネームとパスワードを設定してKUROを始めましょう。</p>
       <div id="signupform" class="auth-form">
+        <label for="signup-email">メールアドレス
+          <input id="signup-email" type="email" required maxlength="254" autocomplete="email" inputmode="email" placeholder="name@example.com">
+        </label>
         <label for="signup-username">ユーザーネーム
           <input id="signup-username" type="text" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" autocomplete="username" placeholder="3〜24文字の半角英数字・_">
         </label>
         <label for="signup-password">パスワード（8文字以上）
           <input id="signup-password" type="password" required minlength="8" maxlength="72" autocomplete="new-password" placeholder="パスワード">
         </label>
-        <p class="auth-description">メールアドレスを登録しない場合、パスワードを忘れるとアカウントを復旧できません。安全な場所に保管してください。</p>
+        <p class="auth-description">メールアドレスはアカウントの復旧に使用します。受信できるアドレスを入力してください。</p>
         <button type="button" class="auth-primary" data-submit>アカウントを作成</button>
       </div>
       <p class="auth-switch">すでにアカウントをお持ちの方は <button type="button" id="auth-to-login">ログイン</button></p>
@@ -2857,7 +2860,9 @@ const RemoteAPI={
   },
   signup:async b=>{
     const username=String(b.username||'').trim();
+    const email=String(b.email||'').trim().toLowerCase();
     const password=String(b.password||'');
+    if(email.length>254||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email))throw new Error('有効なメールアドレスを入力してください。');
     if(!/^[A-Za-z0-9_]{3,24}$/.test(username))throw new Error('ユーザーネームは半角英数字と_の3〜24文字で入力してください。');
     if(password.length<8||password.length>72)throw new Error('パスワードは8〜72文字で入力してください。');
     const gateResponse=await fetch(API_BASE+'/auth-gate',{
@@ -2868,7 +2873,7 @@ const RemoteAPI={
     if(!gateResponse.ok||!gatePayload.success||!gatePayload.token)throw new Error(gatePayload.message||gatePayload.error||'認証保護サービスで確認できませんでした。再度お試しください。');
     const response=await fetch(API_BASE+'/supabase-proxy/functions/v1/username-auth',{
       method:'POST',headers:{'Content-Type':'application/json',apikey:KURO_CONFIG.supabaseAnonKey},
-      body:JSON.stringify({action:'register',clientApp:'kuro-sns',identity:username,username,password,gateToken:gatePayload.token})
+      body:JSON.stringify({action:'register',clientApp:'kuro-sns',identity:username,username,email,password,gateToken:gatePayload.token})
     });
     const result=await response.json().catch(()=>({}));
     if(!response.ok||!result.session||!result.session.access_token||!result.session.refresh_token)throw new Error(result.error||result.message||'アカウントを作成できませんでした。');
@@ -8940,13 +8945,15 @@ sub('#llocalform',async()=>{
 });
 sub('#signupform',async()=>{
   const username=$('#signup-username').value.trim();
+  const email=$('#signup-email').value.trim().toLowerCase();
   const password=$('#signup-password').value;
+  if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)||email.length>254)return toast('有効なメールアドレスを入力してください');
   if(!/^[A-Za-z0-9_]{3,24}$/.test(username))return toast('ユーザーネームは半角英数字と_の3〜24文字で入力してください');
   if(password.length<8||password.length>72)return toast('パスワードは8〜72文字で入力してください');
   if(!REMOTE)return toast('サーバー接続が確認できないため、現在は新規登録できません');
   const button=$('#signupform [data-submit]');if(button)button.disabled=true;
   try{
-    ME=await API.signup({username,password});enter();
+    ME=await API.signup({username,email,password});enter();
     toast('KURO共通アカウントを作成しました');
   }catch(err){console.error(err);toast('新規登録に失敗しました: '+err.message)}
   finally{if(button)button.disabled=false}
