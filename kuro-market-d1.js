@@ -109,7 +109,8 @@ function normalizeMarketState(value) {
     cos, fx, news, newsArticles, newsSettings, notice, halt: Boolean(source.halt),
     peg: { c: pegCurrency, n: Number.isFinite(pegNumber) && pegNumber > 0 && pegNumber < 1e9 ? pegNumber : 1 },
     corp: source.corp && typeof source.corp === "object" && !Array.isArray(source.corp) ? source.corp : {},
-    fxUpdatedAt: Number(source.fxUpdatedAt) || 0
+    fxUpdatedAt: Number(source.fxUpdatedAt) || 0,
+    chartEpoch: Math.max(0, Number(source.chartEpoch) || 0)
   };
 }
 function accountFromRow(row) {
@@ -1153,6 +1154,7 @@ export async function handleKuroMarketRequest(request, env) {
         const state = normalizeMarketState(parseJson(sharedRow.state_json, {}));
         if (!state.cos.length) throw Object.assign(new Error("リセット対象の銘柄がありません。"), { status: 400 });
         const now = new Date().toISOString();
+        state.chartEpoch = Date.now();
         for (const company of state.cos) {
           const baseline = Number(company.op) > 0 ? Number(company.op) : (Number(company.o) > 0 ? Number(company.o) : Number(company.p));
           company.p = baseline;
