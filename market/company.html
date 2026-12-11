@@ -351,13 +351,17 @@ dash(){const c=cur(),k=K(),st=stats(c,k),l=k.fin[0],h=S.hold[SYM];
  <div class="card"><h2>業績と株価指標<span class="hint">${l?esc(l.q):'決算は未登録です'}</span></h2>${l?kv([['売上',f(l.rev)+' KCO'],['営業利益',f(l.op)+' KCO'],['純利益',f(l.net)+' KCO'],['直近'+st.f4.length+'期の1株利益(EPS)',st.eps!=null?f(st.eps,3)+' KCO':'-'],['株価収益率(PER)',st.per?f(st.per,1)+' 倍':'-']]):'<div class="body" style="color:var(--sub)">「財務・決算」から決算を登録すると表示されます。</div>'}</div></div>
  <div class="grid g2 mt"><div class="card"><h2>経営方針</h2><div class="body">${k.policy.vision?`<div class="txt">${esc(k.policy.vision)}</div>`:'<span style="color:var(--sub)">未設定です</span>'}<p class="note">配当方針：${esc(DIVP[k.policy.div]||'-')}${k.policy.div==='perf'?'（配当性向の目標 '+f(k.policy.payout,0)+'%）':''}</p></div></div>
  <div class="card"><h2>直近の経営操作</h2><div class="scroll"><table><tbody>${trow(k.log.slice(0,5).map(x=>`<tr><td class="l w"><small style="color:var(--sub)">${esc(x.t)}</small><br>${esc(x.a)}</td></tr>`).join(''),1,'操作履歴はまだありません')}</tbody></table></div></div></div>`},
-info(){const c=cur(),i=K().info,employeeCount=S.corp[SYM]?f(i.emp,0):'—';
- return`<div class="card"><h2>会社情報<span class="hint">投資家向けの会社概要です。変更した項目だけを保存し、他の項目は保持します。業種の空欄は変更なしとして扱います。</span></h2><div class="body"><div class="frm">${field('正式名称','<input id="i_legal" maxlength="60" value="'+esc(i.legal)+'">')}${field('代表者','<input id="i_ceo" maxlength="40" value="'+esc(i.ceo)+'">')}${field('設立日','<input id="i_found" type="date" value="'+esc(i.founded)+'">')}${field('本店所在地','<input id="i_hq" maxlength="80" value="'+esc(i.hq)+'">')}${field('業種','<input id="i_sec" maxlength="20" value="'+esc(c.sec)+'">')}${field('公式サイト（https://…）','<input id="i_url" maxlength="120" value="'+esc(i.url)+'">')}${field('事業内容','<textarea id="i_biz" maxlength="400">'+esc(i.biz)+'</textarea>','full')}</div>
- <button class="btn mt" onclick="saveInfo()">確認へ進む</button></div></div>
+info(){const c=cur(),i=K().info,employeeCount=S.corp[SYM]?f(i.emp,0);
+ const infoField=(label,id,value,type='text',wide=false)=>`<div${wide?' class="full"':''}><label>${label}</label><div class="frm" style="grid-template-columns:minmax(0,1fr) auto;align-items:start"><div>${type==='textarea'?'<textarea id="'+id+'" maxlength="400">'+esc(value)+'</textarea>':'<input id="'+id+'" type="'+type+'" maxlength="120" value="'+esc(value)+'">'}</div><button class="btn sm" onclick="saveInfoField('${id}')">この項目だけ保存</button></div></div>`;
+ return`<div class="card"><h2>会社情報<span class="hint">各項目の横にあるボタンで、その項目だけを個別に保存できます。</span></h2><div class="body"><div class="grid g2">
+ ${infoField('正式名称','i_legal',i.legal)}${infoField('代表者','i_ceo',i.ceo)}${infoField('設立日','i_found',i.founded,'date')}${infoField('本店所在地','i_hq',i.hq)}${infoField('業種','i_sec',c.sec)}${infoField('公式サイト（https://…）','i_url',i.url)}${infoField('事業内容','i_biz',i.biz,'textarea',true)}
+ </div></div></div>
  <div class="card mt"><h2>従業員数<span class="num">現在 ${employeeCount} 人</span></h2><div class="body"><div class="frm">${field('採用・退職（＋/−人）','<input id="e_d" type="number" step="1" placeholder="例 +20 / -5">')}<button class="btn" onclick="adjEmp()">確認へ進む</button></div></div></div>`},
 policy(){const p=K().policy;
- return`<div class="card"><h2>経営方針<span class="hint">株主・投資家に向けた会社の方針です</span></h2><div class="body"><div class="frm">${field('経営理念・ビジョン','<textarea id="p_vis" maxlength="500">'+esc(p.vision)+'</textarea>','full')}${field('中期経営計画','<textarea id="p_mid" maxlength="500">'+esc(p.mid)+'</textarea>','full')}${field('株主還元方針','<textarea id="p_ret" maxlength="300">'+esc(p.ret)+'</textarea>','full')}${field('配当方針','<select id="p_div">'+Object.entries(DIVP).map(([k,v])=>`<option value="${k}" ${k===p.div?'selected':''}>${v}</option>`).join('')+'</select>')}${field('配当性向の目標 (%)','<input id="p_pay" type="number" min="0" max="100" step="1" value="'+esc(p.payout)+'">')}</div>
- <button class="btn mt" onclick="savePolicy()">確認へ進む</button><p class="note">変更した項目だけを保存します。配当性向の数値欄を空欄にすると現在の値を保持します。配当などの実行は「株式管理」から行います。</p></div></div>`},
+ const policyField=(label,id,value,type='textarea')=>`<div class="full"><label>${label}</label><div class="frm" style="grid-template-columns:minmax(0,1fr) auto;align-items:start"><div>${type==='select'?'<select id="'+id+'">'+Object.entries(DIVP).map(([key,label])=>'<option value="'+key+'" '+(key===value?'selected':'')+'>'+label+'</option>').join('')+'</select>':type==='number'?'<input id="'+id+'" type="number" min="0" max="100" step="1" value="'+esc(value)+'">':'<textarea id="'+id+'" maxlength="500">'+esc(value)+'</textarea>'}</div><button class="btn sm" onclick="savePolicyField('${id}')">この項目だけ保存</button></div></div>`;
+ return`<div class="card"><h2>経営方針<span class="hint">各項目を個別に保存できます。他の欄の入力は不要です。</span></h2><div class="body"><div class="grid">
+ ${policyField('経営理念・ビジョン','p_vis',p.vision)}${policyField('中期経営計画','p_mid',p.mid)}${policyField('株主還元方針','p_ret',p.ret)}${policyField('配当方針','p_div',p.div,'select')}${policyField('配当性向の目標 (%)','p_pay',p.payout,'number')}
+ </div><p class="note">配当性向は0〜100の範囲です。配当などの実行は「株式管理」から行います。</p></div></div>`},
 shares(){const c=cur(),k=K(),st=stats(c,k);
  return`<div class="grid g4"><div class="card kpi body"><small>発行済株式数</small><div class="big num">${Number(c.sh)>0?f(c.sh,0):'—'}<span class="unit">株</span></div><small>発行可能 ${Number(k.auth)>0?f(k.auth,0):'—'}株</small></div><div class="card kpi body"><small>自己株式</small><div class="big num">${Number(c.sh)>0?f(k.treasury,0):'—'}<span class="unit">株</span></div><small>流通 ${f(st.free,0)}株</small></div><div class="card kpi body"><small>会社資金</small><div class="big num">${S.corp[SYM]?f(k.cash,0):'—'}<span class="unit">KCO</span></div><small>すべての実行に使われます</small></div><div class="card kpi body"><small>株価</small><div class="big num">${f(c.p)}<span class="unit">KCO</span></div><small>時価総額 ${Number(c.p)>0&&Number(c.sh)>0?f(c.p*c.sh/1e6,1):'—'}百万</small></div></div>
  <div class="grid g2 mt"><div class="card"><h2>増資（新株の発行）</h2><div class="body"><div class="frm">${field('発行株数','<input id="r_q" type="number" min="1" step="1" placeholder="例 10000">')}${field('発行価格 (KCO)','<input id="r_p" type="number" min="0.01" step="0.01" placeholder="空欄＝現在値">')}</div><button class="btn mt" onclick="raise()">確認へ進む</button><p class="note">調達額（株数×価格）が会社資金に入ります。株価は自動では変わりません。</p></div></div>
@@ -403,7 +407,30 @@ async function changeCompanyPassword(event){if(event)event.preventDefault();if(!
  finally{if(button){button.disabled=false;button.textContent='会社パスワードを変更';}}
 }
 /* ===== 操作：会社情報・方針 ===== */
-function saveInfo(){
+const INFO_FIELD_MAP={i_legal:['legal','正式名称'],i_ceo:['ceo','代表者'],i_found:['founded','設立日'],i_hq:['hq','本店所在地'],i_biz:['biz','事業内容'],i_url:['url','公式サイト']};
+function saveInfoField(id){
+ const c=cur(),i=K().info,entry=INFO_FIELD_MAP[id];
+ if(id==='i_sec'){
+  const value=txt(id);if(!value)return toast('業種を空欄にはできません',1);
+  if(value===String(c.sec||''))return toast('変更がありません');
+  return go({title:'業種だけを変更します',ok:'保存する',lines:[String(c.sec||'未設定')+' → '+value]},()=>mut((s,k,co)=>{co.sec=value;return{m:'業種を変更'}}));
+ }
+ if(!entry)return;
+ const [key,label]=entry,value=val(id).trim(),before=String(i[key]??'');
+ if(key==='legal'&&!value)return toast('正式名称を空欄にはできません',1);
+ if(value===before)return toast('変更がありません');
+ if(key==='url'&&value&&!/^https?:\\/\\/\\S+$/.test(value))return toast('公式サイトは https:// から始まるURLを入力してください',1);
+ go({title:label+'だけを変更します',ok:'保存する',lines:[label+'：'+(before||'（未設定）')+' → '+(value||'（削除）')]},()=>mut((s,k)=>{k.info[key]=value;return{m:label+'を更新'}}));
+}
+function savePolicyField(id){
+ const p=K().policy,map={p_vis:['vision','経営理念・ビジョン'],p_mid:['mid','中期経営計画'],p_ret:['ret','株主還元方針'],p_div:['div','配当方針'],p_pay:['payout','配当性向の目標']},entry=map[id];
+ if(!entry)return;const [key,label]=entry,raw=val(id).trim();let value=raw;
+ if(key==='payout'){if(raw==='')return toast('配当性向を入力してください',1);value=Number(raw);if(!Number.isFinite(value)||value<0||value>100)return toast('配当性向は0〜100で入力してください',1);}
+ if(value===p[key]||String(value)===String(p[key]))return toast('変更がありません');
+ go({title:label+'だけを変更します',ok:'保存する',lines:[label+'：'+String(p[key]??'未設定')+' → '+String(value)]},()=>mut((s,k)=>{k.policy[key]=value;return{m:label+'を更新'}}));
+}
+function saveInfo(){toast('各項目の「この項目だけ保存」ボタンを使ってください');}
+
  const c=cur(),i=K().info;
  const values={legal:txt('i_legal'),ceo:txt('i_ceo'),founded:val('i_found'),hq:txt('i_hq'),biz:txt('i_biz'),url:txt('i_url')};
  const patch={};
