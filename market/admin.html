@@ -450,7 +450,8 @@ function importData(el){
    ]},()=>{
     (async()=>{
      try{
-      const shared=await window.marketAdminApi('POST',{action:'save',state:pickFields(state,SHARED_FIELDS),configVersion:marketStateVersion});
+      const priceChanges=Array.isArray(state.cos)?state.cos.map(company=>({symbol:company.s,p:Number(company.p),o:Number(company.o)})):[];
+      const shared=await window.marketAdminApi('POST',{action:'save',state:pickFields(state,SHARED_FIELDS),configVersion:marketStateVersion,priceChanges});
       marketStateVersion=Number(shared.configVersion)||marketStateVersion+1;
       await window.marketAdminApi('POST',{
        action:'save',targetUserId:marketTargetUserId,
