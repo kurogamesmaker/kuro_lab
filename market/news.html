@@ -70,7 +70,7 @@ function render(articles,summary){
   return '<article class="article"><div class="article-top"><span class="category">'+esc(item.category||"経済分析")+'</span><span>KURO AI編集部</span><time>'+esc(date)+'</time></div><h3>'+esc(item.title)+'</h3><p>'+esc(item.summary||"")+'</p><div class="article-full">'+body+'</div>'+(sources?'<p class="article-sources">根拠データ：'+sources+'</p>':"")+'</article>';
  }).join(""):'<div class="empty"><strong>公開中のニュースはありません</strong>AI編集部の記事は、管理者による確認と公開後にここへ掲載されます。</div>';
  const data=summary||{};
- $("stats").innerHTML='<div class="stat"><small>登録企業・銘柄数</small><strong>'+formatNum(data.companyCount)+'</strong></div><div class="stat"><small>前日比 上昇</small><strong>'+formatNum(data.risingCount)+'</strong></div><div class="stat"><small>前日比 下落</small><strong>'+formatNum(data.fallingCount)+'</strong></div><div class="stat"><small>為替ペア数</small><strong>'+formatNum(data.fxCount)+'</strong></div><div class="stat"><small>市場状態</small><strong style="font-size:14px">'+(data.marketHalted?"取引停止中":"稼働中")+'</strong></div>';
+ $("stats").innerHTML='<div class="stat"><small>登録企業・銘柄数</small><strong>'+formatNum(data.companyCount)+'</strong></div><div class="stat"><small>前日比 上昇</small><strong>'+formatNum(data.quotedCompanyCount?data.risingCount:null)+'</strong></div><div class="stat"><small>前日比 下落</small><strong>'+formatNum(data.quotedCompanyCount?data.fallingCount:null)+'</strong></div><div class="stat"><small>為替ペア数</small><strong>'+formatNum(data.fxCount)+'</strong></div><div class="stat"><small>市場状態</small><strong style="font-size:14px">'+(data.marketHalted?"取引停止中":"稼働中")+'</strong></div>';
  $("updated").textContent="最終更新 "+new Date().toLocaleString("ja-JP");
 }
 async function load(){
