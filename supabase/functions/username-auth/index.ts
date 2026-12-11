@@ -163,14 +163,14 @@ Deno.serve(async (req: Request) => {
 
     if (action === "register") {
       const username = identity;
-      if (registrationEmail && (registrationEmail.length > 254 || !EMAIL_PATTERN.test(registrationEmail))) {
+      if (!registrationEmail || registrationEmail.length > 254 || !EMAIL_PATTERN.test(registrationEmail)) {
         return reply({ error: "有効なメールアドレスを入力してください。" }, 400, origin);
       }
       const duplicate = await admin.from("profiles").select("id").ilike("username", escapeLike(username)).maybeSingle();
       if (duplicate.error) throw duplicate.error;
       if (duplicate.data) return reply({ error: "このユーザーネームは既に使用されています。" }, 409, origin);
 
-      const authEmail = registrationEmail || (username.toLowerCase() + "@username.kurolab.invalid");
+      const authEmail = registrationEmail;
       const created = await admin.auth.admin.createUser({
         email: authEmail,
         password,
@@ -189,6 +189,9 @@ Deno.serve(async (req: Request) => {
           code: created.error?.code || null,
           message: detail.slice(0, 240),
         });
+        if (/email.*(already|registered|exists)|already.*email/i.test(detail) || /user already registered/i.test(detail)) {
+          return reply({ error: "このメールアドレスは既に使用されています。" }, 409, origin);
+        }
         if (/already registered|user already exists|duplicate key value|unique constraint/i.test(detail)) {
           return reply({ error: "このユーザーネームは既に使用されています。" }, 409, origin);
         }
