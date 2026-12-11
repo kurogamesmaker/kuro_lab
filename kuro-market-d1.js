@@ -516,6 +516,11 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
   if (!company) throw Object.assign(new Error("この企業は上場していません。"), { status: 404 });
   if (body.action === "save") {
     const next = normalizeMarketState(body.state);
+    const liveCompanies = new Map(current.cos.map(item => [item.s, item]));
+    next.cos = next.cos.map(item => {
+      const live = liveCompanies.get(item.s);
+      return live ? { ...item, p: live.p, o: live.o, op: live.op, h: live.h, l: live.l, vol: live.vol } : item;
+    });
     validateCompanyState(next, current, symbol);
     const holdings = await getAll(db.prepare("SELECT holdings_json FROM market_user_accounts"));
     const heldShares = holdings.reduce((total, row) => total + Number(parseJson(row.holdings_json, {})?.[symbol]?.q || 0), 0);
@@ -806,7 +811,26 @@ export async function handleKuroMarketRequest(request, env) {
       let auditAction = "save_market_state";
       let responseState = sharedStateForClient(sharedRow);
       if (hasState) {
+        const currentState = normalizeMarketState(parseJson(sharedRow.state_json, {}));
         const nextState = normalizeMarketState(body.state);
+        const requestedPriceChanges = new Map((Array.isArray(body.priceChanges) ? body.priceChanges : [])
+          .filter(item => item && typeof item.symbol === "string")
+          .map(item => [String(item.symbol).toUpperCase(), item]));
+        const liveCompanies = new Map(currentState.cos.map(item => [item.s, item]));
+        nextState.cos = nextState.cos.map(company => {
+          const live = liveCompanies.get(company.s);
+          if (!live) return company;
+          const change = requestedPriceChanges.get(company.s);
+          const nextOpen = change && Number.isFinite(Number(change.o)) ? Number(change.o) : Number(live.o);
+          const requestedPrice = change && Number.isFinite(Number(change.p)) ? Number(change.p) : Number(live.p);
+          const nextPrice = clampPrice({ ...live, o: nextOpen }, requestedPrice);
+          return {
+            ...company, p: nextPrice, o: nextOpen, op: live.op,
+            h: Math.max(Number(live.h) || nextPrice, nextPrice),
+            l: Math.min(Number(live.l) || nextPrice, nextPrice),
+            vol: Number(live.vol) || 0
+          };
+        });
         if (currentStatePegChanged(sharedRow.state_json, nextState)) {
           const oldState = normalizeMarketState(parseJson(sharedRow.state_json, {}));
           const base = oldState.fx.find(item => item.k === "KCO/" + nextState.peg.c);
