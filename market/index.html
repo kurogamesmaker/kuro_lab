@@ -227,8 +227,12 @@ async function marketTradeAction(payload){
  const data=await response.json().catch(()=>null);
  if(!response.ok||!data?.ok)return{error:data?.error||"取引を保存できませんでした。"};
  applyMarketAccount(data.account);
+ if(data.state&&typeof data.state==="object"){
+  S={...S,...data.state};
+  buildTape();
+ }
  save();
- return{account:data.account};
+ return{account:data.account,state:data.state||null};
 }
 const f=(n,d=2)=>n===null||n===undefined||n===''||!Number.isFinite(Number(n))?'—':Number(n).toLocaleString('ja-JP',{minimumFractionDigits:d,maximumFractionDigits:d});
 const pct=c=>c&&Number(c.p)>0&&Number(c.o)>0?(Number(c.p)/Number(c.o)-1)*100:null;
