@@ -781,10 +781,10 @@ async function generateKuroMarketNews(db, env, { force = false, scheduled = fals
       },
       {
         role: "user",
-        content: "次のKURO Marketの取得済みデータだけを使ってニュース記事を1本作成してください。capturedAtは生成時刻のメタデータで、記事に転記する必要はありません。記事はJSONで返してください。\\n" + JSON.stringify(evidence)
+        content: "次のKURO Marketの取得済みデータだけを使ってニュース記事を1本作成してください。capturedAtは生成時刻のメタデータで、記事に転記する必要はありません。記事はJSONで返してください。\n" + JSON.stringify(evidence)
       }
     ];
-    const normalizeNumbers = value => (String(value || "").match(/(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?/g) || [])
+    const normalizeNumbers = value => (String(value || "").match(/(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/g) || [])
       .map(number => Number(number.replace(/,/g, "")))
       .filter(Number.isFinite)
       .map(number => String(number));
@@ -806,7 +806,7 @@ async function generateKuroMarketNews(db, env, { force = false, scheduled = fals
       let candidate;
       try {
         if (typeof raw === "string" && raw.trim()) {
-          candidate = JSON.parse(raw.trim().replace(/^\\`\\`\\`(?:json)?\\s*/i, "").replace(/\\s*\\`\\`\\`$/, ""));
+          candidate = JSON.parse(raw.trim().replace(/^\u0060{3}(?:json)?\s*/i, "").replace(/\s*\u0060{3}$/, ""));
         } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
           candidate = raw;
         } else {
@@ -866,8 +866,8 @@ async function generateKuroMarketNews(db, env, { force = false, scheduled = fals
     const article = {
       id: crypto.randomUUID(),
       status: "draft",
-      category: parsed.category,
-      importance: parsed.importance,
+      category,
+      importance,
       title, summary, body, factIds,
       sourceFacts: evidence.facts.filter(item => factIds.includes(item.id)),
       generatedBy: "KURO AI編集部",
