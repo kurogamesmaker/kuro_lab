@@ -429,6 +429,9 @@ function validateCompanyState(next, current, symbol) {
     }
   }
   if (!equalValue(current.fx, next.fx) || !equalValue(current.notice, next.notice) ||
+      !equalValue(current.news, next.news) ||
+      !equalValue(current.newsArticles, next.newsArticles) ||
+      !equalValue(current.newsSettings, next.newsSettings) ||
       current.halt !== next.halt || !equalValue(current.peg, next.peg) ||
       Number(current.fxUpdatedAt || 0) !== Number(next.fxUpdatedAt || 0)) {
     throw Object.assign(new Error("市場全体の設定は市場管理者だけが変更できます。"), { status: 403 });
@@ -730,7 +733,10 @@ async function generateKuroMarketNews(db, env, { force = false, scheduled = fals
   const now = Date.now();
   if (scheduled && !settings.autoGenerate) return { skipped: true, reason: "auto_generation_disabled" };
   const intervalMs = settings.intervalHours * 60 * 60 * 1000;
-  if (scheduled && settings.lastGeneratedAt && now - settings.lastGeneratedAt < intervalMs) {
+  if (scheduled && (
+      (settings.lastGeneratedAt && now - settings.lastGeneratedAt < intervalMs) ||
+      (settings.lastAttemptAt && now - settings.lastAttemptAt < intervalMs)
+  )) {
     return { skipped: true, reason: "interval_not_reached" };
   }
   if (settings.lastAttemptAt && now - settings.lastAttemptAt < 10 * 60 * 1000) {
@@ -797,9 +803,9 @@ async function generateKuroMarketNews(db, env, { force = false, scheduled = fals
         factIds.some(id => !knownIds.has(id))) {
       throw new Error("AI記事の形式または根拠IDを検証できませんでした。");
     }
-    const allowedNumbers = new Set((JSON.stringify(evidence.facts).match(/\d+(?:\.\d+)?/g) || []));
+    const allowedNumbers = new Set((JSON.stringify(evidence.facts).match(/\d+(?:\.\d+)?/g) || []).map(value => String(Number(value))));
     const articleNumbers = (title + " " + summary + " " + body).match(/\d+(?:\.\d+)?/g) || [];
-    if (articleNumbers.some(value => !allowedNumbers.has(value))) {
+    if (articleNumbers.some(value => !allowedNumbers.has(String(Number(value))))) {
       throw new Error("AI記事に元データで確認できない数値が含まれていたため、下書きに登録しませんでした。");
     }
     const currentRow = await getSharedRow(db);
