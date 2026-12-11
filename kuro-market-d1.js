@@ -639,8 +639,8 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
     const issue = applyCompanyShareIssue(current, symbol, body.quantity, body.price);
     const now = new Date().toISOString();
     const update = await db.prepare(
-      "UPDATE market_shared_state SET state_json=?,version=version+1,config_version=config_version+1,updated_at=?,updated_by=? WHERE id=1 AND config_version=?"
-    ).bind(JSON.stringify(current), now, auth.user.id, Number(sharedRow.config_version || 1)).run();
+      "UPDATE market_shared_state SET state_json=?,version=version+1,config_version=config_version+1,updated_at=?,updated_by=? WHERE id=1 AND version=? AND config_version=?"
+    ).bind(JSON.stringify(current), now, auth.user.id, Number(sharedRow.version || 1), Number(sharedRow.config_version || 1)).run();
     if (Number(update?.meta?.changes || 0) === 0) {
       throw Object.assign(new Error("市場データが同時に更新されました。最新データを再読み込みしてから再度発行してください。"), { status: 409 });
     }
