@@ -248,21 +248,20 @@ window.marketAdminAuthReady=(async()=>{
 const LIMIT=.2;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-const f=(n,d=2)=>Number(n).toLocaleString('ja-JP',{minimumFractionDigits:d,maximumFractionDigits:d});
-const sg=v=>(v>=0?'+':'')+f(v),cls=v=>v>=0?'up':'down',arw=v=>v>=0?'▲':'▼';
-const pct=c=>(c.p/c.o-1)*100;
+const f=(n,d=2)=>n===null||n===undefined||n===''||!Number.isFinite(Number(n))?'—':Number(n).toLocaleString('ja-JP',{minimumFractionDigits:d,maximumFractionDigits:d});
+const sg=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'—':(v>=0?'+':'')+f(v),cls=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'':v>=0?'up':'down',arw=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'':v>=0?'▲':'▼';
+const pct=c=>c&&Number(c.p)>0&&Number(c.o)>0?(Number(c.p)/Number(c.o)-1)*100:null;
 const val=id=>$(id).value,num=id=>+$(id).value,txt=id=>$(id).value.trim();
-function hash(s){let h=7;for(const c of String(s))h=h*31+c.charCodeAt(0)|0;return h}
 let S=null,tab='dash',marketAccounts=[],marketAudit=[],marketTargetUserId='',marketStateVersion=1,marketAccountVersion=1;
 let marketAccountPage=1,marketAccountTotal=0,marketAccountHasMore=false,marketAccountSearch='';
 const MARKET_ACCOUNT_PAGE_SIZE=100;
 const TABS=[['dash','ダッシュボード'],['co','企業管理'],['ops','市場操作'],['asset','資産管理'],['ord','注文・取引'],['fx','為替'],['news','AIニュース編集部'],['sys','ログ・バックアップ']];
-const SHARED_FIELDS=['cos','fx','news','newsArticles','newsSettings','notice','halt','peg','corp','fxUpdatedAt'];
+const SHARED_FIELDS=['cos','fx','news','newsArticles','newsSettings','notice','halt','peg','corp','fxUpdatedAt','priceHistory'];
 const ACCOUNT_FIELDS=['cash','hold','wal','ord','hist','fxh'];
 function pickFields(source,keys){
  const value={};
  for(const key of keys){
-  const fallback=['cos','fx','news','newsArticles','ord','hist','fxh'].includes(key)?[]:['hold','wal','corp','newsSettings'].includes(key)?{}:null;
+  const fallback=['cos','fx','news','newsArticles','ord','hist','fxh'].includes(key)?[]:['hold','wal','corp','newsSettings','priceHistory'].includes(key)?{}:null;
   value[key]=source?.[key]??fallback;
  }
  return value;
@@ -467,12 +466,12 @@ const inp=id=>$(id).value.trim()===''?NaN:+$(id).value;
 const tName=t=>t==='ALL'?'全銘柄':t.startsWith('sec:')?'業種 '+t.slice(4):t;
 /* ===== 操作：市場 ===== */
 function toggleHalt(){const h=!!S.halt;go({title:h?'取引を再開します':'市場の取引を停止します',danger:!h,ok:h?'再開する':'停止する',lines:h?['株価の変動・売買・指値の約定を再開します。']:['株価の変動・売買・指値の約定がすべて止まります。','ユーザーの画面に停止中バナーが表示されます。']},()=>mut(s=>{s.halt=!s.halt;return{m:s.halt?'取引を停止しました':'取引を再開しました'}}))}
-function movePrice(i){const c=S.cos[i],v=inp('dv'+i),u=val('du'+i);if(!isFinite(v)||!v)return toast('変動量を入れてください（例：+5 または -3）',1);
+function movePrice(i){const c=S.cos[i],v=inp('dv'+i),u=val('du'+i);if(!(Number(c?.p)>0)||!(Number(c?.o)>0))return toast('初値が未設定です。先に「数値を直接編集」から初値・発行済株式数を設定してください。',1);if(!isFinite(v)||!v)return toast('変動量を入れてください（例：+5 または -3）',1);
  if(u==='%'&&v<=-95)return toast('％は -95 より大きい値にしてください',1);
  const raw=Math.max(.01,dlt(c.p,v,u)),np=clampP(c,raw),lim=Math.abs(np-raw)>1e-9;
  go({title:'株価を変更します',danger:Math.abs(np/c.p-1)>=.1,ok:'変更する',lines:[`${c.n}（${c.s}）`,`株価：${f(c.p)} → ${f(np)} KCO（${sg(np-c.p)} ／ ${sg((np/c.p-1)*100)}%）`,...(lim?[`値幅制限（前日終値の±${LIMIT*100}%）により、入力より小さい変動に制限されます。`]:[])]},
   ()=>mut(s=>{const k=s.cos.find(x=>x.s===c.s);if(!k)return{e:'企業が見つかりません'};const b=k.p,p=clampP(k,dlt(k.p,v,u));k.p=p;k.h=Math.max(k.h,p);k.l=Math.min(k.l,p);return{m:`株価変更：${k.n}（${k.s}）${f(b)} → ${f(p)}（${unitTxt(v,u)}）`}}))}
-function fillDirect(){const c=S.cos.find(x=>x.s===(($('dr_t')||{}).value));if(!c)return;$('dr_n').value=c.n;$('dr_c').value=c.sec;$('dr_p').value=c.p.toFixed(2);$('dr_o').value=c.o.toFixed(2);$('dr_h').value=c.sh}
+function fillDirect(){const c=S.cos.find(x=>x.s===(($('dr_t')||{}).value));if(!c)return;$('dr_n').value=c.n;$('dr_c').value=c.sec;$('dr_p').value=Number(c.p)>0?Number(c.p).toFixed(2):'';$('dr_o').value=Number(c.o)>0?Number(c.o).toFixed(2):'';$('dr_h').value=Number(c.sh)>0?c.sh:''}
 function saveDirect(){const code=val('dr_t'),c=S.cos.find(x=>x.s===code);if(!c)return toast('企業を選んでください',1);
  const n=txt('dr_n'),sec=txt('dr_c')||'その他',p=inp('dr_p'),o=inp('dr_o'),sh=Math.floor(inp('dr_h'));
  if(!n||!(p>0)||!(o>0)||!(sh>=1))return toast('すべての項目を正しく入力してください',1);
@@ -502,6 +501,7 @@ function delCo(i){
  ]},()=>{void runMarketAdminAction('remove_company',{symbol:c.s},`上場廃止：${c.n}（${c.s}）`)});
 }
 function shock(){const t=val('sk_t'),v=inp('sk_p'),u=val('sk_u'),mo=$('sk_o').checked;
+ const targets=pick(S,t);if(targets.some(c=>!(Number(c.p)>0)||!(Number(c.o)>0)))return toast('対象に初値未設定の銘柄があります。先に企業ごとの初値を設定してください。',1);
  if(!isFinite(v)||!v)return toast('変動量を入れてください（例：+5 または -3）',1);
  if(u==='%'&&v<=-95)return toast('％は -95 より大きい値にしてください',1);
  const L=pick(S,t);if(!L.length)return toast('対象の銘柄がありません',1);
@@ -518,10 +518,10 @@ function resetStockPrices(){
  if(!count)return toast('対象の銘柄がありません',1);
  go({title:'全銘柄の株価変動データを初期化します',danger:1,word:'リセット',ok:'値動きをリセット',lines:[
   `対象：全銘柄（${count}社）`,
-  '各銘柄の株価を基準値（始値）へ戻します。',
-  '前日終値・高値・安値も基準値にそろえ、出来高を0にします。',
-  '銘柄・企業情報・発行済株式数・市場設定・為替設定は変更しません。',
-  'リセット後は通常どおり3秒ごとの株価変動が再開します。'
+  '全銘柄の株価・始値・前日終値・高値・安値と値動き履歴を消去します。',
+  '出来高を0にし、初値と発行済株式数も未設定へ戻します。',
+  '銘柄名・コード・業種・会社情報・市場設定・実レートの為替データは残します。',
+  'リセット後に自動で株価は生成されません。管理者が初値と発行済株式数を設定するまで売買できません。'
  ]},()=>{void runMarketAdminAction('reset_stock_prices',{},'全銘柄の株価変動データを初期化しました')});
 }
 function split(){
