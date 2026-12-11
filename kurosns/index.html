@@ -7279,6 +7279,27 @@ function closeChatMessageMenu(){
   const menu=$('#chatmessagemenu');if(!menu)return;
   menu.hidden=true;menu.replaceChildren();activeChatMenuMessage=null;
 }
+async function openProfileShareDialog(){
+  try{
+    const users=await API.users('');
+    dlg('プロフィールを送信',(box,close)=>{
+      const search=inp('',40,'名前・ユーザーIDで検索'),list=h('div','group-settings-members'),hint=h('p','hint','送信したいアカウントを選択してください。');
+      const draw=()=>{
+        const query=search.value.trim().toLowerCase();list.replaceChildren();
+        const matches=(users||[]).filter(person=>String(person.name||'').toLowerCase().includes(query)||String(person.handle||'').toLowerCase().includes(query));
+        matches.slice(0,60).forEach(person=>{
+          const item=h('button','group-settings-member');item.type='button';item.appendChild(av(person.name||'ユーザー',40,person.avatar||''));
+          const identity=h('span','group-settings-identity');identity.append(h('b',null,person.name||'ユーザー'),h('small',null,'@'+String(person.handle||'').replace(/^@/,'')));item.appendChild(identity);
+          item.onclick=async()=>{item.disabled=true;try{sendChat({profileShare:{id:String(person.id||''),name:String(person.name||'ユーザー'),handle:String(person.handle||''),avatar:String(person.avatar||''),bio:String(person.bio||'')}});close();toast('プロフィールを送信しました')}catch(error){toast(error.message||'プロフィールを送信できませんでした')}finally{item.disabled=false}};
+          list.appendChild(item);
+        });
+        if(!list.children.length)list.appendChild(h('p','hint','該当するアカウントがありません'));
+      };
+      search.addEventListener('input',draw);draw();
+      box.append(fld('アカウント検索',search),hint,list,row(bx('キャンセル','ghost',close)));
+    },true);
+  }catch(error){toast(error.message||'アカウント一覧を読み込めませんでした')}
+}
 function openChatMessageMenu(message,event){
   if(!message||!conv)return;
   const menu=$('#chatmessagemenu');
@@ -7303,7 +7324,7 @@ function openChatMessageMenu(message,event){
   menu.appendChild(picker);
   addAction('返信','↩',()=>setChatReply(message));
   addAction('転送','➜',()=>openForwardDialog(message,'chat'));
-  if(ME&&ME.handle)addAction('プロフィールを送信','👤',async()=>{try{sendChat({profileShare:{id:String(ME.id||''),name:String(ME.name||'ユーザー'),handle:String(ME.handle||''),avatar:String(ME.avatar||''),bio:String(ME.bio||'')}});toast('プロフィールを送信しました')}catch(error){toast(error.message||'プロフィールを送信できませんでした')}});
+  addAction('プロフィールを送信','👤',()=>openProfileShareDialog());
   if(conv.group&&REMOTE){
     menu.appendChild(h('div','menu-divider'));
     addAction(message.pinned?'ピン留めを解除':'ピン留め','📌',async()=>{
