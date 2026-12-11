@@ -4,17 +4,26 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const html = readFileSync(new URL("../market/company.html", import.meta.url), "utf8");
+const worker = readFileSync(new URL("../kuro-market-d1.js", import.meta.url), "utf8");
 
-function functionSource(name, nextName) {
-  const start = html.indexOf(`function ${name}(`);
-  const end = html.indexOf(`function ${nextName}(`, start + 1);
+function functionSource(source, name, nextName) {
+  const start = source.indexOf(`function ${name}(`);
+  const end = source.indexOf(`function ${nextName}(`, start + 1);
   assert.notEqual(start, -1, `${name} exists`);
   assert.notEqual(end, -1, `${nextName} exists after ${name}`);
-  return html.slice(start, end);
+  return source.slice(start, end);
+}
+
+function workerFunction(name, nextName) {
+  const start = worker.indexOf(`function ${name}(`);
+  const end = worker.indexOf(`async function ${nextName}(`, start + 1);
+  assert.notEqual(start, -1, `${name} exists in Worker`);
+  assert.notEqual(end, -1, `${nextName} exists after ${name}`);
+  return worker.slice(start, end);
 }
 
 test("company page inline JavaScript parses", () => {
-  const scripts = [...html.matchAll(/<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi)]
+  const scripts = [...html.matchAll(/<script\\b(?![^>]*\\bsrc\\s*=)[^>]*>([\\s\\S]*?)<\\/script>/gi)]
     .map(match => match[1])
     .filter(source => source.trim());
   assert.ok(scripts.length > 0, "inline scripts exist");
@@ -23,17 +32,57 @@ test("company page inline JavaScript parses", () => {
   });
 });
 
-test("company information save only applies changed fields", () => {
-  const source = functionSource("saveInfo", "adjEmp");
-  assert.match(source, /const patch=\{\}/);
-  assert.match(source, /Object\.assign\(k\.info,patch\)/);
-  assert.match(source, /if\(sectorChanged\)cc\.sec=sector/);
-  assert.doesNotMatch(source, /Object\.assign\(k\.info,v\)/);
+test("company information and policy fields have independent save actions", () => {
+  for (const id of ["i_legal", "i_ceo", "i_found", "i_hq", "i_sec", "i_url", "i_biz"]) {
+    assert.match(html, new RegExp(`saveInfoField\\('${id}'\\)`));
+  }
+  for (const id of ["p_vis", "p_mid", "p_ret", "p_div", "p_pay"]) {
+    assert.match(html, new RegExp(`savePolicyField\\('${id}'\\)`));
+  }
+  assert.match(functionSource(html, "saveInfoField", "savePolicyField"), /k\.info\[key\]=value/);
+  assert.match(functionSource(html, "savePolicyField", "saveInfo"), /k\.policy\[key\]=value/);
 });
 
-test("policy save keeps the existing payout when its input is blank", () => {
-  const source = functionSource("savePolicy", "raise");
-  assert.match(source, /if\(payRaw!==''\)/);
-  assert.match(source, /Object\.assign\(k\.policy,patch\)/);
-  assert.doesNotMatch(source, /Object\.assign\(k\.policy,v/);
+test("company Worker validates only company core fields that actually changed", () => {
+  const source = workerFunction("validateCompanyState", "handleKuroMarketCompanyRequest");
+  assert.match(source, /!equalValue\(before\?\.n, after\?\.n\)/);
+  assert.match(source, /!equalValue\(before\?\.sec, after\?\.sec\)/);
+  assert.match(source, /!equalValue\(before\?\.sh, after\?\.sh\)/);
+
+  const sandbox = {
+    equalValue: (left, right) => JSON.stringify(left ?? null) === JSON.stringify(right ?? null)
+  };
+  vm.runInNewContext(`${source}; this.validateCompanyState = validateCompanyState;`, sandbox);
+  const current = {
+    cos: [{ s: "AB", n: "", sec: "", sh: 0 }],
+    corp: { AB: {
+      cash: 0, treasury: 0, auth: 0,
+      info: { emp: 0 }, policy: { payout: 0 }, fin: [], ir: [], log: []
+    } },
+    fx: [], news: [], newsArticles: [], newsSettings: {}, notice: null,
+    halt: false, peg: { c: "USD", n: 1 }, fxUpdatedAt: 0
+  };
+  const next = structuredClone(current);
+  next.corp.AB.info.ceo = "新しい代表者";
+  assert.doesNotThrow(() => sandbox.validateCompanyState(next, current, "AB"));
+});
+
+test("company Worker still rejects an invalid company-sector change", () => {
+  const source = workerFunction("validateCompanyState", "handleKuroMarketCompanyRequest");
+  const sandbox = {
+    equalValue: (left, right) => JSON.stringify(left ?? null) === JSON.stringify(right ?? null)
+  };
+  vm.runInNewContext(`${source}; this.validateCompanyState = validateCompanyState;`, sandbox);
+  const current = {
+    cos: [{ s: "AB", n: "Company", sec: "Technology", sh: 1000 }],
+    corp: { AB: {
+      cash: 0, treasury: 0, auth: 1000,
+      info: { emp: 0 }, policy: { payout: 0 }, fin: [], ir: [], log: []
+    } },
+    fx: [], news: [], newsArticles: [], newsSettings: {}, notice: null,
+    halt: false, peg: { c: "USD", n: 1 }, fxUpdatedAt: 0
+  };
+  const next = structuredClone(current);
+  next.cos[0].sec = "";
+  assert.throws(() => sandbox.validateCompanyState(next, current, "AB"), /変更後の業種/);
 });
