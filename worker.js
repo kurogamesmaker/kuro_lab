@@ -5672,6 +5672,15 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/kuro-market/company") {
+      try {
+        return await handleKuroMarketRequest(request, env);
+      } catch (error) {
+        console.error("KURO Market company API failed", error?.message || error);
+        return json({ error: error?.message || "会社データを処理できませんでした。" }, Number(error?.status) || 503);
+      }
+    }
+
     if (["/api/kuro-market/state", "/api/kuro-market/trade", "/api/kuro-market/admin"].includes(url.pathname)) {
       try {
         return await handleKuroMarketRequest(request, env);
