@@ -1183,6 +1183,9 @@ async function handleMarketExchangeRequest(request, env, db, origin) {
       Number(exchange.kc_amount) !== amount || Number(exchange.kco_amount) !== kcoAmount) {
     throw Object.assign(new Error("交換IDが別の取引に使用されています。"), { status: 409 });
   }
+  if (exchange.status === "failed") {
+    throw Object.assign(new Error("この交換は残高不足で失敗しました。数量を確認して新しい交換として実行してください。"), { status: 409 });
+  }
   try {
     exchange = await processMarketExchange(db, kcDb, exchange);
   } catch (error) {
