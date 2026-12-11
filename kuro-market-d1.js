@@ -33,11 +33,13 @@ function parseJson(value, fallback) {
 function initCompany(company) {
   const c = { ...company };
   const positive = value => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : null;
-  c.p = positive(c.p);
-  c.o = positive(c.o);
-  c.op = positive(c.op);
-  c.h = positive(c.h);
-  c.l = positive(c.l);
+  // Repair legacy listings that have a current quote but no opening/reference quote.
+  // Use the existing valid quote as the reference; never invent a price.
+  c.p = positive(c.p) || positive(c.o);
+  c.o = positive(c.o) || positive(c.p);
+  c.op = positive(c.op) || positive(c.p);
+  c.h = positive(c.h) || positive(c.p);
+  c.l = positive(c.l) || positive(c.p);
   c.sh = positive(c.sh) || 0;
   c.vol = Number.isFinite(Number(c.vol)) && Number(c.vol) >= 0 ? Number(c.vol) : 0;
   return c;
