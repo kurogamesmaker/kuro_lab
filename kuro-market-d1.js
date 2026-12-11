@@ -149,7 +149,7 @@ async function requireMarketAdmin(request, env) {
   return auth;
 }
 async function getSharedRow(db) {
-  return await db.prepare("SELECT id,state_json,version,last_tick_ms,updated_at,updated_by FROM market_shared_state WHERE id=1").first();
+  return await db.prepare("SELECT id,state_json,version,config_version,last_tick_ms,updated_at,updated_by FROM market_shared_state WHERE id=1").first();
 }
 async function ensureSharedState(db) {
   const initial = defaultMarketState();
@@ -213,8 +213,8 @@ async function maybeRefreshFx(db, row) {
     state.fxUpdatedAt = now - 25 * 60 * 1000;
   }
   const result = await db.prepare(
-    "UPDATE market_shared_state SET state_json=?,version=version+1,updated_at=? WHERE id=1 AND version=?"
-  ).bind(JSON.stringify(state), new Date(now).toISOString(), Number(row.version)).run();
+    "UPDATE market_shared_state SET state_json=?,version=version+1,config_version=config_version+1,updated_at=? WHERE id=1 AND version=? AND config_version=?"
+  ).bind(JSON.stringify(state), new Date(now).toISOString(), Number(row.version), Number(row.config_version || 1)).run();
   return Number(result?.meta?.changes || 0) > 0 ? await getSharedRow(db) : await getSharedRow(db);
 }
 async function maybeTick(db, row) {
@@ -344,7 +344,7 @@ function currentStatePegChanged(rawState, nextState) {
   return current.peg.c !== nextState.peg.c || Number(current.peg.n) !== Number(nextState.peg.n);
 }
 function sharedStateForClient(row) {
-  return { state: normalizeMarketState(parseJson(row?.state_json, {})), version: Number(row?.version || 1), updatedAt: row?.updated_at || null };
+  return { state: normalizeMarketState(parseJson(row?.state_json, {})), version: Number(row?.version || 1), configVersion: Number(row?.config_version || 1), updatedAt: row?.updated_at || null };
 }
 
 
@@ -489,8 +489,8 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
     state.news = state.news.slice(0, 20);
     const now = new Date().toISOString();
     const sharedUpdate = db.prepare(
-      "UPDATE market_shared_state SET state_json=?,version=version+1,updated_at=?,updated_by=? WHERE id=1 AND version=?"
-    ).bind(JSON.stringify(state), now, auth.user.id, Number(shared.version));
+      "UPDATE market_shared_state SET state_json=?,version=version+1,config_version=config_version+1,updated_at=?,updated_by=? WHERE id=1 AND config_version=?"
+    ).bind(JSON.stringify(state), now, auth.user.id, Number(shared.config_version || 1));
     const accountUpdate = db.prepare(
       "UPDATE market_user_accounts SET cash=?,holdings_json=?,version=version+1,updated_at=? WHERE user_id=? AND version=?"
     ).bind(account.cash, JSON.stringify(account.hold), now, auth.user.id, Number(userRow.version));
@@ -523,8 +523,8 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
       throw Object.assign(new Error("発行済株式数をユーザーの保有株式数より少なくすることはできません。"), { status: 409 });
     }
     const update = await db.prepare(
-      "UPDATE market_shared_state SET state_json=?,version=version+1,updated_at=?,updated_by=? WHERE id=1 AND version=?"
-    ).bind(JSON.stringify(next), new Date().toISOString(), auth.user.id, Number(body.stateVersion || sharedRow.version)).run();
+      "UPDATE market_shared_state SET state_json=?,version=version+1,config_version=config_version+1,updated_at=?,updated_by=? WHERE id=1 AND config_version=?"
+    ).bind(JSON.stringify(next), new Date().toISOString(), auth.user.id, Number(body.configVersion || body.stateVersion || sharedRow.config_version || 1)).run();
     if (Number(update?.meta?.changes || 0) === 0) throw Object.assign(new Error("会社データが別の操作で更新されました。再読み込みしてください。"), { status: 409 });
     await adminAudit(db, auth.user.id, "company_update", null, { symbol, message: String(body.message || "会社情報を更新").slice(0, 200) });
     return json({ ok: true, ...sharedStateForClient(await getSharedRow(db)), source: "cloudflare-d1" }, 200, origin);
@@ -542,8 +542,8 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
       current.corp[symbol].auth = Number(current.corp[symbol].auth || company.sh / multiplier) * multiplier;
     }
     const sharedUpdate = db.prepare(
-      "UPDATE market_shared_state SET state_json=?,version=version+1,updated_at=?,updated_by=? WHERE id=1 AND version=?"
-    ).bind(JSON.stringify(current), now, auth.user.id, Number(sharedRow.version));
+      "UPDATE market_shared_state SET state_json=?,version=version+1,config_version=config_version+1,updated_at=?,updated_by=? WHERE id=1 AND config_version=?"
+    ).bind(JSON.stringify(current), now, auth.user.id, Number(body.configVersion || body.stateVersion || sharedRow.config_version || 1));
     await guardedBatchWithOptional(db, [sharedUpdate], [accountUpdate]);
     await adminAudit(db, auth.user.id, "company_stock_split", null, { symbol, multiplier });
     return json({ ok: true, ...sharedStateForClient(await getSharedRow(db)), source: "cloudflare-d1" }, 200, origin);
@@ -564,8 +564,8 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
     corp.log = corp.log.slice(0, 200);
     const now = new Date().toISOString();
     const stateUpdate = db.prepare(
-      "UPDATE market_shared_state SET state_json=?,version=version+1,updated_at=?,updated_by=? WHERE id=1 AND version=?"
-    ).bind(JSON.stringify(current), now, auth.user.id, Number(sharedRow.version));
+      "UPDATE market_shared_state SET state_json=?,version=version+1,config_version=config_version+1,updated_at=?,updated_by=? WHERE id=1 AND config_version=?"
+    ).bind(JSON.stringify(current), now, auth.user.id, Number(body.configVersion || body.stateVersion || sharedRow.config_version || 1));
     const quantityPath = "$." + symbol + ".q";
     const shareTotalGuard = db.prepare(
       "INSERT INTO market_tx_guard(ok) SELECT CASE WHEN COALESCE(SUM(CAST(COALESCE(json_extract(holdings_json,?),0) AS REAL)),0)=? THEN 1 ELSE 0 END FROM market_user_accounts"
@@ -774,8 +774,8 @@ export async function handleKuroMarketRequest(request, env) {
           delete state.corp[symbol];
         }
         const update = db.prepare(
-          "UPDATE market_shared_state SET state_json=?,version=version+1,updated_at=?,updated_by=? WHERE id=1 AND version=?"
-        ).bind(JSON.stringify(state), now, auth.user.id, Number(body.stateVersion || sharedRow.version));
+          "UPDATE market_shared_state SET state_json=?,version=version+1,config_version=config_version+1,updated_at=?,updated_by=? WHERE id=1 AND config_version=?"
+        ).bind(JSON.stringify(state), now, auth.user.id, Number(body.configVersion || body.stateVersion || sharedRow.config_version || 1));
         if (accountUpdate) await guardedBatchWithOptional(db, [update], [accountUpdate]);
         else if (body.action === "remove_company") {
           const noPositionsGuard = db.prepare(
@@ -819,8 +819,8 @@ export async function handleKuroMarketRequest(request, env) {
           nextState.fxUpdatedAt = 0;
         }
         const globalUpdate = await db.prepare(
-          "UPDATE market_shared_state SET state_json=?,version=version+1,updated_at=?,updated_by=? WHERE id=1 AND version=?"
-        ).bind(JSON.stringify(nextState), new Date().toISOString(), auth.user.id, Number(body.stateVersion || sharedRow.version)).run();
+          "UPDATE market_shared_state SET state_json=?,version=version+1,config_version=config_version+1,updated_at=?,updated_by=? WHERE id=1 AND config_version=?"
+        ).bind(JSON.stringify(nextState), new Date().toISOString(), auth.user.id, Number(body.configVersion || body.stateVersion || sharedRow.config_version || 1)).run();
         if (Number(globalUpdate?.meta?.changes || 0) === 0) {
           throw Object.assign(new Error("市場データが別の管理操作で更新されました。最新データを読み込み直してください。"), { status: 409 });
         }
