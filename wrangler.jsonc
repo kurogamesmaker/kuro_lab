@@ -3,6 +3,9 @@
   "name": "kuro-lab",
   "main": "./worker.js",
   "compatibility_date": "2026-11-15",
+  "ai": {
+    "binding": "AI"
+  },
   "vars": {
     "KURO_AI_ENABLED": "true",
     "VAPID_SUBJECT": "mailto:admin@kurolab.cc.cd"
