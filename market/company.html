@@ -423,13 +423,39 @@ function buyback(){const c=cur(),k=K(),q=Math.floor(inp('b_q')),pp=txt('b_p'),pr
 function retire(){const c=cur(),k=K(),q=Math.floor(inp('x_q'));if(!(q>0))return toast('消却株数を入力してください',1);if(q>k.treasury)return toast('自己株式を超える消却はできません',1);if(c.sh-q<1)return toast('発行済株式数が1未満になります',1);
  go({title:'自己株式を消却します',danger:1,ok:'消却する',lines:[`${f(q,0)}株を消却`,`発行済株式数：${f(c.sh,0)} → ${f(c.sh-q,0)}`,`自己株式：${f(k.treasury,0)} → ${f(k.treasury-q,0)}`,'消却した株式は元に戻せません。']},
   ()=>mut((s,kk,cc)=>{if(q>kk.treasury)return{e:'自己株式を超える消却はできません'};if(cc.sh-q<1)return{e:'発行済株式数が1未満になります'};cc.sh-=q;kk.treasury-=q;return{m:`自己株式を消却：${f(q,0)}株`}}))}
-function splitCo(){const c=cur(),k=K(),n=Math.floor(inp('s_n'));if(!(n>=2))return toast('2以上の整数の倍率を入力してください',1);
- go({title:'株式分割を実行します',danger:1,ok:'分割する',lines:[`1株 → ${n}株`,`株価：${f(c.p)} → ${f(c.p/n)} KCO`,`発行済株式数：${f(c.sh,0)} → ${f(c.sh*n,0)}`,'株主の保有数量・注文数量・自己株式・発行可能株式総数も倍率倍になります。']},
-  ()=>mut((s,kk,cc)=>{['p','o','op','h','l'].forEach(q=>cc[q]/=n);cc.sh*=n;cc.vol*=n;kk.treasury*=n;kk.auth*=n;const h=s.hold[SYM];if(h){h.q*=n;h.a/=n}s.ord.forEach(o=>{if(o.sym===SYM){o.q*=n;o.lp/=n}});return{m:`株式分割：1株→${n}株`}}))}
-function payDiv(){const c=cur(),k=K(),d=inp('d_d');if(!(d>0))return toast('1株あたり配当を入力してください',1);
- const free=c.sh-k.treasury,tot=d*free,h=S.hold[SYM],mine=h?h.q*d:0;if(tot>k.cash)return toast(`会社資金が不足しています（必要 ${f(tot)} KCO）`,1);
- go({title:'配当を実施します',danger:tot>=k.cash*.3,ok:'支払う',lines:[`1株 ${f(d)} KCO × ${f(free,0)}株（自己株式を除く）＝ ${f(tot)} KCO`,`会社資金：${f(k.cash)} → ${f(k.cash-tot)} KCO`,`株主（ユーザー）への支払い：${f(mine)} KCO`]},
-  ()=>mut((s,kk,cc)=>{const t=d*(cc.sh-kk.treasury);if(t>kk.cash)return{e:'会社資金が不足しています'};const hh=s.hold[SYM];kk.cash-=t;if(hh)s.cash+=hh.q*d;return{m:`配当を実施：1株 ${f(d)} KCO（総額 ${f(t)} KCO）`}}))}
+function splitCo(){
+ const c=cur(),n=Math.floor(inp('s_n'));if(!(n>=2&&n<=1000))return toast('分割倍率は2〜1000の整数で入力してください',1);
+ go({title:'株式分割を実行します',danger:1,ok:'分割する',lines:[
+  `1株 → ${n}株`,
+  `株価：${f(c.p)} → ${f(c.p/n)} KCO`,
+  `発行済株式数：${f(c.sh,0)} → ${f(c.sh*n,0)}株`,
+  '全ユーザーの保有株・指値注文・自己株式・発行可能株式総数もサーバー側で調整します。'
+ ]},()=>{void (async()=>{
+  try{
+   const result=await window.kuroMarketCompanyApi('POST',{action:'split',symbol:SYM,multiplier:n,stateVersion:marketSharedVersion});
+   marketSharedVersion=Number(result.version)||marketSharedVersion+1;
+   const account={cash:S.cash,hold:S.hold,wal:S.wal,ord:S.ord,hist:S.hist,fxh:S.fxh};
+   S={...(result.state||{}),...account};render();toast(`株式分割：1株→${n}株`);
+  }catch(error){toast(error?.message||'株式分割に失敗しました',1)}
+ })()});
+}
+function payDiv(){
+ const c=cur(),k=K(),d=inp('d_d');if(!(d>0))return toast('1株あたり配当を入力してください',1);
+ const h=S.hold[SYM],mine=h?h.q*d:0;
+ go({title:'配当を実施します',danger:d>=k.cash*.1,ok:'支払う',lines:[
+  `1株あたり ${f(d)} KCO`,
+  `あなたの現在の保有株に対する受取見込み：${f(mine)} KCO`,
+  '全ユーザーの保有株数をサーバー側で集計し、各アカウントに配当を反映します。',
+  `会社資金：現在 ${f(k.cash)} KCO`
+ ]},()=>{void (async()=>{
+  try{
+   const result=await window.kuroMarketCompanyApi('POST',{action:'dividend',symbol:SYM,perShare:d,stateVersion:marketSharedVersion});
+   marketSharedVersion=Number(result.version)||marketSharedVersion+1;
+   await window.loadCompanyMarketState(SYM,sessionStorage.getItem(COMPANY_SESSION_PREFIX+SYM)||'');
+   render();toast(`配当を実施しました：総額 ${f(result.total)} KCO／対象株数 ${f(result.totalShares,0)}株`);
+  }catch(error){toast(error?.message||'配当を保存できませんでした',1)}
+ })()});
+}
 function chgAuth(){const c=cur(),k=K(),v=inp('a_v'),u=val('a_u');if(!isFinite(v)||!v)return toast('増減を入れてください（例：+100000 または -10）',1);
  const n=u==='%'?Math.round(k.auth*(1+v/100)):k.auth+Math.trunc(v);if(n<c.sh)return toast('発行済株式数を下回る変更はできません',1);
  go({title:'発行可能株式総数を変更します（定款変更）',danger:1,ok:'変更する',lines:[`${f(k.auth,0)} → ${f(n,0)} 株`,`発行済株式数 ${f(c.sh,0)}株に対する上限の余裕：${f(n-c.sh,0)}株`]},
