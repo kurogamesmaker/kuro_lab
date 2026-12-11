@@ -4,7 +4,7 @@ import { handleKuroD1Push } from "./kuro-push-d1.js";
 import { findKuroIpBan } from "./kuro-ip-utils.js";
 import { handleKuroD1AdminActivity, handleKuroD1AdminCheck, handleKuroD1SecurityGate } from "./kuro-security-d1.js";
 import { handleKuroMarketCompanyAuth } from "./kuro-market-company-auth-d1.js";
-import { handleKuroMarketRequest } from "./kuro-market-d1.js";
+import { handleKuroMarketRequest, handleKuroMarketScheduledNews } from "./kuro-market-d1.js";
 import { handleKuroD1AdminContent } from "./kuro-admin-content-d1.js";
 import { handleKuroD1PortalAnnouncements } from "./kuro-portal-announcements-d1.js";
 import { handleKuroD1UsageEvents } from "./kuro-usage-events-d1.js";
@@ -5681,7 +5681,7 @@ export default {
       }
     }
 
-    if (["/api/kuro-market/state", "/api/kuro-market/trade", "/api/kuro-market/admin"].includes(url.pathname)) {
+    if (["/api/kuro-market/state", "/api/kuro-market/trade", "/api/kuro-market/admin", "/api/kuro-market/news"].includes(url.pathname)) {
       try {
         return await handleKuroMarketRequest(request, env);
       } catch (error) {
@@ -6241,6 +6241,7 @@ export default {
       try {
         const isHourlyMaintenance = controller?.cron === "0 * * * *";
         let maintenance = { skipped: !isHourlyMaintenance };
+        let marketNews = { skipped: !isHourlyMaintenance };
 
         // Keep expiry/retention sweeps out of the per-minute AI scheduler.
         // Hourly maintenance preserves cleanup while avoiding repeated full-table scans.
@@ -6258,6 +6259,10 @@ export default {
           }
         }
 
+        if (isHourlyMaintenance) {
+          marketNews = await handleKuroMarketScheduledNews(env);
+        }
+
         // Emergency AI shutdown: do not load AI runtime settings, inspect bot queues,
         // reconcile permanent pools, create bot matches, or advance AI-only rooms.
         // Normal authenticated human-vs-human game requests are unaffected.
@@ -6271,6 +6276,7 @@ export default {
           scheduledTime: controller?.scheduledTime || null,
           cron: controller?.cron || null,
           maintenance,
+          marketNews,
           aiAutonomous,
           aiLab: { skipped: true, reason: "hard_kill_switch" }
         });
