@@ -300,6 +300,41 @@ async function saveAccount(db, userId, account, expectedVersion) {
   ).bind(...values, now, userId, expectedVersion).run();
   return Number(result?.meta?.changes || 0) > 0;
 }
+async function prepareShareSplitAccountUpdate(db, symbol, multiplier, now) {
+  const root = "$." + symbol;
+  const quantityPath = root + ".q";
+  const averagePath = root + ".a";
+  const rows = await getAll(db.prepare(
+    "SELECT user_id FROM market_user_accounts WHERE CAST(COALESCE(json_extract(holdings_json,?),0) AS REAL)>0 OR EXISTS (SELECT 1 FROM json_each(orders_json) WHERE json_extract(value,'$.sym')=?)"
+  ).bind(quantityPath, symbol));
+  if (!rows.length) return { count: 0, statement: null };
+  const statement = db.prepare(`
+    UPDATE market_user_accounts
+    SET holdings_json = CASE
+      WHEN CAST(COALESCE(json_extract(holdings_json,?),0) AS REAL)>0
+      THEN json_set(holdings_json,?,json_extract(holdings_json,?)*?, ?,json_extract(holdings_json,?)/?)
+      ELSE holdings_json
+    END,
+    orders_json = COALESCE((
+      SELECT json_group_array(json(
+        CASE WHEN json_extract(value,'$.sym')=?
+          THEN json_set(value,'$.q',CAST(json_extract(value,'$.q') AS INTEGER)*?,
+            '$.lp',CAST(json_extract(value,'$.lp') AS REAL)/?)
+          ELSE value END
+      ))
+      FROM json_each(market_user_accounts.orders_json)
+    ),'[]'),
+    version=version+1,updated_at=?
+    WHERE CAST(COALESCE(json_extract(holdings_json,?),0) AS REAL)>0
+      OR EXISTS (SELECT 1 FROM json_each(orders_json) WHERE json_extract(value,'$.sym')=?)
+  `).bind(
+    quantityPath, quantityPath, quantityPath, multiplier,
+    averagePath, averagePath, multiplier,
+    symbol, multiplier, multiplier, now,
+    quantityPath, symbol
+  );
+  return { count: rows.length, statement };
+}
 async function adminAudit(db, actor, action, target, metadata) {
   await db.prepare(
     "INSERT INTO market_admin_audit(id,actor_user_id,action,target_user_id,metadata_json,created_at) VALUES(?,?,?,?,?,?)"
@@ -498,10 +533,8 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
   if (body.action === "split") {
     const multiplier = Math.floor(Number(body.multiplier));
     if (!(multiplier >= 2 && multiplier <= 1000)) throw Object.assign(new Error("分割倍率は2〜1000の整数で指定してください。"), { status: 400 });
-    const accounts = await getAll(db.prepare("SELECT holdings_json,orders_json FROM market_user_accounts"));
-    const hasPositions = accounts.some(row => Number(parseJson(row.holdings_json, {})?.[symbol]?.q || 0) > 0 ||
-      parseJson(row.orders_json, []).some(order => order?.sym === symbol));
-    if (hasPositions) throw Object.assign(new Error("ユーザーの保有株または指値注文が残っています。先に整理してください。"), { status: 409 });
+    const now = new Date().toISOString();
+    const positions = await prepareShareSplitAccountUpdate(db, symbol, multiplier, now);
     for (const key of ["p", "o", "op", "h", "l"]) company[key] = Number(company[key]) / multiplier;
     company.sh *= multiplier;
     company.vol = Number(company.vol || 0) * multiplier;
@@ -509,10 +542,14 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
       current.corp[symbol].treasury = Number(current.corp[symbol].treasury || 0) * multiplier;
       current.corp[symbol].auth = Number(current.corp[symbol].auth || company.sh / multiplier) * multiplier;
     }
-    const update = await db.prepare(
+    const sharedUpdate = db.prepare(
       "UPDATE market_shared_state SET state_json=?,version=version+1,updated_at=?,updated_by=? WHERE id=1 AND version=?"
-    ).bind(JSON.stringify(current), new Date().toISOString(), auth.user.id, Number(sharedRow.version)).run();
-    if (Number(update?.meta?.changes || 0) === 0) throw Object.assign(new Error("会社データが別の操作で更新されました。再読み込みしてください。"), { status: 409 });
+    ).bind(JSON.stringify(current), now, auth.user.id, Number(sharedRow.version));
+    if (positions.count) await guardedBatch(db, [sharedUpdate, positions.statement]);
+    else {
+      const update = await sharedUpdate.run();
+      if (Number(update?.meta?.changes || 0) === 0) throw Object.assign(new Error("会社データが別の操作で更新されました。再読み込みしてください。"), { status: 409 });
+    }
     await adminAudit(db, auth.user.id, "company_stock_split", null, { symbol, multiplier });
     return json({ ok: true, ...sharedStateForClient(await getSharedRow(db)), source: "cloudflare-d1" }, 200, origin);
   }
@@ -695,14 +732,13 @@ export async function handleKuroMarketRequest(request, env) {
           if (Number(holdings?.[symbol]?.q || 0) > 0) activeHolders.push(row.user_id);
           if (Array.isArray(orders) && orders.some(order => order?.sym === symbol)) activeOrders.push(row.user_id);
         }
-        if (activeHolders.length || activeOrders.length) {
-          throw Object.assign(new Error(body.action === "split_company"
-            ? "この銘柄を保有しているユーザー、または指値注文が残っています。先に保有株・注文を整理してください。"
-            : "この銘柄を保有しているユーザー、または指値注文が残っています。資産保護のため上場廃止できません。"), { status: 409 });
-        }
+        const now = new Date().toISOString();
+        let accountUpdate = null;
         if (body.action === "split_company") {
           const multiplier = Math.floor(Number(body.multiplier));
           if (!(multiplier >= 2 && multiplier <= 1000)) throw Object.assign(new Error("分割倍率は2〜1000の整数で指定してください。"), { status: 400 });
+          const positions = await prepareShareSplitAccountUpdate(db, symbol, multiplier, now);
+          accountUpdate = positions.statement;
           for (const key of ["p", "o", "op", "h", "l"]) company[key] = Number(company[key]) / multiplier;
           company.sh = Number(company.sh) * multiplier;
           company.vol = Number(company.vol || 0) * multiplier;
@@ -711,14 +747,19 @@ export async function handleKuroMarketRequest(request, env) {
             if (Number.isFinite(Number(state.corp[symbol].auth))) state.corp[symbol].auth *= multiplier;
           }
         } else {
+          if (activeHolders.length || activeOrders.length) {
+            throw Object.assign(new Error("この銘柄を保有しているユーザー、または指値注文が残っています。資産保護のため上場廃止できません。"), { status: 409 });
+          }
           state.cos = state.cos.filter(item => item.s !== symbol);
           delete state.corp[symbol];
         }
-        const update = await db.prepare(
+        const update = db.prepare(
           "UPDATE market_shared_state SET state_json=?,version=version+1,updated_at=?,updated_by=? WHERE id=1 AND version=?"
-        ).bind(JSON.stringify(state), new Date().toISOString(), auth.user.id, Number(body.stateVersion || sharedRow.version)).run();
-        if (Number(update?.meta?.changes || 0) === 0) {
-          throw Object.assign(new Error("市場データが別の操作で更新されました。最新データを読み込んでから再試行してください。"), { status: 409 });
+        ).bind(JSON.stringify(state), now, auth.user.id, Number(body.stateVersion || sharedRow.version));
+        if (accountUpdate) await guardedBatch(db, [update, accountUpdate]);
+        else {
+          const result = await update.run();
+          if (Number(result?.meta?.changes || 0) === 0) throw Object.assign(new Error("市場データが別の操作で更新されました。最新データを読み込んでから再試行してください。"), { status: 409 });
         }
         await adminAudit(db, auth.user.id, body.action, null, { symbol, multiplier: body.multiplier || null });
         return json({ ok: true, ...sharedStateForClient(await getSharedRow(db)), source: "cloudflare-d1" }, 200, origin);
