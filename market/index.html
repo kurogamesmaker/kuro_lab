@@ -272,7 +272,7 @@ async function executeExchange(){
    headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
    body:JSON.stringify({exchangeId:exchangeRequestId,direction:exchangeDirection,kcAmount:amount})});
   const data=await response.json().catch(()=>null);
-  if(!response.ok||!data?.ok)throw new Error(data?.error||'交換を完了できませんでした。');
+  if(!response.ok||!data?.ok){if(response.status>=400&&response.status<500)exchangeRequestId=null;throw new Error(data?.error||'交換を完了できませんでした。');}
   exchangeRequestId=null;
   applyMarketAccount(data.account);
   $('cash').textContent=f(S.cash)+' KCO';
