@@ -185,11 +185,12 @@ async function ensureUserAccount(db, userId) {
     "INSERT OR IGNORE INTO market_user_accounts(user_id,cash,holdings_json,wallets_json,orders_json,history_json,fx_history_json,version,created_at,updated_at) VALUES(?,?,'{}','{}','[]','[]','[]',1,?,?)"
   ).bind(userId, MARKET_INITIAL_CASH, now, now).run();
 
-  // Upgrade untouched zero-balance accounts created before initial capital was enabled.
-  // The empty-wallet + version + matching timestamps guard prevents re-granting funds
-  // to users who have already traded, transferred, or had their account adjusted.
+  // Give legacy accounts their one-time starting funds when they have never held
+  // assets or placed trades. Ignore version/timestamp drift from old read-only loads.
+  // Once the grant is made cash is no longer zero; later fully spent accounts have
+  // a trade history and therefore cannot receive another grant.
   await db.prepare(
-    "UPDATE market_user_accounts SET cash=?,version=version+1,updated_at=? WHERE user_id=? AND cash=0 AND version=1 AND holdings_json='{}' AND wallets_json='{}' AND orders_json='[]' AND history_json='[]' AND fx_history_json='[]' AND updated_at=created_at"
+    "UPDATE market_user_accounts SET cash=?,version=version+1,updated_at=? WHERE user_id=? AND cash=0 AND holdings_json='{}' AND wallets_json='{}' AND orders_json='[]' AND history_json='[]' AND fx_history_json='[]'"
   ).bind(MARKET_INITIAL_CASH, now, userId).run();
 
   return await db.prepare("SELECT * FROM market_user_accounts WHERE user_id=? LIMIT 1").bind(userId).first();
@@ -257,28 +258,61 @@ async function maybeTick(db, row) {
   // 自動デモ値動きは停止。価格は実際の取引・管理操作でのみ変更する。
   return row;
 }
-async function executePendingOrders(db, state) {
+async function executePendingOrders(db, sharedRow) {
+  if (!sharedRow) return sharedRow;
+  const state = normalizeMarketState(parseJson(sharedRow.state_json, {}));
+  if (state.halt) return sharedRow;
   const rows = await getAll(db.prepare("SELECT * FROM market_user_accounts WHERE orders_json<>'[]'"));
+  if (!rows.length) return sharedRow;
+
+  const accountUpdates = [];
   for (const row of rows) {
     const account = accountFromRow(row);
+    const orders = Array.isArray(account.ord) ? account.ord : [];
     const remaining = [];
-    let changed = false;
-    for (const order of account.ord) {
-      const company = state.cos.find(item => item.s === order.sym);
-      const matched = company && Number(company.p) > 0 && Number(company.o) > 0 &&
-        Number(company.sh) > 0 && !state.halt && (
-        (order.side === "buy" && company.p <= Number(order.lp)) ||
-        (order.side === "sell" && company.p >= Number(order.lp))
-      );
-      if (!matched) { remaining.push(order); continue; }
-      const result = applyStockTrade(account, state, order.side, order.sym, Number(order.q), Number(order.lp));
-      changed = true;
-      if (result.error) continue;
+    let filled = false;
+
+    for (const order of orders) {
+      const symbol = String(order?.sym || "").toUpperCase();
+      const side = String(order?.side || "");
+      const quantity = Math.floor(Number(order?.q));
+      const limitPrice = Number(order?.lp);
+      const company = state.cos.find(item => item.s === symbol);
+      const crossed = company && Number(company.p) > 0 && Number(company.o) > 0 &&
+        Number(company.sh) > 0 && quantity > 0 && Number.isFinite(limitPrice) &&
+        ((side === "buy" && company.p <= limitPrice) ||
+         (side === "sell" && company.p >= limitPrice));
+      if (!crossed) {
+        remaining.push(order);
+        continue;
+      }
+
+      // Execute at the current market quote, not the user's limit price.
+      // Keep an unfillable order open (for example, insufficient cash/holdings).
+      const result = applyStockTrade(account, state, side, symbol, quantity, Number(company.p));
+      if (result.error) {
+        remaining.push(order);
+        continue;
+      }
+      filled = true;
     }
-    if (!changed) continue;
+
+    if (!filled) continue;
     account.ord = remaining;
-    await saveAccount(db, row.user_id, account, Number(row.version));
+    const now = new Date().toISOString();
+    const values = accountColumns(account);
+    accountUpdates.push(db.prepare(
+      "UPDATE market_user_accounts SET cash=?,holdings_json=?,wallets_json=?,orders_json=?,history_json=?,fx_history_json=?,version=version+1,updated_at=? WHERE user_id=? AND version=?"
+    ).bind(...values, now, row.user_id, Number(row.version)));
   }
+
+  if (!accountUpdates.length) return sharedRow;
+  const now = new Date().toISOString();
+  const sharedUpdate = db.prepare(
+    "UPDATE market_shared_state SET state_json=?,version=version+1,last_tick_ms=?,updated_at=?,updated_by=NULL WHERE id=1 AND version=?"
+  ).bind(JSON.stringify(state), Date.now(), now, Number(sharedRow.version));
+  await guardedBatch(db, [sharedUpdate, ...accountUpdates]);
+  return await getSharedRow(db);
 }
 function applyStockTrade(account, state, side, symbol, quantity, price) {
   const q = Math.floor(quantity);
@@ -1010,6 +1044,7 @@ export async function handleKuroMarketRequest(request, env) {
       let shared = await ensureSharedState(db);
       shared = await maybeTick(db, shared);
       shared = await maybeRefreshFx(db, shared);
+      shared = await executePendingOrders(db, shared);
       const state = sharedStateForClient(shared);
       let account = null;
       if (auth.user) {
@@ -1150,8 +1185,9 @@ export async function handleKuroMarketRequest(request, env) {
       } catch (_) {
         throw Object.assign(new Error("市場価格または口座残高が同時に更新されました。最新データを読み込んで再試行してください。"), { status: 409 });
       }
+      let latestShared = sharedMarketChanged ? await getSharedRow(db) : null;
+      if (latestShared) latestShared = await executePendingOrders(db, latestShared);
       const updated = await db.prepare("SELECT * FROM market_user_accounts WHERE user_id=? LIMIT 1").bind(auth.user.id).first();
-      const latestShared = sharedMarketChanged ? await getSharedRow(db) : null;
       const latestState = latestShared ? sharedStateForClient(latestShared) : null;
       return json({
         ok: true,
