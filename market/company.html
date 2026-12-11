@@ -429,7 +429,7 @@ function savePolicyField(id){
  if(value===p[key]||String(value)===String(p[key]))return toast('変更がありません');
  go({title:label+'だけを変更します',ok:'保存する',lines:[label+'：'+String(p[key]??'未設定')+' → '+String(value)]},()=>mut((s,k)=>{k.policy[key]=value;return{m:label+'を更新'}}));
 }
-function saveInfo(){toast('各項目の「この項目だけ保存」ボタンを使ってください');}
+function saveInfo(){toast('各項目の「この項目だけ保存」ボタンを使ってください');
 
  const c=cur(),i=K().info;
  const values={legal:txt('i_legal'),ceo:txt('i_ceo'),founded:val('i_found'),hq:txt('i_hq'),biz:txt('i_biz'),url:txt('i_url')};
