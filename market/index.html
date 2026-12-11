@@ -218,13 +218,15 @@ async function syncServerMarketState(repaint=true){
   const response=await fetch("/api/kuro-market/state",{method:"GET",headers,credentials:"same-origin",cache:"no-store"});
   const data=await response.json().catch(()=>null);
   if(!response.ok||!data?.state)throw new Error(data?.error||"共通市場データを読み込めませんでした。");
+  const previousCompanyNames=new Map((S?.cos||[]).map(company=>[company.s,company.n]));
   S={...S,...data.state};
+  const companyNamesChanged=(data.state.cos||[]).some(company=>previousCompanyNames.has(company.s)&&previousCompanyNames.get(company.s)!==company.n);
   applyMarketAccount(data.account||null);
   save();
   buildTape();
   if(repaint){
-   notice();
-   if(tab==="hist"||tab==="fxhist")render();else refresh();
+   if(companyNamesChanged||tab==="hist"||tab==="fxhist")render();
+   else{notice();refresh();}
   }
  }catch(error){console.warn("KURO MARKET shared-state sync failed:",error);}
  finally{marketServerSyncing=false;}
