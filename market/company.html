@@ -407,7 +407,7 @@ async function changeCompanyPassword(event){if(event)event.preventDefault();if(!
  finally{if(button){button.disabled=false;button.textContent='会社パスワードを変更';}}
 }
 /* ===== 操作：会社情報・方針 ===== */
-const INFO_FIELD_MAP={i_legal:['legal','正式名称'],i_ceo:['ceo','代表者'],i_found:['founded','設立日'],i_hq:['hq','本店所在地'],i_biz:['biz','事業内容'],i_url:['url','公式サイト']};
+const INFO_FIELD_MAP={i_legal:['legal','正式名称'],i_ceo:['ceo','代表者'],i_found:['founded','設立日'],i_hq:['hq','本店所在地'],i_sec:['sec','業種'],i_biz:['biz','事業内容'],i_url:['url','公式サイト']};
 function saveInfoField(id){
  const c=cur(),i=K().info,entry=INFO_FIELD_MAP[id];
  if(id==='i_sec'){
