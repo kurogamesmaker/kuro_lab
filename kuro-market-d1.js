@@ -1147,7 +1147,13 @@ async function handleMarketExchangeRequest(request, env, db, origin) {
     const pending = await getAll(db.prepare(
       "SELECT * FROM market_currency_exchanges WHERE user_id=? AND status<>'completed' ORDER BY created_at ASC LIMIT 20"
     ).bind(auth.user.id));
-    for (const item of pending) await processMarketExchange(db, kcDb, item);
+    for (const item of pending) {
+      try { await processMarketExchange(db, kcDb, item); }
+      catch (error) {
+        if (Number(error?.status) === 400) await db.prepare("UPDATE market_currency_exchanges SET status='failed',updated_at=? WHERE id=? AND status IN ('pending','kco_debited')").bind(new Date().toISOString(), item.id).run();
+        else throw error;
+      }
+    }
     const [balance, history, account] = await Promise.all([
       kcDb.prepare("SELECT balance FROM kuro_coin_balances WHERE user_id=? LIMIT 1").bind(auth.user.id).first(),
       getAll(db.prepare("SELECT id,direction,kc_amount,kco_amount,status,created_at,updated_at FROM market_currency_exchanges WHERE user_id=? ORDER BY created_at DESC LIMIT 30").bind(auth.user.id)),
@@ -1177,7 +1183,14 @@ async function handleMarketExchangeRequest(request, env, db, origin) {
       Number(exchange.kc_amount) !== amount || Number(exchange.kco_amount) !== kcoAmount) {
     throw Object.assign(new Error("交換IDが別の取引に使用されています。"), { status: 409 });
   }
-  exchange = await processMarketExchange(db, kcDb, exchange);
+  try {
+    exchange = await processMarketExchange(db, kcDb, exchange);
+  } catch (error) {
+    if (Number(error?.status) === 400) {
+      await db.prepare("UPDATE market_currency_exchanges SET status='failed',updated_at=? WHERE id=? AND status IN ('pending','kco_debited')").bind(new Date().toISOString(), id).run();
+    }
+    throw error;
+  }
   const [balance, account] = await Promise.all([
     kcDb.prepare("SELECT balance FROM kuro_coin_balances WHERE user_id=? LIMIT 1").bind(auth.user.id).first(),
     db.prepare("SELECT * FROM market_user_accounts WHERE user_id=? LIMIT 1").bind(auth.user.id).first()
