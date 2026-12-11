@@ -265,7 +265,17 @@ addEventListener('resize',()=>paintLanding());
 /* ===== ログイン ===== */
 const COMPANY_SESSION_PREFIX='kuro_market_company_session_';
 function openLogin(sym){const c=S&&S.cos.find(x=>x.s===sym);if(!c)return;if(window.companyAdminVerified!==true)return toast('先にKUROLAB共通アカウントでログインしてください',1);(async()=>{try{const status=await window.kuroCompanyAuthAction('status',{symbol:sym});showCompanyGate(sym,Boolean(status.configured));}catch(error){toast(error.message||'会社ログインを確認できませんでした',1)}})();}
-function login(sym,token){if(window.companyAdminVerified!==true||!token)return toast('KUROLAB共通アカウント認証が必要です',1);SYM=sym;window.companySessionVerified=true;window.companySessionSymbol=sym;sessionStorage.setItem(SKS,sym);sessionStorage.setItem(SKO,'1');sessionStorage.setItem(COMPANY_SESSION_PREFIX+sym,token);tab='dash';render();scrollTo(0,0)}
+async function login(sym,token){
+ if(window.companyAdminVerified!==true||!token)return toast('KUROLAB共通アカウント認証が必要です',1);
+ SYM=sym;window.companySessionVerified=true;window.companySessionSymbol=sym;
+ sessionStorage.setItem(SKS,sym);sessionStorage.setItem(SKO,'1');sessionStorage.setItem(COMPANY_SESSION_PREFIX+sym,token);
+ try{await window.loadCompanyMarketState(sym,token);tab='dash';render();scrollTo(0,0);return true}
+ catch(error){
+  window.companySessionVerified=false;window.companySessionSymbol='';
+  sessionStorage.removeItem(SKS);sessionStorage.removeItem(SKO);sessionStorage.removeItem(COMPANY_SESSION_PREFIX+sym);
+  SYM='';toast(error?.message||'会社データを読み込めませんでした',1);render();return false;
+ }
+}
 async function logout(){const sym=SYM,token=sessionStorage.getItem(COMPANY_SESSION_PREFIX+sym)||'';try{if(sym&&token&&window.companyAdminVerified===true)await window.kuroCompanyAuthAction('logout',{symbol:sym,companySessionToken:token});}catch(error){console.warn('Company session revoke failed',error)}sessionStorage.removeItem(SKO);sessionStorage.removeItem(SKS);sessionStorage.removeItem(COMPANY_SESSION_PREFIX+sym);SYM='';window.companySessionVerified=false;window.companySessionSymbol='';edit=false;clearInterval(editTimer);render()}
 function lockView(){if(!S)return'<div class="lock"><div class="card body">市場データがまだありません。先に <a href="index.html">index.html</a> を開いてから更新してください。</div></div>';
  return`<div id="lk" class="grid g4"></div>
