@@ -86,3 +86,46 @@ test("company Worker still rejects an invalid company-sector change", () => {
   next.cos[0].sec = "";
   assert.throws(() => sandbox.validateCompanyState(next, current, "AB"), /変更後の業種/);
 });
+
+test("company saves merge only own company data and preserve market-wide settings", () => {
+  const source = workerFunction("mergeCompanyScopedState", "handleKuroMarketCompanyRequest");
+  const sandbox = {};
+  vm.runInNewContext(`${source}; this.mergeCompanyScopedState = mergeCompanyScopedState;`, sandbox);
+  const current = {
+    cos: [
+      { s: "AB", n: "Old", sec: "Tech", sh: 1000, p: 20 },
+      { s: "CD", n: "Other", sec: "Finance", sh: 2000, p: 30 }
+    ],
+    corp: { AB: { info: { emp: 5 }, policy: { vision: "old" } }, CD: { info: { emp: 9 } } },
+    fx: [{ pair: "USDJPY", rate: 150 }],
+    news: [["today", "market-wide news"]],
+    newsSettings: { enabled: true },
+    halt: false,
+    priceHistory: { AB: [1, 2] }
+  };
+  const submitted = structuredClone(current);
+  submitted.cos[0].n = "New";
+  submitted.cos[0].sec = "New sector";
+  submitted.cos[0].sh = 1200;
+  submitted.cos[1].n = "Tampered";
+  submitted.fx = [];
+  submitted.news = [];
+  submitted.newsSettings = {};
+  submitted.halt = true;
+  submitted.corp.AB.info.emp = 12;
+  submitted.corp.AB.policy.vision = "new";
+  submitted.corp.CD.info.emp = 999;
+  const merged = sandbox.mergeCompanyScopedState(submitted, current, "AB");
+  assert.equal(merged.cos[0].n, "New");
+  assert.equal(merged.cos[0].sec, "New sector");
+  assert.equal(merged.cos[0].sh, 1200);
+  assert.equal(merged.cos[1].n, "Other");
+  assert.equal(merged.corp.AB.info.emp, 12);
+  assert.equal(merged.corp.AB.policy.vision, "new");
+  assert.equal(merged.corp.CD.info.emp, 9);
+  assert.deepEqual(merged.fx, current.fx);
+  assert.deepEqual(merged.news, current.news);
+  assert.deepEqual(merged.newsSettings, current.newsSettings);
+  assert.equal(merged.halt, false);
+  assert.deepEqual(merged.priceHistory, current.priceHistory);
+});
