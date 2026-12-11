@@ -1088,6 +1088,7 @@ async function writeExchangeCoinLedger(db, exchange, userId, amount) {
 async function processMarketExchange(db, kcDb, exchange) {
   const userId = exchange.user_id;
   if (exchange.status === "completed") return exchange;
+  if (exchange.status === "failed") throw Object.assign(new Error("この交換は失敗済みです。新しい交換IDを使用してください。"), { status: 409 });
   if (exchange.direction === "kc_to_kco") {
     await writeExchangeCoinLedger(kcDb, exchange, userId, -Number(exchange.kc_amount));
     const now = new Date().toISOString();
@@ -1145,7 +1146,7 @@ async function handleMarketExchangeRequest(request, env, db, origin) {
   await ensureKcExchangeWriteAccess(kcDb, auth.user.id);
   if (request.method === "GET") {
     const pending = await getAll(db.prepare(
-      "SELECT * FROM market_currency_exchanges WHERE user_id=? AND status<>'completed' ORDER BY created_at ASC LIMIT 20"
+      "SELECT * FROM market_currency_exchanges WHERE user_id=? AND status IN ('pending','kco_debited') ORDER BY created_at ASC LIMIT 20"
     ).bind(auth.user.id));
     for (const item of pending) {
       try { await processMarketExchange(db, kcDb, item); }
