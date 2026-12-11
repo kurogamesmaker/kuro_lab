@@ -171,21 +171,10 @@ nav{display:none}main{padding-bottom:70px}.bal{display:none}.mode{margin-left:au
 /* ===== 市場表示の初期状態。共有設定・価格・ニュースはD1同期データを正本とします ===== */
 const LIMIT=.2,FEE=.001,KEY='kuro_market_v2';
 const $=id=>document.getElementById(id);
-const seedCos=[
- {s:'KRTC',n:'KURO TECH',sec:'テクノロジー',p:120.5,o:114.55},
- {s:'KREN',n:'KURO ENERGY',sec:'エネルギー',p:85.2,o:86.4},
- {s:'KRBK',n:'KURO BANK',sec:'金融',p:210,o:205.7},
- {s:'KRFD',n:'KURO FOODS',sec:'食品',p:48.9,o:48.1},
- {s:'KRMT',n:'KURO MOTORS',sec:'輸送機器',p:156.3,o:160.2}];
-const seedFx=[['KCO/USD',1.0842],['KCO/EUR',.9981],['KCO/JPY',162.4],['KCO/GBP',.8517]];
-function hash(s){let h=7;for(const c of String(s))h=h*31+c.charCodeAt(0)|0;return h}
-function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
-function init(c){c.sh=c.sh||300000+Math.abs(hash(c.s))%4700000;c.op=c.op||c.o*(1+((Math.abs(hash(c.s))%100)-50)/5000);
- c.h=Math.max(c.h||0,c.p,c.op);c.l=Math.min(c.l||1e9,c.p,c.op);c.vol=c.vol||20000+Math.abs(hash(c.n))%80000;return c}
 let S=load();
 function load(){
  return{cash:0,hold:{},hist:[],ord:[],wal:{},fxh:[],peg:{c:'USD',n:1},notice:null,halt:false,
-  news:[],cos:seedCos.map(c=>init({...c})),fx:seedFx.map(([k,v])=>({k,v,o:v}))}
+  news:[],cos:[],fx:[],priceHistory:{}}
 }
 /* KCO残高・保有資産はブラウザへ保存せず、D1から毎回ユーザー別に取得します。 */
 function save(){}
@@ -241,15 +230,16 @@ async function marketTradeAction(payload){
  save();
  return{account:data.account};
 }
-const f=(n,d=2)=>Number(n).toLocaleString('ja-JP',{minimumFractionDigits:d,maximumFractionDigits:d});
-const pct=c=>(c.p/c.o-1)*100;
-const cls=v=>v>=0?'up':'down';
-const sg=v=>(v>=0?'+':'')+f(v);
-const arw=v=>v>=0?'▲':'▼';
+const f=(n,d=2)=>n===null||n===undefined||n===''||!Number.isFinite(Number(n))?'—':Number(n).toLocaleString('ja-JP',{minimumFractionDigits:d,maximumFractionDigits:d});
+const pct=c=>c&&Number(c.p)>0&&Number(c.o)>0?(Number(c.p)/Number(c.o)-1)*100:null;
+const cls=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'':Number(v)>=0?'up':'down';
+const sg=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'—':(v>=0?'+':'')+f(v);
+const arw=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'':v>=0?'▲':'▼';
 const pd=n=>String(n).padStart(2,'0');
 const cur=()=>S.cos.find(x=>x.s===sel)||S.cos[0];
-const avgP=()=>S.cos.length?S.cos.reduce((t,c)=>t+c.p,0)/S.cos.length:0;
-const avgO=()=>S.cos.length?S.cos.reduce((t,c)=>t+c.o,0)/S.cos.length:0;
+const tradedCompanies=()=>S.cos.filter(c=>Number(c.p)>0&&Array.isArray(S.priceHistory?.[c.s])&&S.priceHistory[c.s].length>0);
+const avgP=()=>{const L=tradedCompanies();return L.length?L.reduce((t,c)=>t+Number(c.p),0)/L.length:null};
+const avgO=()=>{const L=tradedCompanies().filter(c=>Number(c.o)>0);return L.length?L.reduce((t,c)=>t+Number(c.o),0)/L.length:null};
 function series(){return []}
 function spark(){return '<span class="note">値動きデータなし</span>'}
 /* ===== ローソク足データ（足種：1日=5分足 / 1週間=1時間足 / 1か月=日足 / 1年=週足） ===== */
@@ -264,8 +254,28 @@ function candles(sym,range,price,open){
  if(!rows.length)return [];
  return rows;
 }
-function idxData(r){const L=S.cos.map(c=>candles(c.s,r,c.p,c.o));if(!L.length)return[];const n=L.length;
- return L[0].map((k,i)=>{const s={t:k.t,o:0,h:0,l:0,c:0,v:0};L.forEach(x=>{s.o+=x[i].o/n;s.h+=x[i].h/n;s.l+=x[i].l/n;s.c+=x[i].c/n;s.v+=x[i].v});return s})}
+function idxData(r){
+ const events=[];
+ for(const c of S.cos){
+  const rows=Array.isArray(S.priceHistory?.[c.s])?S.priceHistory[c.s]:[];
+  for(const point of rows){
+   const t=Number(point?.[0]),price=Number(point?.[1]);
+   if(t>0&&price>0)events.push({t,sym:c.s,price});
+  }
+ }
+ events.sort((a,b)=>a.t-b.t);
+ if(!events.length)return[];
+ const latest=new Map(),out=[];
+ for(const event of events){
+  latest.set(event.sym,event.price);
+  const values=[...latest.values()];
+  const average=values.reduce((sum,value)=>sum+value,0)/values.length;
+  out.push({t:event.t,o:average,h:average,l:average,c:average,v:0});
+ }
+ const span=({"1日":86400000,"1週間":604800000,"1か月":2592000000,"1年":31536000000})[r]||31536000000;
+ const cutoff=Date.now()-span;
+ return out.filter(point=>point.t>=cutoff);
+}
 const tshort={'1日':t=>{const d=new Date(t);return pd(d.getHours())+':'+pd(d.getMinutes())},
  '1週間':t=>{const d=new Date(t);return(d.getMonth()+1)+'/'+d.getDate()+' '+pd(d.getHours())+'時'},
  '1か月':t=>{const d=new Date(t);return(d.getMonth()+1)+'/'+d.getDate()},
@@ -372,22 +382,24 @@ function setType(t){ctype=t;if(tab==='market')render();else render()}
 function chartTools(id){return`<div class="tools"><span>${typeHtml()}</span><span><span class="dot" style="background:#e0a21c"></span>MA5<span class="dot" style="background:#8a63d2"></span>MA25</span>
  <span class="tabs"><button class="mini" onclick="zoom('${id}',.8)" aria-label="拡大">＋</button><button class="mini" onclick="zoom('${id}',1.25)" aria-label="縮小">－</button><button class="mini" onclick="latest('${id}')">最新へ</button></span></div>`}
 const hintTxt='<div class="hint">ドラッグで過去へ移動 ／ ホイールまたは＋－で拡大・縮小 ／ カーソルで四本値を表示</div>';
-function homeKpi(){const v=pv(),d=v-pvOpen(),tot=v+S.cash+fxv(),ap=avgP(),ao=avgO(),ac=(ap/(ao||1)-1)*100;
+function homeKpi(){const v=pv(),d=v-pvOpen(),tot=v+S.cash+fxv(),ap=avgP(),ao=avgO(),ac=ap!==null&&ao!==null?(ap/ao-1)*100:null;
  return`<div class="card kpi body"><small>総資産</small><div class="big num">${f(tot)}<span class="unit">KCO</span></div><small>現金 ${f(S.cash,0)} ／ 株式 ${f(v,0)} ／ 通貨 ${f(fxv(),0)}</small></div>
- <div class="card kpi body"><small>本日の損益（保有株式）</small><div class="big num ${cls(d)}">${sg(d)}<span class="unit">KCO</span></div><span class="${cls(d)} num">${sg(v-d?d/(v-d)*100:0)}%</span></div>
- <div class="card kpi body"><small>KURO平均株価</small><div class="big num">${f(ap)}<span class="unit">KCO</span></div><span class="${cls(ac)} num">${arw(ac)} ${sg(ap-ao)}（${sg(ac)}%）</span></div>`}
-function homeMov(){const L=[...S.cos].sort((a,b)=>pct(b)-pct(a)),u=S.cos.filter(c=>c.p>c.o).length,dn=S.cos.filter(c=>c.p<c.o).length;
- const row=c=>`<div class="mv" onclick="pick('${c.s}')"><span>${c.n}</span><span class="num ${cls(c.p-c.o)}">${f(c.p)}　${sg(pct(c))}%</span></div>`;
- return`<div class="sub">値上がり率上位</div>${L.slice(0,3).map(row).join('')}<div class="sub">値下がり率上位</div>${L.slice(-3).reverse().map(row).join('')}
- <div class="sub">上昇 <b class="up">${u}</b> ／ 下落 <b class="down">${dn}</b> ／ 変わらず ${S.cos.length-u-dn}</div>`}
-function mHead(c){return`<div class="num" style="font-size:30px">${f(c.p)} <small style="font-size:14px;color:var(--sub)">KCO</small><span class="${cls(c.p-c.o)}" style="font-size:16px;margin-left:10px">${arw(c.p-c.o)} ${sg(c.p-c.o)}（${sg(pct(c))}%）</span></div>`}
+ <div class="card kpi body"><small>本日の損益（保有株式）</small><div class="big num ${cls(d)}">${sg(d)}<span class="unit">KCO</span></div><span class="${cls(d)} num">${v?sg(d/(v-d||1)*100)+'%':'—'}</span></div>
+ <div class="card kpi body"><small>KURO平均株価</small><div class="big num">${f(ap)}<span class="unit">KCO</span></div><small>${ap===null?'実際の株式約定データはまだありません':`対象：実際に約定した銘柄 ／ 前日比 ${sg(ap-ao)}（${sg(ac)}%）`}</small></div>`}
+function homeMov(){const all=tradedCompanies(),L=[...all].filter(c=>pct(c)!==null).sort((a,b)=>pct(a)-pct(b)),u=L.filter(c=>pct(c)>0).length,dn=L.filter(c=>pct(c)<0).length;
+ if(!L.length)return'<div class="note">実際の株式約定がある銘柄はまだありません。</div>';
+ const row=c=>`<div class="mv" onclick="pick('${c.s}')"><span>${c.n}</span><span class="num ${cls(pct(c))}">${f(c.p)}　${sg(pct(c))}%</span></div>`;
+ return`<div class="sub">値上がり率上位</div>${L.slice(-3).reverse().map(row).join('')||'<div class="note">該当なし</div>'}<div class="sub">値下がり率上位</div>${L.slice(0,3).map(row).join('')||'<div class="note">該当なし</div>'}
+ <div class="sub">上昇 <b class="up">${u}</b> ／ 下落 <b class="down">${dn}</b> ／ 変わらず ${L.length-u-dn}</div>`}
+function mHead(c){const change=pct(c);if(!(Number(c.p)>0))return'<div class="num" style="font-size:22px;color:var(--sub)">初値未設定 —</div>';return`<div class="num" style="font-size:30px">${f(c.p)} <small style="font-size:14px;color:var(--sub)">KCO</small><span class="${cls(change)}" style="font-size:16px;margin-left:10px">${change===null?'':`${arw(change)} ${sg(Number(c.p)-Number(c.o))}（${sg(change)}%）`}</span></div>`}
 function mBoard(c){
  const empty='<tr><td colspan="3" class="note" style="text-align:center;padding:18px">実際の注文はまだありません</td></tr>';
  return `<table class="board"><thead><tr><th style="text-align:left">売数量</th><th style="text-align:center">気配値</th><th>買数量</th></tr></thead><tbody>${empty}</tbody></table><div class="note">実際の未約定注文が入ると、ここに板情報が表示されます。</div>`
 }
-function mStats(c){const w=candles(c.s,'1年',c.p,c.o),hi=w.length?Math.max(...w.map(k=>k.h)):null,lo=w.length?Math.min(...w.map(k=>k.l)):null,hh=Math.abs(hash(c.s));
- const it=[['始値',f(c.op)],['高値',f(c.h)],['安値',f(c.l)],['前日終値',f(c.o)],['出来高',f(c.vol,0)+' 株'],['売買代金',f(c.vol*(c.p+c.op)/2,0)+' KCO'],
-  ['時価総額',f(c.p*c.sh/1e6,1)+' 百万KCO'],['発行済株式数',f(c.sh,0)],['年初来高値',hi===null?'—':f(hi)],['年初来安値',lo===null?'—':f(lo)],['PER（予想）',f(8+hh%22,1)+' 倍'],['配当利回り',f(.5+hh%35/10,2)+' %']];
+function mStats(c){const w=candles(c.s,'1年',c.p,c.o),quoted=Number(c.p)>0,hi=w.length?Math.max(...w.map(k=>k.h)):null,lo=w.length?Math.min(...w.map(k=>k.l)):null;
+ const traded=Number(c.vol)>0;
+ const it=[['始値',f(c.op)],['高値',f(c.h)],['安値',f(c.l)],['前日終値',f(c.o)],['出来高',f(c.vol,0)+' 株'],['売買代金',traded&&quoted?f(c.vol*(c.p+c.op)/2,0)+' KCO':'—'],
+  ['時価総額',quoted&&Number(c.sh)>0?f(c.p*c.sh/1e6,1)+' 百万KCO':'—'],['発行済株式数',Number(c.sh)>0?f(c.sh,0)+' 株':'—'],['年初来高値',hi===null?'—':f(hi)],['年初来安値',lo===null?'—':f(lo)],['PER（予想）','—'],['配当利回り','—']];
  return it.map(([a,b])=>`<div><small>${a}</small><span class="num">${b}</span></div>`).join('')}
 const holdTxt=c=>{const h=S.hold[c.s];return`<span>保有</span><span class="num">${h?f(h.q,0)+'株 ／ 平均 '+f(h.a):'なし'}</span>`};
 const views={
@@ -466,7 +478,6 @@ const fxx=()=>S.fx.find(x=>x.k===fsel)||S.fx[0];
 const bidA=x=>x.v*(1-SPR/2),askA=x=>x.v*(1+SPR/2);
 function fxv(){return Object.entries(S.wal).reduce((t,[c,w])=>{const x=S.fx.find(y=>y.k==='KCO/'+c);return t+(x?w.q/x.v:0)},0)}
 const fxcost=()=>Object.values(S.wal).reduce((t,w)=>t+w.c,0);
-const fxNews=[['本日','KCOは主要通貨に対して堅調。KURO市場への資金流入が続く'],['本日','KURO中央銀行、政策金利を据え置き'],['昨日','KCO/JPYは162円台で推移。輸出関連銘柄に追い風'],['昨日','ユーロ圏の景況感が改善、KCO/EURは小幅安']];
 function fxTrade(side,k,u){const x=S.fx.find(y=>y.k===k);u=+u;if(!x||!(u>0))return'数量を入力してください';const c=ccy(k),t=new Date().toLocaleString('ja-JP');
  if(side==='buy'){const r=bidA(x),kc=u/r;if(kc>S.cash)return'KCO残高が不足しています';S.cash-=kc;const w=S.wal[c]||(S.wal[c]={q:0,c:0});w.q+=u;w.c+=kc;S.fxh.unshift({t,side,k,u,r,kc,pl:null})}
  else{const w=S.wal[c];if(!w||w.q<u-1e-9)return c+'の保有数量が不足しています';const r=askA(x),kc=u/r,part=w.c*(u/w.q);w.q-=u;w.c-=part;S.cash+=kc;if(w.q<1e-6)delete S.wal[c];S.fxh.unshift({t,side,k,u,r,kc,pl:kc-part})}
@@ -483,11 +494,12 @@ const fxhead='<thead><tr><th>通貨ペア</th><th>外貨を買う</th><th>外貨
 const fxRows=()=>S.fx.map(x=>{const d=(x.v/x.o-1)*100;return`<tr class="row" onclick="pickFx('${x.k}')"><td><span class="nm">${x.k}</span><span class="sec">${CN[ccy(x.k)]||''}</span></td><td class="num">${f(bidA(x),fd(x))}</td><td class="num">${f(askA(x),fd(x))}</td><td class="num ${cls(d)}">${arw(d)} ${f(Math.abs(d))}%</td><td>${spark(x.k,x.v,d>=0)}</td></tr>`}).join('');
 Object.assign(views,{
 fxmkt(){const v=fxv(),cs=fxcost(),pl=v-cs;
+ const fxNews=(S.news||[]).filter(item=>Array.isArray(item)&&item.length>=2);
  return`<div class="grid g3"><div class="card kpi body"><small>総資産（KCO換算）</small><div class="big num">${f(S.cash+pv()+v)}<span class="unit">KCO</span></div><small>現金 ${f(S.cash,0)} ／ 株式 ${f(pv(),0)} ／ 通貨 ${f(v,0)}</small></div>
  <div class="card kpi body"><small>保有通貨の評価額</small><div class="big num">${f(v)}<span class="unit">KCO</span></div><small>取得額 ${f(cs)} KCO</small></div>
  <div class="card kpi body"><small>為替の評価損益</small><div class="big num ${cls(pl)}">${sg(pl)}<span class="unit">KCO</span></div><span class="${cls(pl)} num">${sg(cs?pl/cs*100:0)}%</span></div></div>
  <div class="grid g2" style="margin-top:16px"><div class="card"><h2>為替レート<span class="pill">実レート</span></h2><div class="scroll"><table>${fxhead}<tbody>${fxRows()}</tbody></table></div><p class="note">${fxStatus()}　1 KCO あたりの外貨レートです。実際の法定通貨とは交換できません。</p></div>
- <div class="card news"><h2>為替ニュース</h2><ul>${fxNews.map(n=>`<li><time>${n[0]}</time>${n[1]}</li>`).join('')}</ul></div></div>`},
+ <div class="card news"><h2>為替ニュース</h2><ul>${fxNews.map(n=>`<li><time>${n[0]}</time>${n[1]}</li>`).join('')||'<li>確認できる為替ニュースはありません。</li>'}</ul></div></div>`},
 fxtrade(){const x=fxx(),c=ccy(x.k);
  return`<div class="grid g2"><div class="card"><h2><span>${x.k}<span class="tag">${CN[c]||''}</span></span><span class="tabs"><button aria-pressed="${fr==='1か月'}" onclick="setFr('1か月')">日足</button><button aria-pressed="${fr==='1年'}" onclick="setFr('1年')">週足</button></span></h2><div class="body"><div id="fp">${fxHead(x)}</div>${chartTools('fc')}<canvas id="fc"></canvas>${hintTxt}<div class="hint">${fxStatus()}（ECBの日次基準値のため、日中の動きはありません）</div></div></div>
  <div class="grid" style="align-content:start"><div class="card order"><h2>注文（成行）</h2><div class="body"><div class="est" id="fh" style="margin:0">${fxHold(x)}</div>
