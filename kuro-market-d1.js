@@ -110,7 +110,8 @@ function normalizeMarketState(value) {
     peg: { c: pegCurrency, n: Number.isFinite(pegNumber) && pegNumber > 0 && pegNumber < 1e9 ? pegNumber : 1 },
     corp: source.corp && typeof source.corp === "object" && !Array.isArray(source.corp) ? source.corp : {},
     fxUpdatedAt: Number(source.fxUpdatedAt) || 0,
-    chartEpoch: Math.max(0, Number(source.chartEpoch) || 0)
+    chartEpoch: Math.max(0, Number(source.chartEpoch) || 0),
+    priceHistory: source.priceHistory && typeof source.priceHistory === "object" ? Object.fromEntries(Object.entries(source.priceHistory).slice(0,500).map(([sym, rows]) => [String(sym).slice(0,6), Array.isArray(rows) ? rows.slice(-500).filter(p => Array.isArray(p) && Number.isFinite(Number(p[0])) && Number(p[1]) > 0).map(p => [Number(p[0]), Number(p[1])]) : []])) : {}
   };
 }
 function accountFromRow(row) {
@@ -286,12 +287,19 @@ function applyStockTrade(account, state, side, symbol, quantity, price) {
     holding.q -= q;
     if (!holding.q) delete account.hold[symbol];
     account.cash += amount - fee;
-  } else {
-    return { error: "売買区分が正しくありません。" };
-  }
-  account.hist.unshift({
-    t: new Date().toLocaleString("ja-JP"), side, sym: symbol, n: company.n, q, p: price, fee
-  });
+  } else return { error: "売買区分が正しくありません。" };
+  const shares = Math.max(1, Number(company.sh) || 1);
+  const impact = Math.min(0.02, Math.max(0.0001, Math.min(1, q / shares) * 0.5));
+  const previousPrice = Number(company.p) || price;
+  company.p = Math.round(clampPrice(company, previousPrice * (side === "buy" ? 1 + impact : 1 - impact)) * 100) / 100;
+  company.h = Math.max(Number(company.h) || company.p, company.p);
+  company.l = Math.min(Number(company.l) || company.p, company.p);
+  company.vol = (Number(company.vol) || 0) + q;
+  state.priceHistory = state.priceHistory && typeof state.priceHistory === "object" ? state.priceHistory : {};
+  const points = Array.isArray(state.priceHistory[symbol]) ? state.priceHistory[symbol] : [];
+  points.push([Date.now(), company.p]);
+  state.priceHistory[symbol] = points.slice(-500);
+  account.hist.unshift({ t: new Date().toLocaleString("ja-JP"), side, sym: symbol, n: company.n, q, p: company.p, fee });
   account.hist = account.hist.slice(0, 100);
   return { error: null };
 }
