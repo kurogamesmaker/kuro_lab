@@ -167,7 +167,7 @@ function ask(o){return new Promise(res=>{const m=$('md');
 const SAFE='※ この変更は市場画面にただちに反映され、元に戻せない場合があります。';
 async function go(o,fn){if(!need())return;o.lines=[...(o.lines||[]),SAFE];if(o.danger&&!o.word)o.word='実行';if(await ask(o))fn()}
 function marketStatePayload(s){
- return{cos:s.cos,fx:s.fx,news:s.news,notice:s.notice,halt:s.halt,peg:s.peg,corp:s.corp,fxUpdatedAt:s.fxUpdatedAt};
+ return{cos:s.cos,fx:s.fx,news:s.news,newsArticles:s.newsArticles,newsSettings:s.newsSettings,notice:s.notice,halt:s.halt,peg:s.peg,corp:s.corp,fxUpdatedAt:s.fxUpdatedAt};
 }
 async function save(s,a){
  const t=new Date().toLocaleString('ja-JP'),k=ens(s,SYM);
