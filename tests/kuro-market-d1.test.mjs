@@ -44,6 +44,11 @@ function fakeDb({ role = "admin", account = null, accounts = [], state = STATE, 
         ...make([]),
         bind(...values) { return make(values); }
       };
+    },
+    async batch(statements) {
+      const results=[];
+      for (const statement of statements) results.push(await statement.run());
+      return results;
     }
   };
 }
@@ -175,19 +180,26 @@ test("company share split updates only the shared market when no account holds s
   });
 });
 
-test("company share split refuses to invalidate user holdings", async () => {
+test("company share split adjusts all user shares and outstanding limit orders", async () => {
   await withAuthFetch(async () => {
     const accounts = [{
       user_id: USER_ID,
       holdings_json: JSON.stringify({ KRTC: { q: 5, a: 100 } }),
-      orders_json: "[]"
+      orders_json: JSON.stringify([{ id: "o1", side: "buy", sym: "KRTC", q: 2, lp: 90 }])
     }];
     const db = fakeDb({ accounts });
     const response = await handleKuroMarketRequest(request("/api/kuro-market/admin", "POST", {
       action: "split_company", symbol: "KRTC", multiplier: 2
     }), { KURO_BACKEND_DB: db, KURO_ADMIN_DB: db });
-    assert.equal(response.status, 409);
-    assert.equal(db.calls.some(call => /UPDATE market_shared_state/.test(call.sql)), false);
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.ok, true);
+    const accountUpdate = db.calls.find(call => /UPDATE market_user_accounts/.test(call.sql) && /holdings_json/.test(call.sql));
+    assert.ok(accountUpdate);
+    assert.equal(accountUpdate.values.includes("$.KRTC.q"), true);
+    assert.equal(accountUpdate.values.includes("$.KRTC.a"), true);
+    assert.ok(db.calls.some(call => call.method === "batch"));
+    assert.ok(db.calls.some(call => /INSERT INTO market_admin_audit/.test(call.sql)));
   });
 });
 
