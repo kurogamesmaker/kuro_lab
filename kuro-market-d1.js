@@ -442,6 +442,22 @@ async function guardedBatch(db, operations) {
 function equalValue(left, right) {
   return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
 }
+function mergeCompanyScopedState(submitted, current, symbol) {
+  const next = JSON.parse(JSON.stringify(current));
+  const submittedCompany = submitted.cos.find(item => item.s === symbol);
+  if (!submittedCompany) {
+    throw Object.assign(new Error("会社情報が見つかりません。"), { status: 400 });
+  }
+  next.cos = current.cos.map(item => item.s === symbol
+    ? { ...item, n: submittedCompany.n, sec: submittedCompany.sec, sh: submittedCompany.sh }
+    : item);
+  if (!submitted.corp[symbol] || typeof submitted.corp[symbol] !== "object") {
+    throw Object.assign(new Error("会社情報が見つかりません。"), { status: 400 });
+  }
+  next.corp[symbol] = submitted.corp[symbol];
+  next.priceHistory = current.priceHistory;
+  return next;
+}
 function validateCompanyState(next, current, symbol) {
   if (next.cos.length !== current.cos.length || !equalValue(next.cos.map(x => x.s), current.cos.map(x => x.s))) {
     throw Object.assign(new Error("会社管理から他社の上場・上場廃止はできません。"), { status: 403 });
@@ -586,13 +602,8 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
   const company = current.cos.find(item => item.s === symbol);
   if (!company) throw Object.assign(new Error("この企業は上場していません。"), { status: 404 });
   if (body.action === "save") {
-    const next = normalizeMarketState(body.state);
-    next.priceHistory = current.priceHistory;
-    const liveCompanies = new Map(current.cos.map(item => [item.s, item]));
-    next.cos = next.cos.map(item => {
-      const live = liveCompanies.get(item.s);
-      return live ? { ...item, p: live.p, o: live.o, op: live.op, h: live.h, l: live.l, vol: live.vol } : item;
-    });
+    const submitted = normalizeMarketState(body.state);
+    const next = mergeCompanyScopedState(submitted, current, symbol);
     validateCompanyState(next, current, symbol);
     const holdings = await getAll(db.prepare("SELECT holdings_json FROM market_user_accounts"));
     const heldShares = holdings.reduce((total, row) => total + Number(parseJson(row.holdings_json, {})?.[symbol]?.q || 0), 0);
@@ -603,7 +614,7 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
     }
     const update = await db.prepare(
       "UPDATE market_shared_state SET state_json=?,version=version+1,config_version=config_version+1,updated_at=?,updated_by=? WHERE id=1 AND config_version=?"
-    ).bind(JSON.stringify(next), new Date().toISOString(), auth.user.id, Number(body.configVersion || body.stateVersion || sharedRow.config_version || 1)).run();
+    ).bind(JSON.stringify(next), new Date().toISOString(), auth.user.id, Number(sharedRow.config_version || 1)).run();
     if (Number(update?.meta?.changes || 0) === 0) throw Object.assign(new Error("会社データが別の操作で更新されました。再読み込みしてください。"), { status: 409 });
     await adminAudit(db, auth.user.id, "company_update", null, { symbol, message: String(body.message || "会社情報を更新").slice(0, 200) });
     return json({ ok: true, ...sharedStateForClient(await getSharedRow(db)), source: "cloudflare-d1" }, 200, origin);
