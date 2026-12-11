@@ -6259,9 +6259,9 @@ export default {
           }
         }
 
-        if (isHourlyMaintenance) {
-          marketNews = await handleKuroMarketScheduledNews(env);
-        }
+        // Market news monitoring runs on the existing per-minute Cron.
+        // The hourly tick additionally performs the existing periodic AI summary.
+        marketNews = await handleKuroMarketScheduledNews(env, { periodic: isHourlyMaintenance });
 
         // Emergency AI shutdown: do not load AI runtime settings, inspect bot queues,
         // reconcile permanent pools, create bot matches, or advance AI-only rooms.
