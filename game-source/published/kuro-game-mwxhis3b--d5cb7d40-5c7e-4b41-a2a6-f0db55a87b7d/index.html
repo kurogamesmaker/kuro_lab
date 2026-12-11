@@ -18,15 +18,11 @@ button:focus-visible{outline:3px solid var(--go);outline-offset:2px}
 #stick{left:max(16px,env(safe-area-inset-left,0px));width:112px;height:112px;border:3px solid var(--ink);background:#ffffff66;border-radius:50%}
 #knob{position:absolute;left:31px;top:31px;width:44px;height:44px;background:var(--panel);border:3px solid var(--ink);box-sizing:border-box}
 #jump{right:max(16px,env(safe-area-inset-right,0px));width:80px;height:80px;border-radius:50%}
-#flightToggle,#flightDown{position:absolute;right:max(104px,calc(env(safe-area-inset-right,0px) + 104px));width:84px;height:52px;z-index:31;background:#ffe08a;border-radius:14px;font-size:12px;padding:0 4px}#flightToggle{display:block}#flightDown{display:none}
-#flightToggle{bottom:calc(96px + env(safe-area-inset-bottom,0px))}
-#flightDown{bottom:calc(154px + env(safe-area-inset-bottom,0px))}
-.touch #stick,.touch #jump,.touch #flightToggle,.touch #flightDown{display:block!important;z-index:30!important;pointer-events:auto!important;visibility:visible!important;opacity:1!important}
-#flightDown[hidden]{display:none!important}
+.touch #stick,.touch #jump{display:block!important;z-index:30!important;pointer-events:auto!important;visibility:visible!important;opacity:1!important}
 #stick,#jump{touch-action:none;user-select:none;-webkit-user-select:none}
 .touch #hot{bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:20}
 .touch #xp{bottom:calc(66px + env(safe-area-inset-bottom,0px));z-index:5}
-@media(max-width:700px){#stick,#jump,#flightToggle,#flightDown{display:block!important;z-index:30!important;pointer-events:auto!important;visibility:visible!important;opacity:1!important}#flightDown[hidden]{display:none!important}}
+@media(max-width:700px){#stick,#jump{display:block!important;z-index:30!important;pointer-events:auto!important;visibility:visible!important;opacity:1!important}}
 .touch #bar{bottom:12px}
 @media (max-width:520px){#map{width:96px;height:96px}}
 #palette{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(72px + env(safe-area-inset-bottom,0px));width:min(360px,calc(100% - 32px));box-sizing:border-box;display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px;max-height:55%;overflow:auto;touch-action:pan-y}
@@ -225,8 +221,6 @@ button:active{transform:translateY(2px)}
     <button id="startBtn">▶ つぎへ(ワールドをえらぶ)</button></div></div>
   <div id="stick"><div id="knob"></div></div>
   <button id="jump">ジャンプ</button>
-  <button id="flightToggle" type="button" title="Spaceで上昇・Shiftで下降" aria-label="飛行モード切替" aria-pressed="false">✈ 飛行 (G)</button>
-  <button id="flightDown" type="button" hidden>▼ 下降</button>
   <div id="hot"></div>
   <div class="box" id="palette" hidden></div>
   <div class="box" id="chestUI" role="dialog" aria-label="チェスト" hidden>
