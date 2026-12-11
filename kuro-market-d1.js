@@ -708,8 +708,19 @@ export async function handleKuroMarketRequest(request, env) {
       } else {
         throw Object.assign(new Error("未対応の操作です。"), { status: 400 });
       }
-      const saved = await saveAccount(db, auth.user.id, account, Number(userRow.version));
-      if (!saved) throw Object.assign(new Error("同時に別の取引が行われました。残高を更新してから再試行してください。"), { status: 409 });
+      const now = new Date().toISOString();
+      const versionGuard = db.prepare(
+        "INSERT INTO market_tx_guard(ok) SELECT CASE WHEN (SELECT version FROM market_shared_state WHERE id=1)=? THEN 1 ELSE 0 END"
+      ).bind(Number(sharedRow.version));
+      const values = accountColumns(account);
+      const accountUpdate = db.prepare(
+        "UPDATE market_user_accounts SET cash=?,holdings_json=?,wallets_json=?,orders_json=?,history_json=?,fx_history_json=?,version=version+1,updated_at=? WHERE user_id=? AND version=?"
+      ).bind(...values, now, auth.user.id, Number(userRow.version));
+      try {
+        await guardedBatch(db, [versionGuard, accountUpdate]);
+      } catch (_) {
+        throw Object.assign(new Error("市場価格または口座残高が同時に更新されました。最新データを読み込んで再試行してください。"), { status: 409 });
+      }
       const updated = await db.prepare("SELECT * FROM market_user_accounts WHERE user_id=? LIMIT 1").bind(auth.user.id).first();
       return json({ ok: true, account: safeAccountForClient(updated), source: "cloudflare-d1" }, 200, origin);
     }
@@ -759,7 +770,13 @@ export async function handleKuroMarketRequest(request, env) {
           "UPDATE market_shared_state SET state_json=?,version=version+1,updated_at=?,updated_by=? WHERE id=1 AND version=?"
         ).bind(JSON.stringify(state), now, auth.user.id, Number(body.stateVersion || sharedRow.version));
         if (accountUpdate) await guardedBatchWithOptional(db, [update], [accountUpdate]);
-        else {
+        else if (body.action === "remove_company") {
+          const noPositionsGuard = db.prepare(
+            "INSERT INTO market_tx_guard(ok) SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM market_user_accounts WHERE CAST(COALESCE(json_extract(holdings_json,?),0) AS REAL)>0 OR EXISTS (SELECT 1 FROM json_each(orders_json) WHERE json_extract(value,'$.sym')=?)) THEN 1 ELSE 0 END"
+          ).bind("$."+symbol+".q", symbol);
+          try { await guardedBatch(db, [update, noPositionsGuard]); }
+          catch (_) { throw Object.assign(new Error("保有株または注文が同時に追加されました。再読み込みしてから上場廃止してください。"), { status: 409 }); }
+        } else {
           const result = await update.run();
           if (Number(result?.meta?.changes || 0) === 0) throw Object.assign(new Error("市場データが別の操作で更新されました。最新データを読み込んでから再試行してください。"), { status: 409 });
         }
