@@ -40,7 +40,6 @@ function fakeDb({ role = "admin", account = null, accounts = [], state = STATE, 
           if (/UPDATE market_shared_state SET state_json=/.test(sql)) {
             sharedRow.state_json = values[0];
             sharedRow.version += 1;
-            sharedRow.config_version += 1;
             sharedRow.updated_at = new Date().toISOString();
           }
           return { meta: { changes: 1 } };
