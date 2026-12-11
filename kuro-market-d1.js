@@ -533,7 +533,7 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
     const multiplier = Math.floor(Number(body.multiplier));
     if (!(multiplier >= 2 && multiplier <= 1000)) throw Object.assign(new Error("分割倍率は2〜1000の整数で指定してください。"), { status: 400 });
     const now = new Date().toISOString();
-    const accountUpdate = prepareShareSplitAccountUpdate(db, symbol, multiplier, now);
+    const accountUpdate = await prepareShareSplitAccountUpdate(db, symbol, multiplier, now);
     for (const key of ["p", "o", "op", "h", "l"]) company[key] = Number(company[key]) / multiplier;
     company.sh *= multiplier;
     company.vol = Number(company.vol || 0) * multiplier;
@@ -751,7 +751,7 @@ export async function handleKuroMarketRequest(request, env) {
         if (body.action === "split_company") {
           const multiplier = Math.floor(Number(body.multiplier));
           if (!(multiplier >= 2 && multiplier <= 1000)) throw Object.assign(new Error("分割倍率は2〜1000の整数で指定してください。"), { status: 400 });
-          accountUpdate = prepareShareSplitAccountUpdate(db, symbol, multiplier, now);
+          accountUpdate = await prepareShareSplitAccountUpdate(db, symbol, multiplier, now);
           for (const key of ["p", "o", "op", "h", "l"]) company[key] = Number(company[key]) / multiplier;
           company.sh = Number(company.sh) * multiplier;
           company.vol = Number(company.vol || 0) * multiplier;
