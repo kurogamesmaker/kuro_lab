@@ -97,7 +97,7 @@ function normalizeMarketState(value) {
   const intervalHours = Number(rawSettings.intervalHours);
   const newsSettings = {
     autoGenerate: rawSettings.autoGenerate === true,
-    intervalHours: [6, 12, 24].includes(intervalHours) ? intervalHours : 6,
+    intervalHours: Number.isInteger(intervalHours) && intervalHours >= 1 && intervalHours <= 24 ? intervalHours : 6,
     lastAttemptAt: Number(rawSettings.lastAttemptAt) || 0,
     lastGeneratedAt: Number(rawSettings.lastGeneratedAt) || 0,
     lastStatus: String(rawSettings.lastStatus || "未生成").slice(0, 40),
@@ -734,7 +734,7 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
 
 
 const MARKET_NEWS_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-const MARKET_NEWS_INTERVALS = new Set([6, 12, 24]);
+const MARKET_NEWS_INTERVALS = new Set(Array.from({ length: 24 }, (_, index) => index + 1));
 
 function marketNewsSettings(value) {
   const source = value && typeof value === "object" ? value : {};
