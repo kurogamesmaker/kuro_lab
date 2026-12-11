@@ -166,6 +166,81 @@ test("AI news generation saves a fact-linked draft, never auto-publishes it", as
   });
 });
 
+test("AI news retries once when generated numeric claims are unsupported by source facts", async () => {
+  await withAuthFetch(async () => {
+    const db = fakeDb();
+    let attempts = 0;
+    const response = await handleKuroMarketRequest(
+      request("/api/kuro-market/news", "POST", { action: "generate" }),
+      {
+        KURO_BACKEND_DB: db,
+        KURO_ADMIN_DB: db,
+        AI: {
+          async run(model, options) {
+            attempts += 1;
+            assert.equal(model, "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+            if (attempts === 1) {
+              return { response: JSON.stringify({
+                title: "KURO TECHの価格動向を確認",
+                category: "価格分析",
+                importance: "normal",
+                summary: "KURO TECHの価格動向を確認します。",
+                body: "取得時点の市場データでは、KURO TECHの価格動向を確認できます。今回の数値は999です。企業の発表や将来の業績を示すものではなく、確認できる価格情報の範囲で整理しています。",
+                factIds: ["quote-KRTC"]
+              }) };
+            }
+            assert.ok(options.messages.some(message => String(message.content).includes("検証に通りませんでした")));
+            return { response: JSON.stringify({
+              title: "KURO TECHの価格動向を確認",
+              category: "価格分析",
+              importance: "normal",
+              summary: "KURO TECHの現在価格は基準価格を上回っています。",
+              body: "取得時点の市場データでは、KURO TECHの現在価格が基準価格を上回っています。これは価格の差を示すもので、企業の発表や将来の業績を示す情報ではありません。今回確認できる範囲では、価格の動きを事実として整理することができます。",
+              factIds: ["quote-KRTC"]
+            }) };
+          }
+        }
+      }
+    );
+    const result = await response.json();
+    assert.equal(attempts, 2);
+    assert.equal(response.status, 200);
+    assert.equal(result.article.status, "draft");
+    assert.deepEqual(result.article.factIds, ["quote-KRTC"]);
+  });
+});
+
+test("AI news validation returns 422, not 502, after the single retry also fails", async () => {
+  await withAuthFetch(async () => {
+    const db = fakeDb();
+    let attempts = 0;
+    const response = await handleKuroMarketRequest(
+      request("/api/kuro-market/news", "POST", { action: "generate" }),
+      {
+        KURO_BACKEND_DB: db,
+        KURO_ADMIN_DB: db,
+        AI: {
+          async run() {
+            attempts += 1;
+            return { response: JSON.stringify({
+              title: "KURO TECHの価格動向を確認",
+              category: "価格分析",
+              importance: "normal",
+              summary: "KURO TECHの価格動向を確認します。",
+              body: "取得時点の市場データでは、KURO TECHの価格動向を確認できます。今回の数値は999です。企業の発表や将来の業績を示すものではなく、確認できる価格情報の範囲で整理しています。",
+              factIds: ["quote-KRTC"]
+            }) };
+          }
+        }
+      }
+    );
+    const result = await response.json();
+    assert.equal(attempts, 2);
+    assert.equal(response.status, 422);
+    assert.match(result.error, /元データで確認できない数値/);
+  });
+});
+
 test("public market state is readable without a login and comes from the shared D1 row", async () => {
   const db = fakeDb();
   const response = await handleKuroMarketRequest(request("/api/kuro-market/state", "GET", null, false), { KURO_BACKEND_DB: db });
