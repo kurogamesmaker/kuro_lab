@@ -8,16 +8,13 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 const ALLOWED_ORIGINS = new Set([
   "https://kurolab.cc.cd", "https://www.kurolab.cc.cd", "https://admin.kurolab.cc.cd"
 ]);
-const DEFAULT_FX = [
-  ["USD", 1], ["EUR", 0.86], ["JPY", 155], ["GBP", 0.75],
-  ["AUD", 1.52], ["CAD", 1.38], ["CHF", 0.8], ["CNY", 7.2], ["KRW", 1400]
-];
+const DEFAULT_FX = [];
 const SEED_COMPANIES = [
-  { s: "KRTC", n: "KURO TECH", sec: "テクノロジー", p: 120.5, o: 114.55 },
-  { s: "KREN", n: "KURO ENERGY", sec: "エネルギー", p: 85.2, o: 86.4 },
-  { s: "KRBK", n: "KURO BANK", sec: "金融", p: 210, o: 205.7 },
-  { s: "KRFD", n: "KURO FOODS", sec: "食品", p: 48.9, o: 48.1 },
-  { s: "KRMT", n: "KURO MOTORS", sec: "輸送機器", p: 156.3, o: 160.2 }
+  { s: "KRTC", n: "KURO TECH", sec: "テクノロジー" },
+  { s: "KREN", n: "KURO ENERGY", sec: "エネルギー" },
+  { s: "KRBK", n: "KURO BANK", sec: "金融" },
+  { s: "KRFD", n: "KURO FOODS", sec: "食品" },
+  { s: "KRMT", n: "KURO MOTORS", sec: "輸送機器" }
 ];
 
 function json(body, status = 200, origin = null) {
@@ -39,17 +36,20 @@ function hash(value) {
 }
 function initCompany(company) {
   const c = { ...company };
-  c.sh = Number(c.sh) || (300000 + Math.abs(hash(c.s)) % 4700000);
-  c.op = Number(c.op) || c.o * (1 + ((Math.abs(hash(c.s)) % 100) - 50) / 5000);
-  c.h = Math.max(Number(c.h) || 0, c.p, c.op);
-  c.l = Math.min(Number(c.l) || 1e9, c.p, c.op);
-  c.vol = Math.max(0, Number(c.vol) || 0);
+  const positive = value => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : null;
+  c.p = positive(c.p);
+  c.o = positive(c.o);
+  c.op = positive(c.op);
+  c.h = positive(c.h);
+  c.l = positive(c.l);
+  c.sh = positive(c.sh) || 0;
+  c.vol = Number.isFinite(Number(c.vol)) && Number(c.vol) >= 0 ? Number(c.vol) : 0;
   return c;
 }
 function defaultMarketState() {
   return {
     cos: SEED_COMPANIES.map(initCompany),
-    fx: DEFAULT_FX.map(([currency, value]) => ({ k: "KCO/" + currency, v: value, o: value })),
+    fx: [],
     news: [],
     notice: null,
     halt: false,
@@ -253,7 +253,8 @@ async function executePendingOrders(db, state) {
     let changed = false;
     for (const order of account.ord) {
       const company = state.cos.find(item => item.s === order.sym);
-      const matched = company && !state.halt && (
+      const matched = company && Number(company.p) > 0 && Number(company.o) > 0 &&
+        Number(company.sh) > 0 && !state.halt && (
         (order.side === "buy" && company.p <= Number(order.lp)) ||
         (order.side === "sell" && company.p >= Number(order.lp))
       );
@@ -271,7 +272,10 @@ function applyStockTrade(account, state, side, symbol, quantity, price) {
   const q = Math.floor(quantity);
   const company = state.cos.find(item => item.s === symbol);
   if (state.halt) return { error: "現在、取引は停止されています。" };
-  if (!company || !(q > 0) || !Number.isFinite(price) || price <= 0) return { error: "注文内容が正しくありません。" };
+  if (!company || !(Number(company.p) > 0) || !(Number(company.o) > 0) ||
+      !(Number(company.sh) > 0) || !(q > 0) || !Number.isFinite(price) || price <= 0) {
+    return { error: "この銘柄は初値・発行済株式数が未設定です。市場管理者が設定してから取引できます。" };
+  }
   const amount = price * q;
   const fee = amount * MARKET_FEE;
   if (side === "buy") {
@@ -1052,7 +1056,10 @@ export async function handleKuroMarketRequest(request, env) {
         if (!company || !["buy", "sell"].includes(side) || !(q > 0) || q > 100000000) {
           throw Object.assign(new Error("銘柄・売買区分・数量を確認してください。"), { status: 400 });
         }
-        const price = action === "place_limit_order" ? Number(body.limitPrice) : company.p;
+        if (!(Number(company.p) > 0) || !(Number(company.o) > 0) || !(Number(company.sh) > 0)) {
+          throw Object.assign(new Error("この銘柄は初値・発行済株式数が未設定です。市場管理者が設定してから取引できます。"), { status: 409 });
+        }
+        const price = action === "place_limit_order" ? Number(body.limitPrice) : Number(company.p);
         if (!(price > 0) || !Number.isFinite(price)) throw Object.assign(new Error("価格を確認してください。"), { status: 400 });
         if (action === "place_limit_order" && !state.halt &&
           ((side === "buy" && company.p <= price) || (side === "sell" && company.p >= price))) {
@@ -1143,13 +1150,13 @@ export async function handleKuroMarketRequest(request, env) {
         if (!state.cos.length) throw Object.assign(new Error("リセット対象の銘柄がありません。"), { status: 400 });
         const now = new Date().toISOString();
         state.chartEpoch = Date.now();
+        state.priceHistory = {};
         for (const company of state.cos) {
-          const baseline = Number(company.op) > 0 ? Number(company.op) : (Number(company.o) > 0 ? Number(company.o) : Number(company.p));
-          company.p = baseline;
-          company.o = baseline;
-          company.op = baseline;
-          company.h = baseline;
-          company.l = baseline;
+          company.p = null;
+          company.o = null;
+          company.op = null;
+          company.h = null;
+          company.l = null;
           company.vol = 0;
         }
         const result = await db.prepare(
@@ -1326,9 +1333,22 @@ export async function handleKuroMarketRequest(request, env) {
           const live = liveCompanies.get(company.s);
           if (!live) return company;
           const change = requestedPriceChanges.get(company.s);
-          const nextOpen = change && Number.isFinite(Number(change.o)) ? Number(change.o) : Number(live.o);
-          const requestedPrice = change && Number.isFinite(Number(change.p)) ? Number(change.p) : Number(live.p);
-          const nextPrice = clampPrice({ ...live, o: nextOpen }, requestedPrice);
+          const liveHasQuote = Number(live.p) > 0 && Number(live.o) > 0;
+          const requestedOpen = Number(change?.o);
+          const requestedPrice = Number(change?.p);
+          const hasManualInitialQuote = Number.isFinite(requestedOpen) && requestedOpen > 0 &&
+            Number.isFinite(requestedPrice) && requestedPrice > 0 && Number(company.sh) > 0;
+          if (!liveHasQuote) {
+            if (!hasManualInitialQuote) {
+              return { ...company, p: null, o: null, op: null, h: null, l: null, vol: 0 };
+            }
+            const initialPrice = clampPrice({ ...company, o: requestedOpen }, requestedPrice);
+            return { ...company, p: initialPrice, o: requestedOpen, op: requestedOpen,
+              h: initialPrice, l: initialPrice, vol: 0 };
+          }
+          const nextOpen = Number.isFinite(requestedOpen) && requestedOpen > 0 ? requestedOpen : Number(live.o);
+          const nextPrice = Number.isFinite(requestedPrice) && requestedPrice > 0
+            ? clampPrice({ ...live, o: nextOpen }, requestedPrice) : Number(live.p);
           return {
             ...company, p: nextPrice, o: nextOpen, op: live.op,
             h: Math.max(Number(live.h) || nextPrice, nextPrice),
