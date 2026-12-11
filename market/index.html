@@ -255,7 +255,15 @@ function spark(){return '<span class="note">値動きデータなし</span>'}
 /* ===== ローソク足データ（足種：1日=5分足 / 1週間=1時間足 / 1か月=日足 / 1年=週足） ===== */
 const GR={'1日':{ms:3e5,vis:78,v:.004},'1週間':{ms:36e5,vis:72,v:.008},'1か月':{ms:864e5,vis:60,v:.016},'1年':{ms:6048e5,vis:52,v:.035}};
 const N=420;
-function candles(){return []}
+function candles(sym,range,price,open){
+ const points=Array.isArray(S.priceHistory?.[sym])?S.priceHistory[sym]:[];
+ if(!points.length)return [];
+ const span=({ "1日":86400000,"1週間":604800000,"1か月":2592000000,"1年":31536000000 })[range]||31536000000;
+ const cutoff=Date.now()-span;
+ const rows=points.filter(p=>Number(p[0])>=cutoff).map(p=>({t:Number(p[0]),o:Number(p[1]),h:Number(p[1]),l:Number(p[1]),c:Number(p[1]),v:0}));
+ if(!rows.length)return [];
+ return rows;
+}
 function idxData(r){const L=S.cos.map(c=>candles(c.s,r,c.p,c.o));if(!L.length)return[];const n=L.length;
  return L[0].map((k,i)=>{const s={t:k.t,o:0,h:0,l:0,c:0,v:0};L.forEach(x=>{s.o+=x[i].o/n;s.h+=x[i].h/n;s.l+=x[i].l/n;s.c+=x[i].c/n;s.v+=x[i].v});return s})}
 const tshort={'1日':t=>{const d=new Date(t);return pd(d.getHours())+':'+pd(d.getMinutes())},
