@@ -14,14 +14,14 @@ test("KUROLAB profile counts and viewer follow state come from Supabase public.f
 
 test("Profile rendering survives optional follow and external-account query failures", () => {
   const profile = read("kuro-profile.js");
-  assert.match(profile, /function readOptional\\(label, factory\\)/);
-  assert.match(profile, /followers: followersResult\\.error \\? null : Number\\(followersResult\\.count\\) \\|\\| 0/);
-  assert.match(profile, /following: followingResult\\.error \\? null : Number\\(followingResult\\.count\\) \\|\\| 0/);
-  assert.match(profile, /viewerFollowResult\\.error \\? null : Boolean\\(viewerFollowResult\\.data\\)/);
-  assert.match(profile, /viewerFollowStateAvailable/);
-  assert.doesNotMatch(profile, /if \\(followersResult\\.error\\) throw followersResult\\.error/);
-  assert.doesNotMatch(profile, /if \\(followingResult\\.error\\) throw followingResult\\.error/);
-  assert.doesNotMatch(profile, /if \\(viewerFollowResult\\.error\\) throw viewerFollowResult\\.error/);
+  assert.ok(profile.includes("function readOptional(label, factory)"));
+  assert.ok(profile.includes("followers: followersResult.error ? null : Number(followersResult.count) || 0"));
+  assert.ok(profile.includes("following: followingResult.error ? null : Number(followingResult.count) || 0"));
+  assert.ok(profile.includes("viewerFollowResult.error ? null : Boolean(viewerFollowResult.data)"));
+  assert.ok(profile.includes("viewerFollowStateAvailable"));
+  assert.ok(!profile.includes("if (followersResult.error) throw followersResult.error"));
+  assert.ok(!profile.includes("if (followingResult.error) throw followingResult.error"));
+  assert.ok(!profile.includes("if (viewerFollowResult.error) throw viewerFollowResult.error"));
 });
 
 test("KUROLAB follow and unfollow write to the same Supabase public.follows table", () => {
