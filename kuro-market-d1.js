@@ -442,6 +442,40 @@ async function guardedBatch(db, operations) {
 function equalValue(left, right) {
   return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
 }
+function applyCompanyShareIssue(state, symbol, quantity, price, timestamp = new Date().toLocaleString("ja-JP")) {
+  const company = state.cos.find(item => item.s === symbol);
+  const corp = state.corp?.[symbol];
+  const q = Math.floor(Number(quantity));
+  const issuePrice = Number(price);
+  if (!company || !corp || typeof corp !== "object" || Array.isArray(corp)) {
+    throw Object.assign(new Error("会社情報が見つかりません。"), { status: 404 });
+  }
+  if (!(q > 0) || !Number.isSafeInteger(q) || q > 1e15 ||
+      !(issuePrice > 0) || !Number.isFinite(issuePrice) || issuePrice > 1e12) {
+    throw Object.assign(new Error("発行株数と発行価格を確認してください。"), { status: 400 });
+  }
+  const previousShares = Math.floor(Number(company.sh) || 0);
+  const authorizedShares = Math.floor(Number(corp.auth) || 0);
+  const issuedShares = previousShares + q;
+  const proceeds = q * issuePrice;
+  const currentCash = Number(corp.cash) || 0;
+  if (!Number.isSafeInteger(issuedShares) || issuedShares > authorizedShares || issuedShares > 1e15) {
+    throw Object.assign(new Error("発行可能株式総数を超えます。先に定款変更で上限を引き上げてください。"), { status: 400 });
+  }
+  if (!Number.isFinite(proceeds) || proceeds <= 0 || proceeds > 1e15 ||
+      !Number.isFinite(currentCash) || currentCash < 0 || currentCash + proceeds > 1e15) {
+    throw Object.assign(new Error("増資金額または会社資金が上限を超えています。"), { status: 400 });
+  }
+  company.sh = issuedShares;
+  corp.cash = currentCash + proceeds;
+  const log = Array.isArray(corp.log) ? corp.log : (corp.log = []);
+  log.unshift({ t: timestamp, a: "新株発行：" + q.toLocaleString("ja-JP") + "株 × " + issuePrice.toLocaleString("ja-JP") + " KCO（" + proceeds.toLocaleString("ja-JP") + " KCO調達）" });
+  corp.log = log.slice(0, 200);
+  const news = Array.isArray(state.news) ? state.news : (state.news = []);
+  news.unshift(["本日", company.n + "（" + symbol + "）が新株 " + q.toLocaleString("ja-JP") + " 株を1株 " + issuePrice.toLocaleString("ja-JP") + " KCOで発行。発行済株式数は " + issuedShares.toLocaleString("ja-JP") + " 株に増加しました。"]);
+  state.news = news.slice(0, 20);
+  return { quantity: q, price: issuePrice, proceeds, previousShares, issuedShares };
+}
 function mergeCompanyScopedState(submitted, current, symbol) {
   const next = JSON.parse(JSON.stringify(current));
   const submittedCompany = submitted.cos.find(item => item.s === symbol);
@@ -601,6 +635,18 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
   const current = normalizeMarketState(parseJson(sharedRow.state_json, {}));
   const company = current.cos.find(item => item.s === symbol);
   if (!company) throw Object.assign(new Error("この企業は上場していません。"), { status: 404 });
+  if (body.action === "issue") {
+    const issue = applyCompanyShareIssue(current, symbol, body.quantity, body.price);
+    const now = new Date().toISOString();
+    const update = await db.prepare(
+      "UPDATE market_shared_state SET state_json=?,version=version+1,config_version=config_version+1,updated_at=?,updated_by=? WHERE id=1 AND config_version=?"
+    ).bind(JSON.stringify(current), now, auth.user.id, Number(sharedRow.config_version || 1)).run();
+    if (Number(update?.meta?.changes || 0) === 0) {
+      throw Object.assign(new Error("市場データが同時に更新されました。最新データを再読み込みしてから再度発行してください。"), { status: 409 });
+    }
+    await adminAudit(db, auth.user.id, "company_share_issue", null, { symbol, ...issue });
+    return json({ ok: true, issue, ...sharedStateForClient(await getSharedRow(db)), source: "cloudflare-d1" }, 200, origin);
+  }
   if (body.action === "save") {
     const submitted = normalizeMarketState(body.state);
     const next = mergeCompanyScopedState(submitted, current, symbol);
