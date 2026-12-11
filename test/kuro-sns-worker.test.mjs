@@ -435,9 +435,9 @@ test("POST /auth-gate consumes a proof once and rejects replay or mismatched ide
   body:JSON.stringify({operation:"issue",authAction:"login",identity:"test_user"})
  }),env);
  const {token}=await issue.json();
- const makeConsume=identity=>new Request("https://example.test/api/auth-gate",{
+ const makeConsume=(identity,authAction="login")=>new Request("https://example.test/api/auth-gate",{
   method:"POST",headers:{"content-type":"application/json"},
-  body:JSON.stringify({operation:"consume",authAction:"login",identity,token})
+  body:JSON.stringify({operation:"consume",authAction,identity,token})
  });
  const mismatch=await worker.fetch(makeConsume("other_user"),env);
  assert.equal(mismatch.status,403);
@@ -446,6 +446,25 @@ test("POST /auth-gate consumes a proof once and rejects replay or mismatched ide
  assert.equal((await consumed.json()).success,true);
  const replay=await worker.fetch(makeConsume("test_user"),env);
  assert.equal(replay.status,403);
+});
+
+test("POST /auth-gate issues and consumes a registration proof separately from login",async()=>{
+ const env=makeAuthGateEnv();
+ const issue=await worker.fetch(new Request("https://example.test/api/auth-gate",{
+  method:"POST",headers:{origin:env.ALLOWED_ORIGIN,"content-type":"application/json","CF-Connecting-IP":"203.0.113.18"},
+  body:JSON.stringify({operation:"issue",authAction:"register",identity:"new_kuro_user"})
+ }),env);
+ assert.equal(issue.status,200);
+ const {token}=await issue.json();
+ const consume=(authAction)=>worker.fetch(new Request("https://example.test/api/auth-gate",{
+  method:"POST",headers:{"content-type":"application/json"},
+  body:JSON.stringify({operation:"consume",authAction,identity:"new_kuro_user",token})
+ }),env);
+ assert.equal((await consume("login")).status,403);
+ const accepted=await consume("register");
+ assert.equal(accepted.status,200);
+ assert.equal((await accepted.json()).success,true);
+ assert.equal((await consume("register")).status,403);
 });
 
 test("POST /auth-gate rate-limits each client IP independently",async()=>{
