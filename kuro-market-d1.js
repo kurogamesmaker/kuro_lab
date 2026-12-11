@@ -9,7 +9,7 @@ const ALLOWED_ORIGINS = new Set([
   "https://kurolab.cc.cd", "https://www.kurolab.cc.cd", "https://admin.kurolab.cc.cd"
 ]);
 const DEFAULT_FX = [];
-const SEED_COMPANIES = [
+const DEFAULT_COMPANIES = [
   { s: "KRTC", n: "KURO TECH", sec: "テクノロジー" },
   { s: "KREN", n: "KURO ENERGY", sec: "エネルギー" },
   { s: "KRBK", n: "KURO BANK", sec: "金融" },
@@ -29,11 +29,6 @@ function json(body, status = 200, origin = null) {
 function parseJson(value, fallback) {
   try { return typeof value === "string" ? JSON.parse(value) : fallback; } catch (_) { return fallback; }
 }
-function hash(value) {
-  let h = 7;
-  for (const c of String(value)) h = (h * 31 + c.charCodeAt(0)) | 0;
-  return h;
-}
 function initCompany(company) {
   const c = { ...company };
   const positive = value => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : null;
@@ -48,7 +43,7 @@ function initCompany(company) {
 }
 function defaultMarketState() {
   return {
-    cos: SEED_COMPANIES.map(initCompany),
+    cos: DEFAULT_COMPANIES.map(initCompany),
     fx: [],
     news: [],
     notice: null,
@@ -499,7 +494,7 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
     state.cos.push({ s: symbol, n: name, sec: sector, p: price, o: price, op: price, h: price, l: price, vol: 0, sh: shares });
     state.corp[symbol] = {
       info: { legal: name + " 株式会社", ceo: founder, founded: new Date().toISOString().slice(0, 10), hq: "", biz: "", emp: 1, url: "" },
-      policy: { vision: "", mid: "", div: "stable", payout: 30, ret: "" },
+      policy: { vision: "", mid: "", div: "none", payout: 0, ret: "" },
       cash: used, treasury: 0, auth: shares * 4, fin: [], ir: [],
       log: [{ t: new Date().toLocaleString("ja-JP"), a: "会社を設立・上場（初値 " + price + " KCO、発行済 " + shares + "株、創業者出資 " + used + " KCO）" }]
     };
