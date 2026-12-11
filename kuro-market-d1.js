@@ -262,7 +262,7 @@ async function executePendingOrders(db, sharedRow) {
   if (!sharedRow) return sharedRow;
   const state = normalizeMarketState(parseJson(sharedRow.state_json, {}));
   if (state.halt) return sharedRow;
-  const rows = await getAll(db.prepare("SELECT * FROM market_user_accounts WHERE orders_json<>'[]'"));
+  const rows = await getAll(db.prepare("SELECT * FROM market_user_accounts WHERE orders_json<>'[]' ORDER BY updated_at ASC LIMIT 25"));
   if (!rows.length) return sharedRow;
 
   const accountUpdates = [];
