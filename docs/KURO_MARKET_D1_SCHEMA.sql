@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS market_shared_state (
 );
 CREATE TABLE IF NOT EXISTS market_user_accounts (
   user_id TEXT PRIMARY KEY,
-  cash REAL NOT NULL DEFAULT 10000,
+  cash REAL NOT NULL DEFAULT 0,
   holdings_json TEXT NOT NULL DEFAULT '{}',
   wallets_json TEXT NOT NULL DEFAULT '{}',
   orders_json TEXT NOT NULL DEFAULT '[]',
