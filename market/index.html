@@ -336,7 +336,8 @@ function trade(side,sym,q,price){q=Math.floor(q);const c=S.cos.find(x=>x.s===sym
  save();return null}
 function match(){let hit=false;S.ord=S.ord.filter(o=>{const c=S.cos.find(x=>x.s===o.sym);if(!c)return false;
   if((o.side==='buy'&&c.p<=o.lp)||(o.side==='sell'&&c.p>=o.lp)){trade(o.side,o.sym,o.q,o.lp);hit=true;return false}return true});return hit}
-async function tick(){await syncServerMarketState(true)}\nconst pv=()=>Object.entries(S.hold).reduce((t,[k,h])=>t+h.q*(S.cos.find(c=>c.s===k)?.p||0),0);
+async function tick(){await syncServerMarketState(true)}
+const pv=()=>Object.entries(S.hold).reduce((t,[k,h])=>t+h.q*(S.cos.find(c=>c.s===k)?.p||0),0);
 const pvOpen=()=>Object.entries(S.hold).reduce((t,[k,h])=>t+h.q*(S.cos.find(c=>c.s===k)?.o||0),0);
 /* ===== ティッカー（流れる） ===== */
 function buildTape(){const sp=(a,t)=>`<span ${a}>${t} <b class="num"></b> <span></span></span>`;
@@ -527,7 +528,9 @@ function fxUpd(){const x=fxx();$('fp').innerHTML=fxHead(x);$('fq').innerHTML=fxQ
 const FX_API='https://api.frankfurter.dev/v1',FX_CCYS=['USD','EUR','JPY','GBP','AUD','CAD','CHF','CNY','KRW'];
 const FALL={USD:1,EUR:.86,JPY:155,GBP:.75,AUD:1.52,CAD:1.38,CHF:.8,CNY:7.2,KRW:1400};
 let RT=(()=>{try{const j=JSON.parse(sessionStorage.getItem('kuro_market_fx'));if(j&&j.R){j.state='loading';return j}}catch(e){}return{R:FALL,R0:FALL,date:null,H:[],state:'loading'}})();
-function rebuildFx(){/* 現在レートはKURO MARKET D1が管理します。RTはチャート用の過去データのみ保持します。}\nfunction fxStatus(){return 'KURO MARKET共通レート（サーバー管理）'}\nasync function fxLoad(){try{
+function rebuildFx(){/* 現在レートはKURO MARKET D1が管理します。RTはチャート用の過去データのみ保持します。}
+function fxStatus(){return 'KURO MARKET共通レート（サーバー管理）'}
+async function fxLoad(){try{
  const syms=FX_CCYS.filter(c=>c!=='USD').join(','),start=new Date(Date.now()-760*864e5).toISOString().slice(0,10);
  const [a,b]=await Promise.all([fetch(`${FX_API}/latest?base=USD&symbols=${syms}`).then(r=>{if(!r.ok)throw 0;return r.json()}),fetch(`${FX_API}/${start}..?base=USD&symbols=${syms}`).then(r=>{if(!r.ok)throw 0;return r.json()})]);
  const H=Object.keys(b.rates).sort().map(d=>({d,R:{USD:1,...b.rates[d]}})),prev=H.filter(h=>h.d<a.date).pop();
@@ -540,7 +543,9 @@ function fxCandles(k,r){const c=ccy(k),P=S.peg,H=RT.H;if(H.length<3)return[];
  let d=H.map((h,i)=>{const cl=val(h),o=i?val(H[i-1]):cl;return{t:Date.parse(h.d),o,c:cl,h:Math.max(o,cl),l:Math.min(o,cl),v:0}});
  if(r==='1年'){const w=[];for(let e=d.length;e>0;e-=5){const g=d.slice(Math.max(0,e-5),e);w.unshift({t:g[g.length-1].t,o:g[0].o,c:g[g.length-1].c,h:Math.max(...g.map(x=>x.h)),l:Math.min(...g.map(x=>x.l)),v:0})}d=w}
  return d}
-addEventListener('storage',e=>{if(e.key===KEY)syncServerMarketState(true)});\nbuildTape();render();syncServerMarketState(true);setInterval(tick,3000);\n</script>
+addEventListener('storage',e=>{if(e.key===KEY)syncServerMarketState(true)});
+buildTape();render();syncServerMarketState(true);setInterval(tick,3000);
+</script>
 </body>
 
 <script src="/kuro-store-public.js?v=20261128d1cosmetics"></script>
