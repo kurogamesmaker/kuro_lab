@@ -3625,7 +3625,26 @@ function renderChatMessageNode(m,conversationId,query=''){
   content.appendChild(bubble);
   appendChatReactions(m,content,conversationId);
   if(m.mine)row.append(stamp,content);
-  else row.append(av(m.name||conv&&conv.name||'ユーザー',36,m.avatar||m.avatar_url||(!conv?.group?conv?.avatar:'')),content,stamp);
+  else {
+    const senderAvatar=av(m.name||conv&&conv.name||'ユーザー',36,m.avatar||m.avatar_url||(!conv?.group?conv?.avatar:''));
+    const senderHandle=String(m.handle||m.senderHandle||m.sender_handle||(!conv?.group?conv?.handle:'')||'').trim().replace(/^@/,'');
+    if(senderHandle){
+      senderAvatar.classList.add('chat-sender-avatar-link');
+      senderAvatar.setAttribute('role','button');
+      senderAvatar.setAttribute('tabindex','0');
+      senderAvatar.setAttribute('aria-label',(m.name||'相手')+'のプロフィールを表示');
+      senderAvatar.title='プロフィールを表示';
+      const openSenderProfile=event=>{
+        event.stopPropagation();
+        if(window.Kuro&&typeof window.Kuro.openProfile==='function')window.Kuro.openProfile(senderHandle);
+      };
+      senderAvatar.addEventListener('click',openSenderProfile);
+      senderAvatar.addEventListener('keydown',event=>{
+        if(event.key==='Enter'||event.key===' '){event.preventDefault();openSenderProfile(event)}
+      });
+    }
+    row.append(senderAvatar,content,stamp);
+  }
   return row;
 }
 function conversationMessagePreview(message){
