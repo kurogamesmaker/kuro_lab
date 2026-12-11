@@ -648,7 +648,7 @@ function buildMarketNewsEvidence(state, now) {
   for (const company of companies) {
     const price = Number(company.p);
     const baseline = Number(company.o);
-    if (!company.s || !Number.isFinite(price) || !Number.isFinite(baseline) || baseline <= 0) continue;
+    if (!company.s || !(price > 0) || !(baseline > 0) || !Number.isFinite(price) || !Number.isFinite(baseline)) continue;
     const changePercent = (price / baseline - 1) * 100;
     facts.push({
       id: "quote-" + String(company.s),
@@ -895,10 +895,12 @@ async function handleKuroMarketNewsRequest(request, env, db, origin) {
     const state = normalizeMarketState(parseJson(row?.state_json, {}));
     const articles = adminView ? state.newsArticles : state.newsArticles.filter(item => item.status === "published");
     const cos = Array.isArray(state.cos) ? state.cos : [];
+    const quotedCompanies = cos.filter(item => Number(item.p) > 0 && Number(item.o) > 0);
     const summary = {
       companyCount: cos.length,
-      risingCount: cos.filter(item => Number(item.p) > Number(item.o)).length,
-      fallingCount: cos.filter(item => Number(item.p) < Number(item.o)).length,
+      quotedCompanyCount: quotedCompanies.length,
+      risingCount: quotedCompanies.filter(item => Number(item.p) > Number(item.o)).length,
+      fallingCount: quotedCompanies.filter(item => Number(item.p) < Number(item.o)).length,
       fxCount: Array.isArray(state.fx) ? state.fx.length : 0,
       marketHalted: Boolean(state.halt)
     };
