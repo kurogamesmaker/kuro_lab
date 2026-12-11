@@ -643,6 +643,7 @@ export async function handleKuroMarketRequest(request, env) {
       const userRow = await ensureUserAccount(db, auth.user.id);
       const account = accountFromRow(userRow);
       const action = String(body.action || "");
+      let sharedMarketChanged = false;
       if (action === "stock_trade" || action === "place_limit_order") {
         const symbol = String(body.symbol || "").toUpperCase();
         const side = String(body.side || "");
@@ -657,6 +658,7 @@ export async function handleKuroMarketRequest(request, env) {
           ((side === "buy" && company.p <= price) || (side === "sell" && company.p >= price))) {
           const result = applyStockTrade(account, state, side, symbol, q, company.p);
           if (result.error) throw Object.assign(new Error(result.error), { status: 400 });
+          sharedMarketChanged = true;
         } else if (action === "place_limit_order") {
           if (state.halt) throw Object.assign(new Error("市場が停止中のため注文できません。"), { status: 423 });
           account.ord.push({ id: crypto.randomUUID(), side, sym: symbol, q, lp: price });
@@ -664,6 +666,7 @@ export async function handleKuroMarketRequest(request, env) {
         } else {
           const result = applyStockTrade(account, state, side, symbol, q, price);
           if (result.error) throw Object.assign(new Error(result.error), { status: state.halt ? 423 : 400 });
+          sharedMarketChanged = true;
         }
       } else if (action === "cancel_order") {
         const orderId = String(body.orderId || "");
@@ -709,15 +712,19 @@ export async function handleKuroMarketRequest(request, env) {
         throw Object.assign(new Error("未対応の操作です。"), { status: 400 });
       }
       const now = new Date().toISOString();
-      const versionGuard = db.prepare(
-        "INSERT INTO market_tx_guard(ok) SELECT CASE WHEN (SELECT version FROM market_shared_state WHERE id=1)=? THEN 1 ELSE 0 END"
-      ).bind(Number(sharedRow.version));
+      const marketVersionOperation = sharedMarketChanged
+        ? db.prepare(
+            "UPDATE market_shared_state SET state_json=?,version=version+1,updated_at=?,updated_by=? WHERE id=1 AND version=?"
+          ).bind(JSON.stringify(state), now, auth.user.id, Number(sharedRow.version))
+        : db.prepare(
+            "INSERT INTO market_tx_guard(ok) SELECT CASE WHEN (SELECT version FROM market_shared_state WHERE id=1)=? THEN 1 ELSE 0 END"
+          ).bind(Number(sharedRow.version));
       const values = accountColumns(account);
       const accountUpdate = db.prepare(
         "UPDATE market_user_accounts SET cash=?,holdings_json=?,wallets_json=?,orders_json=?,history_json=?,fx_history_json=?,version=version+1,updated_at=? WHERE user_id=? AND version=?"
       ).bind(...values, now, auth.user.id, Number(userRow.version));
       try {
-        await guardedBatch(db, [versionGuard, accountUpdate]);
+        await guardedBatch(db, [marketVersionOperation, accountUpdate]);
       } catch (_) {
         throw Object.assign(new Error("市場価格または口座残高が同時に更新されました。最新データを読み込んで再試行してください。"), { status: 409 });
       }
