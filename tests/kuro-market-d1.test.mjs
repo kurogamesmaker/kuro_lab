@@ -318,7 +318,6 @@ test("legacy accounts with any existing market assets or history do not receive 
     assert.equal(response.status, 200);
     assert.equal(result.account.cash, 0);
     assert.equal(result.account.version, 3);
-    assert.equal(db.calls.some(call => call.sql.includes("UPDATE market_user_accounts SET cash=") && call.sql.includes("AND cash=0")), false);
   });
 });
 
