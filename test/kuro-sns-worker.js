@@ -214,7 +214,7 @@ async function handleAuthGate(request,env,trustedClientIp=null){
  if(request.method!=="POST")return bad("Method not allowed",405);
  const b=await body(request),operation=String(b.operation||""),authAction=String(b.authAction||"");
  const identity=String(b.identity||b.username||"").trim();
- if(authAction!=="login"||!identity||identity.length>254)return bad("不正な認証リクエストです",400);
+ if(!["login","register"].includes(authAction)||!identity||identity.length>254)return bad("不正な認証リクエストです",400);
  let gateIdentity=identity.toLowerCase();
  if(KURO_ID_PATTERN.test(identity))gateIdentity=await createKuroIdGateIdentity(identity);
  const identityHash=await sha256Hex("kuro-auth-identity:"+gateIdentity);
@@ -702,7 +702,7 @@ export class RealtimeHub {
   if(request.method==="POST"&&path==="/issue"){
    const input=await request.json().catch(()=>null);
    const identityHash=String(input?.identityHash||""),authAction=String(input?.authAction||""),token=String(input?.token||"");
-   if(!/^[a-f0-9]{64}$/.test(identityHash)||authAction!=="login"||!/^[a-f0-9]{64}$/.test(token))return json({success:false,error:"invalid_auth_gate_request"},400);
+   if(!/^[a-f0-9]{64}$/.test(identityHash)||!["login","register"].includes(authAction)||!/^[a-f0-9]{64}$/.test(token))return json({success:false,error:"invalid_auth_gate_request"},400);
    const tokenHash=await sha256Hex("kuro-auth-token:"+token),now=Date.now(),expiresAt=now+120000;
    const result=await this.state.storage.transaction(async tx=>{
     const current=await tx.get("auth:attempts");
@@ -722,7 +722,7 @@ export class RealtimeHub {
   if(request.method==="POST"&&path==="/consume"){
    const input=await request.json().catch(()=>null);
    const identityHash=String(input?.identityHash||""),authAction=String(input?.authAction||""),token=String(input?.token||"").toLowerCase();
-   if(!/^[a-f0-9]{64}$/.test(identityHash)||authAction!=="login"||!/^[a-f0-9]{64}$/.test(token))return json({success:false,error:"auth_gate_token_invalid"},403);
+   if(!/^[a-f0-9]{64}$/.test(identityHash)||!["login","register"].includes(authAction)||!/^[a-f0-9]{64}$/.test(token))return json({success:false,error:"auth_gate_token_invalid"},403);
    const tokenHash=await sha256Hex("kuro-auth-token:"+token),now=Date.now();
    const consumed=await this.state.storage.transaction(async tx=>{
     const key="auth:token:"+tokenHash,record=await tx.get(key);
