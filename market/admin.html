@@ -215,7 +215,14 @@ async function mut(fn){
  if(sharedChanged&&accountChanged){S=before;toast('市場設定とユーザー資産は別々に保存してください',1);return false}
  try{
   if(sharedChanged){
-   const saved=await window.marketAdminApi('POST',{action:'save',state:pickFields(S,SHARED_FIELDS),configVersion:marketStateVersion});
+   const priceChanges=S.cos.filter(company=>{
+    const previous=before.cos.find(item=>item.s===company.s);
+    return previous&&(Number(previous.p)!==Number(company.p)||Number(previous.o)!==Number(company.o));
+   }).map(company=>{
+    const previous=before.cos.find(item=>item.s===company.s);
+    return {symbol:company.s,p:Number(previous.p)!==Number(company.p)?Number(company.p):null,o:Number(previous.o)!==Number(company.o)?Number(company.o):null};
+   });
+   const saved=await window.marketAdminApi('POST',{action:'save',state:pickFields(S,SHARED_FIELDS),configVersion:marketStateVersion,priceChanges});
    marketStateVersion=Number(saved.configVersion)||marketStateVersion+1;
   }else if(accountChanged){
    await window.marketAdminApi('POST',{action:'save',targetUserId:marketTargetUserId,account:pickFields(S,ACCOUNT_FIELDS),accountVersion:marketAccountVersion});
