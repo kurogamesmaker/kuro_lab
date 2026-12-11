@@ -19,6 +19,7 @@ header{background:var(--brand);color:#fff}
 .bar{max-width:1180px;margin:0 auto;padding:0 16px;display:flex;align-items:center;gap:20px;height:54px}
 .logo{font-weight:700;font-size:18px;letter-spacing:.04em;white-space:nowrap}.logo b{color:var(--gold)}
 .search{position:relative;flex:1;max-width:380px}
+.market-news-link{flex:0 0 auto;padding:7px 12px;border:1px solid #ffffff55;border-radius:3px;color:#fff;text-decoration:none;font-size:11px;font-weight:700;letter-spacing:.12em}.market-news-link:hover{background:#ffffff20;border-color:var(--gold)}
 .search input{width:100%;padding:8px 12px;border:0;border-radius:3px;background:#ffffff1f;color:#fff;font:inherit}
 .search input::placeholder{color:#ffffffa0}.search input:focus{background:#fff;color:#141a24;outline:2px solid var(--gold)}
 .sr{position:absolute;left:0;right:0;top:100%;margin-top:4px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:3px;box-shadow:0 8px 24px #0003;z-index:20}
@@ -151,6 +152,7 @@ nav{display:none}main{padding-bottom:70px}.bal{display:none}.mode{margin-left:au
 <header>
  <div class="bar">
   <div class="logo">KURO <b>MARKET</b></div>
+  <a class="market-news-link" href="/market/news.html" aria-label="KURO経済ニュース">NEWS</a>
   <div class="search"><input id="sq" type="search" placeholder="銘柄名・コード・業種で検索" autocomplete="off" aria-label="銘柄検索" oninput="srch()" onfocus="srch()" onkeydown="if(event.key==='Enter')pickFirst()"><div id="sr" class="sr" hidden></div></div>
   <div class="bal">KCO 残高<br><span class="num" id="cash">-</span></div>
   <div class="mode" role="group" aria-label="市場切り替え"><button id="m_s" aria-pressed="true" onclick="setMode('stock')">株式</button><button id="m_f" aria-pressed="false" onclick="setMode('fx')">FX</button></div>
