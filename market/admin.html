@@ -31,7 +31,7 @@ header{background:var(--brand);color:#fff}
 .bar{max-width:1180px;margin:0 auto;padding:0 16px;display:flex;align-items:center;gap:16px;height:54px}
 .logo{font-weight:700;font-size:18px;letter-spacing:.04em;white-space:nowrap}.logo b{color:var(--gold)}
 .badge{font-size:11px;background:var(--gold);color:#fff;padding:2px 8px;border-radius:2px;font-weight:500}
-.sp{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.account-select{width:auto;min-width:150px;max-width:220px;padding:6px 9px;border:1px solid #ffffff55;background:#ffffff15;color:#fff;border-radius:3px;font:inherit;font-size:12px}.account-select option{color:#141a24;background:#fff}@media(max-width:700px){.bar{height:auto;min-height:54px;flex-wrap:wrap;padding-top:8px;padding-bottom:8px}.sp{margin-left:0;width:100%}.account-select{flex:1;max-width:none}}
+.sp{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.account-select{width:auto;min-width:150px;max-width:220px;padding:6px 9px;border:1px solid #ffffff55;background:#ffffff15;color:#fff;border-radius:3px;font:inherit;font-size:12px}.account-select option{color:#141a24;background:#fff}.account-search{width:190px;min-width:130px;padding:6px 9px;border:1px solid #ffffff55;background:#ffffff15;color:#fff;border-radius:3px;font:inherit;font-size:12px}.account-search::placeholder{color:#ffffffa8}.account-page{font-size:11px;color:#ffffffd0;white-space:nowrap}@media(max-width:700px){.bar{height:auto;min-height:54px;flex-wrap:wrap;padding-top:8px;padding-bottom:8px}.sp{margin-left:0;width:100%}.account-select,.account-search{flex:1;max-width:none}}
 .hb{border:1px solid #ffffff55;background:none;color:#fff;border-radius:3px;padding:6px 12px;font:inherit;font-size:12px;cursor:pointer;text-decoration:none}
 .hb:hover{background:#ffffff1f}
 nav{background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
@@ -90,7 +90,7 @@ details.card summary.dt{padding:12px 16px;cursor:pointer;font-weight:700;font-si
 <body>
 <div id="market-admin-access-denied" hidden><section><h1>管理画面を利用できません</h1><p data-market-admin-message>KUROLAB共通アカウントの管理者権限を確認できませんでした。</p><a href="/market/">マーケットへ戻る</a></section></div>
 <header><div class="bar"><div class="logo">KURO <b>MARKET</b></div><span class="badge">管理コンソール</span>
-<div class="sp"><select id="marketUserSelect" class="account-select" aria-label="資産管理対象ユーザー"><option value="">ユーザーを読み込み中…</option></select><button class="hb" onclick="reload()">最新に更新</button><a class="hb" href="/admin-center/">管理センター</a><a class="hb" href="index.html">市場画面へ</a><button class="hb" id="lo" onclick="logout()" hidden>ロック</button><button class="hb int" id="iv" onclick="toggleEdit()" hidden>介入</button></div></div></header>
+<div class="sp"><input id="marketUserSearch" class="account-search" type="search" placeholder="ユーザーID・名前で検索" aria-label="ユーザー検索"><button class="hb" onclick="searchMarketUsers()">検索</button><select id="marketUserSelect" class="account-select" aria-label="資産管理対象ユーザー"><option value="">ユーザーを読み込み中…</option></select><button class="hb" id="marketUserPrev" onclick="changeMarketUserPage(-1)" disabled>前へ</button><span id="marketUserPage" class="account-page" aria-live="polite">-</span><button class="hb" id="marketUserNext" onclick="changeMarketUserPage(1)" disabled>次へ</button><button class="hb" onclick="reload()">最新に更新</button><a class="hb" href="/admin-center/">管理センター</a><a class="hb" href="index.html">市場画面へ</a><button class="hb" id="lo" onclick="logout()" hidden>ロック</button><button class="hb int" id="iv" onclick="toggleEdit()" hidden>介入</button></div></div></header>
 <div id="bn" class="bn" hidden></div>
 <div id="hl"></div>
 <nav id="nav"><div class="in" id="navin" role="tablist"></div></nav>
@@ -140,12 +140,13 @@ window.marketAdminAuthReady=(async()=>{
   const adminRole=String(result?.role||"").trim().toLowerCase();
   if(result?.isAdmin!==true||result.userId!==data.session.user.id||!["admin","owner"].includes(adminRole))throw new Error("KURO MARKETの管理画面はKUROADMINのadmin/owner権限を持つアカウントのみ利用できます。");
   window.marketAdminAuthorized=true;
-  window.marketAdminApi=async function(method,body){
+  window.marketAdminApi=async function(method,body,query){
    const {data:current,error:sessionError}=await db.auth.getSession();
    if(sessionError)throw sessionError;
    const token=current.session?.access_token;
    if(!token)throw new Error("ログイン状態を確認できません。");
-   const response=await fetch("/api/kuro-market/admin",{
+   const queryString=query instanceof URLSearchParams&&query.toString()?"?"+query.toString():"";
+   const response=await fetch("/api/kuro-market/admin"+queryString,{
     method,credentials:"same-origin",cache:"no-store",
     headers:{"Authorization":"Bearer "+token,"Accept":"application/json",...(body?{"Content-Type":"application/json"}:{})},
     ...(body?{body:JSON.stringify(body)}:{})
@@ -182,6 +183,8 @@ const pct=c=>(c.p/c.o-1)*100;
 const val=id=>$(id).value,num=id=>+$(id).value,txt=id=>$(id).value.trim();
 function hash(s){let h=7;for(const c of String(s))h=h*31+c.charCodeAt(0)|0;return h}
 let S=null,tab='dash',marketAccounts=[],marketAudit=[],marketTargetUserId='',marketStateVersion=1,marketAccountVersion=1;
+let marketAccountPage=1,marketAccountTotal=0,marketAccountHasMore=false,marketAccountSearch='';
+const MARKET_ACCOUNT_PAGE_SIZE=100;
 const TABS=[['dash','ダッシュボード'],['co','企業管理'],['ops','市場操作'],['asset','資産管理'],['ord','注文・取引'],['fx','為替'],['news','お知らせ'],['sys','ログ・バックアップ']];
 const SHARED_FIELDS=['cos','fx','news','notice','halt','peg','corp','fxUpdatedAt'];
 const ACCOUNT_FIELDS=['cash','hold','wal','ord','hist','fxh'];
@@ -193,14 +196,20 @@ function pickFields(source,keys){
  }
  return value;
 }
-async function loadAdminData(preferredUserId=''){
- const data=await window.marketAdminApi('GET');
+async function loadAdminData(preferredUserId='',selectFirst=false){
+ const query=new URLSearchParams({page:String(marketAccountPage),limit:String(MARKET_ACCOUNT_PAGE_SIZE)});
+ if(marketAccountSearch)query.set('search',marketAccountSearch);
+ const data=await window.marketAdminApi('GET',null,query);
  const shared=data.state||{};
  marketAccounts=Array.isArray(data.accounts)?data.accounts:[];
  marketAudit=Array.isArray(data.audit)?data.audit:[];
- marketTargetUserId=preferredUserId||marketTargetUserId||data.actorUserId||marketAccounts[0]?.userId||'';
+ marketAccountPage=Number(data.pagination?.page)||marketAccountPage;
+ marketAccountTotal=Number(data.pagination?.total)||0;
+ marketAccountHasMore=Boolean(data.pagination?.hasMore);
+ marketTargetUserId=preferredUserId||(!selectFirst?marketTargetUserId:'')||data.actorUserId||marketAccounts[0]?.userId||'';
  let selected=marketAccounts.find(item=>item.userId===marketTargetUserId);
  if(!selected&&marketAccounts.length){selected=marketAccounts[0];marketTargetUserId=selected.userId;}
+ if(!marketAccounts.length&&!marketTargetUserId)marketTargetUserId=data.actorUserId||'';
  marketStateVersion=Number(data.configVersion)||1;
  marketAccountVersion=Number(selected?.version)||1;
  S={
@@ -212,11 +221,30 @@ async function loadAdminData(preferredUserId=''){
  };
  const selector=$('marketUserSelect');
  if(selector){
-  const entries=marketAccounts.map(item=>({id:item.userId,label:item.displayName||item.username||item.userId}));
-  if(marketTargetUserId&&!entries.some(item=>item.id===marketTargetUserId))entries.unshift({id:marketTargetUserId,label:'自分のアカウント（未作成）'});
-  selector.innerHTML=entries.map(item=>'<option value="'+esc(item.id)+'">'+esc(item.label)+'</option>').join('')||'<option value="">対象ユーザーなし</option>';
+  const entries=marketAccounts.map(item=>({id:item.userId,label:[item.displayName,item.username].filter(Boolean).join(' / ')||item.userId}));
+  if(marketTargetUserId&&!entries.some(item=>item.id===marketTargetUserId))entries.unshift({id:marketTargetUserId,label:'対象ユーザー（このページに表示なし）'});
+  selector.innerHTML=entries.map(item=>'<option value="'+esc(item.id)+'">'+esc(item.label)+'</option>').join('')||'<option value="">該当ユーザーなし</option>';
   selector.value=marketTargetUserId;
  }
+ const pageLabel=$('marketUserPage');
+ if(pageLabel)pageLabel.textContent=marketAccountTotal?marketAccountPage+'ページ目 / '+Math.ceil(marketAccountTotal/MARKET_ACCOUNT_PAGE_SIZE)+'ページ（'+marketAccountTotal.toLocaleString('ja-JP')+'人）':'ユーザーなし';
+ const prev=$('marketUserPrev'),next=$('marketUserNext');
+ if(prev)prev.disabled=marketAccountPage<=1;
+ if(next)next.disabled=!marketAccountHasMore;
+ const search=$('marketUserSearch');
+ if(search&&search.value!==marketAccountSearch)search.value=marketAccountSearch;
+}
+async function searchMarketUsers(){
+ marketAccountSearch=txt('marketUserSearch');marketAccountPage=1;
+ try{await loadAdminData('',true);render();toast('ユーザー検索を更新しました')}
+ catch(error){toast(error?.message||'ユーザー検索に失敗しました',1)}
+}
+async function changeMarketUserPage(delta){
+ const next=Math.max(1,marketAccountPage+Number(delta||0));
+ if(next===marketAccountPage)return;
+ marketAccountPage=next;
+ try{await loadAdminData('',true);render()}
+ catch(error){toast(error?.message||'ユーザー一覧を読み込めませんでした',1)}
 }
 function toast(m,err){const t=$('toast');t.textContent=m;t.className='show'+(err?' err':'');clearTimeout(toast.h);toast.h=setTimeout(()=>t.className='',3400)}
 /* 変更内容を判定し、共有市場設定か選択ユーザー資産のどちらか一方だけをD1へ保存。 */
@@ -467,15 +495,13 @@ function importData(el){
     (async()=>{
      try{
       const priceChanges=Array.isArray(state.cos)?state.cos.map(company=>({symbol:company.s,p:Number(company.p),o:Number(company.o)})):[];
-      const shared=await window.marketAdminApi('POST',{action:'save',state:pickFields(state,SHARED_FIELDS),configVersion:marketStateVersion,priceChanges});
-      marketStateVersion=Number(shared.configVersion)||marketStateVersion+1;
       await window.marketAdminApi('POST',{
-       action:'save',targetUserId:marketTargetUserId,
-       account:pickFields(state,ACCOUNT_FIELDS),accountVersion:marketAccountVersion
+       action:'restore',state:pickFields(state,SHARED_FIELDS),targetUserId:marketTargetUserId,
+       account:pickFields(state,ACCOUNT_FIELDS),configVersion:marketStateVersion,
+       accountVersion:marketAccountVersion,priceChanges
       });
-      marketAccountVersion++;
       await loadAdminData(marketTargetUserId);
-      toast('バックアップをサーバーへ復元しました');render();
+      toast('バックアップを一括で復元しました（復元前データも自動保存）');render();
      }catch(error){toast(error?.message||'復元に失敗しました',1)}
     })();
    });
@@ -505,6 +531,7 @@ $('marketUserSelect').addEventListener('change',async event=>{
  try{await loadAdminData(selected);render();toast('管理対象ユーザーを切り替えました')}
  catch(error){toast(error?.message||'ユーザー情報の読み込みに失敗しました',1)}
 });
+$('marketUserSearch').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();searchMarketUsers()}});
 window.marketAdminAuthReady.then(async ok=>{
  if(!ok)return;
  try{await loadAdminData();render();}
