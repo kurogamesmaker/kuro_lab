@@ -420,7 +420,7 @@ function saveInfoField(id){
  if(key==='legal'&&!value)return toast('正式名称を空欄にはできません',1);
  if(value===before)return toast('変更がありません');
  if(key==='url'&&value&&!/^https?:\/\/\S+$/.test(value))return toast('公式サイトは https:// から始まるURLを入力してください',1);
- go({title:label+'だけを変更します',ok:'保存する',lines:[label+'：'+(before||'（未設定）')+' → '+(value||'（削除）')]},()=>mut((s,k)=>{k.info[key]=value;return{m:label+'を更新'}}));
+ go({title:label+'だけを変更します',ok:'保存する',lines:[label+'：'+(before||'（未設定）')+' → '+(value||'（削除）')]},()=>mut((s,k,co)=>{k.info[key]=value;if(key==='legal')co.n=value;return{m:label+'を更新'}}));
 }
 function savePolicyField(id){
  const p=K().policy,map={p_vis:['vision','経営理念・ビジョン'],p_mid:['mid','中期経営計画'],p_ret:['ret','株主還元方針'],p_div:['div','配当方針'],p_pay:['payout','配当性向の目標']},entry=map[id];
