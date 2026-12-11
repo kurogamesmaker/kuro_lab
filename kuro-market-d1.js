@@ -218,13 +218,21 @@ async function maybeRefreshFx(db, row) {
         if (dates.length) previousRates = { USD: 1, ...history.rates[dates[dates.length - 1]] };
       }
     }
-    const baseNow = Number(currentRates[state.peg.c]) || 1;
-    const basePrior = Number(previousRates[state.peg.c]) || baseNow;
-    state.fx = ["USD", ...currencies].map(currency => ({
-      k: "KCO/" + currency,
-      v: state.peg.n * (Number(currentRates[currency]) || 1) / baseNow,
-      o: state.peg.n * (Number(previousRates[currency]) || Number(currentRates[currency]) || 1) / basePrior
-    }));
+    const baseNow = Number(currentRates[state.peg.c]);
+    const basePriorValue = Number(previousRates[state.peg.c]);
+    if (!(baseNow > 0) || !Number.isFinite(baseNow)) throw new Error("FX provider did not return the peg currency.");
+    const basePrior = basePriorValue > 0 && Number.isFinite(basePriorValue) ? basePriorValue : baseNow;
+    state.fx = ["USD", ...currencies].flatMap(currency => {
+      const currentRate = Number(currentRates[currency]);
+      const priorValue = Number(previousRates[currency]);
+      if (!(currentRate > 0) || !Number.isFinite(currentRate)) return [];
+      const priorRate = priorValue > 0 && Number.isFinite(priorValue) ? priorValue : currentRate;
+      return [{
+        k: "KCO/" + currency,
+        v: state.peg.n * currentRate / baseNow,
+        o: state.peg.n * priorRate / basePrior
+      }];
+    });
     state.fxSourceDate = sourceDate;
     state.fxUpdatedAt = now;
   } catch (error) {
