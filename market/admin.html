@@ -185,7 +185,7 @@ async function loadAdminData(preferredUserId=''){
  marketTargetUserId=preferredUserId||marketTargetUserId||data.actorUserId||marketAccounts[0]?.userId||'';
  let selected=marketAccounts.find(item=>item.userId===marketTargetUserId);
  if(!selected&&marketAccounts.length){selected=marketAccounts[0];marketTargetUserId=selected.userId;}
- marketStateVersion=Number(data.version)||1;
+ marketStateVersion=Number(data.configVersion)||1;
  marketAccountVersion=Number(selected?.version)||1;
  S={
   ...(shared.state||{}),
@@ -215,8 +215,8 @@ async function mut(fn){
  if(sharedChanged&&accountChanged){S=before;toast('市場設定とユーザー資産は別々に保存してください',1);return false}
  try{
   if(sharedChanged){
-   const saved=await window.marketAdminApi('POST',{action:'save',state:pickFields(S,SHARED_FIELDS),stateVersion:marketStateVersion});
-   marketStateVersion=Number(saved.version)||marketStateVersion+1;
+   const saved=await window.marketAdminApi('POST',{action:'save',state:pickFields(S,SHARED_FIELDS),configVersion:marketStateVersion});
+   marketStateVersion=Number(saved.configVersion)||marketStateVersion+1;
   }else if(accountChanged){
    await window.marketAdminApi('POST',{action:'save',targetUserId:marketTargetUserId,account:pickFields(S,ACCOUNT_FIELDS),accountVersion:marketAccountVersion});
    marketAccountVersion++;
@@ -348,7 +348,7 @@ function addCo(){const n=txt('an'),code=txt('as').toUpperCase(),sec=txt('ac')||'
   ()=>mut(s=>{if(s.cos.some(c=>c.s===code))return{e:'そのコードは既に使われています'};s.cos.push({s:code,n,sec,p,o:p,op:p,h:p,l:p,vol:0,sh});return{m:`新規上場：${n}（${code}）初値 ${f(p)}`}}))}
 async function runMarketAdminAction(action,payload,message){
  try{
-  await window.marketAdminApi('POST',{action,...payload,stateVersion:marketStateVersion});
+  await window.marketAdminApi('POST',{action,...payload,configVersion:marketStateVersion});
   await loadAdminData(marketTargetUserId);
   toast(message);render();
  }catch(error){toast(error?.message||'サーバー操作に失敗しました',1)}
@@ -443,8 +443,8 @@ function importData(el){
    ]},()=>{
     (async()=>{
      try{
-      const shared=await window.marketAdminApi('POST',{action:'save',state:pickFields(state,SHARED_FIELDS),stateVersion:marketStateVersion});
-      marketStateVersion=Number(shared.version)||marketStateVersion+1;
+      const shared=await window.marketAdminApi('POST',{action:'save',state:pickFields(state,SHARED_FIELDS),configVersion:marketStateVersion});
+      marketStateVersion=Number(shared.configVersion)||marketStateVersion+1;
       await window.marketAdminApi('POST',{
        action:'save',targetUserId:marketTargetUserId,
        account:pickFields(state,ACCOUNT_FIELDS),accountVersion:marketAccountVersion
