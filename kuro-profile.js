@@ -9,6 +9,7 @@
   var currentProfile = null;
   var viewerUser = null;
   var viewerFollowsProfile = false;
+  var viewerFollowStateAvailable = true;
   var chatConversationId = null;
   var chatRefreshTimer = null;
   var chatSending = false;
@@ -414,43 +415,64 @@
 
   async function loadPublicProfile(db, userId, viewerId) {
     if (db && typeof db.from === "function") {
+      function readOptional(label, factory) {
+        try {
+          return Promise.resolve(factory()).then(function (result) {
+            if (result && result.error) {
+              console.warn("KURO public profile optional read failed (" + label + "):", result.error);
+            }
+            return result || { data: null, count: null, error: new Error("No response") };
+          }).catch(function (error) {
+            console.warn("KURO public profile optional read failed (" + label + "):", error);
+            return { data: null, count: null, error: error };
+          });
+        } catch (error) {
+          console.warn("KURO public profile optional read failed (" + label + "):", error);
+          return Promise.resolve({ data: null, count: null, error: error });
+        }
+      }
+
       var results = await Promise.all([
         db.from("profiles")
           .select("id,username,display_name,kuro_id,avatar_url,bio,created_at")
           .eq("id", userId).maybeSingle(),
-        db.from("follows").select("follower_id", { count: "exact", head: true }).eq("following_id", userId),
-        db.from("follows").select("following_id", { count: "exact", head: true }).eq("follower_id", userId),
+        readOptional("followers count", function () {
+          return db.from("follows").select("follower_id", { count: "exact", head: true }).eq("following_id", userId);
+        }),
+        readOptional("following count", function () {
+          return db.from("follows").select("following_id", { count: "exact", head: true }).eq("follower_id", userId);
+        }),
         viewerId && String(viewerId) !== String(userId)
-          ? db.from("follows").select("follower_id").eq("follower_id", viewerId).eq("following_id", userId).maybeSingle()
+          ? readOptional("viewer follow state", function () {
+              return db.from("follows").select("follower_id")
+                .eq("follower_id", viewerId).eq("following_id", userId).maybeSingle();
+            })
           : Promise.resolve({ data: null, error: null }),
-        db.from("account_external_accounts")
-          .select("id,category,service_name,account_name,profile_url")
-          .eq("user_id", userId)
-          .eq("is_public", true)
-          .order("updated_at", { ascending: false })
-          .limit(30)
+        readOptional("public external accounts", function () {
+          return db.from("account_external_accounts")
+            .select("id,category,service_name,account_name,profile_url")
+            .eq("user_id", userId)
+            .eq("is_public", true)
+            .order("updated_at", { ascending: false })
+            .limit(30);
+        })
       ]);
       var profileResult = results[0], followersResult = results[1], followingResult = results[2],
           viewerFollowResult = results[3], externalAccountsResult = results[4];
+      if (profileResult.error) throw profileResult.error;
+
       var externalVerificationRows = [];
       if (!externalAccountsResult.error && Array.isArray(externalAccountsResult.data) && externalAccountsResult.data.length) {
-        var verificationResult = await db.from("account_external_account_verifications")
-          .select("account_id,provider,provider_username,verified_at")
-          .in("account_id", externalAccountsResult.data.map(function (item) { return item.id; }));
-        if (verificationResult.error) {
-          console.warn("KURO public external-account verification unavailable:", verificationResult.error);
-        } else {
-          externalVerificationRows = Array.isArray(verificationResult.data) ? verificationResult.data : [];
+        var verificationResult = await readOptional("external account verification", function () {
+          return db.from("account_external_account_verifications")
+            .select("account_id,provider,provider_username,verified_at")
+            .in("account_id", externalAccountsResult.data.map(function (item) { return item.id; }));
+        });
+        if (!verificationResult.error && Array.isArray(verificationResult.data)) {
+          externalVerificationRows = verificationResult.data;
         }
       }
       var verifiedExternalAccountIds = new Set(externalVerificationRows.map(function (item) { return String(item.account_id); }));
-      if (profileResult.error) throw profileResult.error;
-      if (followersResult.error) throw followersResult.error;
-      if (followingResult.error) throw followingResult.error;
-      if (viewerFollowResult.error) throw viewerFollowResult.error;
-      if (externalAccountsResult.error) {
-        console.warn("KURO public external accounts unavailable:", externalAccountsResult.error);
-      }
       return {
         data: profileResult.data ? {
           ...profileResult.data,
@@ -461,10 +483,12 @@
             : []
         } : null,
         counts: {
-          followers: Number(followersResult.count) || 0,
-          following: Number(followingResult.count) || 0
+          followers: followersResult.error ? null : Number(followersResult.count) || 0,
+          following: followingResult.error ? null : Number(followingResult.count) || 0
         },
-        isFollowing: Boolean(viewerFollowResult.data),
+        isFollowing: viewerId && String(viewerId) !== String(userId)
+          ? (viewerFollowResult.error ? null : Boolean(viewerFollowResult.data))
+          : false,
         error: null,
         source: "supabase-follows"
       };
@@ -482,10 +506,19 @@
   function renderSocial(profile, counts, isSelf, signedIn) {
     var followers = counts.followers == null ? "—" : counts.followers.toLocaleString("ja-JP");
     var following = counts.following == null ? "—" : counts.following.toLocaleString("ja-JP");
+    var followDisabled = !!signedIn && !viewerFollowStateAvailable;
+    var followLabel = !signedIn
+      ? "ログインしてフォロー"
+      : followDisabled
+        ? "状態を取得できません"
+        : viewerFollowsProfile ? "フォロー中 · 解除" : "＋ フォロー";
+    var followStatus = followDisabled
+      ? "フォロー状態を確認できません。再読み込み後、もう一度お試しください。"
+      : "";
     var actions = isSelf
       ? '<div class="kuro-profile-own-label">あなたのプロフィール</div>'
       : '<div class="kuro-profile-social-actions">' +
-          '<button type="button" class="kuro-profile-follow-toggle">' + (signedIn ? (viewerFollowsProfile ? "フォロー中 · 解除" : "＋ フォロー") : "ログインしてフォロー") + '</button>' +
+          '<button type="button" class="kuro-profile-follow-toggle"' + (followDisabled ? ' disabled aria-disabled="true"' : '') + '>' + followLabel + '</button>' +
           '<button type="button" class="kuro-profile-chat-open">チャット</button>' +
         '</div>';
     return '<aside class="kuro-profile-social-side">' +
@@ -494,9 +527,10 @@
         '<button type="button" data-kuro-profile-list="followers"><strong>' + followers + '</strong><span>フォロワー</span></button>' +
       '</div>' +
       actions +
-      '<p class="kuro-profile-social-status" id="kuroProfileSocialStatus" role="status" aria-live="polite"></p>' +
+      '<p class="kuro-profile-social-status" id="kuroProfileSocialStatus" role="status" aria-live="polite">' + followStatus + '</p>' +
     '</aside>';
   }
+
 
 
   async function open(userId, options) {
@@ -515,6 +549,7 @@
     currentProfile = null;
     viewerUser = null;
     viewerFollowsProfile = false;
+    viewerFollowStateAvailable = true;
     if (!db) {
       content.innerHTML = '<div class="kuro-profile-error">プロフィール通信を開始できません。ページを再読み込みしてください。</div>';
       return;
@@ -561,6 +596,7 @@
       currentProfile = profile;
       viewerUser = signedInUser;
       viewerFollowsProfile = Boolean(viewerUser && viewerUser.id !== id && profileResult.isFollowing);
+      viewerFollowStateAvailable = !(viewerUser && viewerUser.id !== id) || profileResult.isFollowing !== null;
       if (thisRequest !== requestId) return;
       var isSelf = !!viewerUser && viewerUser.id === id;
       var name = profile.display_name || profile.username || "KUROユーザー";
@@ -736,6 +772,10 @@
     }
     if (user.id === currentProfile.id) {
       setSocialStatus("自分自身はフォローできません。");
+      return;
+    }
+    if (!viewerFollowStateAvailable) {
+      setSocialStatus("フォロー状態を確認できません。ページを再読み込みしてからもう一度お試しください。");
       return;
     }
     var targetId = currentProfile.id;
