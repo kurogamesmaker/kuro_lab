@@ -563,6 +563,9 @@ buildTape();render();syncServerMarketState(true);setInterval(tick,3000);
      <button type="button" id="marketAuthSignupTab" aria-selected="false">新規登録</button>
     </div>
     <form id="marketAuthForm" novalidate>
+     <label class="market-auth-field" id="marketAuthEmailRow" hidden>メールアドレス
+      <input id="marketAuthEmail" type="email" maxlength="254" autocomplete="email" inputmode="email" placeholder="name@example.com">
+     </label>
      <label class="market-auth-field">ユーザーネーム
       <input id="marketAuthUsername" type="text" minlength="3" maxlength="24" autocomplete="username" autocapitalize="none" spellcheck="false" required>
       <span class="market-auth-help">半角英数字と _ のみ、3〜24文字</span>
@@ -611,6 +614,8 @@ buildTape();render();syncServerMarketState(true);setInterval(tick,3000);
  const signedInStatus=document.getElementById("marketAuthSignedInStatus");
  const form=document.getElementById("marketAuthForm");
  const usernameInput=document.getElementById("marketAuthUsername");
+ const emailInput=document.getElementById("marketAuthEmail");
+ const emailRow=document.getElementById("marketAuthEmailRow");
  const passwordInput=document.getElementById("marketAuthPassword");
  const confirmInput=document.getElementById("marketAuthConfirm");
  const confirmRow=document.getElementById("marketAuthConfirmRow");
@@ -704,6 +709,7 @@ buildTape();render();syncServerMarketState(true);setInterval(tick,3000);
   loginTab.classList.toggle("active",!signup);signupTab.classList.toggle("active",signup);
   loginTab.setAttribute("aria-selected",String(!signup));signupTab.setAttribute("aria-selected",String(signup));
   confirmRow.hidden=!signup;confirmInput.required=signup;confirmInput.disabled=!signup;
+  emailRow.hidden=!signup;emailInput.required=signup;emailInput.disabled=!signup;
   passwordInput.autocomplete=signup?"new-password":"current-password";
   submitButton.textContent=signup?"アカウントを作成":"ログイン";
   setStatus("","");
@@ -799,7 +805,8 @@ buildTape();render();syncServerMarketState(true);setInterval(tick,3000);
 
  form.addEventListener("submit",async event=>{
   event.preventDefault();
-  const username=usernameInput.value.trim(),password=passwordInput.value;
+  const username=usernameInput.value.trim(),password=passwordInput.value,email=emailInput.value.trim().toLowerCase();
+  if(authMode==="signup"&&(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)||email.length>254)){setStatus("有効なメールアドレスを入力してください。","error");return;}
   if(!/^[A-Za-z0-9_]{3,24}$/.test(username)){setStatus("ユーザーネームは半角英数字と _ の3〜24文字で入力してください。","error");return;}
   if(password.length<8||password.length>72){setStatus("パスワードは8〜72文字で入力してください。","error");return;}
   if(authMode==="signup"&&password!==confirmInput.value){setStatus("確認用パスワードが一致しません。","error");return;}
@@ -815,7 +822,7 @@ buildTape();render();syncServerMarketState(true);setInterval(tick,3000);
    if(!gateResponse.ok||!gatePayload.success||!gatePayload.token)
     throw new Error(gatePayload.message||"認証保護サービスで確認できませんでした。再度お試しください。");
    const {data,error}=await db.functions.invoke("username-auth",{
-    body:{action:authAction,identity:username,username,password,gateToken:gatePayload.token}
+    body:{action:authAction,identity:username,username,email:authMode==="signup"?email:undefined,password,gateToken:gatePayload.token}
    });
    if(error){
     let message=data&&data.error||error.message||"認証に失敗しました。";
@@ -826,7 +833,7 @@ buildTape();render();syncServerMarketState(true);setInterval(tick,3000);
     throw new Error(data&&data.error||"ログインセッションを作成できませんでした。");
    const applied=await db.auth.setSession({access_token:data.session.access_token,refresh_token:data.session.refresh_token});
    if(applied.error)throw applied.error;
-   usernameInput.value="";passwordInput.value="";confirmInput.value="";
+   usernameInput.value="";passwordInput.value="";confirmInput.value="";emailInput.value="";
    setStatus(authMode==="signup"?"登録が完了しました。KURO共通アカウントを利用できます。":"ログインしました。KURO共通アカウントを利用できます。","success");
    await updateAccount(applied.data&&applied.data.user||data.user||null);
   }catch(error){
