@@ -324,6 +324,7 @@ ops(){return`<div class="grid g2"><div class="card"><h2>株価ショック（一
  <label class="chk" style="margin-top:12px"><input type="checkbox" id="sk_o">前日終値も同じ比率で動かす（値幅制限を回避）</label>
  <button class="btn mt" onclick="shock()">確認へ進む</button><p class="note">チェックなしの場合、前日終値±${LIMIT*100}%の範囲に収まるよう制限されます。</p></div></div>
  <div class="card"><h2>日次リセット（寄り付き）</h2><div class="body"><div class="frm">${field('対象','<select id="rs_t">'+coOpts(1)+'</select>')}</div><button class="btn mt" onclick="resetDay()">確認へ進む</button><p class="note">現在の株価を新しい前日終値にし、騰落率を0%に戻します。高値・安値・出来高もリセットされます。</p></div></div>
+ <div class="card"><h2>株価の値動きデータを初期化</h2><div class="body"><p class="note" style="margin:0 0 12px">全銘柄の株価を基準値（始値）に戻し、前日終値・高値・安値も同じ値にそろえます。出来高は0にします。銘柄・企業情報・発行済株式数・市場設定・為替設定は保持されます。</p><button class="btn r" onclick="resetStockPrices()">全銘柄の値動きをリセット</button></div></div>
  <div class="card"><h2>株式分割</h2><div class="body"><div class="frm">${field('銘柄','<select id="sp_t">'+coOpts()+'</select>')}${field('分割倍率（2＝1株を2株に）','<input id="sp_n" type="number" min="2" step="1" placeholder="例 2">')}</div><button class="btn mt" onclick="split()">確認へ進む</button><p class="note">株価・前日終値は1/倍率、発行済株式数・保有数量・注文数量は倍率倍になります。時価総額と評価額は変わりません。</p></div></div>
  <div class="card"><h2>増資 / 減資（発行済株式数）</h2><div class="body"><div class="frm">${field('銘柄','<select id="cp_t">'+coOpts()+'</select>')}${field('増減（＋/−）','<input id="cp_v" type="number" step="any" placeholder="例 +100000 / -10">')}${field('単位','<select id="cp_u"><option value="%">％</option><option value="s">株</option></select>')}</div><button class="btn mt" onclick="capital()">確認へ進む</button><p class="note">株価は変わらず、時価総額だけが増減します。</p></div></div>
  <div class="card"><h2>配当の支払い</h2><div class="body"><div class="frm">${field('銘柄','<select id="dv_t">'+coOpts()+'</select>')}${field('1株あたり配当 (KCO)','<input id="dv_d" type="number" min="0.01" step="0.01" placeholder="例 1">')}</div><button class="btn mt" onclick="dividend()">確認へ進む</button><p class="note">保有数量×配当をKCO残高に加算します。</p></div></div></div>`},
@@ -441,6 +442,17 @@ function shock(){const t=val('sk_t'),v=inp('sk_p'),u=val('sk_u'),mo=$('sk_o').ch
 function resetDay(){const t=val('rs_t'),L=pick(S,t);if(!L.length)return toast('対象の銘柄がありません',1);
  go({title:'日次リセットを行います',danger:1,ok:'リセットする',lines:[`対象：${tName(t)}（${L.length}銘柄）`,'前日終値を現在の株価に置き換え、始値・高値・安値・出来高をリセットします。','現在の騰落率はすべて0%になります。']},
   ()=>mut(s=>{const M=pick(s,t);if(!M.length)return{e:'対象の銘柄がありません'};M.forEach(c=>{c.o=c.p;c.op=c.p;c.h=c.p;c.l=c.p;c.vol=0});return{m:`日次リセット：${tName(t)}（${M.length}銘柄）`}}))}
+function resetStockPrices(){
+ const count=S.cos.length;
+ if(!count)return toast('対象の銘柄がありません',1);
+ go({title:'全銘柄の株価変動データを初期化します',danger:1,word:'リセット',ok:'値動きをリセット',lines:[
+  `対象：全銘柄（${count}社）`,
+  '各銘柄の株価を基準値（始値）へ戻します。',
+  '前日終値・高値・安値も基準値にそろえ、出来高を0にします。',
+  '銘柄・企業情報・発行済株式数・市場設定・為替設定は変更しません。',
+  'リセット後は通常どおり3秒ごとの株価変動が再開します。'
+ ]},()=>{void runMarketAdminAction('reset_stock_prices',{},'全銘柄の株価変動データを初期化しました')});
+}
 function split(){
  const t=val('sp_t'),n=Math.floor(inp('sp_n')),c=S.cos.find(x=>x.s===t);
  if(!c||!(n>=2&&n<=1000))return toast('銘柄と、2〜1000の整数の倍率を入力してください',1);
