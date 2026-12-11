@@ -98,7 +98,7 @@ function normalizeMarketState(value) {
   const rawSettings = source.newsSettings && typeof source.newsSettings === "object" && !Array.isArray(source.newsSettings) ? source.newsSettings : {};
   const intervalHours = Number(rawSettings.intervalHours);
   const newsSettings = {
-    autoGenerate: rawSettings.autoGenerate !== false,
+    autoGenerate: rawSettings.autoGenerate === true,
     intervalHours: [6, 12, 24].includes(intervalHours) ? intervalHours : 6,
     lastAttemptAt: Number(rawSettings.lastAttemptAt) || 0,
     lastGeneratedAt: Number(rawSettings.lastGeneratedAt) || 0,
@@ -624,7 +624,7 @@ function marketNewsSettings(value) {
   const source = value && typeof value === "object" ? value : {};
   const intervalHours = Number(source.intervalHours);
   return {
-    autoGenerate: source.autoGenerate !== false,
+    autoGenerate: source.autoGenerate === true,
     intervalHours: MARKET_NEWS_INTERVALS.has(intervalHours) ? intervalHours : 6,
     lastAttemptAt: Number(source.lastAttemptAt) || 0,
     lastGeneratedAt: Number(source.lastGeneratedAt) || 0,
@@ -719,6 +719,7 @@ async function recordMarketNewsGenerationError(db, actorUserId, message) {
     const state = normalizeMarketState(parseJson(row?.state_json, {}));
     state.newsSettings = marketNewsSettings(state.newsSettings);
     state.newsSettings.lastStatus = "生成エラー";
+    state.newsSettings.lastAttemptAt = Date.now();
     state.newsSettings.lastError = String(message || "AI記事を生成できませんでした").slice(0, 200);
     await persistMarketNewsState(db, state, row, actorUserId);
   } catch (error) {
@@ -786,12 +787,22 @@ async function generateKuroMarketNews(db, env, { force = false, scheduled = fals
       ],
       temperature: 0.25,
       max_tokens: 1000,
-      response_format: { type: "json_schema", json_schema: schema }
+      response_format: { type: "json_schema", json_schema: schema.schema }
     });
-    let raw = modelResult?.response;
-    if (raw && typeof raw === "object") raw = raw.response || raw.output || raw.text || JSON.stringify(raw);
-    if (typeof raw !== "string" || !raw.trim()) throw new Error("AIモデルから記事本文が返されませんでした。");
-    const parsed = JSON.parse(raw.trim());
+    let raw = modelResult?.response ?? modelResult;
+    if (raw && typeof raw === "object") {
+      if (raw.response && typeof raw.response === "object") raw = raw.response;
+      else if (typeof raw.output === "string") raw = raw.output;
+      else if (typeof raw.text === "string") raw = raw.text;
+    }
+    let parsed;
+    if (typeof raw === "string" && raw.trim()) {
+      parsed = JSON.parse(raw.trim().replace(/^\`\`\`(?:json)?\s*/i, "").replace(/\s*\`\`\`$/, ""));
+    } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      parsed = raw;
+    } else {
+      throw new Error("AIモデルから記事本文が返されませんでした。");
+    }
     const title = String(parsed.title || "").trim().slice(0, 100);
     const summary = String(parsed.summary || "").trim().slice(0, 320);
     const body = String(parsed.body || "").trim().slice(0, 5000);
