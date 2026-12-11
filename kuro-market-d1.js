@@ -304,11 +304,7 @@ async function prepareShareSplitAccountUpdate(db, symbol, multiplier, now) {
   const root = "$." + symbol;
   const quantityPath = root + ".q";
   const averagePath = root + ".a";
-  const rows = await getAll(db.prepare(
-    "SELECT user_id FROM market_user_accounts WHERE CAST(COALESCE(json_extract(holdings_json,?),0) AS REAL)>0 OR EXISTS (SELECT 1 FROM json_each(orders_json) WHERE json_extract(value,'$.sym')=?)"
-  ).bind(quantityPath, symbol));
-  if (!rows.length) return { count: 0, statement: null };
-  const statement = db.prepare(`
+  return db.prepare(`
     UPDATE market_user_accounts
     SET holdings_json = CASE
       WHEN CAST(COALESCE(json_extract(holdings_json,?),0) AS REAL)>0
@@ -333,7 +329,6 @@ async function prepareShareSplitAccountUpdate(db, symbol, multiplier, now) {
     symbol, multiplier, multiplier, now,
     quantityPath, symbol
   );
-  return { count: rows.length, statement };
 }
 async function adminAudit(db, actor, action, target, metadata) {
   await db.prepare(
@@ -369,15 +364,19 @@ async function verifyCompanySession(env, user, symbol, token) {
   ).bind(tokenHash, symbol, user.id, Date.now()).first();
   if (!session) throw Object.assign(new Error("会社ログインの有効期限が切れました。"), { status: 401 });
 }
-async function guardedBatch(db, operations) {
+async function guardedBatchWithOptional(db, requiredOperations, optionalOperations = []) {
   if (typeof db.batch !== "function") throw Object.assign(new Error("D1のトランザクション機能を利用できません。"), { status: 503 });
   const statements = [];
-  for (const operation of operations) {
+  for (const operation of requiredOperations) {
     statements.push(operation);
     statements.push(db.prepare("INSERT INTO market_tx_guard(ok) SELECT changes()"));
     statements.push(db.prepare("DELETE FROM market_tx_guard"));
   }
+  statements.push(...optionalOperations);
   return db.batch(statements);
+}
+async function guardedBatch(db, operations) {
+  return guardedBatchWithOptional(db, operations);
 }
 function equalValue(left, right) {
   return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
@@ -534,7 +533,7 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
     const multiplier = Math.floor(Number(body.multiplier));
     if (!(multiplier >= 2 && multiplier <= 1000)) throw Object.assign(new Error("分割倍率は2〜1000の整数で指定してください。"), { status: 400 });
     const now = new Date().toISOString();
-    const positions = await prepareShareSplitAccountUpdate(db, symbol, multiplier, now);
+    const accountUpdate = prepareShareSplitAccountUpdate(db, symbol, multiplier, now);
     for (const key of ["p", "o", "op", "h", "l"]) company[key] = Number(company[key]) / multiplier;
     company.sh *= multiplier;
     company.vol = Number(company.vol || 0) * multiplier;
@@ -545,11 +544,7 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
     const sharedUpdate = db.prepare(
       "UPDATE market_shared_state SET state_json=?,version=version+1,updated_at=?,updated_by=? WHERE id=1 AND version=?"
     ).bind(JSON.stringify(current), now, auth.user.id, Number(sharedRow.version));
-    if (positions.count) await guardedBatch(db, [sharedUpdate, positions.statement]);
-    else {
-      const update = await sharedUpdate.run();
-      if (Number(update?.meta?.changes || 0) === 0) throw Object.assign(new Error("会社データが別の操作で更新されました。再読み込みしてください。"), { status: 409 });
-    }
+    await guardedBatchWithOptional(db, [sharedUpdate], [accountUpdate]);
     await adminAudit(db, auth.user.id, "company_stock_split", null, { symbol, multiplier });
     return json({ ok: true, ...sharedStateForClient(await getSharedRow(db)), source: "cloudflare-d1" }, 200, origin);
   }
@@ -571,12 +566,20 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
     const stateUpdate = db.prepare(
       "UPDATE market_shared_state SET state_json=?,version=version+1,updated_at=?,updated_by=? WHERE id=1 AND version=?"
     ).bind(JSON.stringify(current), now, auth.user.id, Number(sharedRow.version));
+    const quantityPath = "$." + symbol + ".q";
+    const shareTotalGuard = db.prepare(
+      "INSERT INTO market_tx_guard(ok) SELECT CASE WHEN COALESCE(SUM(CAST(COALESCE(json_extract(holdings_json,?),0) AS REAL)),0)=? THEN 1 ELSE 0 END FROM market_user_accounts"
+    ).bind(quantityPath, totalShares);
     const accountUpdate = db.prepare(
       "UPDATE market_user_accounts SET cash=cash+?*CAST(COALESCE(json_extract(holdings_json,?),0) AS REAL),version=version+1,updated_at=? WHERE CAST(COALESCE(json_extract(holdings_json,?),0) AS REAL)>0"
-    ).bind(perShare, "$." + symbol + ".q", now, "$." + symbol + ".q");
-    const operations = [stateUpdate];
-    if (totalShares > 0) operations.push(accountUpdate);
-    await guardedBatch(db, operations);
+    ).bind(perShare, quantityPath, now, quantityPath);
+    const required = [stateUpdate, shareTotalGuard];
+    const optional = totalShares > 0 ? [accountUpdate] : [];
+    try {
+      await guardedBatchWithOptional(db, required, optional);
+    } catch (error) {
+      throw Object.assign(new Error("株主の保有株数または会社データが同時に更新されました。再読み込みしてやり直してください。"), { status: 409 });
+    }
     await adminAudit(db, auth.user.id, "company_dividend", null, { symbol, perShare, total, totalShares });
     return json({ ok: true, ...sharedStateForClient(await getSharedRow(db)), total, totalShares, source: "cloudflare-d1" }, 200, origin);
   }
@@ -737,8 +740,7 @@ export async function handleKuroMarketRequest(request, env) {
         if (body.action === "split_company") {
           const multiplier = Math.floor(Number(body.multiplier));
           if (!(multiplier >= 2 && multiplier <= 1000)) throw Object.assign(new Error("分割倍率は2〜1000の整数で指定してください。"), { status: 400 });
-          const positions = await prepareShareSplitAccountUpdate(db, symbol, multiplier, now);
-          accountUpdate = positions.statement;
+          accountUpdate = prepareShareSplitAccountUpdate(db, symbol, multiplier, now);
           for (const key of ["p", "o", "op", "h", "l"]) company[key] = Number(company[key]) / multiplier;
           company.sh = Number(company.sh) * multiplier;
           company.vol = Number(company.vol || 0) * multiplier;
@@ -756,7 +758,7 @@ export async function handleKuroMarketRequest(request, env) {
         const update = db.prepare(
           "UPDATE market_shared_state SET state_json=?,version=version+1,updated_at=?,updated_by=? WHERE id=1 AND version=?"
         ).bind(JSON.stringify(state), now, auth.user.id, Number(body.stateVersion || sharedRow.version));
-        if (accountUpdate) await guardedBatch(db, [update, accountUpdate]);
+        if (accountUpdate) await guardedBatchWithOptional(db, [update], [accountUpdate]);
         else {
           const result = await update.run();
           if (Number(result?.meta?.changes || 0) === 0) throw Object.assign(new Error("市場データが別の操作で更新されました。最新データを読み込んでから再試行してください。"), { status: 409 });
