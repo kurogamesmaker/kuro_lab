@@ -469,6 +469,14 @@ function applyCompanyShareIssue(state, symbol, quantity, price, timestamp = new 
     throw Object.assign(new Error("増資金額または会社資金が上限を超えています。"), { status: 400 });
   }
   company.sh = issuedShares;
+  // A new issue price becomes the initial market quote only when the listing
+  // has no valid quote yet. Existing live prices are never overwritten.
+  const validQuote = value => Number.isFinite(Number(value)) && Number(value) > 0;
+  if (!validQuote(company.p)) company.p = issuePrice;
+  if (!validQuote(company.o)) company.o = validQuote(company.p) ? Number(company.p) : issuePrice;
+  if (!validQuote(company.op)) company.op = Number(company.p);
+  if (!validQuote(company.h)) company.h = Number(company.p);
+  if (!validQuote(company.l)) company.l = Number(company.p);
   corp.cash = currentCash + proceeds;
   const log = Array.isArray(corp.log) ? corp.log : (corp.log = []);
   log.unshift({ t: timestamp, a: "新株発行：" + q.toLocaleString("ja-JP") + "株 × " + issuePrice.toLocaleString("ja-JP") + " KCO（" + proceeds.toLocaleString("ja-JP") + " KCO調達）" });
