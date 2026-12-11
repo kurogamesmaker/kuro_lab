@@ -498,7 +498,7 @@ exchange(){return `<div class="grid g2">
    <option value="kc_to_kco" ${exchangeDirection==='kc_to_kco'?'selected':''}>KC → KCO（ポイントをKCOへ）</option>
    <option value="kco_to_kc" ${exchangeDirection==='kco_to_kc'?'selected':''}>KCO → KC（KCOをポイントへ）</option>
   </select>
-  <label for="ex_amount">交換するKC数量</label>
+  <label for="ex_amount">交換数量（KC換算）</label>
   <input id="ex_amount" type="number" min="1" max="100000" step="1" value="1" oninput="updateExchangePreview()">
   <div class="est"><span>交換レート</span><span class="num">1 KC = 100 KCO</span></div>
   <div class="est"><span>交換後の受取額</span><span class="num" id="ex_receive">100 KCO</span></div>
