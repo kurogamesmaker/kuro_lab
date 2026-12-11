@@ -429,26 +429,7 @@ function savePolicyField(id){
  if(value===p[key]||String(value)===String(p[key]))return toast('変更がありません');
  go({title:label+'だけを変更します',ok:'保存する',lines:[label+'：'+String(p[key]??'未設定')+' → '+String(value)]},()=>mut((s,k)=>{k.policy[key]=value;return{m:label+'を更新'}}));
 }
-function saveInfo(){toast('各項目の「この項目だけ保存」ボタンを使ってください');
-
- const c=cur(),i=K().info;
- const values={legal:txt('i_legal'),ceo:txt('i_ceo'),founded:val('i_found'),hq:txt('i_hq'),biz:txt('i_biz'),url:txt('i_url')};
- const patch={};
- Object.keys(values).forEach(key=>{if(String(i[key]??'')!==String(values[key]??''))patch[key]=values[key]});
- const sector=txt('i_sec'),sectorChanged=Boolean(sector)&&sector!==String(c.sec||'');
- if(Object.prototype.hasOwnProperty.call(patch,'legal')&&!patch.legal)return toast('正式名称を空欄にはできません',1);
- if(patch.url&&!/^https?:\/\/\S+$/.test(patch.url))return toast('公式サイトは https:// から始まるURLを入力してください',1);
- const names={legal:'正式名称',ceo:'代表者',founded:'設立日',hq:'本店所在地',biz:'事業内容',url:'公式サイト'};
- const changed=Object.keys(patch);
- const L=changed.map(key=>key==='biz'?'事業内容を変更':`${names[key]}：${i[key]||'（未設定）'} → ${patch[key]||'（削除）'}`);
- if(sectorChanged)L.push(`業種：${c.sec} → ${sector}`);
- if(!L.length)return toast('変更がありません',1);
- go({title:'変更した会社情報だけを更新します',ok:'更新する',lines:L},()=>mut((s,k,cc)=>{
-  Object.assign(k.info,patch);
-  if(sectorChanged)cc.sec=sector;
-  return{m:'会社情報を部分更新（'+changed.concat(sectorChanged?['業種']:[]).join('、')+'）'};
- }));
-}
+function saveInfo(){toast('各項目の「この項目だけ保存」ボタンを使ってください');}
 function adjEmp(){const i=K().info,d=Math.trunc(inp('e_d'));if(!d)return toast('増減を入れてください（例：+20 または -5）',1);const n=i.emp+d;if(n<0)return toast('従業員数がマイナスになります',1);
  go({title:d>0?'採用を行います':'人員を削減します',danger:Math.abs(d)/Math.max(1,i.emp)>=.2,ok:'実行する',lines:[`従業員数：${f(i.emp,0)} → ${f(n,0)} 人（${sg(d).replace(/\.00$/,'')}人）`]},
   ()=>mut((s,k)=>{const nn=k.info.emp+d;if(nn<0)return{e:'従業員数がマイナスになります'};const b=k.info.emp;k.info.emp=nn;return{m:`従業員数：${f(b,0)} → ${f(nn,0)} 人`}}))}
