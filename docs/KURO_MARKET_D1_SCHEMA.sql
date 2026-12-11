@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS market_shared_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   state_json TEXT NOT NULL,
   version INTEGER NOT NULL DEFAULT 1,
+  config_version INTEGER NOT NULL DEFAULT 1,
   last_tick_ms INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL,
   updated_by TEXT
