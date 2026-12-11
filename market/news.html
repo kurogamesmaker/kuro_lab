@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#102b46">
+<title>KURO ECONOMY NEWS | KURO MARKET</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f2f4f7;--panel:#fff;--ink:#17202c;--sub:#687486;--line:#dfe4eb;--navy:#102b46;--gold:#b88a35;--red:#c33d4b}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0d131b;--panel:#151e29;--ink:#e9eef5;--sub:#98a5b6;--line:#2b3746;--navy:#0b2035;--gold:#d6aa59;--red:#ff7884}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.7 "IBM Plex Sans JP",system-ui,sans-serif}
+a{color:inherit}header{background:var(--navy);color:#fff;border-bottom:3px solid var(--gold)}
+.top{max-width:1120px;margin:auto;min-height:58px;padding:0 18px;display:flex;align-items:center;gap:18px}.brand{font-size:17px;font-weight:700;letter-spacing:.05em;white-space:nowrap}.brand b{color:var(--gold)}
+.topnav{margin-left:auto;display:flex;gap:16px;align-items:center}.topnav a{color:#dbe5ef;text-decoration:none;font-size:12px}.topnav a:hover{color:#fff}
+main{max-width:1120px;margin:0 auto;padding:26px 18px 70px}
+.kicker{font-size:10px;letter-spacing:.2em;color:var(--gold);font-weight:700}
+.hero{padding:24px 26px;background:linear-gradient(115deg,#102b46,#1a4265);color:#fff;border-radius:5px;position:relative;overflow:hidden}
+.hero:after{content:"KURO";position:absolute;right:18px;bottom:-34px;font:700 110px/1 "IBM Plex Mono",monospace;color:#ffffff0a;pointer-events:none}
+.hero h1{font-size:clamp(25px,5vw,42px);line-height:1.2;margin:8px 0}.hero p{margin:8px 0 0;color:#d1dce8;font-size:13px;max-width:620px}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}.chip{font-size:10px;padding:3px 8px;border:1px solid #ffffff40;border-radius:2px;color:#e7edf4}
+.section-head{display:flex;justify-content:space-between;align-items:end;gap:12px;margin:26px 0 12px}.section-head h2{font-size:17px;margin:0}.section-head small{color:var(--sub);font-size:11px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:16px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:4px;min-width:0}
+.panel-head{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:700}
+.panel-body{padding:16px}
+.article{padding:17px 18px;border-bottom:1px solid var(--line)}.article:last-child{border-bottom:0}
+.article-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--sub);font-size:11px}
+.category{padding:2px 7px;border:1px solid var(--line);border-radius:2px;color:var(--gold);font-weight:700}
+.article h3{font-size:16px;line-height:1.5;margin:8px 0 4px}.article p{margin:5px 0;color:var(--sub);font-size:12px}
+.empty{padding:35px 18px;text-align:center;color:var(--sub)}.empty strong{display:block;color:var(--ink);font-size:15px;margin-bottom:7px}
+.stat{padding:12px 0;border-bottom:1px solid var(--line)}.stat:last-child{border:0}.stat small{display:block;color:var(--sub);font-size:11px}.stat strong{font:500 20px "IBM Plex Mono",monospace}
+.note{padding:12px 14px;background:var(--bg);border:1px solid var(--line);color:var(--sub);font-size:11px;line-height:1.7;border-radius:3px}
+.status{font-size:11px;color:var(--sub)}.refresh{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:3px;padding:6px 10px;font:inherit;font-size:11px;cursor:pointer}.refresh:hover{border-color:var(--gold)}
+footer{max-width:1120px;margin:0 auto;padding:0 18px 28px;color:var(--sub);font-size:10px}
+@media(max-width:760px){.layout{grid-template-columns:1fr}.top{gap:10px}.topnav{gap:10px}.topnav a{font-size:10px}main{padding-top:16px}.hero{padding:20px}.hero:after{font-size:70px}}
+</style>
+</head>
+<body>
+<header><div class="top"><a class="brand" href="/market/" style="text-decoration:none">KURO <b>MARKET</b></a><nav class="topnav"><a href="/market/">市場トップ</a><a href="/market/admin.html">管理コンソール</a></nav></div></header>
+<main>
+<section class="hero"><div class="kicker">KURO ECONOMY / NEWS DESK</div><h1>KURO 経済ニュース</h1><p>KURO Marketの企業・商品・取引・価格データをもとに、KURO経済の動きを伝えるニュースページです。</p><div class="meta"><span class="chip">KURO経済専門</span><span class="chip">市場データ連動</span><span class="chip">AI編集部構想</span></div></section>
+<div class="section-head"><h2>マーケットニュース</h2><small id="updated">市場データを確認しています…</small></div>
+<div class="layout">
+<section class="panel"><div class="panel-head"><span>最新記事・速報</span><button class="refresh" id="reload">更新</button></div><div id="articles" aria-live="polite"><div class="empty">KURO Marketのニュースを読み込んでいます。</div></div></section>
+<aside>
+<section class="panel"><div class="panel-head">市場データ概要</div><div class="panel-body" id="stats"><div class="status">読み込み中…</div></div></section>
+<div class="note" style="margin-top:14px"><strong>編集方針</strong><br>ニュースはKURO経済内で実際に確認できるデータと出来事を根拠にします。確定した事実とAIによる分析・予測は区別し、根拠のない企業活動や取引を記事にしません。</div>
+<div class="note" style="margin-top:10px"><strong>AI編集部について</strong><br>このページはニュース閲覧画面です。AIによる記事の自動生成・公開機能は、データ検証と生成処理を接続してから有効化します。現時点ではAI生成済みと表示しません。</div>
+</aside>
+</div>
+</main>
+<footer>KURO MARKET · KURO ECONOMY NEWS</footer>
+<script>
+const $=id=>document.getElementById(id);
+const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function formatNum(value){const n=Number(value);return Number.isFinite(n)?n.toLocaleString("ja-JP",{maximumFractionDigits:2}):"—"}
+function render(state){
+ const news=Array.isArray(state.news)?state.news:[];
+ const cos=Array.isArray(state.cos)?state.cos:[];
+ $("articles").innerHTML=news.length?news.map(item=>{
+  const date=Array.isArray(item)?item[0]:item.date||item.createdAt||"";
+  const title=Array.isArray(item)?item[1]:item.title||"";
+  const category=Array.isArray(item)?"市場ニュース":item.category||"市場ニュース";
+  const summary=Array.isArray(item)?"管理画面から登録されたKURO Marketのお知らせです。":item.summary||"";
+  return '<article class="article"><div class="article-top"><span class="category">'+esc(category)+'</span><time>'+esc(date)+'</time></div><h3>'+esc(title)+'</h3>'+(summary?'<p>'+esc(summary)+'</p>':"")+'</article>';
+ }).join(""):'<div class="empty"><strong>掲載中のニュースはありません</strong>KURO Market内で確認できる出来事をもとに、記事が登録されるとここに掲載されます。</div>';
+ const up=cos.filter(c=>Number(c.p)>Number(c.o)).length,down=cos.filter(c=>Number(c.p)<Number(c.o)).length;
+ $("stats").innerHTML='<div class="stat"><small>登録企業・銘柄数</small><strong>'+formatNum(cos.length)+'</strong></div><div class="stat"><small>前日比 上昇</small><strong>'+formatNum(up)+'</strong></div><div class="stat"><small>前日比 下落</small><strong>'+formatNum(down)+'</strong></div><div class="stat"><small>為替ペア数</small><strong>'+formatNum(Array.isArray(state.fx)?state.fx.length:0)+'</strong></div>';
+ $("updated").textContent="最終更新 "+new Date().toLocaleString("ja-JP");
+}
+async function load(){
+ $("articles").innerHTML='<div class="empty">市場データを読み込んでいます…</div>';
+ try{
+  const response=await fetch("/api/kuro-market/state",{credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json"}});
+  const data=await response.json();
+  if(!response.ok||!data?.state)throw new Error(data?.error||"市場データを取得できませんでした");
+  render(data.state);
+ }catch(error){
+  $("articles").innerHTML='<div class="empty"><strong>ニュースを読み込めませんでした</strong>'+esc(error.message||"通信エラー")+'<p><a href="/market/">市場トップへ戻る</a></p></div>';
+  $("stats").textContent="市場データを取得できませんでした";
+  $("updated").textContent="読み込みエラー";
+ }
+}
+$("reload").addEventListener("click",load);
+load();
+</script>
+</body>
+</html>
