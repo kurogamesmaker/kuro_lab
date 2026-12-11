@@ -168,6 +168,13 @@ test("company share issuance updates the market listing data and news", () => {
   assert.match(state.news[0][1], /新株 2,000 株/);
   assert.match(state.corp.AB.log[0].a, /新株発行/);
   assert.equal(state.cos[0].p * state.cos[0].sh, 75000, "market capitalization recalculates from live price and issued shares");
+  const unpriced = {
+    cos: [{ s: "CD", n: "NewCo", p: null, o: null, op: null, h: null, l: null, sh: 0 }],
+    corp: { CD: { cash: 0, auth: 10000, log: [] } },
+    news: []
+  };
+  sandbox.applyCompanyShareIssue(unpriced, "CD", 1000, 12.5, "2026/12/11 19:10");
+  for (const key of ["p", "o", "op", "h", "l"]) assert.equal(unpriced.cos[0][key], 12.5, key + " initializes from the issue price");
   assert.throws(
     () => sandbox.applyCompanyShareIssue(state, "AB", 3000, 30, "test"),
     error => error.status === 400
