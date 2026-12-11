@@ -922,7 +922,7 @@ function kuroGameAvatarDisplayUrl(value){
    if(mode==="register"){
     if(!/^[A-Za-z0-9_]{3,24}$/.test(username))throw new Error("ユーザーネームは半角英数字と_の3〜24文字で入力してください。");
     if(pass.length<8||pass.length>72)throw new Error("パスワードは8〜72文字で入力してください。");
-    if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)||email.length>254)throw new Error("有効なメールアドレスを入力してください。");
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)||email.length>254)throw new Error("有効なメールアドレスを入力してください。");
     result=await usernameAuth("register",username,pass,email);
    }else{
     result=await usernameAuth("login",username,pass);
