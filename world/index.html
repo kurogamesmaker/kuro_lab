@@ -69,11 +69,12 @@
     border-radius: 50%; background: var(--knob);
   }
   /* right side: jump / fly. The up-down pair appears only while flying. */
-  #pcFlyToggle { position:fixed; right:max(18px,env(safe-area-inset-right,0px)); bottom:24px; z-index:9; display:none; border:0; border-radius:999px; padding:13px 18px; color:#fff; background:linear-gradient(135deg,#5367d8,#159fc7); font:800 13px system-ui,sans-serif; box-shadow:0 5px 18px #174b7a44; cursor:pointer; }
+  #pcFlyToggle { position:fixed; right:max(18px,env(safe-area-inset-right,0px)); bottom:24px; z-index:9; display:block; border:0; border-radius:999px; padding:13px 18px; color:#fff; background:linear-gradient(135deg,#5367d8,#159fc7); font:800 13px system-ui,sans-serif; box-shadow:0 5px 18px #174b7a44; cursor:pointer; }
   #pcFlyToggle.on { background:linear-gradient(135deg,#16845f,#22b8a0); }
   #airControls { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); display: flex; flex-direction: column; align-items: stretch; gap: 8px; z-index: 6; }
   #airControls button { min-width: 68px; border: 1px solid rgba(255,255,255,.9); border-radius: 999px; padding: 13px 16px; color: #103d70; background: rgba(239,250,255,.84); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); font: 700 12px/1 system-ui, sans-serif; letter-spacing: .06em; box-shadow: 0 4px 16px rgba(31,112,176,.16); touch-action: none; cursor: pointer; user-select: none; -webkit-user-select: none; }
   #airControls button[hidden] { display: none; }
+  #airControls #flyBtn { display:none; }
   #airControls button:active { transform: scale(.96); }
   #airControls button.on { background: linear-gradient(135deg, #8b5cf6, #22b8df); color: #fff; border-color: transparent; }
   #airControls button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -90,7 +91,7 @@
   body[data-control-mode="pc"] #stick { display: none; }
   body[data-control-mode="pc"] #airControls { display: none; }
   body[data-control-mode="pc"] #pcFlyToggle { display:block; }
-  body[data-control-mode="touch"] #pcFlyToggle { display:none; }
+  body[data-control-mode="touch"] #pcFlyToggle { display:block; top:calc(env(safe-area-inset-top,0px) + 94px); bottom:auto; right:max(16px,env(safe-area-inset-right,0px)); }
   body[data-control-mode="touch"] #airControls { display: flex; }
   #controlSettingsBtn { position:fixed!important; display:flex!important; visibility:visible!important; opacity:1!important; pointer-events:auto!important; left:max(16px,env(safe-area-inset-left,0px))!important; top:calc(env(safe-area-inset-top,0px) + 12px)!important; z-index:2147483647!important; align-items:center; gap:6px; border:2px solid #087ec2!important; border-radius:999px; padding:10px 15px; color:#103d70!important; background:#fff!important; font:700 13px system-ui,sans-serif!important; box-shadow:0 4px 18px rgba(0,70,130,.3); cursor:pointer; }
   #controlSettings { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:50; width:min(340px,calc(100vw - 36px)); box-sizing:border-box; padding:18px; border:1px solid rgba(255,255,255,.95); border-radius:18px; background:rgba(245,251,255,.97); color:#103d70; box-shadow:0 16px 50px rgba(10,55,95,.28); -webkit-backdrop-filter:blur(18px); backdrop-filter:blur(18px); }
@@ -2721,7 +2722,7 @@
     document.body.setAttribute('data-control-mode', controlMode);
     pcModeBtn.setAttribute('aria-pressed', controlMode === 'pc' ? 'true' : 'false');
     touchModeBtn.setAttribute('aria-pressed', controlMode === 'touch' ? 'true' : 'false');
-    document.getElementById('controlModeHelp').textContent = controlMode === 'pc' ? 'WASD / 矢印キー：移動、Space：ジャンプ・飛行中は上昇、Shift / X：飛行中は下降、F または右下ボタン：飛行切替、Enter：チャット' : '左下スティック：移動、右側ボタン：ジャンプ・飛行・上昇・下降、CHAT：チャット';
+    document.getElementById('controlModeHelp').textContent = controlMode === 'pc' ? 'WASD / 矢印キー：移動、Space：ジャンプ・飛行中は上昇、Shift / X：飛行中は下降、F または画面右下の飛行ボタン：飛行切替、Enter：チャット' : '左下スティック：移動。画面右上の飛行ボタンで飛行開始・停止、飛行中は右側の▲/▼で上昇・下降、JUMPでジャンプ、CHATでチャット';
     try { localStorage.setItem('kuroWorldControlMode', controlMode); } catch (_) {}
     if (typeof sv !== 'undefined') { sv.x = 0; sv.y = 0; }
     if (typeof knob !== 'undefined' && knob) knob.style.transform = '';
@@ -2751,10 +2752,12 @@
   var flying = false, verticalSpeed = 0;
   var flyBtn = document.getElementById('flyBtn'), pcFlyBtn = document.getElementById('pcFlyToggle'), riseBtn = document.getElementById('riseBtn'), fallBtn = document.getElementById('fallBtn');
   function setFlight(on) {
+    var wasFlying = flying;
     flying = !!on;
+    if (flying && !wasFlying && verticalOffset < 2.5) verticalOffset = 2.5;
     flyBtn.classList.toggle('on', flying); flyBtn.setAttribute('aria-pressed', flying ? 'true' : 'false');
     pcFlyBtn.classList.toggle('on', flying); pcFlyBtn.setAttribute('aria-pressed', flying ? 'true' : 'false');
-    pcFlyBtn.textContent = flying ? '✈ 飛行をやめる (F)' : '✈ 飛行する (F)';
+    pcFlyBtn.textContent = flying ? '✈ 飛行中・停止する (F)' : '✈ 飛行する (F)';
     riseBtn.hidden = fallBtn.hidden = !flying;   // up / down only while flying
     if (!flying) { keys.up = false; keys.down = false; keys.x = false; }
     pushLog('info', flying ? 'flight mode enabled' : 'flight mode disabled');
