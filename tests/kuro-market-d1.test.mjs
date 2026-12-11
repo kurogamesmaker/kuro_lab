@@ -18,7 +18,7 @@ function fakeDb({ role = "admin", account = null, accounts = [], state = STATE, 
     user_id: USER_ID, cash: 10000, holdings_json: "{}", wallets_json: "{}", orders_json: "[]",
     history_json: "[]", fx_history_json: "[]", version: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString()
   };
-  const sharedRow = { id: 1, state_json: JSON.stringify(state), version: 1, last_tick_ms: Date.now(), updated_at: new Date().toISOString() };
+  const sharedRow = { id: 1, state_json: JSON.stringify(state), version: 1, config_version: 1, last_tick_ms: Date.now(), updated_at: new Date().toISOString() };
   return {
     calls,
     prepare(sql) {
@@ -221,7 +221,7 @@ test("changing KCO peg recalculates the shared FX pairs server-side", async () =
     const response = await handleKuroMarketRequest(request("/api/kuro-market/admin", "POST", {
       action: "save",
       state: { ...state, peg: { c: "JPY", n: 1 } },
-      stateVersion: 1
+      configVersion: 1
     }), { KURO_BACKEND_DB: db, KURO_ADMIN_DB: db });
     assert.equal(response.status, 200);
     const update = db.calls.find(call => /UPDATE market_shared_state SET state_json/.test(call.sql));
