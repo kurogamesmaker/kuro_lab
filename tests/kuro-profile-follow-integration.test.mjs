@@ -12,6 +12,18 @@ test("KUROLAB profile counts and viewer follow state come from Supabase public.f
   assert.match(profile, /db\.from\("follows"\)\.select\("follower_id"\)[\s\S]*?\.eq\("follower_id", viewerId\)[\s\S]*?\.eq\("following_id", userId\)/);
 });
 
+test("Profile rendering survives optional follow and external-account query failures", () => {
+  const profile = read("kuro-profile.js");
+  assert.match(profile, /function readOptional\\(label, factory\\)/);
+  assert.match(profile, /followers: followersResult\\.error \\? null : Number\\(followersResult\\.count\\) \\|\\| 0/);
+  assert.match(profile, /following: followingResult\\.error \\? null : Number\\(followingResult\\.count\\) \\|\\| 0/);
+  assert.match(profile, /viewerFollowResult\\.error \\? null : Boolean\\(viewerFollowResult\\.data\\)/);
+  assert.match(profile, /viewerFollowStateAvailable/);
+  assert.doesNotMatch(profile, /if \\(followersResult\\.error\\) throw followersResult\\.error/);
+  assert.doesNotMatch(profile, /if \\(followingResult\\.error\\) throw followingResult\\.error/);
+  assert.doesNotMatch(profile, /if \\(viewerFollowResult\\.error\\) throw viewerFollowResult\\.error/);
+});
+
 test("KUROLAB follow and unfollow write to the same Supabase public.follows table", () => {
   const profile = read("kuro-profile.js");
   assert.match(profile, /db\.from\("follows"\)[\s\S]*?\.insert\(\{ follower_id: user\.id, following_id: targetId \}\)/);
