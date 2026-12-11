@@ -210,6 +210,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .msg .bubble.sticker-only,.msg.me .bubble.sticker-only{max-width:min(200px,56vw);padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;color:inherit!important}
 .msg .bubble.sticker-only:hover{box-shadow:none!important}
 .msg .bubble.sticker-only .kuro-message-sticker{margin:0;border-radius:0}
+.chat-profile-share{display:flex;align-items:center;gap:10px;width:min(300px,70vw);max-width:100%;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);text-align:left;cursor:pointer}.chat-profile-share .avatar{flex:none}.chat-profile-share-details{display:grid;gap:3px;min-width:0;flex:1}.chat-profile-share-details b{font-size:13px}.chat-profile-share-details small{color:var(--muted);font-size:11px;overflow-wrap:anywhere}.chat-profile-share-arrow{font-size:22px;color:var(--muted)}
 .dm-group-invite{margin-top:9px;padding:12px;border:1px solid var(--line);border-radius:13px;background:var(--bg);min-width:min(270px,65vw);max-width:100%;cursor:default}
 .dm-group-invite-head{display:flex;align-items:center;gap:10px;min-width:0}
 .dm-group-invite-head .avatar{flex:none}
@@ -2570,7 +2571,7 @@ const LocalAPI={
   leaveGroupConv:async id=>mut(d=>{const index=d.convs.findIndex(x=>String(x.id)===String(id)&&x.group);if(index<0)throw friendly('グループが見つかりません');d.convs.splice(index,1);delete d.msgs[id]}),
   stickerPacks:async()=>({packs:[]}),
   messages:async i=>(db().msgs[i]||[]).map(m=>({...m})),
-  sendMessage:async(i,b)=>mut(d=>{const c=d.convs.find(x=>String(x.id)===String(i));if(!c)throw friendly('トークが見つかりません');const message={id:uid(),mine:true,name:d.user.name,handle:d.user.handle,text:b.text||'',img:b.img||'',media:Array.isArray(b.media)?b.media:[],ts:Date.now(),delivery:'sent'};if(b.replyTo)message.replyTo={...b.replyTo};if(b.storyReply)message.storyReply={...b.storyReply};(d.msgs[i]=d.msgs[i]||[]).push(message);return message}),
+  sendMessage:async(i,b)=>mut(d=>{const c=d.convs.find(x=>String(x.id)===String(i));if(!c)throw friendly('トークが見つかりません');const message={id:uid(),mine:true,name:d.user.name,handle:d.user.handle,text:b.text||'',img:b.img||'',media:Array.isArray(b.media)?b.media:[],ts:Date.now(),delivery:'sent'};if(b.replyTo)message.replyTo={...b.replyTo};if(b.storyReply)message.storyReply={...b.storyReply};if(b.profileShare)message.profileShare={...b.profileShare};(d.msgs[i]=d.msgs[i]||[]).push(message);return message}),
   editMessage:async(i,id,text)=>mut(d=>{const m=(d.msgs[i]||[]).find(x=>String(x.id)===String(id));if(!m||!m.mine)throw friendly('自分のメッセージだけ編集できます');m.text=text;m.edited=true;m.editedAt=Date.now();return m}),
   deleteMessage:async(i,id)=>mut(d=>{const list=d.msgs[i]||[],m=list.find(x=>String(x.id)===String(id));if(!m||!m.mine)throw friendly('自分のメッセージだけ削除できます');d.msgs[i]=list.filter(x=>String(x.id)!==String(id))}),
   reactMessage:async(i,id,emoji)=>mut(d=>{
@@ -3613,6 +3614,7 @@ function renderChatMessageNode(m,conversationId,query=''){
   if(m.storyReply){const quote=h('div','msg-story-quote');quote.append(h('b',null,'ストーリーへの返信'),h('span',null,m.storyReply.text||'画像のストーリー'));bubble.appendChild(quote)}
   if(m.replyTo){const quote=h('div','msg-reply-quote');quote.textContent=(m.replyTo.name||'返信先')+'：'+(m.replyTo.text||'メッセージ');bubble.appendChild(quote)}
   if(m.forwardedFrom){const forwarded=h('div','message-forwarded');forwarded.textContent='転送 · '+String(m.forwardedFrom.name||'メッセージ');bubble.appendChild(forwarded)}
+  if(m.profileShare&&typeof m.profileShare==='object'){const p=m.profileShare,card=h('button','chat-profile-share');card.type='button';card.appendChild(av(p.name||'ユーザー',48,p.avatar||''));const info=h('span','chat-profile-share-details');info.append(h('b',null,p.name||'ユーザー'));if(p.handle)info.appendChild(h('small',null,'@'+String(p.handle).replace(/^@/,'')));if(p.bio)info.appendChild(h('small',null,String(p.bio).slice(0,90)));card.append(info,h('span','chat-profile-share-arrow','›'));card.onclick=e=>{e.stopPropagation();if(p.handle&&window.Kuro&&typeof window.Kuro.openProfile==='function')window.Kuro.openProfile(String(p.handle).replace(/^@/,''))};bubble.appendChild(card)}
   if(m.text){const text=h('div');appendChatText(text,m.text,query);bubble.appendChild(text);appendUrlPreview(bubble,m.text)}
   appendKuroStickerContent(bubble,m.sticker);
   if(m.sticker&&m.sticker.id==="custom"&&!m.text&&!m.replyTo&&!m.storyReply&&!m.forwardedFrom&&!m.pinned&&!m.poll&&!m.event&&!(Array.isArray(m.media)&&m.media.length)&&!m.img)bubble.classList.add("sticker-only");
@@ -7301,6 +7303,7 @@ function openChatMessageMenu(message,event){
   menu.appendChild(picker);
   addAction('返信','↩',()=>setChatReply(message));
   addAction('転送','➜',()=>openForwardDialog(message,'chat'));
+  if(ME&&ME.handle)addAction('プロフィールを送信','👤',async()=>{try{sendChat({profileShare:{id:String(ME.id||''),name:String(ME.name||'ユーザー'),handle:String(ME.handle||''),avatar:String(ME.avatar||''),bio:String(ME.bio||'')}});toast('プロフィールを送信しました')}catch(error){toast(error.message||'プロフィールを送信できませんでした')}});
   if(conv.group&&REMOTE){
     menu.appendChild(h('div','menu-divider'));
     addAction(message.pinned?'ピン留めを解除':'ピン留め','📌',async()=>{
