@@ -191,3 +191,23 @@ test("share issuance uses a version-guarded server update", () => {
   assert.match(source, /AND version=\? AND config_version=\?/);
   assert.match(source, /company_share_issue/);
 });
+
+test("legacy listings recover missing opening quote from their existing market quote", () => {
+  const start = worker.indexOf("function initCompany(");
+  const end = worker.indexOf("function defaultMarketState(", start + 1);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const source = worker.slice(start, end);
+  const sandbox = {};
+  vm.runInNewContext(`${source}; this.initCompany = initCompany;`, sandbox);
+  const repaired = sandbox.initCompany({ s: "AB", p: 42.5, o: null, op: null, h: null, l: null, sh: 5000 });
+  assert.equal(repaired.p, 42.5);
+  assert.equal(repaired.o, 42.5);
+  assert.equal(repaired.op, 42.5);
+  assert.equal(repaired.h, 42.5);
+  assert.equal(repaired.l, 42.5);
+  assert.equal(repaired.sh, 5000);
+  const noPrice = sandbox.initCompany({ s: "CD", p: null, o: null, sh: 5000 });
+  assert.equal(noPrice.p, null, "do not invent an initial price");
+  assert.equal(noPrice.o, null, "do not invent a reference price");
+});
