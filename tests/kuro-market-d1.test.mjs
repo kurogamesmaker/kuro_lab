@@ -15,7 +15,7 @@ function tokenFor(userId = USER_ID) {
 }
 function fakeDb({ role = "admin", account = null, accounts = [], state = STATE, calls = [] } = {}) {
   const accountRow = account || {
-    user_id: USER_ID, cash: 10000, holdings_json: "{}", wallets_json: "{}", orders_json: "[]",
+    user_id: USER_ID, cash: 0, holdings_json: "{}", wallets_json: "{}", orders_json: "[]",
     history_json: "[]", fx_history_json: "[]", version: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString()
   };
   const sharedRow = { id: 1, state_json: JSON.stringify(state), version: 1, config_version: 1, last_tick_ms: Date.now(), updated_at: new Date().toISOString() };
@@ -258,7 +258,7 @@ test("signed-in market state creates and returns a per-user wallet", async () =>
     const result = await response.json();
     assert.equal(response.status, 200);
     assert.equal(result.userId, USER_ID);
-    assert.equal(result.account.cash, 10000);
+    assert.equal(result.account.cash, 0);
     assert.deepEqual(result.account.hold, {});
     assert.ok(db.calls.some(call => /INSERT OR IGNORE INTO market_user_accounts/.test(call.sql)));
   });
@@ -266,7 +266,7 @@ test("signed-in market state creates and returns a per-user wallet", async () =>
 
 test("stock trades write the authenticated user's balance and holdings to D1", async () => {
   await withAuthFetch(async () => {
-    const db = fakeDb();
+    const db = fakeDb({ account: { user_id: USER_ID, cash: 10000, holdings_json: "{}", wallets_json: "{}", orders_json: "[]", history_json: "[]", fx_history_json: "[]", version: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString() } });
     const response = await handleKuroMarketRequest(request("/api/kuro-market/trade", "POST", {
       action: "stock_trade", side: "buy", symbol: "KRTC", quantity: 1
     }), { KURO_BACKEND_DB: db });
