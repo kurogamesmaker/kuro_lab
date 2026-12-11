@@ -164,7 +164,7 @@ function ask(o){return new Promise(res=>{const m=$('md');
  document.addEventListener('keydown',kd);$('mx').onclick=()=>done(false);$('mo').onclick=()=>done(true);
  if(o.word){const w=$('mw');w.oninput=()=>{$('mo').disabled=w.value.trim()!==o.word};w.focus()}else $('mx').focus()})}
 const SAFE='※ この変更は市場画面にただちに反映され、元に戻せない場合があります。';
-async function go(o,fn){if(!need())return;o.lines=[...(o.lines||[]),SAFE];if(o.danger&&!o.word)o.word='実行';if(await ask(o))fn()}
+async function go(o,fn){if(!need())return;o.lines=[...(o.lines||[]),SAFE];if(o.danger&&!o.word)o.word='実行';if(await ask(o))await fn()}
 function marketStatePayload(s){
  return{cos:s.cos,fx:s.fx,news:s.news,newsArticles:s.newsArticles,newsSettings:s.newsSettings,notice:s.notice,halt:s.halt,peg:s.peg,corp:s.corp,fxUpdatedAt:s.fxUpdatedAt,priceHistory:s.priceHistory||{}};
 }
