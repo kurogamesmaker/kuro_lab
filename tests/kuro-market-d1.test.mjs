@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { handleKuroMarketRequest } from "../kuro-market-d1.js";
+import { handleKuroMarketRequest, handleKuroMarketScheduledNews } from "../kuro-market-d1.js";
 
 const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const ORIGIN = "https://kurolab.cc.cd";
@@ -21,6 +21,7 @@ function fakeDb({ role = "admin", account = null, accounts = [], state = STATE, 
     history_json: "[]", fx_history_json: "[]", version: 1, created_at: createdAt, updated_at: createdAt
   };
   const sharedRow = { id: 1, state_json: JSON.stringify(state), version: 1, config_version: 1, last_tick_ms: Date.now(), updated_at: new Date().toISOString() };
+  let runtimeValue = null;
   return {
     calls,
     prepare(sql) {
@@ -28,6 +29,7 @@ function fakeDb({ role = "admin", account = null, accounts = [], state = STATE, 
         async first() {
           calls.push({ sql, values, method: "first" });
           if (/FROM market_shared_state/.test(sql)) return sharedRow;
+          if (/FROM market_news_runtime/.test(sql)) return runtimeValue ? { value_json: runtimeValue, updated_at: new Date().toISOString() } : null;
           if (/FROM market_user_accounts/.test(sql)) return accountRow;
           if (/FROM account_suspensions/.test(sql)) return null;
           if (/FROM admin_users/.test(sql)) return { user_id: USER_ID, role };
@@ -63,6 +65,7 @@ function fakeDb({ role = "admin", account = null, accounts = [], state = STATE, 
             accountRow.updated_at = values[6];
             accountRow.version += 1;
           }
+          if (/INSERT INTO market_news_runtime/.test(sql)) runtimeValue = values[1];
           if (/UPDATE market_shared_state SET state_json=/.test(sql)) {
             sharedRow.state_json = values[0];
             sharedRow.version += 1;
@@ -148,6 +151,25 @@ test("news admin endpoint requires a KURO admin account and can read drafts", as
   });
 });
 
+test("market news minute monitor initializes state and exposes seven specialist agents", async () => {
+  const db = fakeDb();
+  const scheduled = await handleKuroMarketScheduledNews({ KURO_BACKEND_DB: db });
+  assert.equal(scheduled.monitor.detected, 0);
+  assert.ok(scheduled.monitor.checkedAt > 0);
+  await withAuthFetch(async () => {
+    const response = await handleKuroMarketRequest(
+      request("/api/kuro-market/news?admin=1"),
+      { KURO_BACKEND_DB: db, KURO_ADMIN_DB: db }
+    );
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.agents.length, 7);
+    assert.equal(result.monitor.monitorStatus, "稼働中");
+    assert.equal(result.settings.eventCooldownMinutes, 5);
+    assert.equal(result.settings.dailyArticleLimit, 12);
+  });
+});
+
 test("news management rejects unauthenticated publish requests", async () => {
   const db = fakeDb();
   const response = await handleKuroMarketRequest(
@@ -186,6 +208,7 @@ test("AI news generation saves a fact-linked draft, never auto-publishes it", as
     const result = await response.json();
     assert.equal(response.status, 200);
     assert.equal(result.article.status, "draft");
+    assert.equal(result.article.agentId, "editor");
     assert.deepEqual(result.article.factIds, ["quote-KRTC"]);
     assert.equal(result.articles[0].status, "draft");
     assert.ok(db.calls.some(call => call.values?.[2] === "market_news_generated"));
@@ -232,6 +255,7 @@ test("AI news retries once when generated numeric claims are unsupported by sour
     assert.equal(attempts, 2);
     assert.equal(response.status, 200);
     assert.equal(result.article.status, "draft");
+    assert.equal(result.article.agentId, "editor");
     assert.deepEqual(result.article.factIds, ["quote-KRTC"]);
   });
 });
