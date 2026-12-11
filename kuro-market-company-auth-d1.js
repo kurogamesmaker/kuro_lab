@@ -1,6 +1,7 @@
 import { handleKuroD1AdminCheck } from "./kuro-security-d1.js";
 
-const PASSWORD_ITERATIONS = 210000;
+// Cloudflare Workers Web Crypto rejects PBKDF2 iteration counts above 100,000.
+const PASSWORD_ITERATIONS = 100000;
 const PASSWORD_MIN = 10;
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
