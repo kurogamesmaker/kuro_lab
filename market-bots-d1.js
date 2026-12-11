@@ -11,26 +11,26 @@ function newsBias(state,symbol){
  const down=["下落","減少","悪化","下回","弱気","赤字","下方修正","不振","懸念","悪材料"].filter(w=>body.includes(w)).length;
  return up>down?1:down>up?-1:0;
 }
-function chooseSide(bot,c,state,account){
+export function chooseSide(bot,c,state,account){
  const p=Number(c.p),o=Number(c.o);if(!(p>0)||!(o>0))return null;
  const change=p/o-1,h=account.hold[c.s]||{q:0,a:0},q=Math.max(0,Number(h.q)||0),avg=Number(h.a)||0;
  const gain=avg>0?p/avg-1:0,bias=newsBias(state,c.s);
- if(q>0){const target=bot.strategy==="contrarian"?0.012:bot.strategy==="value"?0.02:0.025;
+ if(q>0){const target=bot.strategy==="contrarian"?0.012:bot.strategy==="value"?0.02:bot.strategy==="balanced"?0.01:0.025;
   const stop=bot.strategy==="news"?-0.045:-0.05;
   return gain>=target||gain<=stop||(bot.strategy==="news"&&bias<0)?"sell":null;
  }
  switch(bot.strategy){
-  case "momentum":return change>=-0.025&&change<=0.08?"buy":null;
-  case "value":return change<=0.015?"buy":null;
+  case "momentum":return change>=-0.05&&change<=0.18?"buy":null;
+  case "value":return change<=0.16?"buy":null;
   case "contrarian":return change<=0.005?"buy":null;
-  case "news":return bias>0||change<=-0.01?"buy":null;
-  default:return change<=0.06?"buy":null;
+  case "news":return bias>0||change<=-0.01||(bias===0&&change<=0.15)?"buy":null;
+  default:return change<=0.18?"buy":null;
  }
 }
-function buyQuantity(c,p,cash,position){
+export function buyQuantity(c,p,cash,position){
  const shares=Math.max(1,Number(c.sh)||1),lot=Math.max(1,Math.min(5,Math.floor(shares*0.0005)));
- const cashCap=Math.max(1,Math.floor(Math.min(500,Math.max(0,cash))/p));
- const positionCap=Math.max(0,Math.floor((2500-position)/p));
+ const cashCap=Math.max(0,Math.floor(Math.min(2500,Math.max(0,cash))/(p*1.001)));
+ const positionCap=Math.max(0,Math.floor((2500-position)/(p*1.001)));
  return Math.max(0,Math.min(lot,cashCap,positionCap));
 }
 async function readBotAdmin(db){
@@ -85,12 +85,14 @@ export async function handleKuroMarketScheduledBots(env){
   const cooldown=Math.max(120,Math.min(3600,Number(setting.cooldown_seconds)||180)),before=new Date(nowMs-cooldown*1000).toISOString();
   const rows=await marketGetAll(db.prepare("SELECT bot_id,name,strategy,cash,holdings_json,history_json,trade_count,version FROM market_bot_accounts WHERE enabled=1 AND (last_trade_at IS NULL OR last_trade_at<=?) ORDER BY CASE WHEN last_trade_at IS NULL THEN 0 ELSE 1 END,last_trade_at,bot_id LIMIT 30").bind(before));
   if(!rows.length)return{skipped:true,reason:"bot_cooldown"};
-  const max=Math.max(1,Math.min(6,Number(setting.max_trades_per_tick)||3)),minute=Math.floor(nowMs/60000),intents=[];
+  const max=Math.max(1,Math.min(6,Number(setting.max_trades_per_tick)||3)),minute=Math.floor(nowMs/60000),intents=[],usedSymbols=new Set();
   for(const row of rows){
    if(intents.length>=max)break;
    const account={cash:Number(row.cash)||0,hold:marketParseJson(row.holdings_json,{}),hist:marketParseJson(row.history_json,[])};
    const suffix=Number(String(row.bot_id).match(/([0-9]{2})$/)?.[1]||0);
-   const c=companies[Math.abs(minute+suffix+Number(row.trade_count||0))%companies.length],side=chooseSide(row,c,state,account);
+   const c=companies[Math.abs(minute+suffix+Number(row.trade_count||0))%companies.length];
+   if(usedSymbols.has(c.s))continue;
+   const side=chooseSide(row,c,state,account);
    if(!side)continue;
    const holding=account.hold[c.s]||{q:0,a:0};let q=0;
    if(side==="sell")q=Math.min(Math.floor(Number(holding.q)||0),Math.max(1,Math.min(5,Math.floor((Number(c.sh)||1)*0.0005))));
@@ -99,6 +101,7 @@ export async function handleKuroMarketScheduledBots(env){
    const price=Number(c.p),result=marketApplyStockTrade(account,state,side,c.s,q,price);if(result.error)continue;
    const trade=account.hist[0]||{};trade.actor="BOT";trade.botId=row.bot_id;trade.botName=row.name;account.hist[0]=trade;
    c.botVol=(Number(c.botVol)||0)+q;
+   usedSymbols.add(c.s);
    intents.push({botId:row.bot_id,symbol:c.s,side,quantity:q,price,notional:price*q,fee:Number(trade.fee)||0,cash:account.cash,hold:account.hold,hist:account.hist.slice(0,100),version:Number(row.version)||1});
   }
   if(!intents.length)return{skipped:true,reason:"no_strategy_signal"};
