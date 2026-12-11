@@ -1160,6 +1160,16 @@ async function generateKuroMarketNews(db, env, { force = false, scheduled = fals
     const selectedFacts = requestedFactIds.length
       ? fullEvidence.facts.filter(item => requestedFactIds.includes(item.id))
       : fullEvidence.facts;
+    if (event) {
+      selectedFacts.push({
+        id: "event-" + String(event.id || "").slice(0, 64),
+        type: "市場監視イベント",
+        eventType: String(event.type || "").slice(0, 40),
+        target: String(event.key || "").slice(0, 80),
+        detail: safeMarketNewsValue(event.detail),
+        importance: event.importance === "high" ? "high" : "normal"
+      });
+    }
     const evidence = { ...fullEvidence, facts: selectedFacts };
     if (!evidence.facts.length) throw new Error("記事の根拠となる市場データがありません。");
     const knownIds = new Set(evidence.facts.map(item => item.id));
