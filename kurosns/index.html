@@ -7857,10 +7857,16 @@ async function followAndPush(handle,following,targetUserId){
 }
 async function kuroPushAccessToken(){
   if(!supabaseAuth)throw new Error('Supabaseのログイン機能を利用できません。');
-  const result=await supabaseAuth.auth.getSession();
-  if(result.error)throw result.error;
-  const accessToken=result.data&&result.data.session&&result.data.session.access_token;
-  if(!accessToken)throw new Error('ログインしてください。');
+  let accessToken='';
+  try{
+    const result=await supabaseAuth.auth.getSession();
+    if(!result.error)accessToken=String(result.data&&result.data.session&&result.data.session.access_token||'');
+    else console.warn('KURO push session lookup failed:',result.error);
+  }catch(error){console.warn('KURO push session lookup failed:',error)}
+  // The SNS API login flow also keeps the same Supabase access token in the shared token variable.
+  // Use that synchronized token when the Supabase client session is momentarily unavailable.
+  if(!accessToken)accessToken=String(token||'').trim();
+  if(!accessToken||accessToken.split('.').length!==3)throw new Error('KUROアカウントでログインしてください。ログイン状態を更新して再試行してください。');
   return accessToken;
 }
 async function sendKuroPushEvent(event){
