@@ -460,10 +460,17 @@ function validateCompanyState(next, current, symbol) {
           throw Object.assign(new Error("株価の直接変更は会社管理画面から行えません。"), { status: 403 });
         }
       }
-      if (!String(after?.n || "").trim() || String(after.n).length > 60 ||
-          !String(after.sec || "").trim() || String(after.sec).length > 30 ||
-          !(Number(after.sh) >= 1 && Number(after.sh) <= 1e15)) {
-        throw Object.assign(new Error("会社名・業種・発行済株式数を確認してください。"), { status: 400 });
+      if (!equalValue(before?.n, after?.n) &&
+          (!String(after?.n || "").trim() || String(after.n).length > 60)) {
+        throw Object.assign(new Error("変更後の会社名を確認してください。"), { status: 400 });
+      }
+      if (!equalValue(before?.sec, after?.sec) &&
+          (!String(after?.sec || "").trim() || String(after.sec).length > 30)) {
+        throw Object.assign(new Error("変更後の業種を確認してください。"), { status: 400 });
+      }
+      if (!equalValue(before?.sh, after?.sh) &&
+          !(Number(after?.sh) >= 1 && Number(after.sh) <= 1e15)) {
+        throw Object.assign(new Error("変更後の発行済株式数を確認してください。"), { status: 400 });
       }
     }
   }
@@ -589,7 +596,9 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
     validateCompanyState(next, current, symbol);
     const holdings = await getAll(db.prepare("SELECT holdings_json FROM market_user_accounts"));
     const heldShares = holdings.reduce((total, row) => total + Number(parseJson(row.holdings_json, {})?.[symbol]?.q || 0), 0);
-    if (Number(next.cos.find(item => item.s === symbol).sh) < heldShares) {
+    const previousShares = Number(current.cos.find(item => item.s === symbol)?.sh || 0);
+    const updatedShares = Number(next.cos.find(item => item.s === symbol)?.sh || 0);
+    if (!equalValue(previousShares, updatedShares) && updatedShares < heldShares) {
       throw Object.assign(new Error("発行済株式数をユーザーの保有株式数より少なくすることはできません。"), { status: 409 });
     }
     const update = await db.prepare(
