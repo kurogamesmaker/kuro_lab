@@ -44,6 +44,13 @@ test("company information and policy fields have independent save actions", () =
   assert.match(functionSource(html, "savePolicyField", "saveInfo"), /k\.policy\[key\]=value/);
 });
 
+test("changing the formal company name also updates the market listing name", () => {
+  const source = functionSource(html, "saveInfoField", "savePolicyField");
+  assert.match(source, /if\(key==='legal'\)co\.n=value/);
+  assert.match(worker, /n: submittedCompany\.n/);
+  assert.match(marketHtml, /S\.cos\.map\(c=>sp\([^\n]*c\.n/);
+});
+
 test("company Worker validates only company core fields that actually changed", () => {
   const source = workerFunction("validateCompanyState", "handleKuroMarketCompanyRequest");
   assert.match(source, /!equalValue\(before\?\.n, after\?\.n\)/);
