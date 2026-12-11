@@ -187,7 +187,7 @@ test("share issuance uses a version-guarded server update", () => {
   assert.notEqual(start, -1, "share issue API route exists");
   assert.notEqual(end, -1, "company save route follows share issue route");
   const source = worker.slice(start, end);
-  assert.match(source, /action:?"issue"?/);
+  assert.ok(source.includes('body.action === "issue"'));
   assert.match(source, /AND version=\? AND config_version=\?/);
   assert.match(source, /company_share_issue/);
 });
