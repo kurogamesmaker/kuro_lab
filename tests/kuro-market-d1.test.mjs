@@ -14,9 +14,11 @@ function tokenFor(userId = USER_ID) {
   return encode({ alg: "HS256", typ: "JWT" }) + "." + encode({ sub: userId, session_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", iat: Math.floor(Date.now() / 1000) }) + ".test-signature";
 }
 function fakeDb({ role = "admin", account = null, accounts = [], state = STATE, calls = [] } = {}) {
+  const accountProvided = Boolean(account);
+  const createdAt = new Date().toISOString();
   const accountRow = account || {
     user_id: USER_ID, cash: 0, holdings_json: "{}", wallets_json: "{}", orders_json: "[]",
-    history_json: "[]", fx_history_json: "[]", version: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString()
+    history_json: "[]", fx_history_json: "[]", version: 1, created_at: createdAt, updated_at: createdAt
   };
   const sharedRow = { id: 1, state_json: JSON.stringify(state), version: 1, config_version: 1, last_tick_ms: Date.now(), updated_at: new Date().toISOString() };
   return {
@@ -37,6 +39,27 @@ function fakeDb({ role = "admin", account = null, accounts = [], state = STATE, 
         },
         async run() {
           calls.push({ sql, values, method: "run" });
+          if (/INSERT OR IGNORE INTO market_user_accounts/.test(sql) && !accountProvided) {
+            accountRow.user_id = values[0];
+            accountRow.cash = Number(values[1]);
+            accountRow.created_at = values[2];
+            accountRow.updated_at = values[3];
+          }
+          if (/UPDATE market_user_accounts SET cash=\\?,version=version\\+1,updated_at=\\? WHERE user_id=\\? AND cash=0/.test(sql)) {
+            accountRow.cash = Number(values[0]);
+            accountRow.updated_at = values[1];
+            accountRow.version += 1;
+          }
+          if (/UPDATE market_user_accounts SET cash=\\?,holdings_json=/.test(sql)) {
+            accountRow.cash = Number(values[0]);
+            accountRow.holdings_json = values[1];
+            accountRow.wallets_json = values[2];
+            accountRow.orders_json = values[3];
+            accountRow.history_json = values[4];
+            accountRow.fx_history_json = values[5];
+            accountRow.updated_at = values[6];
+            accountRow.version += 1;
+          }
           if (/UPDATE market_shared_state SET state_json=/.test(sql)) {
             sharedRow.state_json = values[0];
             sharedRow.version += 1;
@@ -258,9 +281,25 @@ test("signed-in market state creates and returns a per-user wallet", async () =>
     const result = await response.json();
     assert.equal(response.status, 200);
     assert.equal(result.userId, USER_ID);
-    assert.equal(result.account.cash, 0);
+    assert.equal(result.account.cash, 10000);
     assert.deepEqual(result.account.hold, {});
     assert.ok(db.calls.some(call => /INSERT OR IGNORE INTO market_user_accounts/.test(call.sql)));
+  });
+});
+
+test("legacy untouched market accounts receive starting KCO only once", async () => {
+  await withAuthFetch(async () => {
+    const createdAt = new Date().toISOString();
+    const db = fakeDb({ account: {
+      user_id: USER_ID, cash: 0, holdings_json: "{}", wallets_json: "{}", orders_json: "[]",
+      history_json: "[]", fx_history_json: "[]", version: 1, created_at: createdAt, updated_at: createdAt
+    }});
+    const response = await handleKuroMarketRequest(request("/api/kuro-market/state"), { KURO_BACKEND_DB: db });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.account.cash, 10000);
+    assert.equal(result.account.version, 2);
+    assert.ok(db.calls.some(call => /UPDATE market_user_accounts SET cash=\\?,version=version\\+1/.test(call.sql)));
   });
 });
 
@@ -277,6 +316,9 @@ test("stock trades write the authenticated user's balance and holdings to D1", a
     assert.ok(update);
     assert.ok(Math.abs(update.values[0] - 9879.3795) < 0.000001);
     assert.match(update.values[1], /KRTC/);
+    assert.ok(result.state.cos[0].p > STATE.cos[0].p);
+    assert.equal(result.state.cos[0].vol, STATE.cos[0].vol + 1);
+    assert.equal(result.account.hist[0].p, STATE.cos[0].p);
   });
 });
 
