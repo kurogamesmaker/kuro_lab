@@ -145,10 +145,8 @@ details.card summary.dt{padding:12px 16px;cursor:pointer;font-weight:700;font-si
 </div><!-- /#companyApp -->
 
 <script>
-/* ===== デモ用：index.html と同じブラウザの localStorage を直接編集します。
-   パスコードはブラウザ内だけの簡易ロックで、安全な認証ではありません。
-   本番ではサーバー側で企業ごとの権限を検証し、全操作を台帳に記録してください。 ===== */
-const KEY='kuro_market_v2',SKS='kuro_corp_sym',SKO='kuro_corp_ok',LIMIT=.2;
+/* 会社データはKURO MARKETのCloudflare D1を正本にします。 */
+const SKS='kuro_corp_sym',SKO='kuro_corp_ok',LIMIT=.2;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const f=(n,d=2)=>Number(n).toLocaleString('ja-JP',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -156,12 +154,12 @@ const sg=v=>(v>=0?'+':'')+f(v),cls=v=>v>=0?'up':'down',arw=v=>v>=0?'▲':'▼';
 const pct=c=>(c.p/c.o-1)*100;
 const val=id=>$(id).value,txt=id=>$(id).value.trim(),inp=id=>$(id).value.trim()===''?NaN:+$(id).value;
 function hash(s){let h=7;for(const c of String(s))h=h*31+c.charCodeAt(0)|0;return h}
-function rd(){try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&Array.isArray(j.cos)){['ord','hist','fxh','log','news','fx'].forEach(k=>j[k]=j[k]||[]);j.hold=j.hold||{};j.wal=j.wal||{};j.peg=j.peg||{c:'USD',n:1};j.corp=j.corp||{};return j}}catch(e){}return null}
+function rd(){return S?JSON.parse(JSON.stringify(S)):null}
 /* 企業ごとの経営データ（無ければ既定値を作る） */
 function ens(s,sym){const c=s.cos.find(x=>x.s===sym);if(!c)return null;let k=s.corp[sym];
  if(!k)k=s.corp[sym]={info:{legal:c.n+' 株式会社',ceo:'',founded:'',hq:'',biz:'',emp:100,url:''},policy:{vision:'',mid:'',div:'stable',payout:30,ret:''},cash:Math.round(c.p*c.sh*.05),treasury:0,auth:c.sh*4,fin:[],ir:[],log:[]};
  k.info=k.info||{};k.policy=k.policy||{};k.fin=k.fin||[];k.ir=k.ir||[];k.log=k.log||[];k.treasury=k.treasury||0;k.auth=Math.max(k.auth||0,c.sh);return k}
-let S=rd(),SYM=sessionStorage.getItem(SKS)||'',tab='dash';
+let S=null,SYM=sessionStorage.getItem(SKS)||'',tab='dash',marketSharedVersion=1;
 const authed=()=>window.companyAdminVerified===true&&window.companySessionVerified===true&&window.companySessionSymbol===SYM&&sessionStorage.getItem(SKO)==='1'&&!!S&&S.cos.some(c=>c.s===SYM);
 const cur=()=>S.cos.find(c=>c.s===SYM),K=()=>ens(S,SYM);
 const TABS=[['dash','概要'],['info','会社情報'],['policy','経営方針'],['shares','株式管理'],['fin','財務・決算'],['holders','株主'],['ir','IR発表'],['security','会社ログイン設定'],['log','操作ログ']];
@@ -177,22 +175,55 @@ function ask(o){return new Promise(res=>{const m=$('md');
  if(o.word){const w=$('mw');w.oninput=()=>{$('mo').disabled=w.value.trim()!==o.word};w.focus()}else $('mx').focus()})}
 const SAFE='※ この変更は市場画面にただちに反映され、元に戻せない場合があります。';
 async function go(o,fn){if(!need())return;o.lines=[...(o.lines||[]),SAFE];if(o.danger&&!o.word)o.word='実行';if(await ask(o))fn()}
-function save(s,a){const t=new Date().toLocaleString('ja-JP'),k=ens(s,SYM);if(k){k.log.unshift({t,a});k.log=k.log.slice(0,200)}
- s.log.unshift({t,a:`[企業 ${SYM}] ${a}`});s.log=s.log.slice(0,300);try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){return false}S=s;return true}
-function addLog(a){const s=rd();if(s&&save(s,a))S=s}
-/* 変更は必ず最新の保存データを読み直して適用する。fn(s,k,c) は {e}（失敗）か {m}（ログ文）を返す */
-function mut(fn){if(!authed()){toast('KUROLABと会社の両方にログインしてください',1);return false}if(!edit){toast('閲覧モードです。右上の「経営操作」を押すと変更できます',1);return false}
- const s=rd();if(!s){toast('市場データがありません',1);return false}const c=s.cos.find(x=>x.s===SYM),k=ens(s,SYM);if(!c){toast('この企業は上場廃止になっています',1);return false}
- const r=fn(s,k,c)||{};if(r.e){toast(r.e,1);return false}
- if(!save(s,r.m||'更新')){toast('保存に失敗しました（容量超過の可能性）',1);return false}
- toast(r.m||'更新しました');render();return true}
+function marketStatePayload(s){
+ return{cos:s.cos,fx:s.fx,news:s.news,notice:s.notice,halt:s.halt,peg:s.peg,corp:s.corp,fxUpdatedAt:s.fxUpdatedAt};
+}
+async function save(s,a){
+ const t=new Date().toLocaleString('ja-JP'),k=ens(s,SYM);
+ if(k){k.log.unshift({t,a});k.log=k.log.slice(0,200)}
+ try{
+  const result=await window.kuroMarketCompanyApi('POST',{
+   action:'save',symbol:SYM,state:marketStatePayload(s),
+   stateVersion:marketSharedVersion,message:a
+  });
+  marketSharedVersion=Number(result.version)||marketSharedVersion+1;
+  const account=S?{cash:S.cash,hold:S.hold,wal:S.wal,ord:S.ord,hist:S.hist,fxh:S.fxh}:{};
+  S={...(result.state||{}),...account};
+  return true;
+ }catch(error){toast(error?.message||'会社データをサーバーへ保存できませんでした',1);return false}
+}
+function addLog(a){
+ if(!S||!SYM||!authed())return;
+ const snapshot=rd();
+ void save(snapshot,a).then(ok=>{if(ok)render()});
+}
+/* 会社の変更は確認後、Cloudflare D1へ保存します。 */
+async function mut(fn){
+ if(!authed()){toast('KUROLABと会社の両方にログインしてください',1);return false}
+ if(!edit){toast('閲覧モードです。右上の「経営操作」を押すと変更できます',1);return false}
+ const snapshot=rd();
+ if(!snapshot){toast('市場データが読み込まれていません',1);return false}
+ const c=snapshot.cos.find(x=>x.s===SYM),k=ens(snapshot,SYM);
+ if(!c){toast('この企業は上場廃止になっています',1);return false}
+ const result=fn(snapshot,k,c)||{};
+ if(result.e){toast(result.e,1);return false}
+ const saved=await save(snapshot,result.m||'更新');
+ if(!saved)return false;
+ toast(result.m||'更新しました');render();return true;
+}
 const mmss=()=>{const r=Math.max(0,editEnd-Date.now()),m=Math.floor(r/6e4),s=Math.floor(r%6e4/1e3);return m+':'+String(s).padStart(2,'0')};
 function tickEdit(){if(Date.now()>=editEnd)return endEdit('時間切れのため経営操作モードを終了しました');const b=$('iv');if(b)b.textContent='操作中 '+mmss()+' ・終了'}
 function endEdit(m){edit=false;clearInterval(editTimer);addLog('経営操作モード終了');render();toast(m)}
 async function toggleEdit(){if(!authed())return toast('KUROLABと会社の両方にログインしてください',1);if(edit)return endEdit('経営操作モードを終了しました');
  const ok=await ask({title:'経営操作モードを開始します',danger:1,word:'操作',ok:'操作を開始する',lines:[`${cur().n} の会社情報・方針・株式・財務を変更できる状態になります。`,'増資・自社株買い・分割・配当などは、株価や株主の資産に直接影響します。','すべての操作は操作ログに記録されます。','10分で自動的に終了します。']});
  if(!ok)return;edit=true;editEnd=Date.now()+EDIT_MS;clearInterval(editTimer);editTimer=setInterval(tickEdit,1000);addLog('経営操作モード開始');render();toast('経営操作モードを開始しました（10分間）')}
-function reload(){S=rd();render();toast('最新の状態に更新しました')}
+async function reload(){
+ try{
+  if(SYM&&window.loadCompanyMarketState)await window.loadCompanyMarketState(SYM);
+  else if(window.loadPublicMarketState)await window.loadPublicMarketState();
+  render();toast('共通サーバーの最新データに更新しました');
+ }catch(error){toast(error?.message||'再読み込みに失敗しました',1)}
+}
 /* ===== ログイン前の最初の画面：KURO平均株価ポータル ===== */
 const GR={'1日':{ms:3e5,vis:78,v:.004},'1週間':{ms:36e5,vis:72,v:.008},'1か月':{ms:864e5,vis:60,v:.016},'1年':{ms:6048e5,vis:52,v:.035}};
 const NC=420;let lrg='1か月';const LS={d:[],hov:null};
@@ -244,24 +275,45 @@ function lockView(){if(!S)return'<div class="lock"><div class="card body">市場
  <p class="note">会社ログイン用パスワードは、KUROLAB共通アカウントでログインした後に必要になります。管理者であっても会社パスワードを知らなければ会社管理に入れません。<br>出資額はあなたのKCO残高（現在 <b class="num" id="nf_bal">-</b> KCO）から支払われ、そのまま会社資金になります。出資額 ÷ 初値 の株数があなたの持株になります（取得単価は初値）。残りの株式は市場に流通する分として扱われます。</p>
  <button class="btn mt" onclick="foundCo()">確認へ進む</button></div></details>`}
 /* ===== 会社設立 ===== */
-async function foundCo(){if(window.companyAdminVerified!==true)return toast('KUROLAB共通アカウント認証が必要です',1);if(!S)return;const n=txt('nf_n'),code=txt('nf_c').toUpperCase(),sec=txt('nf_s')||'その他',ceo=txt('nf_ceo'),p=inp('nf_p'),sh=Math.floor(inp('nf_h')),cap=$('nf_cap').value.trim()===''?0:+$('nf_cap').value,companyPassword=val('nf_cpw');
+async function foundCo(){
+ if(window.companyAdminVerified!==true)return toast('KUROLAB共通アカウント認証が必要です',1);
+ if(!S)return toast('市場データを読み込んでください',1);
+ const n=txt('nf_n'),code=txt('nf_c').toUpperCase(),sec=txt('nf_s')||'その他',ceo=txt('nf_ceo');
+ const p=inp('nf_p'),sh=Math.floor(inp('nf_h')),cap=$('nf_cap').value.trim()===''?0:+$('nf_cap').value;
+ const companyPassword=val('nf_cpw');
  if(!n||!(p>0)||!(sh>=1000))return toast('企業名・初値・発行済株式数（1,000株以上）を入力してください',1);
  if(!/^[A-Z0-9]{2,6}$/.test(code))return toast('コードは英数字2〜6文字で入力してください',1);
  if(S.cos.some(c=>c.s===code))return toast('そのコードは既に使われています',1);
- if(!(cap>=0))return toast('出資額は0以上で入力してください',1);
- const q=cap>0?Math.floor(cap/p):0;if(cap>0&&q<1)return toast('出資額が初値より小さいため、株を引き受けられません',1);if(q>sh)return toast('出資額が発行総額を超えています',1);
- const inv=q*p;if(inv>S.cash)return toast('KCO残高が不足しています',1);
+ if(!(cap>=0)||!Number.isFinite(cap))return toast('出資額は0以上で入力してください',1);
+ const q=cap>0?Math.floor(cap/p):0,used=q*p;
+ if(cap>0&&q<1)return toast('出資額が初値より小さいため、株を引き受けられません',1);
+ if(q>sh)return toast('出資額が発行総額を超えています',1);
+ if(used>S.cash)return toast('KCO残高が不足しています',1);
  if(companyPassword.length<10||companyPassword.length>128)return toast('会社ログインパスワードは10〜128文字で入力してください',1);
  if(companyPassword!==val('nf_cpw2'))return toast('会社ログインパスワードが一致しません',1);
- const danger=inv>0&&inv>=S.cash*.5,o={title:'新しい会社を設立・上場します',danger,ok:'設立する',lines:[`${n}（${code}）／ ${sec}`,`初値 ${f(p)} KCO ／ 発行済株式数 ${f(sh,0)}株 ／ 時価総額 ${f(p*sh/1e6,1)}百万KCO`,inv>0?`創業者の出資：${f(inv)} KCO（KCO残高 ${f(S.cash)} → ${f(S.cash-inv)}）。会社資金になり、持株は ${f(q,0)}株です。`:'創業者の出資はありません（持株なし・会社資金0）。','設立するとただちに市場に上場され、ニュースにも載ります。上場廃止は市場管理者が行います。']};
- if(danger)o.word='実行';if(!await ask(o))return;
- const s=rd();if(!s)return toast('市場データがありません',1);if(s.cos.some(c=>c.s===code))return toast('そのコードは既に使われています',1);if(inv>s.cash)return toast('KCO残高が不足しています',1);
- const previousMarketState=localStorage.getItem(KEY),t=new Date().toLocaleString('ja-JP');s.cash-=inv;s.cos.push({s:code,n,sec,p,o:p,op:p,h:p,l:p,vol:0,sh});if(q>0)s.hold[code]={q,a:p};
- s.corp[code]={info:{legal:n+' 株式会社',ceo,founded:new Date().toISOString().slice(0,10),hq:'',biz:'',emp:1,url:''},policy:{vision:'',mid:'',div:'stable',payout:30,ret:''},cash:inv,treasury:0,auth:sh*4,fin:[],ir:[],log:[{t,a:`会社を設立・上場（初値 ${f(p)} KCO ／ 発行済 ${f(sh,0)}株 ／ 創業者出資 ${f(inv)} KCO）`}]};
- s.news.unshift(['本日',`${n}（${code}）が新規上場しました`]);s.news=s.news.slice(0,20);s.log.unshift({t,a:`[企業 ${code}] 会社を設立・上場（初値 ${f(p)}、出資 ${f(inv)} KCO）`});s.log=s.log.slice(0,300);
- try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){return toast('保存に失敗しました（容量超過の可能性）',1)}
- try{const provision=await window.kuroCompanyAuthAction('initialize',{symbol:code,password:companyPassword});S=s;login(code,provision.companySessionToken);toast(`${n} を設立・上場しました`);}
- catch(error){try{if(previousMarketState===null)localStorage.removeItem(KEY);else localStorage.setItem(KEY,previousMarketState);}catch(_){}S=rd();toast('会社パスワードを安全に登録できなかったため、会社設立を取り消しました。'+(error.message||''),1);}
+ const danger=used>0&&used>=S.cash*.5;
+ const ok=await ask({title:'新しい会社を設立・上場します',danger,word:danger?'実行':undefined,ok:'設立する',lines:[
+  `${n}（${code}）／ ${sec}`,
+  `初値 ${f(p)} KCO ／ 発行済株式数 ${f(sh,0)}株 ／ 時価総額 ${f(p*sh/1e6,1)}百万KCO`,
+  used>0?`創業者の出資：${f(used)} KCO（残高 ${f(S.cash)} → ${f(S.cash-used)}）／ 持株 ${f(q,0)}株`:'創業者の出資はありません。',
+  '会社設立・上場と創業者の出資は、共通サーバー上でまとめて保存されます。'
+ ]});
+ if(!ok)return;
+ try{
+  const result=await window.kuroMarketCompanyApi('POST',{
+   action:'found',symbol:code,name:n,sector:sec,price:p,shares:sh,contribution:used,founder:ceo
+  });
+  marketSharedVersion=Number(result.version)||marketSharedVersion+1;
+  S={...(result.state||{}),...(result.account||{})};
+  try{
+   const provision=await window.kuroCompanyAuthAction('initialize',{symbol:code,password:companyPassword});
+   await login(code,provision.companySessionToken);
+   toast(`${n} を設立・上場しました`);
+  }catch(error){
+   render();
+   toast(`${n} は設立・上場されました。会社パスワードの登録に失敗したため、企業一覧から初回設定をやり直してください。`,1);
+  }
+ }catch(error){toast(error?.message||'会社の設立・出資を保存できませんでした',1)}
 }
 /* ===== 共通部品 ===== */
 const field=(l,h,c)=>`<div${c?` class="${c}"`:''}><label>${l}</label>${h}</div>`;
