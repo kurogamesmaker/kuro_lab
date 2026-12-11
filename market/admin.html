@@ -86,6 +86,77 @@ button:disabled,input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
 details.card summary.dt{padding:12px 16px;cursor:pointer;font-weight:700;font-size:14px}details[open] summary.dt{border-bottom:1px solid var(--line)}
 .hint{font-size:12px;color:var(--sub);font-weight:400}
 </style>
+
+<style id="market-admin-layout-fix">
+/* 管理コンソールのヘッダー・カード・フォームのレイアウト補強 */
+.bar{
+  height:auto;
+  min-height:54px;
+  padding-top:10px;
+  padding-bottom:10px;
+  flex-wrap:wrap;
+  row-gap:10px;
+}
+.sp{
+  flex:1 1 100%;
+  width:100%;
+  min-width:0;
+  margin-left:0;
+  justify-content:flex-start;
+  gap:8px;
+}
+.sp>*{min-width:0;max-width:100%}
+.account-search{
+  flex:1 1 220px;
+  width:auto;
+  min-width:180px;
+  max-width:280px;
+}
+.account-select{
+  flex:1 1 220px;
+  width:auto;
+  min-width:180px;
+  max-width:280px;
+}
+.account-page{min-width:36px;text-align:center}
+.hb{display:inline-flex;align-items:center;justify-content:center;min-height:34px;white-space:nowrap}
+.grid>*{min-width:0}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.card,.body,.frm>*{min-width:0}
+.frm{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+.frm .full{grid-column:1/-1;min-width:0}
+input,select,textarea{min-width:0;max-width:100%}
+.scroll{width:100%;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
+.tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tabs button{min-height:34px;padding:7px 12px;border:1px solid var(--line);border-radius:3px;background:var(--brand);color:#fff;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.tabs button:hover{filter:brightness(1.12)}
+.tabs button.r{background:var(--up);border-color:var(--up)}
+.section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 16px;border:1px solid var(--line);border-radius:4px;background:var(--panel)}
+.section-head h2{margin:0;padding:0;border:0;font-size:15px;line-height:1.45}
+#view{min-width:0}
+@media(max-width:860px){
+  .g3,.g2,.g4{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:700px){
+  .bar{align-items:flex-start}
+  .sp{gap:7px}
+  .account-search,.account-select{flex:1 1 calc(50% - 7px);width:auto;min-width:0;max-width:none}
+  .sp>.hb,.sp>a{flex:0 1 auto}
+  #view .frm[style*="grid-template-columns"]{grid-template-columns:minmax(0,1fr)!important}
+}
+@media(max-width:560px){
+  main{padding:12px}
+  .g3,.g2,.g4{grid-template-columns:minmax(0,1fr)}
+  .frm{grid-template-columns:minmax(0,1fr)}
+  .frm .full{grid-column:auto}
+  .tabs>*{flex:1 1 100%}
+  .card h2{align-items:flex-start}
+  .btn{white-space:normal}
+}
+</style>
+
 </head>
 <body>
 <div id="market-admin-access-denied" hidden><section><h1>管理画面を利用できません</h1><p data-market-admin-message>KUROLAB共通アカウントの管理者権限を確認できませんでした。</p><a href="/market/">マーケットへ戻る</a></section></div>
