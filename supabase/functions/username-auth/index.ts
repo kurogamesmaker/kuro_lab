@@ -180,16 +180,35 @@ Deno.serve(async (req: Request) => {
       });
       if (created.error || !created.data?.user) {
         const detail = String(created.error?.message || "");
-        if (/already|registered|duplicate|unique|database error saving new user/i.test(detail)) {
-          return reply({ error: "このユーザーネームは既に使用されているか、登録できない状態です。" }, 409, origin);
+        console.error("KURO account creation failed in Supabase Auth", {
+          code: created.error?.code || null,
+          message: detail.slice(0, 240),
+        });
+        if (/already registered|user already exists|duplicate key value|unique constraint/i.test(detail)) {
+          return reply({ error: "このユーザーネームは既に使用されています。" }, 409, origin);
         }
-        return reply({ error: "アカウントを作成できませんでした。入力内容を確認してください。" }, 400, origin);
+        return reply({ error: "アカウントを作成できませんでした。時間をおいて再度お試しください。" }, 500, origin);
       }
       const user = created.data.user;
       try {
-        const profile = await admin.from("profiles").select("id,username").eq("id", user.id).maybeSingle();
+        // The Auth trigger normally creates this row. Keep registration reliable even
+        // when that trigger is absent or has not been applied in the target project.
+        let profile = await admin.from("profiles").select("id,username").eq("id", user.id).maybeSingle();
+        if (profile.error) throw profile.error;
+        if (!profile.data) {
+          const inserted = await admin.from("profiles").upsert({
+            id: user.id,
+            username,
+            display_name: username,
+            bio: "",
+          }, { onConflict: "id", ignoreDuplicates: true }).select("id,username").maybeSingle();
+          if (inserted.error) throw inserted.error;
+          profile = inserted.data
+            ? inserted
+            : await admin.from("profiles").select("id,username").eq("id", user.id).maybeSingle();
+        }
         if (profile.error || !profile.data || norm(profile.data.username) !== username.toLowerCase()) {
-          throw new Error("共通プロフィールを作成できませんでした。");
+          throw profile.error || new Error("共通プロフィールを作成できませんでした。");
         }
         const signedIn = await anonClient.auth.signInWithPassword({ email: authEmail, password });
         if (signedIn.error || !signedIn.data?.session) throw signedIn.error || new Error("セッションを作成できませんでした。");
