@@ -180,3 +180,14 @@ test("company share issue form calls the atomic market API", () => {
   assert.match(source, /quantity:q,price:pr/);
   assert.match(source, /市場へ反映済み/);
 });
+
+test("share issuance uses a version-guarded server update", () => {
+  const start = worker.indexOf('if (body.action === "issue") {');
+  const end = worker.indexOf('if (body.action === "save") {', start + 1);
+  assert.notEqual(start, -1, "share issue API route exists");
+  assert.notEqual(end, -1, "company save route follows share issue route");
+  const source = worker.slice(start, end);
+  assert.match(source, /action:?"issue"?/);
+  assert.match(source, /AND version=\? AND config_version=\?/);
+  assert.match(source, /company_share_issue/);
+});
