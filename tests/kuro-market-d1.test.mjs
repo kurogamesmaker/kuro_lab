@@ -48,7 +48,13 @@ function fakeDb({ role = "admin", account = null, accounts = [], state = STATE, 
     async batch(statements) {
       calls.push({ method: "batch", count: statements.length });
       const results=[];
-      for (const statement of statements) results.push(await statement.run());
+      for (let index=0;index<statements.length;index++) {
+        const statement=statements[index];
+        if (typeof statement?.run!=="function") {
+          throw new Error("fake D1 batch item "+index+" is not runnable: "+JSON.stringify({type:typeof statement,keys:statement&&Object.keys(statement)}));
+        }
+        results.push(await statement.run());
+      }
       return results;
     }
   };
