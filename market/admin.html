@@ -212,8 +212,14 @@ async function loadAdminData(preferredUserId='',selectFirst=false){
  if(!marketAccounts.length&&!marketTargetUserId)marketTargetUserId=data.actorUserId||'';
  marketStateVersion=Number(data.configVersion)||1;
  marketAccountVersion=Number(selected?.version)||1;
+ const marketState=shared.state&&typeof shared.state==='object'?shared.state:shared;
  S={
-  ...(shared.state||{}),
+  ...marketState,
+  cos:Array.isArray(marketState.cos)?marketState.cos:[],
+  fx:Array.isArray(marketState.fx)?marketState.fx:[],
+  news:Array.isArray(marketState.news)?marketState.news:[],
+  newsArticles:Array.isArray(marketState.newsArticles)?marketState.newsArticles:[],
+  newsSettings:marketState.newsSettings&&typeof marketState.newsSettings==='object'?marketState.newsSettings:{autoGenerate:false,intervalHours:6,lastStatus:'未生成',lastAttemptAt:0,lastGeneratedAt:0,lastError:''},
   cash:selected?Number(selected.cash):10000,
   hold:selected?.hold||{},wal:selected?.wal||{},ord:selected?.ord||[],
   hist:selected?.hist||[],fxh:selected?.fxh||[],
@@ -291,9 +297,9 @@ const coOpts=(all)=>(all?'<option value="ALL">すべての銘柄</option>':'')+(
 const pick=(s,t)=>t==='ALL'?s.cos:t.startsWith('sec:')?s.cos.filter(c=>c.sec===t.slice(4)):s.cos.filter(c=>c.s===t);
 const field=(l,h)=>`<div><label>${l}</label>${h}</div>`;
 const trow=(rows,span,msg)=>rows||`<tr><td colspan="${span}" class="empty">${msg}</td></tr>`;
-const capOf=s=>s.cos.reduce((t,c)=>t+c.p*c.sh,0);
-const holdVal=s=>Object.entries(s.hold).reduce((t,[k,h])=>t+h.q*(s.cos.find(c=>c.s===k)?.p||0),0);
-function fxVal(s){return Object.entries(s.wal).reduce((t,[c,w])=>{const x=s.fx.find(y=>y.k==='KCO/'+c);return t+(x?w.q/x.v:0)},0)}
+const capOf=s=>(Array.isArray(s?.cos)?s.cos:[]).reduce((t,c)=>t+(Number(c?.p)||0)*(Number(c?.sh)||0),0);
+const holdVal=s=>Object.entries(s?.hold&&typeof s.hold==='object'?s.hold:{}).reduce((t,[k,h])=>t+(Number(h?.q)||0)*((Array.isArray(s?.cos)?s.cos:[]).find(c=>c?.s===k)?.p||0),0);
+function fxVal(s){const pairs=Array.isArray(s?.fx)?s.fx:[];return Object.entries(s?.wal&&typeof s.wal==='object'?s.wal:{}).reduce((t,[c,w])=>{const x=pairs.find(y=>y?.k==='KCO/'+c);return t+(x?(Number(w?.q)||0)/(Number(x.v)||1):0)},0)}
 /* ===== 画面 ===== */
 const views={
 dash(){const s=S,cap=capOf(s),hv=holdVal(s),fv=fxVal(s),secs={};
