@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const html = readFileSync(new URL("../market/company.html", import.meta.url), "utf8");
+const marketHtml = readFileSync(new URL("../market/index.html", import.meta.url), "utf8");
 const worker = readFileSync(new URL("../kuro-market-d1.js", import.meta.url), "utf8");
 
 function functionSource(source, name, nextName) {
@@ -128,4 +129,54 @@ test("company saves merge only own company data and preserve market-wide setting
   assert.deepEqual(merged.newsSettings, current.newsSettings);
   assert.equal(merged.halt, false);
   assert.deepEqual(merged.priceHistory, current.priceHistory);
+});
+
+test("market page inline JavaScript parses and lists issued shares and market capitalization", () => {
+  const scripts = [...marketHtml.matchAll(/<script\\b(?![^>]*\\bsrc\\s*=)[^>]*>([\\s\\S]*?)<\\/script>/gi)]
+    .map(match => match[1])
+    .filter(source => source.trim());
+  assert.ok(scripts.length > 0, "market inline scripts exist");
+  scripts.forEach((source, index) => {
+    assert.doesNotThrow(() => new vm.Script(source, { filename: `market-inline-${index}.js` }));
+  });
+  assert.match(marketHtml, /<th>発行済株式数<\\/th>/);
+  assert.match(marketHtml, /<th>時価総額<\\/th>/);
+  assert.match(marketHtml, /f\\(shares,0\\).*株/);
+});
+
+test("company share issuance updates the market listing data and news", () => {
+  const start = worker.indexOf("function applyCompanyShareIssue(");
+  const end = worker.indexOf("function mergeCompanyScopedState(", start + 1);
+  assert.notEqual(start, -1, "share-issue helper exists");
+  assert.notEqual(end, -1, "company merge helper follows share-issue helper");
+  const source = worker.slice(start, end);
+  const sandbox = {};
+  vm.runInNewContext(`${source}; this.applyCompanyShareIssue = applyCompanyShareIssue;`, sandbox);
+  const state = {
+    cos: [{ s: "AB", n: "Alpha", p: 25, sh: 1000 }],
+    corp: { AB: { cash: 500, auth: 5000, treasury: 10, log: [] } },
+    news: [["本日", "既存ニュース"]]
+  };
+  const result = sandbox.applyCompanyShareIssue(state, "AB", 2000, 30, "2026/12/11 19:00");
+  assert.equal(result.previousShares, 1000);
+  assert.equal(result.issuedShares, 3000);
+  assert.equal(result.proceeds, 60000);
+  assert.equal(state.cos[0].sh, 3000);
+  assert.equal(state.cos[0].p, 25, "issue price does not force a market quote change");
+  assert.equal(state.corp.AB.cash, 60500);
+  assert.equal(state.corp.AB.treasury, 10);
+  assert.match(state.news[0][1], /新株 2,000 株/);
+  assert.match(state.corp.AB.log[0].a, /新株発行/);
+  assert.equal(state.cos[0].p * state.cos[0].sh, 75000, "market capitalization recalculates from live price and issued shares");
+  assert.throws(
+    () => sandbox.applyCompanyShareIssue(state, "AB", 3000, 30, "test"),
+    error => error.status === 400
+  );
+});
+
+test("company share issue form calls the atomic market API", () => {
+  const source = functionSource(html, "raise", "buyback");
+  assert.match(source, /action:'issue'/);
+  assert.match(source, /quantity:q,price:pr/);
+  assert.match(source, /市場へ反映済み/);
 });
