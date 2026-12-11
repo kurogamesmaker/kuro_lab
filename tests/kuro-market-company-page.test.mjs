@@ -139,9 +139,9 @@ test("market page inline JavaScript parses and lists issued shares and market ca
   scripts.forEach((source, index) => {
     assert.doesNotThrow(() => new vm.Script(source, { filename: `market-inline-${index}.js` }));
   });
-  assert.match(marketHtml, /<th>発行済株式数<\\/th>/);
-  assert.match(marketHtml, /<th>時価総額<\\/th>/);
-  assert.match(marketHtml, /f\\(shares,0\\).*株/);
+  assert.ok(marketHtml.includes("<th>発行済株式数</th>"));
+  assert.ok(marketHtml.includes("<th>時価総額</th>"));
+  assert.ok(marketHtml.includes("f(shares,0)+' 株'"));
 });
 
 test("company share issuance updates the market listing data and news", () => {
