@@ -22,6 +22,7 @@
     ] },
     { label: "サービス", items: [
       { href: "/games/", label: "KURO GAMES", icon: "🎮" },
+      { href: "/market/", label: "マーケット", icon: "📈" },
       { href: "https://kurolab.cc.cd/kurosns/", label: "KURO SNS", icon: "💬" },
       { href: "/chat/", label: "チャット", icon: "🗨️" }
     ] },
