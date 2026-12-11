@@ -457,11 +457,22 @@ function savePolicy(){
  }));
 }
 /* ===== 操作：株式 ===== */
-function raise(){const c=cur(),k=K(),q=Math.floor(inp('r_q')),pp=txt('r_p'),pr=pp?+pp:c.p;if(!(q>0)||!(pr>0))return toast('発行株数と発行価格を正しく入力してください',1);
+let issueInProgress=false;
+function raise(){const c=cur(),k=K(),q=Math.floor(inp('r_q')),pp=txt('r_p'),pr=pp?+pp:c.p;if(issueInProgress)return;if(!(q>0)||!(pr>0)||!Number.isFinite(pr))return toast('発行株数と発行価格を正しく入力してください',1);
  if(c.sh+q>k.auth)return toast(`発行可能株式総数（${f(k.auth,0)}株）を超えます。先に定款変更で上限を引き上げてください`,1);
  const amt=q*pr,dil=q/(c.sh+q)*100;
- go({title:'新株を発行して増資します',danger:dil>=10,ok:'発行する',lines:[`${f(q,0)}株を1株 ${f(pr)} KCO で発行`,`調達額：${f(amt)} KCO（会社資金 ${f(k.cash)} → ${f(k.cash+amt)}）`,`発行済株式数：${f(c.sh,0)} → ${f(c.sh+q,0)}（既存株主の希薄化 ${f(dil)}%）`,'株価は自動では変わりません。']},
-  ()=>mut((s,kk,cc)=>{if(cc.sh+q>kk.auth)return{e:'発行可能株式総数を超えます'};cc.sh+=q;kk.cash+=amt;return{m:`増資：${f(q,0)}株 × ${f(pr)} KCO ＝ ${f(amt)} KCO調達`}}))}
+ go({title:'新株を発行して増資します',danger:dil>=10,ok:'発行する',lines:[`${f(q,0)}株を1株 ${f(pr)} KCO で発行`,`調達額：${f(amt)} KCO（会社資金 ${f(k.cash)} → ${f(k.cash+amt)}）`,`発行済株式数：${f(c.sh,0)} → ${f(c.sh+q,0)}（既存株主の希薄化 ${f(dil)}%）`,'市場一覧の発行済株式数・時価総額・経済ニュースに反映されます。','株価自体は発行価格に合わせて自動変更しません。']},
+  ()=>{if(issueInProgress)return;issueInProgress=true;void(async()=>{
+   try{
+    const result=await window.kuroMarketCompanyApi('POST',{action:'issue',symbol:SYM,quantity:q,price:pr,configVersion:marketSharedVersion});
+    marketSharedVersion=Number(result.configVersion)||marketSharedVersion+1;
+    const account=S?{cash:S.cash,hold:S.hold,wal:S.wal,ord:S.ord,hist:S.hist,fxh:S.fxh}:{};
+    S={...(result.state||{}),...account};
+    render();
+    toast(`新株を${f(q,0)}株発行しました。市場へ反映済みです。`);
+   }catch(error){toast(error?.message||'新株発行に失敗しました',1)}
+   finally{issueInProgress=false}
+  })()})}
 function buyback(){const c=cur(),k=K(),q=Math.floor(inp('b_q')),pp=txt('b_p'),pr=pp?+pp:c.p;if(!(q>0)||!(pr>0))return toast('取得株数と取得価格を正しく入力してください',1);
  const cost=q*pr;if(cost>k.cash)return toast('会社資金が不足しています',1);if(k.treasury+q>c.sh)return toast('自己株式が発行済株式数を超えます',1);
  go({title:'自社株買いを行います',danger:cost>=k.cash*.5,ok:'取得する',lines:[`${f(q,0)}株を1株 ${f(pr)} KCO で取得（支払い ${f(cost)} KCO）`,`会社資金：${f(k.cash)} → ${f(k.cash-cost)} KCO`,`自己株式：${f(k.treasury,0)} → ${f(k.treasury+q,0)} 株`]},
