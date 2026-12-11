@@ -846,8 +846,15 @@ async function readMarketNewsRuntime(db) {
   return {
     ...marketNewsRuntimeDefaults(),
     ...(value && typeof value === "object" && !Array.isArray(value) ? value : {}),
-    events: Array.isArray(value?.events) ? value.events.slice(-60) : [],
-    agentLogs: Array.isArray(value?.agentLogs) ? value.agentLogs.slice(0, 100) : []
+    events: Array.isArray(value?.events) ? value.events.slice(-60).map(item => {
+      if (item?.status !== "processing") return item;
+      const startedAt = Date.parse(item.processingAt || item.createdAt || "");
+      return Number.isFinite(startedAt) && Date.now() - startedAt > 15 * 60 * 1000
+        ? { ...item, status: "queued", processingAt: null }
+        : item;
+    }) : [],
+    agentLogs: Array.isArray(value?.agentLogs) ? value.agentLogs.slice(0, 100) : [],
+    lastEventAttemptAt: Number(value?.lastEventAttemptAt) || 0
   };
 }
 
@@ -1002,7 +1009,13 @@ async function runMarketNewsMonitor(db) {
   const found = state.newsSettings.monitorEnabled
     ? detectMarketNewsEvents(runtime.snapshot, snapshot, state, runtime.events, now)
     : [];
-  runtime.events = [...runtime.events, ...found].slice(-60);
+  runtime.events = [
+    ...runtime.events.filter(item => {
+      const createdAt = Date.parse(item.createdAt || "");
+      return Number.isFinite(createdAt) && now - createdAt < 24 * 60 * 60 * 1000;
+    }),
+    ...found
+  ].slice(-60);
   runtime.snapshot = snapshot;
   runtime.lastCheckedAt = now;
   runtime.monitorStatus = "稼働中";
@@ -1415,7 +1428,8 @@ async function processQueuedMarketNewsEvent(db, env, runtime) {
   if (!event) return { skipped: true, reason: "no_pending_events" };
   const now = Date.now();
   const cooldownMs = settings.eventCooldownMinutes * 60 * 1000;
-  if (settings.lastEventGeneratedAt && now - settings.lastEventGeneratedAt < cooldownMs) {
+  if ((settings.lastEventGeneratedAt && now - settings.lastEventGeneratedAt < cooldownMs) ||
+      (runtime.lastEventAttemptAt && now - runtime.lastEventAttemptAt < cooldownMs)) {
     return { skipped: true, reason: "event_cooldown" };
   }
   const recentArticles = state.newsArticles.filter(item => {
@@ -1423,11 +1437,14 @@ async function processQueuedMarketNewsEvent(db, env, runtime) {
     return Number.isFinite(createdAt) && now - createdAt < 24 * 60 * 60 * 1000;
   }).length;
   if (recentArticles >= settings.dailyArticleLimit) {
-    event.status = "daily_limit_reached";
-    event.completedAt = new Date(now).toISOString();
+    const completedAt = new Date(now).toISOString();
+    for (const pending of runtime.events.filter(item => item.status === "queued")) {
+      pending.status = "daily_limit_reached";
+      pending.completedAt = completedAt;
+    }
     runtime.agentLogs.unshift({
       id: crypto.randomUUID(), agentId: event.agentId, eventId: event.id,
-      status: "上限到達", createdAt: event.createdAt, completedAt: event.completedAt,
+      status: "上限到達", createdAt: event.createdAt, completedAt,
       error: "24時間の記事生成上限に達しました。"
     });
     runtime.agentLogs = runtime.agentLogs.slice(0, 100);
@@ -1442,7 +1459,9 @@ async function processQueuedMarketNewsEvent(db, env, runtime) {
   };
   runtime.agentLogs.unshift(log);
   runtime.agentLogs = runtime.agentLogs.slice(0, 100);
+  runtime.lastEventAttemptAt = now;
   event.status = "processing";
+  event.processingAt = new Date(now).toISOString();
   await writeMarketNewsRuntime(db, runtime);
 
   try {
