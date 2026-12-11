@@ -124,15 +124,15 @@ test("company saves merge only own company data and preserve market-wide setting
   assert.equal(merged.corp.AB.info.emp, 12);
   assert.equal(merged.corp.AB.policy.vision, "new");
   assert.equal(merged.corp.CD.info.emp, 9);
-  assert.deepEqual(merged.fx, current.fx);
-  assert.deepEqual(merged.news, current.news);
-  assert.deepEqual(merged.newsSettings, current.newsSettings);
+  assert.equal(JSON.stringify(merged.fx), JSON.stringify(current.fx));
+  assert.equal(JSON.stringify(merged.news), JSON.stringify(current.news));
+  assert.equal(JSON.stringify(merged.newsSettings), JSON.stringify(current.newsSettings));
   assert.equal(merged.halt, false);
-  assert.deepEqual(merged.priceHistory, current.priceHistory);
+  assert.equal(JSON.stringify(merged.priceHistory), JSON.stringify(current.priceHistory));
 });
 
 test("market page inline JavaScript parses and lists issued shares and market capitalization", () => {
-  const scripts = [...marketHtml.matchAll(/<script\\b(?![^>]*\\bsrc\\s*=)[^>]*>([\\s\\S]*?)<\\/script>/gi)]
+  const scripts = [...marketHtml.matchAll(/<script(?![^>]*src)[^>]*>([\s\S]*?)<\/script>/gi)]
     .map(match => match[1])
     .filter(source => source.trim());
   assert.ok(scripts.length > 0, "market inline scripts exist");
