@@ -1019,6 +1019,178 @@ export async function handleKuroMarketScheduledNews(env) {
   }
 }
 
+
+
+const MARKET_EXCHANGE_RATE = 100;
+async function ensureMarketExchangeSchema(db) {
+  await db.prepare(`
+    CREATE TABLE IF NOT EXISTS market_currency_exchanges (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      direction TEXT NOT NULL CHECK(direction IN ('kc_to_kco','kco_to_kc')),
+      kc_amount INTEGER NOT NULL,
+      kco_amount INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )
+  `).run();
+}
+async function ensureKcExchangeWriteAccess(db, userId) {
+  const control = await db.prepare(
+    "SELECT d1_write_authority FROM __kuro_economy_mirror_control WHERE id=1"
+  ).first();
+  if (Number(control?.d1_write_authority || 0) !== 1) {
+    throw Object.assign(new Error("KURO COINの書き込み準備中です。時間をおいて再度お試しください。"), { status: 503 });
+  }
+  const suspension = await db.prepare(
+    "SELECT id FROM account_suspensions WHERE user_id=? AND revoked_at IS NULL AND datetime(starts_at)<=datetime('now') AND datetime(ends_at)>datetime('now') LIMIT 1"
+  ).bind(userId).first();
+  if (suspension) throw Object.assign(new Error("このアカウントは一時停止中のため、ポイント交換を利用できません。"), { status: 403 });
+}
+async function readExchangeLedger(db, exchangeId, userId, expectedAmount) {
+  const row = await db.prepare(
+    "SELECT id,user_id,amount,transaction_type FROM kuro_coin_ledger WHERE id=? LIMIT 1"
+  ).bind(exchangeId).first();
+  if (!row) return false;
+  if (row.user_id !== userId || Number(row.amount) !== expectedAmount || row.transaction_type !== "market_exchange") {
+    throw Object.assign(new Error("交換履歴IDが既存の取引と重複しています。"), { status: 409 });
+  }
+  return true;
+}
+async function writeExchangeCoinLedger(db, exchange, userId, amount) {
+  if (await readExchangeLedger(db, exchange.id, userId, amount)) return;
+  const now = new Date().toISOString();
+  const description = exchange.direction === "kc_to_kco"
+    ? "KURO MARKET交換（KCからKCO）"
+    : "KURO MARKET交換（KCOからKC）";
+  try {
+    const results = await db.batch([
+      db.prepare("INSERT OR IGNORE INTO kuro_coin_balances(user_id,balance,updated_at) VALUES(?,0,?)").bind(userId, now),
+      db.prepare("UPDATE kuro_coin_balances SET balance=balance+?,updated_at=? WHERE user_id=? AND balance+? >= 0")
+        .bind(amount, now, userId, amount),
+      db.prepare(
+        "INSERT INTO kuro_coin_ledger(id,user_id,amount,balance_after,transaction_type,description,metadata,created_at) " +
+        "SELECT ?,user_id,?,balance,'market_exchange',?,?,? FROM kuro_coin_balances WHERE user_id=? AND changes()=1"
+      ).bind(exchange.id, amount, description, JSON.stringify({
+        source: "kuro_market", exchangeId: exchange.id, direction: exchange.direction,
+        kcAmount: exchange.kc_amount, kcoAmount: exchange.kco_amount, rate: MARKET_EXCHANGE_RATE
+      }), now, userId)
+    ]);
+    if (Number(results?.[1]?.meta?.changes || 0) !== 1) {
+      throw Object.assign(new Error(amount < 0 ? "KURO COIN残高が不足しています。" : "KURO COIN残高を更新できませんでした。"), { status: amount < 0 ? 400 : 503 });
+    }
+  } catch (error) {
+    if (await readExchangeLedger(db, exchange.id, userId, amount)) return;
+    throw error;
+  }
+}
+async function processMarketExchange(db, kcDb, exchange) {
+  const userId = exchange.user_id;
+  if (exchange.status === "completed") return exchange;
+  if (exchange.direction === "kc_to_kco") {
+    await writeExchangeCoinLedger(kcDb, exchange, userId, -Number(exchange.kc_amount));
+    const now = new Date().toISOString();
+    const account = await ensureUserAccount(db, userId);
+    const result = await db.batch([
+      db.prepare(
+        "UPDATE market_user_accounts SET cash=cash+?,version=version+1,updated_at=? " +
+        "WHERE user_id=? AND version=? AND EXISTS(SELECT 1 FROM market_currency_exchanges WHERE id=? AND status='pending')"
+      ).bind(Number(exchange.kco_amount), now, userId, Number(account.version), exchange.id),
+      db.prepare(
+        "UPDATE market_currency_exchanges SET status='completed',updated_at=? WHERE id=? AND status='pending' AND changes()=1"
+      ).bind(now, exchange.id)
+    ]);
+    if (Number(result?.[0]?.meta?.changes || 0) !== 1 || Number(result?.[1]?.meta?.changes || 0) !== 1) {
+      const latest = await db.prepare("SELECT * FROM market_currency_exchanges WHERE id=?").bind(exchange.id).first();
+      if (latest?.status !== "completed") throw Object.assign(new Error("交換の反映が保留されています。画面を再読み込みすると自動で再開します。"), { status: 503 });
+      return latest;
+    }
+  } else {
+    if (exchange.status === "pending") {
+      const account = await ensureUserAccount(db, userId);
+      if (Number(account.cash) < Number(exchange.kco_amount)) {
+        throw Object.assign(new Error("KCO残高が不足しています。"), { status: 400 });
+      }
+      const now = new Date().toISOString();
+      const result = await db.batch([
+        db.prepare(
+          "UPDATE market_user_accounts SET cash=cash-?,version=version+1,updated_at=? " +
+          "WHERE user_id=? AND version=? AND cash>=? AND EXISTS(SELECT 1 FROM market_currency_exchanges WHERE id=? AND status='pending')"
+        ).bind(Number(exchange.kco_amount), now, userId, Number(account.version), Number(exchange.kco_amount), exchange.id),
+        db.prepare(
+          "UPDATE market_currency_exchanges SET status='kco_debited',updated_at=? WHERE id=? AND status='pending' AND changes()=1"
+        ).bind(now, exchange.id)
+      ]);
+      if (Number(result?.[0]?.meta?.changes || 0) !== 1 || Number(result?.[1]?.meta?.changes || 0) !== 1) {
+        const latest = await db.prepare("SELECT * FROM market_currency_exchanges WHERE id=?").bind(exchange.id).first();
+        if (latest?.status === "pending") throw Object.assign(new Error("KCO残高が同時に更新されました。再読み込みして再試行してください。"), { status: 409 });
+        exchange = latest || exchange;
+      } else {
+        exchange = { ...exchange, status: "kco_debited" };
+      }
+    }
+    await writeExchangeCoinLedger(kcDb, exchange, userId, Number(exchange.kc_amount));
+    await db.prepare(
+      "UPDATE market_currency_exchanges SET status='completed',updated_at=? WHERE id=? AND status='kco_debited'"
+    ).bind(new Date().toISOString(), exchange.id).run();
+  }
+  return await db.prepare("SELECT * FROM market_currency_exchanges WHERE id=? LIMIT 1").bind(exchange.id).first();
+}
+async function handleMarketExchangeRequest(request, env, db, origin) {
+  const auth = await authenticate(request, env);
+  const kcDb = env?.KURO_STORE_DB;
+  if (!kcDb) throw Object.assign(new Error("KURO COINデータベースに接続できません。"), { status: 503 });
+  await ensureMarketExchangeSchema(db);
+  await ensureKcExchangeWriteAccess(kcDb, auth.user.id);
+  if (request.method === "GET") {
+    const pending = await getAll(db.prepare(
+      "SELECT * FROM market_currency_exchanges WHERE user_id=? AND status<>'completed' ORDER BY created_at ASC LIMIT 20"
+    ).bind(auth.user.id));
+    for (const item of pending) await processMarketExchange(db, kcDb, item);
+    const [balance, history, account] = await Promise.all([
+      kcDb.prepare("SELECT balance FROM kuro_coin_balances WHERE user_id=? LIMIT 1").bind(auth.user.id).first(),
+      getAll(db.prepare("SELECT id,direction,kc_amount,kco_amount,status,created_at,updated_at FROM market_currency_exchanges WHERE user_id=? ORDER BY created_at DESC LIMIT 30").bind(auth.user.id)),
+      db.prepare("SELECT cash FROM market_user_accounts WHERE user_id=? LIMIT 1").bind(auth.user.id).first()
+    ]);
+    return json({ ok: true, rate: MARKET_EXCHANGE_RATE, kcBalance: Number(balance?.balance || 0), kcoBalance: Number(account?.cash || 0), history }, 200, origin);
+  }
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, origin);
+  const raw = await request.text();
+  if (new TextEncoder().encode(raw).byteLength > 4000) throw Object.assign(new Error("リクエストが大きすぎます。"), { status: 413 });
+  let body;
+  try { body = raw ? JSON.parse(raw) : {}; } catch (_) { throw Object.assign(new Error("JSONが正しくありません。"), { status: 400 }); }
+  const id = String(body.exchangeId || "");
+  const direction = String(body.direction || "");
+  const amount = Number(body.kcAmount);
+  if (!UUID_RE.test(id) || !["kc_to_kco","kco_to_kc"].includes(direction) ||
+      !Number.isSafeInteger(amount) || amount < 1 || amount > 100000) {
+    throw Object.assign(new Error("交換方向またはKC数量を確認してください（1〜100,000 KC）。"), { status: 400 });
+  }
+  const kcoAmount = amount * MARKET_EXCHANGE_RATE;
+  const now = new Date().toISOString();
+  await db.prepare(
+    "INSERT OR IGNORE INTO market_currency_exchanges(id,user_id,direction,kc_amount,kco_amount,status,created_at,updated_at) VALUES(?,?,?,?,?,'pending',?,?)"
+  ).bind(id, auth.user.id, direction, amount, kcoAmount, now, now).run();
+  let exchange = await db.prepare("SELECT * FROM market_currency_exchanges WHERE id=? LIMIT 1").bind(id).first();
+  if (!exchange || exchange.user_id !== auth.user.id || exchange.direction !== direction ||
+      Number(exchange.kc_amount) !== amount || Number(exchange.kco_amount) !== kcoAmount) {
+    throw Object.assign(new Error("交換IDが別の取引に使用されています。"), { status: 409 });
+  }
+  exchange = await processMarketExchange(db, kcDb, exchange);
+  const [balance, account] = await Promise.all([
+    kcDb.prepare("SELECT balance FROM kuro_coin_balances WHERE user_id=? LIMIT 1").bind(auth.user.id).first(),
+    db.prepare("SELECT * FROM market_user_accounts WHERE user_id=? LIMIT 1").bind(auth.user.id).first()
+  ]);
+  return json({
+    ok: exchange?.status === "completed", exchangeId: id, status: exchange?.status,
+    direction, kcAmount: amount, kcoAmount,
+    kcBalance: Number(balance?.balance || 0),
+    account: account ? safeAccountForClient(account) : null,
+    rate: MARKET_EXCHANGE_RATE, source: "cloudflare-d1"
+  }, exchange?.status === "completed" ? 200 : 503, origin);
+}
+
 export async function handleKuroMarketRequest(request, env) {
   const origin = request.headers.get("Origin") || null;
   if (request.method === "OPTIONS") {
@@ -1031,6 +1203,9 @@ export async function handleKuroMarketRequest(request, env) {
   const db = env?.KURO_BACKEND_DB;
   if (!db) return json({ error: "市場データベースに接続できません。" }, 503, origin);
   try {
+    if (url.pathname === "/api/kuro-market/exchange") {
+      return await handleMarketExchangeRequest(request, env, db, origin);
+    }
     if (url.pathname === "/api/kuro-market/company") {
       if (request.method === "POST" && origin && !ALLOWED_ORIGINS.has(origin)) return json({ error: "Origin not allowed" }, 403, origin);
       if (!["GET", "POST"].includes(request.method)) return json({ error: "method_not_allowed" }, 405, origin);
