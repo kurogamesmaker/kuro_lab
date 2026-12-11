@@ -763,7 +763,7 @@ async function loadKuroGameRewards(gameId, db){const bar=document.getElementById
  "use strict";
  const $=id=>document.getElementById(id);
  let mode="login";
- const modal=$("kuroAccountModal"),form=$("kuroAccountForm"),identity=$("kuroAccountIdentity"),password=$("kuroAccountPassword");
+ const modal=$("kuroAccountModal"),form=$("kuroAccountForm"),identity=$("kuroAccountIdentity"),password=$("kuroAccountPassword"),signupEmail=$("kuroAccountEmail"),signupEmailRow=$("kuroAccountEmailRow");
  function showError(message){$("kuroAccountError").textContent=String(message||"");}
  let gameCosmeticUserId=null,gameCosmeticRequest=0;
 function kuroGameAvatarDisplayUrl(value){
@@ -860,6 +860,7 @@ function kuroGameAvatarDisplayUrl(value){
  function setMode(next){
   mode=next;
   const registering=mode==="register";
+  signupEmailRow.hidden=!registering;signupEmail.required=registering;signupEmail.disabled=!registering;
   $("kuroAccountTitle").textContent=registering?"KURO共通アカウントを新規作成":"KURO共通アカウントにログイン";
   $("kuroAccountIdentityLabel").textContent=registering?"ユーザーネーム":"ユーザーネーム / メールアドレス";
   identity.placeholder=registering?"3〜24文字のユーザーネーム":"ユーザーネームまたはメールアドレス";
@@ -875,7 +876,7 @@ function kuroGameAvatarDisplayUrl(value){
    :"既にKURO Labアカウントをお持ちの場合は、同じユーザーネームとパスワードでログインしてください。";
   showError("");
  }
- async function usernameAuth(action,username,pass){
+ async function usernameAuth(action,username,pass,email){
   const gateResponse=await fetch("/api/kuro-auth/gate",{
    method:"POST",
    headers:{"Content-Type":"application/json"},
@@ -886,7 +887,7 @@ function kuroGameAvatarDisplayUrl(value){
   const response=await kuroCloudflareFetch("https://cprvpphlfpmiegjiutjn.supabase.co/functions/v1/username-auth",{
    method:"POST",
    headers:{"Content-Type":"application/json","apikey":"sb_publishable_BYPUfB0lrh26jV8_6ZQnpQ_wfAKOVyn"},
-   body:JSON.stringify({action,identity:username,username,password:pass,gateToken:gatePayload.token})
+   body:JSON.stringify({action,identity:username,username,email:email||undefined,password:pass,gateToken:gatePayload.token})
   });
   let payload={};try{payload=await response.json();}catch(_){}
   if(!response.ok||!payload.session)throw new Error(payload.error||"KURO共通アカウントの認証に失敗しました。");
@@ -913,7 +914,7 @@ function kuroGameAvatarDisplayUrl(value){
  document.addEventListener("visibilitychange",()=>{if(!document.hidden)Promise.resolve(kuroGameAuthPromise).then(active=>refreshGameCosmetics(active,true)).catch(()=>{});});
  form?.addEventListener("submit",async event=>{
   event.preventDefault();
-  const submit=$("kuroAccountSubmit"),username=identity.value.trim(),pass=password.value;
+  const submit=$("kuroAccountSubmit"),username=identity.value.trim(),pass=password.value,email=signupEmail.value.trim().toLowerCase();
   submit.disabled=true;showError("");
   try{
    const authClient=window.kuroGameAuthClient;if(!authClient)throw new Error("認証機能を読み込めませんでした。ページを再読み込みしてください。");
@@ -921,7 +922,8 @@ function kuroGameAvatarDisplayUrl(value){
    if(mode==="register"){
     if(!/^[A-Za-z0-9_]{3,24}$/.test(username))throw new Error("ユーザーネームは半角英数字と_の3〜24文字で入力してください。");
     if(pass.length<8||pass.length>72)throw new Error("パスワードは8〜72文字で入力してください。");
-    result=await usernameAuth("register",username,pass);
+    if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)||email.length>254)throw new Error("有効なメールアドレスを入力してください。");
+    result=await usernameAuth("register",username,pass,email);
    }else{
     result=await usernameAuth("login",username,pass);
    }
@@ -931,7 +933,7 @@ function kuroGameAvatarDisplayUrl(value){
    kuroGameGuestMode=!active;
    if(active?.access_token)authClient.realtime.setAuth(active.access_token);
    if(kuroGameFrame?.contentWindow)kuroGameFrame.contentWindow.postMessage({type:"kuro-account-auth-state",authenticated:!!active},"*");
-   password.value="";
+   password.value="";signupEmail.value="";
    closeAccount();
    const prompt=$("onlineAuthPrompt");if(prompt)prompt.hidden=true;
    updateAccountButton();
