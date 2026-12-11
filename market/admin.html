@@ -369,7 +369,7 @@ const field=(l,h)=>`<div><label>${l}</label>${h}</div>`;
 const trow=(rows,span,msg)=>rows||`<tr><td colspan="${span}" class="empty">${msg}</td></tr>`;
 const capOf=s=>{const rows=(Array.isArray(s?.cos)?s.cos:[]).filter(c=>Number(c?.p)>0&&Number(c?.sh)>0);return rows.length?rows.reduce((t,c)=>t+Number(c.p)*Number(c.sh),0):null};
 const holdVal=s=>Object.entries(s?.hold&&typeof s.hold==='object'?s.hold:{}).reduce((t,[k,h])=>t+(Number(h?.q)||0)*((Array.isArray(s?.cos)?s.cos:[]).find(c=>c?.s===k)?.p||0),0);
-function fxVal(s){const pairs=Array.isArray(s?.fx)?s.fx:[];return Object.entries(s?.wal&&typeof s.wal==='object'?s.wal:{}).reduce((t,[c,w])=>{const x=pairs.find(y=>y?.k==='KCO/'+c);return t+(x?(Number(w?.q)||0)/(Number(x.v)||1):0)},0)}
+function fxVal(s){const pairs=Array.isArray(s?.fx)?s.fx:[];return Object.entries(s?.wal&&typeof s.wal==='object'?s.wal:{}).reduce((t,[c,w])=>{const x=pairs.find(y=>y?.k==='KCO/'+c),rate=Number(x?.v);return t+(rate>0&&Number.isFinite(rate)?(Number(w?.q)||0)/rate:0)},0)}
 /* ===== 画面 ===== */
 const views={
 dash(){const s=S,cap=capOf(s),hv=holdVal(s),fv=fxVal(s),secs={};
