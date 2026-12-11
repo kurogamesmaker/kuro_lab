@@ -34,10 +34,10 @@ test("company page inline JavaScript parses", () => {
 
 test("company information and policy fields have independent save actions", () => {
   for (const id of ["i_legal", "i_ceo", "i_found", "i_hq", "i_sec", "i_url", "i_biz"]) {
-    assert.match(html, new RegExp(`saveInfoField\\('${id}'\\)`));
+    assert.match(html, new RegExp(`${id}:\\\\[`));
   }
   for (const id of ["p_vis", "p_mid", "p_ret", "p_div", "p_pay"]) {
-    assert.match(html, new RegExp(`savePolicyField\\('${id}'\\)`));
+    assert.match(html, new RegExp(`${id}:\\\\[`));
   }
   assert.match(functionSource(html, "saveInfoField", "savePolicyField"), /k\.info\[key\]=value/);
   assert.match(functionSource(html, "savePolicyField", "saveInfo"), /k\.policy\[key\]=value/);
