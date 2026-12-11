@@ -855,7 +855,15 @@ async function handleKuroMarketNewsRequest(request, env, db, origin) {
     const row = await ensureSharedState(db);
     const state = normalizeMarketState(parseJson(row?.state_json, {}));
     const articles = adminView ? state.newsArticles : state.newsArticles.filter(item => item.status === "published");
-    return json({ ok: true, articles, settings: adminView ? marketNewsSettings(state.newsSettings) : undefined, source: "cloudflare-d1" }, 200, origin);
+    const cos = Array.isArray(state.cos) ? state.cos : [];
+    const summary = {
+      companyCount: cos.length,
+      risingCount: cos.filter(item => Number(item.p) > Number(item.o)).length,
+      fallingCount: cos.filter(item => Number(item.p) < Number(item.o)).length,
+      fxCount: Array.isArray(state.fx) ? state.fx.length : 0,
+      marketHalted: Boolean(state.halt)
+    };
+    return json({ ok: true, articles, summary, settings: adminView ? marketNewsSettings(state.newsSettings) : undefined, source: "cloudflare-d1" }, 200, origin);
   }
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, origin);
   const auth = await requireMarketAdmin(request, env);
