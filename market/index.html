@@ -526,13 +526,13 @@ function fxUpd(){const x=fxx();$('fp').innerHTML=fxHead(x);$('fq').innerHTML=fxQ
    KCOは S.peg（連動先通貨 c と比率 n）に連動：KCO/X = n × (X/c)。 */
 const FX_API='https://api.frankfurter.dev/v1',FX_CCYS=['USD','EUR','JPY','GBP','AUD','CAD','CHF','CNY','KRW'];
 const FALL={USD:1,EUR:.86,JPY:155,GBP:.75,AUD:1.52,CAD:1.38,CHF:.8,CNY:7.2,KRW:1400};
-let RT=(()=>{try{const j=JSON.parse(localStorage.getItem('kuro_market_fx'));if(j&&j.R){j.state='loading';return j}}catch(e){}return{R:FALL,R0:FALL,date:null,H:[],state:'loading'}})();
+let RT=(()=>{try{const j=JSON.parse(sessionStorage.getItem('kuro_market_fx'));if(j&&j.R){j.state='loading';return j}}catch(e){}return{R:FALL,R0:FALL,date:null,H:[],state:'loading'}})();
 function rebuildFx(){/* 現在レートはKURO MARKET D1が管理します。RTはチャート用の過去データのみ保持します。}\nfunction fxStatus(){return 'KURO MARKET共通レート（サーバー管理）'}\nasync function fxLoad(){try{
  const syms=FX_CCYS.filter(c=>c!=='USD').join(','),start=new Date(Date.now()-760*864e5).toISOString().slice(0,10);
  const [a,b]=await Promise.all([fetch(`${FX_API}/latest?base=USD&symbols=${syms}`).then(r=>{if(!r.ok)throw 0;return r.json()}),fetch(`${FX_API}/${start}..?base=USD&symbols=${syms}`).then(r=>{if(!r.ok)throw 0;return r.json()})]);
  const H=Object.keys(b.rates).sort().map(d=>({d,R:{USD:1,...b.rates[d]}})),prev=H.filter(h=>h.d<a.date).pop();
  RT={R:{USD:1,...a.rates},R0:prev?prev.R:{USD:1,...a.rates},date:a.date,H,state:'live'};
- try{localStorage.setItem('kuro_market_fx',JSON.stringify({R:RT.R,R0:RT.R0,date:RT.date,H:RT.H}))}catch(e){}
+ try{sessionStorage.setItem('kuro_market_fx',JSON.stringify({R:RT.R,R0:RT.R0,date:RT.date,H:RT.H}))}catch(e){}
 }catch(e){RT.state='fail'}
  rebuildFx();buildTape();delete CS.fc;if(mode==='fx')render();else refresh()}
 function fxCandles(k,r){const c=ccy(k),P=S.peg,H=RT.H;if(H.length<3)return[];
