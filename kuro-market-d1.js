@@ -43,7 +43,7 @@ function initCompany(company) {
   c.op = Number(c.op) || c.o * (1 + ((Math.abs(hash(c.s)) % 100) - 50) / 5000);
   c.h = Math.max(Number(c.h) || 0, c.p, c.op);
   c.l = Math.min(Number(c.l) || 1e9, c.p, c.op);
-  c.vol = Number(c.vol) || (20000 + Math.abs(hash(c.n)) % 80000);
+  c.vol = Math.max(0, Number(c.vol) || 0);
   return c;
 }
 function defaultMarketState() {
@@ -241,28 +241,8 @@ async function maybeRefreshFx(db, row) {
   return Number(result?.meta?.changes || 0) > 0 ? await getSharedRow(db) : await getSharedRow(db);
 }
 async function maybeTick(db, row) {
-  const now = Date.now();
-  if (!row || now - Number(row.last_tick_ms || 0) < MARKET_TICK_MS) return row;
-  const state = normalizeMarketState(parseJson(row.state_json, {}));
-  if (state.halt) {
-    await db.prepare("UPDATE market_shared_state SET last_tick_ms=?,updated_at=? WHERE id=1 AND version=?")
-      .bind(now, new Date(now).toISOString(), row.version).run();
-    return await getSharedRow(db);
-  }
-  for (const company of state.cos) {
-    const change = (Math.random() - 0.5) * 0.006 + (Math.random() - 0.5) * 0.002;
-    company.p = clampPrice(company, company.p * (1 + change));
-    company.h = Math.max(company.h, company.p);
-    company.l = Math.min(company.l, company.p);
-    company.vol += Math.round(Math.random() * 900);
-  }
-  const result = await db.prepare(
-    "UPDATE market_shared_state SET state_json=?,version=version+1,last_tick_ms=?,updated_at=? WHERE id=1 AND version=? AND last_tick_ms<=?"
-  ).bind(JSON.stringify(state), now, new Date(now).toISOString(), Number(row.version), now - MARKET_TICK_MS).run();
-  if (Number(result?.meta?.changes || 0) > 0) {
-    await executePendingOrders(db, state);
-  }
-  return await getSharedRow(db);
+  // 自動デモ値動きは停止。価格は実際の取引・管理操作でのみ変更する。
+  return row;
 }
 async function executePendingOrders(db, state) {
   const rows = await getAll(db.prepare("SELECT * FROM market_user_accounts WHERE orders_json<>'[]'"));
