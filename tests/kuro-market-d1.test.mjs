@@ -46,10 +46,9 @@ function fakeDb({ role = "admin", account = null, accounts = [], state = STATE, 
             accountRow.updated_at = values[3];
           }
           if (sql.includes("UPDATE market_user_accounts SET cash=") && sql.includes("AND cash=0") &&
-              Number(accountRow.cash) === 0 && Number(accountRow.version) === 1 &&
-              accountRow.holdings_json === "{}" && accountRow.wallets_json === "{}" &&
-              accountRow.orders_json === "[]" && accountRow.history_json === "[]" &&
-              accountRow.fx_history_json === "[]" && accountRow.updated_at === accountRow.created_at) {
+              Number(accountRow.cash) === 0 && accountRow.holdings_json === "{}" &&
+              accountRow.wallets_json === "{}" && accountRow.orders_json === "[]" &&
+              accountRow.history_json === "[]" && accountRow.fx_history_json === "[]") {
             accountRow.cash = Number(values[0]);
             accountRow.updated_at = values[1];
             accountRow.version += 1;
@@ -291,19 +290,35 @@ test("signed-in market state creates and returns a per-user wallet", async () =>
   });
 });
 
-test("legacy untouched market accounts receive starting KCO only once", async () => {
+test("legacy empty zero-cash accounts receive starting KCO despite version and timestamp drift", async () => {
   await withAuthFetch(async () => {
-    const createdAt = new Date().toISOString();
+    const createdAt = "2026-12-01T00:00:00.000Z";
     const db = fakeDb({ account: {
       user_id: USER_ID, cash: 0, holdings_json: "{}", wallets_json: "{}", orders_json: "[]",
-      history_json: "[]", fx_history_json: "[]", version: 1, created_at: createdAt, updated_at: createdAt
+      history_json: "[]", fx_history_json: "[]", version: 2, created_at: createdAt, updated_at: "2026-12-02T00:00:00.000Z"
     }});
     const response = await handleKuroMarketRequest(request("/api/kuro-market/state"), { KURO_BACKEND_DB: db });
     const result = await response.json();
     assert.equal(response.status, 200);
     assert.equal(result.account.cash, 10000);
-    assert.equal(result.account.version, 2);
+    assert.equal(result.account.version, 3);
     assert.ok(db.calls.some(call => call.sql.includes("UPDATE market_user_accounts SET cash=") && call.sql.includes("AND cash=0")));
+  });
+});
+
+test("legacy accounts with any existing market assets or history do not receive a second starting grant", async () => {
+  await withAuthFetch(async () => {
+    const db = fakeDb({ account: {
+      user_id: USER_ID, cash: 0, holdings_json: "{}", wallets_json: "{}", orders_json: "[]",
+      history_json: '[{"side":"buy","sym":"KRTC","q":1}]', fx_history_json: "[]",
+      version: 3, created_at: "2026-12-01T00:00:00.000Z", updated_at: "2026-12-03T00:00:00.000Z"
+    }});
+    const response = await handleKuroMarketRequest(request("/api/kuro-market/state"), { KURO_BACKEND_DB: db });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.account.cash, 0);
+    assert.equal(result.account.version, 3);
+    assert.equal(db.calls.some(call => call.sql.includes("UPDATE market_user_accounts SET cash=") && call.sql.includes("AND cash=0")), false);
   });
 });
 
@@ -323,6 +338,33 @@ test("stock trades write the authenticated user's balance and holdings to D1", a
     assert.ok(result.state.cos[0].p > STATE.cos[0].p);
     assert.equal(result.state.cos[0].vol, STATE.cos[0].vol + 1);
     assert.equal(result.account.hist[0].p, STATE.cos[0].p);
+  });
+});
+
+test("pending limit buy orders fill at the current quote after a market refresh and move the shared price", async () => {
+  await withAuthFetch(async () => {
+    const pendingAccount = {
+      user_id: USER_ID, cash: 10000, holdings_json: "{}", wallets_json: "{}",
+      orders_json: JSON.stringify([{ id: "limit-1", side: "buy", sym: "KRTC", q: 1, lp: 121 }]),
+      history_json: "[]", fx_history_json: "[]", version: 4,
+      created_at: "2026-12-01T00:00:00.000Z", updated_at: "2026-12-02T00:00:00.000Z"
+    };
+    const db = fakeDb({ accounts: [pendingAccount] });
+    const response = await handleKuroMarketRequest(
+      request("/api/kuro-market/state", "GET", null, false),
+      { KURO_BACKEND_DB: db }
+    );
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.ok(result.state.cos[0].p > STATE.cos[0].p);
+    assert.equal(result.state.cos[0].vol, STATE.cos[0].vol + 1);
+    const accountUpdate = db.calls.find(call =>
+      typeof call.sql === "string" && call.sql.includes("SET cash=?,holdings_json=?,wallets_json=")
+    );
+    assert.ok(accountUpdate);
+    assert.ok(Math.abs(accountUpdate.values[0] - 9879.3795) < 0.000001);
+    assert.equal(accountUpdate.values[3], "[]");
+    assert.ok(db.calls.some(call => call.method === "batch"));
   });
 });
 
