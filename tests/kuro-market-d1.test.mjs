@@ -37,6 +37,12 @@ function fakeDb({ role = "admin", account = null, accounts = [], state = STATE, 
         },
         async run() {
           calls.push({ sql, values, method: "run" });
+          if (/UPDATE market_shared_state SET state_json=/.test(sql)) {
+            sharedRow.state_json = values[0];
+            sharedRow.version += 1;
+            sharedRow.config_version += 1;
+            sharedRow.updated_at = new Date().toISOString();
+          }
           return { meta: { changes: 1 } };
         }
       });
@@ -76,6 +82,90 @@ function request(path, method = "GET", body = null, withAuth = true, origin = OR
   if (body) headers["Content-Type"] = "application/json";
   return new Request("https://kurolab.cc.cd" + path, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}) });
 }
+
+
+test("public market news endpoint only returns published AI articles", async () => {
+  const state = {
+    ...STATE,
+    newsArticles: [
+      { id: "draft-1", status: "draft", title: "下書き記事", summary: "非公開", body: "下書き本文です。" },
+      { id: "live-1", status: "published", title: "公開記事", summary: "公開要約", body: "公開本文です。", category: "市場速報" }
+    ]
+  };
+  const db = fakeDb({ state });
+  const response = await handleKuroMarketRequest(
+    request("/api/kuro-market/news", "GET", null, false),
+    { KURO_BACKEND_DB: db }
+  );
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(result.articles.map(article => article.id), ["live-1"]);
+  assert.equal(result.summary.companyCount, 1);
+});
+
+test("news admin endpoint requires a KURO admin account and can read drafts", async () => {
+  await withAuthFetch(async () => {
+    const state = {
+      ...STATE,
+      newsArticles: [
+        { id: "draft-1", status: "draft", title: "下書き記事", summary: "要約", body: "本文" }
+      ]
+    };
+    const db = fakeDb({ state });
+    const response = await handleKuroMarketRequest(
+      request("/api/kuro-market/news?admin=1"),
+      { KURO_BACKEND_DB: db, KURO_ADMIN_DB: db }
+    );
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.articles.length, 1);
+    assert.equal(result.settings.autoGenerate, true);
+  });
+});
+
+test("news management rejects unauthenticated publish requests", async () => {
+  const db = fakeDb();
+  const response = await handleKuroMarketRequest(
+    request("/api/kuro-market/news", "POST", { action: "publish", articleId: "x" }, false),
+    { KURO_BACKEND_DB: db, KURO_ADMIN_DB: db }
+  );
+  assert.equal(response.status, 401);
+});
+
+test("AI news generation saves a fact-linked draft, never auto-publishes it", async () => {
+  await withAuthFetch(async () => {
+    const db = fakeDb();
+    const response = await handleKuroMarketRequest(
+      request("/api/kuro-market/news", "POST", { action: "generate" }),
+      {
+        KURO_BACKEND_DB: db,
+        KURO_ADMIN_DB: db,
+        AI: {
+          async run(model, options) {
+            assert.equal(model, "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+            assert.ok(options.messages.some(message => String(message.content).includes("quote-KRTC")));
+            return {
+              response: JSON.stringify({
+                title: "KURO TECHの価格動向を確認",
+                category: "価格分析",
+                importance: "normal",
+                summary: "KURO TECHの現在価格は基準価格を上回っています。",
+                body: "取得時点の市場データでは、KURO TECHの現在価格が基準価格を上回っています。これは価格の差を示すもので、企業の発表や将来の業績を示す情報ではありません。今回確認できる範囲では、価格の動きを事実として整理することができます。",
+                factIds: ["quote-KRTC"]
+              })
+            };
+          }
+        }
+      }
+    );
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.article.status, "draft");
+    assert.deepEqual(result.article.factIds, ["quote-KRTC"]);
+    assert.equal(result.articles[0].status, "draft");
+    assert.ok(db.calls.some(call => /market_news_generated/.test(call.sql)));
+  });
+});
 
 test("public market state is readable without a login and comes from the shared D1 row", async () => {
   const db = fakeDb();
