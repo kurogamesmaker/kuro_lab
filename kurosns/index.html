@@ -3630,6 +3630,7 @@ function renderChatMessageNode(m,conversationId,query=''){
     const senderHandle=String(m.handle||m.senderHandle||m.sender_handle||(!conv?.group?conv?.handle:'')||'').trim().replace(/^@/,'');
     if(senderHandle){
       senderAvatar.classList.add('chat-sender-avatar-link');
+      senderAvatar.style.cursor='pointer';
       senderAvatar.setAttribute('role','button');
       senderAvatar.setAttribute('tabindex','0');
       senderAvatar.setAttribute('aria-label',(m.name||'相手')+'のプロフィールを表示');
