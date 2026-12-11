@@ -220,7 +220,7 @@ async function loadAdminData(preferredUserId='',selectFirst=false){
   news:Array.isArray(marketState.news)?marketState.news:[],
   newsArticles:Array.isArray(marketState.newsArticles)?marketState.newsArticles:[],
   newsSettings:marketState.newsSettings&&typeof marketState.newsSettings==='object'?marketState.newsSettings:{autoGenerate:false,intervalHours:6,lastStatus:'未生成',lastAttemptAt:0,lastGeneratedAt:0,lastError:''},
-  cash:selected?Number(selected.cash):10000,
+  cash:selected?Number(selected.cash):0,
   hold:selected?.hold||{},wal:selected?.wal||{},ord:selected?.ord||[],
   hist:selected?.hist||[],fxh:selected?.fxh||[],
   log:marketAudit.map(item=>({t:item.created_at,a:item.metadata?.message||item.action||'管理操作'}))
@@ -480,7 +480,7 @@ function grantWal(){const c=val('gw_c'),q=inp('gw_q');if(!isFinite(q)||!q)return
    if(q>0){ww.q+=q;ww.c+=q/x.v;s.wal[c]=ww}else{if(ww.q<-q-1e-9)return{e:'保有数量を超える没収はできません'};const part=ww.c*(-q/ww.q);ww.q+=q;ww.c-=part;if(ww.q<1e-6)delete s.wal[c];else s.wal[c]=ww}
    return{m:`${q>0?'外貨を付与':'外貨を没収'}：${f(Math.abs(q))} ${c}`}}))}
 function clearWal(c){go({title:'保有通貨を削除します',danger:1,ok:'削除する',lines:[`${c} の保有をすべて削除します。`]},()=>mut(s=>{delete s.wal[c];return{m:`保有通貨を削除：${c}`}}))}
-function resetUser(){go({title:'ユーザーデータを初期化します',danger:1,word:'初期化',ok:'初期化する',lines:['KCO残高を 10,000 に戻します。','保有株・保有通貨・指値注文・取引履歴をすべて消去します。']},()=>mut(s=>{s.cash=10000;s.hold={};s.wal={};s.ord=[];s.hist=[];s.fxh=[];return{m:'ユーザーデータを初期化しました（残高 10,000 KCO）'}}))}
+function resetUser(){go({title:'ユーザーデータを初期化します',danger:1,word:'初期化',ok:'初期化する',lines:['KCO残高を 0 にします。','保有株・保有通貨・指値注文・取引履歴をすべて消去します。']},()=>mut(s=>{s.cash=0;s.hold={};s.wal={};s.ord=[];s.hist=[];s.fxh=[];return{m:'ユーザーデータを初期化しました（残高 0 KCO）'}}))}
 /* ===== 操作：注文・為替・お知らせ・システム ===== */
 function cancelOrd(id){go({title:'指値注文を取り消します',ok:'取り消す',lines:['選択した注文を取り消します。']},()=>mut(s=>{s.ord=s.ord.filter(o=>o.id!==id);return{m:'指値注文を取り消しました'}}))}
 function cancelAll(){go({title:'指値注文をすべて取り消します',danger:1,ok:'すべて取り消す',lines:[`注文中の指値 ${S.ord.length}件が取り消されます。`]},()=>mut(s=>{const n=s.ord.length;s.ord=[];return{m:`指値注文 ${n}件を一括取消`}}))}
