@@ -46,6 +46,7 @@ function fakeDb({ role = "admin", account = null, accounts = [], state = STATE, 
       };
     },
     async batch(statements) {
+      calls.push({ method: "batch", count: statements.length });
       const results=[];
       for (const statement of statements) results.push(await statement.run());
       return results;
