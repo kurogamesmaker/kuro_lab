@@ -45,12 +45,16 @@ function fakeDb({ role = "admin", account = null, accounts = [], state = STATE, 
             accountRow.created_at = values[2];
             accountRow.updated_at = values[3];
           }
-          if (sql.includes("UPDATE market_user_accounts SET cash=") && sql.includes("AND cash=0")) {
+          if (sql.includes("UPDATE market_user_accounts SET cash=") && sql.includes("AND cash=0") &&
+              Number(accountRow.cash) === 0 && Number(accountRow.version) === 1 &&
+              accountRow.holdings_json === "{}" && accountRow.wallets_json === "{}" &&
+              accountRow.orders_json === "[]" && accountRow.history_json === "[]" &&
+              accountRow.fx_history_json === "[]" && accountRow.updated_at === accountRow.created_at) {
             accountRow.cash = Number(values[0]);
             accountRow.updated_at = values[1];
             accountRow.version += 1;
           }
-          if (sql.includes("UPDATE market_user_accounts SET cash=") && sql.includes("holdings_json=")) {
+          if (sql.includes("SET cash=?,holdings_json=?,wallets_json=")) {
             accountRow.cash = Number(values[0]);
             accountRow.holdings_json = values[1];
             accountRow.wallets_json = values[2];
