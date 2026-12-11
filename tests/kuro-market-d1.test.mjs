@@ -316,7 +316,7 @@ test("stock trades write the authenticated user's balance and holdings to D1", a
     const result = await response.json();
     assert.equal(response.status, 200);
     assert.equal(result.ok, true);
-    const update = db.calls.find(call => call.sql.includes("UPDATE market_user_accounts SET cash=") && call.sql.includes("holdings_json="));
+    const update = db.calls.find(call => call.sql.includes("UPDATE market_user_accounts SET cash=?,holdings_json=?,wallets_json="));
     assert.ok(update);
     assert.ok(Math.abs(update.values[0] - 9879.3795) < 0.000001);
     assert.match(update.values[1], /KRTC/);
@@ -353,7 +353,7 @@ test("market trades reject invalid symbols and insufficient balances without D1 
       action: "stock_trade", side: "buy", symbol: "NOPE", quantity: 1
     }), { KURO_BACKEND_DB: db });
     assert.equal(invalid.status, 400);
-    assert.equal(db.calls.some(call => call.sql.includes("UPDATE market_user_accounts SET cash=") && call.sql.includes("holdings_json=")), false);
+    assert.equal(db.calls.some(call => call.sql.includes("UPDATE market_user_accounts SET cash=?,holdings_json=?,wallets_json=")), false);
   });
 });
 
@@ -375,7 +375,7 @@ test("KCO FX trade is rejected while the shared market is halted", async () => {
       action: "fx_trade", side: "buy", currency: "USD", quantity: 10
     }), { KURO_BACKEND_DB: db });
     assert.equal(response.status, 423);
-    assert.equal(db.calls.some(call => call.sql.includes("UPDATE market_user_accounts SET cash=") && call.sql.includes("holdings_json=")), false);
+    assert.equal(db.calls.some(call => call.sql.includes("UPDATE market_user_accounts SET cash=?,holdings_json=?,wallets_json=")), false);
   });
 });
 
