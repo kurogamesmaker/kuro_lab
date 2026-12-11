@@ -231,3 +231,22 @@ test("changing KCO peg recalculates the shared FX pairs server-side", async () =
     assert.equal(saved.fxUpdatedAt, 0);
   });
 });
+
+test("admin market config saves use config_version independently from quote ticks", async () => {
+  await withAuthFetch(async () => {
+    const db = fakeDb();
+    const sharedRow = await db.prepare("SELECT id,state_json,version,config_version,last_tick_ms,updated_at FROM market_shared_state").first();
+    sharedRow.version = 72;
+    sharedRow.config_version = 4;
+    const response = await handleKuroMarketRequest(request("/api/kuro-market/admin", "POST", {
+      action: "save",
+      state: { ...STATE, notice: { text: "市場メンテナンスのお知らせ", lv: "info" } },
+      configVersion: 4
+    }), { KURO_BACKEND_DB: db, KURO_ADMIN_DB: db });
+    assert.equal(response.status, 200);
+    const update = db.calls.find(call => /UPDATE market_shared_state SET state_json/.test(call.sql));
+    assert.match(update.sql, /config_version=\?/);
+    assert.equal(update.values.at(-1), 4);
+    assert.equal(update.values.at(-1), sharedRow.config_version);
+  });
+});
