@@ -29,6 +29,7 @@ main{max-width:1120px;margin:0 auto;padding:26px 18px 70px}
 .article-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--sub);font-size:11px}
 .category{padding:2px 7px;border:1px solid var(--line);border-radius:2px;color:var(--gold);font-weight:700}
 .article h3{font-size:16px;line-height:1.5;margin:8px 0 4px}.article p{margin:5px 0;color:var(--sub);font-size:12px}
+.article .article-full{margin-top:12px;color:var(--ink);font-size:13px;white-space:normal}.article .article-body{margin:8px 0;color:var(--ink);font-size:13px;line-height:1.9}.article .article-sources{padding-top:8px;border-top:1px solid var(--line);font-size:10px;color:var(--sub)}
 .empty{padding:35px 18px;text-align:center;color:var(--sub)}.empty strong{display:block;color:var(--ink);font-size:15px;margin-bottom:7px}
 .stat{padding:12px 0;border-bottom:1px solid var(--line)}.stat:last-child{border:0}.stat small{display:block;color:var(--sub);font-size:11px}.stat strong{font:500 20px "IBM Plex Mono",monospace}
 .note{padding:12px 14px;background:var(--bg);border:1px solid var(--line);color:var(--sub);font-size:11px;line-height:1.7;border-radius:3px}
@@ -40,14 +41,14 @@ footer{max-width:1120px;margin:0 auto;padding:0 18px 28px;color:var(--sub);font-
 <body>
 <header><div class="top"><a class="brand" href="/market/" style="text-decoration:none">KURO <b>MARKET</b></a><nav class="topnav"><a href="/market/">市場トップ</a><a href="/market/admin.html">管理コンソール</a></nav></div></header>
 <main>
-<section class="hero"><div class="kicker">KURO ECONOMY / NEWS DESK</div><h1>KURO 経済ニュース</h1><p>KURO Marketの企業・商品・取引・価格データをもとに、KURO経済の動きを伝えるニュースページです。</p><div class="meta"><span class="chip">KURO経済専門</span><span class="chip">市場データ連動</span><span class="chip">AI編集部構想</span></div></section>
+<section class="hero"><div class="kicker">KURO ECONOMY / NEWS DESK</div><h1>KURO 経済ニュース</h1><p>KURO Marketの企業・商品・取引・価格データをもとに、KURO経済の動きを伝えるニュースページです。</p><div class="meta"><span class="chip">KURO経済専門</span><span class="chip">市場データ連動</span><span class="chip">KURO AI編集部</span></div></section>
 <div class="section-head"><h2>マーケットニュース</h2><small id="updated">市場データを確認しています…</small></div>
 <div class="layout">
 <section class="panel"><div class="panel-head"><span>最新記事・速報</span><button class="refresh" id="reload">更新</button></div><div id="articles" aria-live="polite"><div class="empty">KURO Marketのニュースを読み込んでいます。</div></div></section>
 <aside>
 <section class="panel"><div class="panel-head">市場データ概要</div><div class="panel-body" id="stats"><div class="status">読み込み中…</div></div></section>
 <div class="note" style="margin-top:14px"><strong>編集方針</strong><br>ニュースはKURO経済内で実際に確認できるデータと出来事を根拠にします。確定した事実とAIによる分析・予測は区別し、根拠のない企業活動や取引を記事にしません。</div>
-<div class="note" style="margin-top:10px"><strong>AI編集部について</strong><br>このページはニュース閲覧画面です。AIによる記事の自動生成・公開機能は、データ検証と生成処理を接続してから有効化します。現時点ではAI生成済みと表示しません。</div>
+<div class="note" style="margin-top:10px"><strong>AI編集部について</strong><br>記事はKURO Market内の価格・企業・決算／IRデータを根拠に生成されます。生成直後は下書きで、管理者が内容と根拠を確認した記事だけが公開されます。</div>
 </aside>
 </div>
 </main>
@@ -56,27 +57,29 @@ footer{max-width:1120px;margin:0 auto;padding:0 18px 28px;color:var(--sub);font-
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function formatNum(value){const n=Number(value);return Number.isFinite(n)?n.toLocaleString("ja-JP",{maximumFractionDigits:2}):"—"}
-function render(state){
- const news=Array.isArray(state.news)?state.news:[];
- const cos=Array.isArray(state.cos)?state.cos:[];
+function render(articles,summary){
+ const news=Array.isArray(articles)?articles:[];
  $("articles").innerHTML=news.length?news.map(item=>{
-  const date=Array.isArray(item)?item[0]:item.date||item.createdAt||"";
-  const title=Array.isArray(item)?item[1]:item.title||"";
-  const category=Array.isArray(item)?"市場ニュース":item.category||"市場ニュース";
-  const summary=Array.isArray(item)?"管理画面から登録されたKURO Marketのお知らせです。":item.summary||"";
-  return '<article class="article"><div class="article-top"><span class="category">'+esc(category)+'</span><time>'+esc(date)+'</time></div><h3>'+esc(title)+'</h3>'+(summary?'<p>'+esc(summary)+'</p>':"")+'</article>';
- }).join(""):'<div class="empty"><strong>掲載中のニュースはありません</strong>KURO Market内で確認できる出来事をもとに、記事が登録されるとここに掲載されます。</div>';
- const up=cos.filter(c=>Number(c.p)>Number(c.o)).length,down=cos.filter(c=>Number(c.p)<Number(c.o)).length;
- $("stats").innerHTML='<div class="stat"><small>登録企業・銘柄数</small><strong>'+formatNum(cos.length)+'</strong></div><div class="stat"><small>前日比 上昇</small><strong>'+formatNum(up)+'</strong></div><div class="stat"><small>前日比 下落</small><strong>'+formatNum(down)+'</strong></div><div class="stat"><small>為替ペア数</small><strong>'+formatNum(Array.isArray(state.fx)?state.fx.length:0)+'</strong></div>';
+  const date=item.publishedAt||item.createdAt||"";
+  const body=String(item.body||"").split(/\n{2,}|\n/).map(part=>part.trim()).filter(Boolean).map(part=>'<p class="article-body">'+esc(part)+'</p>').join("");
+  const sources=Array.isArray(item.sourceFacts)?item.sourceFacts.map(source=>{
+   const label=source.company||source.headline||source.type||source.id||"市場データ";
+   const detail=source.symbol?" ("+source.symbol+")":"";
+   return esc(label+detail);
+  }).join(" / "):"";
+  return '<article class="article"><div class="article-top"><span class="category">'+esc(item.category||"経済分析")+'</span><span>KURO AI編集部</span><time>'+esc(date)+'</time></div><h3>'+esc(item.title)+'</h3><p>'+esc(item.summary||"")+'</p><div class="article-full">'+body+'</div>'+(sources?'<p class="article-sources">根拠データ：'+sources+'</p>':"")+'</article>';
+ }).join(""):'<div class="empty"><strong>公開中のニュースはありません</strong>AI編集部の記事は、管理者による確認と公開後にここへ掲載されます。</div>';
+ const data=summary||{};
+ $("stats").innerHTML='<div class="stat"><small>登録企業・銘柄数</small><strong>'+formatNum(data.companyCount)+'</strong></div><div class="stat"><small>前日比 上昇</small><strong>'+formatNum(data.risingCount)+'</strong></div><div class="stat"><small>前日比 下落</small><strong>'+formatNum(data.fallingCount)+'</strong></div><div class="stat"><small>為替ペア数</small><strong>'+formatNum(data.fxCount)+'</strong></div><div class="stat"><small>市場状態</small><strong style="font-size:14px">'+(data.marketHalted?"取引停止中":"稼働中")+'</strong></div>';
  $("updated").textContent="最終更新 "+new Date().toLocaleString("ja-JP");
 }
 async function load(){
- $("articles").innerHTML='<div class="empty">市場データを読み込んでいます…</div>';
+ $("articles").innerHTML='<div class="empty">KURO AI編集部の記事を読み込んでいます…</div>';
  try{
-  const response=await fetch("/api/kuro-market/state",{credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json"}});
+  const response=await fetch("/api/kuro-market/news",{credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json"}});
   const data=await response.json();
-  if(!response.ok||!data?.state)throw new Error(data?.error||"市場データを取得できませんでした");
-  render(data.state);
+  if(!response.ok||!data?.ok)throw new Error(data?.error||"ニュースを取得できませんでした");
+  render(data.articles,data.summary);
  }catch(error){
   $("articles").innerHTML='<div class="empty"><strong>ニュースを読み込めませんでした</strong>'+esc(error.message||"通信エラー")+'<p><a href="/market/">市場トップへ戻る</a></p></div>';
   $("stats").textContent="市場データを取得できませんでした";
