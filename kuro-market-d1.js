@@ -114,7 +114,7 @@ function normalizeMarketState(value) {
 }
 function accountFromRow(row) {
   return {
-    cash: Number(row?.cash ?? 10000),
+    cash: Number(row?.cash ?? 0),
     hold: parseJson(row?.holdings_json, {}),
     wal: parseJson(row?.wallets_json, {}),
     ord: parseJson(row?.orders_json, []),
@@ -184,7 +184,7 @@ async function ensureSharedState(db) {
 async function ensureUserAccount(db, userId) {
   const now = new Date().toISOString();
   await db.prepare(
-    "INSERT OR IGNORE INTO market_user_accounts(user_id,cash,holdings_json,wallets_json,orders_json,history_json,fx_history_json,version,created_at,updated_at) VALUES(?,10000,'{}','{}','[]','[]','[]',1,?,?)"
+    "INSERT OR IGNORE INTO market_user_accounts(user_id,cash,holdings_json,wallets_json,orders_json,history_json,fx_history_json,version,created_at,updated_at) VALUES(?,0,'{}','{}','[]','[]','[]',1,?,?)"
   ).bind(userId, now, now).run();
   return await db.prepare("SELECT * FROM market_user_accounts WHERE user_id=? LIMIT 1").bind(userId).first();
 }
@@ -1257,7 +1257,7 @@ export async function handleKuroMarketRequest(request, env) {
         const backupSnapshot = db.prepare(
           "INSERT INTO market_restore_backups (id,actor_user_id,target_user_id,shared_state_json,shared_version,shared_config_version,account_json,created_at) " +
           "SELECT ?,?,?,s.state_json,s.version,s.config_version," +
-          "json_object('cash',COALESCE(a.cash,10000),'hold',json(COALESCE(a.holdings_json,'{}'))," +
+          "json_object('cash',COALESCE(a.cash,0),'hold',json(COALESCE(a.holdings_json,'{}'))," +
           "'wal',json(COALESCE(a.wallets_json,'{}')),'ord',json(COALESCE(a.orders_json,'[]'))," +
           "'hist',json(COALESCE(a.history_json,'[]')),'fxh',json(COALESCE(a.fx_history_json,'[]'))," +
           "'version',COALESCE(a.version,0)),? FROM market_shared_state s " +
