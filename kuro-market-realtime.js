@@ -33,14 +33,16 @@ export class KuroMarketRealtime {
     if (!MARKET_ORIGINS.has(origin)) return new Response("Origin not allowed", { status: 403 });
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return Response.json({ ok: true, service: "kuro-market-realtime" });
     if (!this.env?.KURO_BACKEND_DB) return Response.json({ error: "market_database_unavailable" }, { status: 503 });
+    const existingSockets = this.state.getWebSockets().length;
     const pair = new WebSocketPair();
     const client = pair[0], server = pair[1];
     this.state.acceptWebSocket(server);
     try {
-      const row = await this.env.KURO_BACKEND_DB.prepare("SELECT state_json,version FROM market_shared_state WHERE id=1 LIMIT 1").first();
       const connectedAt = Date.now();
+      const row = await this.env.KURO_BACKEND_DB.prepare("SELECT state_json,version FROM market_shared_state WHERE id=1 LIMIT 1").first();
       server.send(JSON.stringify(marketPayload(row, connectedAt, connectedAt)));
-      await this.state.storage.put("lastPublishedAt", Math.floor(connectedAt / 1000) * 1000);
+      const lastPublishedAt = await this.state.storage.get("lastPublishedAt");
+      if (existingSockets === 0 || lastPublishedAt == null) await this.state.storage.put("lastPublishedAt", connectedAt);
     } catch (error) {
       server.close(1011, "market snapshot unavailable");
       return Response.json({ error: "market_snapshot_unavailable" }, { status: 503 });
@@ -54,13 +56,13 @@ export class KuroMarketRealtime {
     const sockets = this.state.getWebSockets();
     if (!sockets.length) return;
     try {
+      const now = Date.now();
       const row = await this.env.KURO_BACKEND_DB.prepare("SELECT state_json,version FROM market_shared_state WHERE id=1 LIMIT 1").first();
       const lastPublishedAt = Number(await this.state.storage.get("lastPublishedAt")) || 0;
-      const now = Date.now();
       const payload = marketPayload(row, now, lastPublishedAt);
       const encoded = JSON.stringify(payload);
       for (const socket of sockets) { try { socket.send(encoded); } catch (_) { try { socket.close(1011, "send failed"); } catch (_) {} } }
-      await this.state.storage.put("lastPublishedAt", payload.timestamp);
+      await this.state.storage.put("lastPublishedAt", now);
     } catch (error) {
       console.error("KURO MARKET realtime snapshot failed", error?.message || error);
     }
