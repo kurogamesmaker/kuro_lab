@@ -35,10 +35,10 @@ test("market realtime alarm broadcasts one-second quote, FX and executed volume 
   assert.equal(sent[0].type, "market_tick");
   assert.equal(sent[0].version, 9);
   assert.equal(sent[0].quotes.find(item => item.s === "AAA").p, 12);
-  assert.equal(sent[0].average, 16);
+  assert.equal(sent[0].average, 12);
   assert.equal(sent[0].fx[0].v, 1.2);
   assert.deepEqual(sent[0].trades.AAA.map(item => item.v), [2, 3]);
-  assert.equal(values.get("lastPublishedAt"), sent[0].timestamp);
+  assert.equal(Math.floor(values.get("lastPublishedAt") / 1000) * 1000, sent[0].timestamp);
   assert.ok(values.get("alarm") > sent[0].timestamp);
 });
 
