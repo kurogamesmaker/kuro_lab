@@ -5,7 +5,8 @@ import {
   normalizeBusinessPortfolio,
   calculateNpcMarketCycle,
   calculateAiBusinessMetrics,
-  calculateNpcChurnPct
+  calculateNpcChurnPct,
+  reviewUnlimitedSupply
 } from "../market-economy-d1.js";
 
 function offer(overrides = {}) {
@@ -56,11 +57,32 @@ test("company-set higher prices reduce demand in the same product market", () =>
   assert.ok(high.companies[0].sales < low.companies[0].sales);
 });
 
-test("the offer supply limit caps the quantity sold", () => {
+test("legacy per-cycle supply caps are converted to an equivalent hourly cap", () => {
   const result = calculateNpcMarketCycle([
     { symbol: "KFA", business: { offers: [offer({ capacity: 25 })] }, reputation: 50 }
   ]);
   assert.equal(result.companies[0].sales, 25);
+  assert.equal(result.companies[0].offers[0].capacityPerHour, 100);
+});
+
+test("hourly supply limits are converted to a 15-minute quarter", () => {
+  const result = calculateNpcMarketCycle([
+    { symbol: "KFA", business: { offers: [offer({ capacityPerHour: 100 })] }, reputation: 50 }
+  ]);
+  assert.equal(result.companies[0].sales, 25);
+});
+
+test("fractional hourly supply is carried between 15-minute cycles", () => {
+  let currentOffers = [offer({ capacityPerHour: 3 })];
+  let totalSales = 0;
+  for (let cycle = 0; cycle < 4; cycle += 1) {
+    const result = calculateNpcMarketCycle([
+      { symbol: "KFA", business: { offers: currentOffers }, reputation: 50 }
+    ]);
+    totalSales += result.companies[0].sales;
+    currentOffers = result.companies[0].offers;
+  }
+  assert.equal(totalSales, 3);
 });
 
 test("subscription customers accumulate and monthly revenue follows active contracts", () => {
@@ -170,4 +192,55 @@ test("NPC churn rises with an expensive subscription and improves with quality a
   const premiumQuality = { ...expensive, quality: 5 };
   assert.ok(calculateNpcChurnPct(expensive, 50) > calculateNpcChurnPct(baseline, 50));
   assert.ok(calculateNpcChurnPct(premiumQuality, 90) < calculateNpcChurnPct(expensive, 50));
+});
+
+test("AI approves unlimited supply for downloadable security software licenses", () => {
+  const review = reviewUnlimitedSupply({
+    name: "セキュリティソフト",
+    model: "subscription",
+    segment: "it",
+    unlimitedRequested: true
+  });
+  assert.equal(review.status, "approved");
+  assert.equal(review.approved, true);
+});
+
+test("AI keeps physical goods on finite hourly supply even when unlimited is requested", () => {
+  const result = calculateNpcMarketCycle([
+    { symbol: "KFA", business: { offers: [offer({
+      name: "天然水",
+      capacity: 10000,
+      capacityPerHour: 4,
+      unlimitedRequested: true
+    })] }, reputation: 50 }
+  ]);
+  assert.equal(result.companies[0].offers[0].supplyReview.status, "rejected");
+  assert.equal(result.companies[0].sales, 1);
+});
+
+test("AI approves qualifying security software and waives only the supply cap, not NPC demand", () => {
+  const result = calculateNpcMarketCycle([
+    { symbol: "KIT", business: { offers: [offer({
+      name: "セキュリティソフト",
+      model: "subscription",
+      segment: "it",
+      price: 1200,
+      capacity: 1,
+      capacityPerHour: 4,
+      unlimitedRequested: true
+    })] }, reputation: 50 }
+  ]);
+  assert.equal(result.companies[0].offers[0].supplyReview.status, "approved");
+  assert.equal(result.companies[0].sales, 900);
+});
+
+test("AI applies finite capacity to cloud infrastructure offers", () => {
+  const review = reviewUnlimitedSupply({
+    name: "クラウドホスティング",
+    model: "subscription",
+    segment: "it",
+    unlimitedRequested: true
+  });
+  assert.equal(review.status, "conditional");
+  assert.equal(review.approved, false);
 });
