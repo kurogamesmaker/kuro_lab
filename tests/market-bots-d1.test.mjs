@@ -45,6 +45,7 @@ function makeBatchDb({ enabled = 1 } = {}) {
   const trades = [];
   const triggerState = { market_signature: "", last_event_run_at_ms: 0, version: 1 };
   const calls = { batches: 0, statements: 0 };
+  const settings = { enabled };
 
   const db = {
     calls,
@@ -55,7 +56,7 @@ function makeBatchDb({ enabled = 1 } = {}) {
         bind(...nextValues) { return make(nextValues); },
         async first() {
           if (/FROM market_bot_settings/.test(sql)) {
-            return { enabled, max_trades_per_tick: 6, cooldown_seconds: 120 };
+            return { enabled: settings.enabled, max_trades_per_tick: 6, cooldown_seconds: 120 };
           }
           if (/FROM market_shared_state/.test(sql)) return shared;
           if (/FROM market_bot_runtime/.test(sql)) return runtime;
@@ -78,6 +79,13 @@ function makeBatchDb({ enabled = 1 } = {}) {
     async batch(statements) {
       calls.batches += 1;
       calls.statements += statements.length;
+      const hasStopGuard = statements.some(statement =>
+        /UPDATE market_bot_runtime SET cursor_bot_id/.test(statement.sql || "") &&
+        /EXISTS\\(SELECT 1 FROM market_bot_settings WHERE id=1 AND enabled=1\\)/.test(statement.sql || "")
+      );
+      if (hasStopGuard && Number(settings.enabled) !== 1) {
+        throw new Error("market_tx_guard CHECK constraint failed");
+      }
       for (const statement of statements) {
         const sql = statement.sql || "";
         const values = statement.values || [];
@@ -103,7 +111,7 @@ function makeBatchDb({ enabled = 1 } = {}) {
       return statements.map(() => ({ meta: { changes: 1 } }));
     }
   };
-  return { db, shared, runtime, triggerState, savedBatches, trades, calls, now };
+  return { db, shared, runtime, triggerState, settings, savedBatches, trades, calls, now };
 }
 
 test("rule-based investor profiles choose trades without an AI call", () => {
@@ -182,20 +190,21 @@ test("disabled BOT engine stops before reading market state or evaluating invest
   assert.equal(fixture.trades.length, 0);
 });
 
-test("stop-aware runtime cursor update refuses a batch if BOTs were disabled mid-run", async () => {
+test("stop-aware transaction refuses to commit if BOTs were disabled mid-run", async () => {
   const fixture = makeBatchDb();
   const update = fixture.db.batch.bind(fixture.db);
   fixture.db.batch = async statements => {
-    const runtimeUpdate = statements.find(statement =>
-      /UPDATE market_bot_runtime SET cursor_bot_id/.test(statement.sql || "")
-    );
-    assert.match(runtimeUpdate.sql, /EXISTS\(SELECT 1 FROM market_bot_settings WHERE id=1 AND enabled=1\)/);
+    fixture.settings.enabled = 0;
     return update(statements);
   };
   const result = await handleKuroMarketScheduledBots(
     { KURO_BACKEND_DB: fixture.db },
     { scheduledTime: fixture.now, triggerType: "scheduled" }
   );
-  assert.equal(result.evaluated, 2);
+  assert.equal(result.skipped, true);
+  assert.equal(result.reason, "duplicate_or_concurrent_batch");
+  assert.equal(fixture.savedBatches.size, 0);
+  assert.equal(fixture.trades.length, 0);
+  assert.equal(fixture.runtime.last_run_at, null);
   assert.equal(fixture.calls.batches, 1);
 });
