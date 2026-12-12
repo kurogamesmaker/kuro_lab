@@ -21,7 +21,8 @@ test("AI share issues respect authorization, per-cycle dilution and price bounds
  assert.equal(state.cos[0].p,100);
  assert.equal(issue.proceeds,0);assert.equal(issue.cashReceived,0);assert.equal(issue.potentialProceeds,6000);
  assert.equal(state.corp.KRAI.cash,0);assert.equal(state.corp.KRAI.primaryAvailableShares,50);
- assert.equal(state.corp.KRAI.secondaryAvailableShares,0);
+ assert.equal(state.corp.KRAI.secondaryAvailableShares,undefined,
+  "legacy market float is initialized by the market trade path after reading account holdings");
  state.cos[0].sh=state.corp.KRAI.auth;
  assert.equal(applyAiCompanyShareIssue(state,"KRAI",{quantity:10,price:100},100000),null);
 });
