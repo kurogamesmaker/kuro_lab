@@ -2462,8 +2462,8 @@ export async function handleKuroAdminUserSocialStats(request, env = {}) {
 
 
 async function handleInternalMarketNews(request,env){
- const secret=String(env?.KURO_SNS_NOTIFICATION_SECRET||"");
- if(!secret)return bad("Market News bridge is not configured",503);
+ const secrets=[...new Set([env?.KURO_SNS_NOTIFICATION_SECRET,env?.KURO_MARKET_NEWS_SECRET].map(value=>String(value||"").trim()).filter(Boolean))];
+ if(!secrets.length)return bad("Market News bridge is not configured",503);
  if(request.method!=="POST")return bad("POST required",405);
  const raw=await request.text();
  if(new TextEncoder().encode(raw).byteLength>5000)return bad("Request too large",413);
@@ -2471,11 +2471,15 @@ async function handleInternalMarketNews(request,env){
  const signature=String(request.headers.get("x-kuro-market-signature")||"").toLowerCase();
  const stamp=Number(timestamp);
  if(!/^\d{10,16}$/.test(timestamp)||!Number.isFinite(stamp)||Math.abs(Date.now()-stamp)>5*60*1000||!/^[a-f0-9]{64}$/.test(signature))return bad("Invalid Market News signature",401);
- const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
- const signed=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode("kuro-market-news:v1\n"+timestamp+"\n"+raw)));
- const expected=Array.from(signed,b=>b.toString(16).padStart(2,"0")).join("");
- let diff=0;for(let i=0;i<64;i++)diff|=expected.charCodeAt(i)^signature.charCodeAt(i);
- if(diff!==0)return bad("Invalid Market News signature",401);
+ let signatureValid=false;
+ for(const secret of secrets){
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const signed=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode("kuro-market-news:v1\n"+timestamp+"\n"+raw)));
+  const expected=Array.from(signed,b=>b.toString(16).padStart(2,"0")).join("");
+  let diff=0;for(let i=0;i<64;i++)diff|=expected.charCodeAt(i)^signature.charCodeAt(i);
+  if(diff===0)signatureValid=true;
+ }
+ if(!signatureValid)return bad("Invalid Market News signature",401);
  let payload;try{payload=raw?JSON.parse(raw):{}}catch{return bad("Invalid JSON",400)}
  const action=String(payload.action||"");
  const db=env.DB_SOCIAL;
