@@ -147,109 +147,43 @@ test("VAPID creation detects a public/private key mismatch", async () => {
   );
 });
 
-test("Cloudflare send action resolves a direct-message recipient from SNS D1 and delivers the push", async () => {
+test("legacy DM and group message push requests are skipped because KURO SNS is authoritative", async () => {
   const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-  const RECIPIENT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   const MESSAGE_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-  const SUBSCRIPTION_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-  const { env: vapidEnv } = await makeVapidConfig();
-  const subscription = await makeSubscription();
-  const backendQueries = [];
-  const snsQueries = [];
-  const providerCalls = [];
-  const backendDb = {
-    prepare(sql) {
-      return {
-        bind(...values) {
-          backendQueries.push({ sql, values });
-          return {
-            async all() {
-              return {
-                results: [{
-                  id: SUBSCRIPTION_ID,
-                  user_id: RECIPIENT_ID,
-                  subscription: JSON.stringify(subscription)
-                }]
-              };
-            },
-            async run() {
-              return { meta: { changes: 1 } };
-            }
-          };
-        }
-      };
-    }
-  };
-  const snsDb = {
-    prepare(sql) {
-      return {
-        bind(...values) {
-          snsQueries.push({ sql, values });
-          return {
-            async first() {
-              if (sql.includes("FROM chat_messages")) {
-                return {
-                  id: MESSAGE_ID,
-                  conversation_id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
-                  sender_id: USER_ID,
-                  content: "テストメッセージ"
-                };
-              }
-              if (sql.includes("FROM chat_conversations")) {
-                return { user_a: USER_ID, user_b: RECIPIENT_ID };
-              }
-              return null;
-            }
-          };
-        }
-      };
-    }
-  };
-
   const payloadPart = toBase64Url(encoder.encode(JSON.stringify({ sub: USER_ID })));
   const token = "e30." + payloadPart + ".signature";
-  const request = new Request("https://kurolab.cc.cd/api/kuro-d1/push", {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + token,
-      Origin: "https://kurolab.cc.cd",
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({ action: "send", event: { messageId: MESSAGE_ID } })
-  });
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (input, options) => {
-    const url = String(input);
-    if (url.endsWith("/auth/v1/user")) {
+  globalThis.fetch = async input => {
+    if (String(input).endsWith("/auth/v1/user")) {
       return new Response(JSON.stringify({ id: USER_ID, is_anonymous: false }), { status: 200 });
     }
-    providerCalls.push({ url, options });
-    return new Response(null, { status: 201 });
+    throw new Error("legacy chat push must not call the push provider");
   };
   try {
-    const response = await handleKuroD1Push(request, {
-      KURO_BACKEND_DB: backendDb,
-      KURO_SNS_DB: snsDb,
-      ...vapidEnv
-    });
-    const result = await response.json();
-    assert.equal(response.status, 200);
-    assert.equal(result.success, true);
-    assert.equal(result.sent, 1);
-    assert.equal(result.registered, 1);
-    assert.equal(result.source, "cloudflare-worker");
-    assert.equal(snsQueries.length, 2);
-    assert.match(snsQueries[0].sql, /FROM chat_messages/);
-    assert.match(snsQueries[1].sql, /FROM chat_conversations/);
-    assert.match(backendQueries[0].sql, /FROM push_subscriptions/);
-    assert.ok(backendQueries[0].values.includes(RECIPIENT_ID));
-    assert.equal(providerCalls.length, 1);
-    assert.equal(providerCalls[0].url, subscription.endpoint);
+    for (const event of [{ messageId: MESSAGE_ID }, { groupMessageId: MESSAGE_ID }]) {
+      const request = new Request("https://kurolab.cc.cd/api/kuro-d1/push", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          Origin: "https://kurolab.cc.cd",
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ action: "send", event })
+      });
+      const response = await handleKuroD1Push(request, {
+        KURO_BACKEND_DB: { prepare() { throw new Error("legacy chat push must not query mirrored D1"); } },
+        KURO_SNS_DB: { prepare() { throw new Error("legacy chat push must not query mirrored D1"); } }
+      });
+      const result = await response.json();
+      assert.equal(response.status, 200);
+      assert.equal(result.success, true);
+      assert.equal(result.sent, 0);
+      assert.equal(result.skipped, "chat_push_server_authoritative");
+    }
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
-
 
 test("notificationId resolves only the authenticated actor's community and system notifications", async () => {
   const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
