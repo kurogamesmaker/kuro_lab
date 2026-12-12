@@ -632,8 +632,26 @@ function applyCompanyShareIssue(state, symbol, quantity, price, timestamp = new 
   const issuedShares = previousShares + q;
   const potentialProceeds = q * issuePrice;
   const currentCash = Number(corp.cash || 0);
-  const existingLots = normalizePrimaryIssueLots(corp, company, symbol);
-  const primaryAvailableShares = Math.max(0, Math.floor(Number(corp.primaryAvailableShares) || 0)) + q;
+  const fallbackIssuePrice = Number(corp.primaryIssuePrice) > 0
+    ? Number(corp.primaryIssuePrice) : Number(company.p) > 0 ? Number(company.p) : 0;
+  const legacyPrimaryQuantity = Math.max(0, Math.floor(Number(corp.primaryAvailableShares) || 0));
+  const existingLots = (Array.isArray(corp.primaryIssueLots) ? corp.primaryIssueLots : [])
+    .map((lot, index) => {
+      const lotQuantity = Math.floor(Number(lot?.quantity ?? lot?.q));
+      const lotPrice = Number(lot?.price) > 0 ? Number(lot.price) : fallbackIssuePrice;
+      return lotQuantity > 0 && Number.isSafeInteger(lotQuantity) && lotPrice > 0 && Number.isFinite(lotPrice)
+        ? { id: String(lot?.id || `legacy-${symbol}-${index}`), quantity: lotQuantity,
+            price: lotPrice, createdAt: String(lot?.createdAt || "").slice(0, 40) }
+        : null;
+    }).filter(Boolean);
+  const recordedPrimaryQuantity = existingLots.reduce((sum, lot) => sum + lot.quantity, 0);
+  if (legacyPrimaryQuantity > recordedPrimaryQuantity && fallbackIssuePrice > 0) {
+    existingLots.unshift({
+      id: `legacy-${symbol}`, quantity: legacyPrimaryQuantity - recordedPrimaryQuantity,
+      price: fallbackIssuePrice, createdAt: ""
+    });
+  }
+  const primaryAvailableShares = existingLots.reduce((sum, lot) => sum + lot.quantity, 0) + q;
   if (!Number.isSafeInteger(issuedShares) || issuedShares > authorizedShares || issuedShares > 1e15 ||
       !Number.isSafeInteger(primaryAvailableShares) || primaryAvailableShares > issuedShares) {
     throw Object.assign(new Error("発行可能株式総数または新株在庫の上限を超えます。"), { status: 400 });
@@ -645,9 +663,12 @@ function applyCompanyShareIssue(state, symbol, quantity, price, timestamp = new 
   company.sh = issuedShares;
   corp.primaryAvailableShares = primaryAvailableShares;
   corp.primaryIssuePrice = issuePrice;
+  const issueLotId = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `issue-${symbol}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   corp.primaryIssueLots = [
     ...existingLots,
-    { id: crypto.randomUUID(), quantity: q, price: issuePrice, createdAt: timestamp }
+    { id: issueLotId, quantity: q, price: issuePrice, createdAt: timestamp }
   ];
   if (Object.prototype.hasOwnProperty.call(corp, "secondaryAvailableShares")) {
     corp.secondaryAvailableShares = Math.max(0, Math.floor(Number(corp.secondaryAvailableShares) || 0));
