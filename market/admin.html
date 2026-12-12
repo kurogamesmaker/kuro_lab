@@ -875,7 +875,7 @@ async function uploadOfficialAccountAvatar(input){
  if(!need()){input.value='';return;}
  const file=input?.files?.[0];if(!file)return;
  input.value='';
- if(!/^image\\/(png|jpeg|webp|gif|avif)$/i.test(file.type)){toast('PNG・JPG・WebP・GIF・AVIF画像を選択してください',1);return;}
+ if(!/^image\/(png|jpeg|webp|gif|avif)$/i.test(file.type)){toast('PNG・JPG・WebP・GIF・AVIF画像を選択してください',1);return;}
  if(file.size>8*1024*1024){toast('画像は8MB以下にしてください',1);return;}
  const button=$('officialAvatarUpload');if(button){button.disabled=true;button.textContent='アップロード中…';}
  try{
@@ -888,7 +888,7 @@ async function uploadOfficialAccountAvatar(input){
 }
 function previewOfficialAvatar(){
  const url=txt('officialAvatarUrl'),preview=$('officialAvatarPreview');
- if(preview&&/^https:\\/\\//i.test(url))preview.src=url;
+ if(preview&&/^https:\/\/\//i.test(url))preview.src=url;
 }
 async function saveOfficialAccountProfile(){
  if(!edit){toast('変更するには右上の「介入」を押してください',1);return;}
