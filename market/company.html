@@ -539,7 +539,7 @@ function addBusinessOffer(){
   const portfolio=corp.business&&typeof corp.business==='object'?corp.business:(corp.business={offers:[]});
   portfolio.offers=Array.isArray(portfolio.offers)?portfolio.offers:[];
   if(portfolio.offers.length>=25)return{e:'商品・サービスは25件まで登録できます'};
-  portfolio.offers.push({id:crypto.randomUUID().replace(/-/g,''),name,model,segment,price,fixedCost,capacity,capacityPerHour,unlimitedRequested,active:true,
+  portfolio.offers.push({id:crypto.randomUUID().replace(/-/g,''),name,model,segment,price,unitCost:0,fixedCost,capacity,capacityPerHour,unlimitedRequested,quality:3,churnPct:0,active:true,
    customers:0,lifetimeSales:0,lastSales:0,lastRevenue:0,lastExpenses:0,lastProfit:0,lastProcessedAt:''});
   return{m:'商品・サービスを登録：'+name};
  }));
