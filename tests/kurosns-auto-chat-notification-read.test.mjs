@@ -24,6 +24,9 @@ function createReader({ kind, id, communityId = null, notifications, active = tr
       },
       readNotif: async notificationId => {
         readIds.push(String(notificationId));
+      },
+      readNotifs: async ids => {
+        readIds.push(...ids.map(String));
       }
     },
     badgeDataReady,
