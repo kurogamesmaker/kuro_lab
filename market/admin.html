@@ -400,6 +400,25 @@ async function loadMarketBots(){
  catch(error){marketBotError=error?.message||'BOT情報を読み込めませんでした';}
  if(tab==='bots')render();
 }
+async function setMarketBotRunState(enabled){
+ const starting=enabled===true;
+ const ok=await ask({
+  title:starting?'市場BOTを再開します':'市場BOTを即時停止します',
+  danger:!starting,
+  word:starting?null:'停止',
+  ok:starting?'BOTを再開する':'すべてのBOT処理を停止',
+  lines:starting
+   ?['次回の定期・ランダム・イベント実行からBOTが動き始めます。','再開操作だけでは即時売買を発生させません。']
+   :['5分ごとの定期実行、ランダム実行、ニュース・市場変動による臨時実行をすべて停止します。','進行中のバッチは停止操作とD1上で競合しないよう保護されます。','保有株や残高はそのまま保持され、自動売買だけが止まります。','一般ユーザーの通常の売買やニュース監視は停止しません。']
+ });
+ if(!ok)return;
+ try{
+  marketBotData=await window.marketAdminApi('POST',{action:starting?'resume':'stop'},null,'/api/kuro-market/bots');
+  marketBotError='';
+  render();
+  toast(starting?'市場BOTを再開しました':'市場BOTを停止しました');
+ }catch(error){toast(error?.message||(starting?'BOTを再開できませんでした':'BOTを停止できませんでした'),1);}
+}
 function saveMarketBotSettings(){
  if(!need())return;
  const settings=marketBotData.settings||{},maxTrades=Number($('marketBotMaxTrades')?.value||settings.maxTradesPerTick||3);
@@ -577,6 +596,7 @@ bots(){
  field('1回のBOT実行での最大売買','<select id="marketBotMaxTrades">'+[1,2,3,4,5,6].map(v=>'<option value="'+v+'" '+(Number(settings.maxTradesPerTick||3)===v?'selected':'')+'>'+v+'件</option>').join('')+'</select>')+
  field('BOTごとの再評価待機時間','<select id="marketBotCooldown">'+[120,180,300,600,900,1800,3600].map(v=>'<option value="'+v+'" '+(Number(settings.cooldownSeconds||180)===v?'selected':'')+'>'+Math.round(v/60)+'分</option>').join('')+'</select>')+
  '<button class="btn" style="align-self:end" onclick="saveMarketBotSettings()">設定を保存</button></div>'+
+ '<div class="sw mt"><div><span class="pill '+(settings.enabled?'on':'off')+'">'+(settings.enabled?'BOT稼働中':'BOT停止中')+'</span><p class="note">'+(settings.enabled?'自動売買は有効です。':'全BOTの自動売買を停止しています。')+'</p></div><button class="btn '+(settings.enabled?'r':'g')+'" onclick="setMarketBotRunState('+(settings.enabled?'false':'true')+')">'+(settings.enabled?'BOTを即時停止':'BOTを再開')+'</button></div>'+
  '<p class="note mt">毎回の評価上限：'+f(settings.maxEvaluationsPerTick||250,0)+'人 ／ 最終実行：'+(data.runtime?.lastRunAt?esc(new Date(data.runtime.lastRunAt).toLocaleString('ja-JP')):'未実行')+' ／ 最終バッチ：'+esc(data.runtime?.lastBatchId||'—')+'</p></div></div>'+
  '<div class="card mt"><h2>投資家タイプ別の人数</h2><div class="scroll"><table><thead><tr><th class="l">投資スタイル</th><th>登録数</th><th>稼働数</th></tr></thead><tbody>'+(strategyRows||'<tr><td colspan="3" class="note">投資家データがありません。</td></tr>')+'</tbody></table></div></div>'+
  '<div class="card mt"><h2>一括処理履歴</h2><div class="scroll"><table><thead><tr><th>処理時刻</th><th>評価人数</th><th>売買件数</th><th>株数</th><th>取引金額</th><th class="l">バッチID</th></tr></thead><tbody>'+(batchRows||'<tr><td colspan="6" class="note">一括処理履歴はまだありません。</td></tr>')+'</tbody></table></div></div>'+
