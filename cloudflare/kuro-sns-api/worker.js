@@ -453,8 +453,8 @@ async function syncKuroLabNotificationReads(env,userId,notificationIds=[]){
  const ids=[...new Set((notificationIds||[]).map(value=>String(value||"")).filter(value=>PROFILE_UUID.test(value)))];
  if(!PROFILE_UUID.test(String(userId||""))||!ids.length)return true;
  let complete=true;
- for(let offset=0;offset<ids.length;offset+=200){
-  const batch=ids.slice(offset,offset+200),raw=JSON.stringify({action:"read",user_id:String(userId),ids:batch}),timestamp=String(Date.now());
+ for(let offset=0;offset<ids.length;offset+=90){
+  const batch=ids.slice(offset,offset+90),raw=JSON.stringify({action:"read",user_id:String(userId),ids:batch}),timestamp=String(Date.now());
   let synced=false,lastError=null;
   for(let attempt=0;attempt<2&&!synced;attempt++){
    try{
@@ -495,8 +495,11 @@ async function handleKuroLabReadSync(request,env){
  if(action==="read"){
   const ids=Array.isArray(input.ids)?[...new Set(input.ids.filter(value=>PROFILE_UUID.test(String(value||""))).map(String))]:[];
   if(!ids.length||ids.length>200)return bad("Invalid notification IDs",400);
-  const placeholders=ids.map(()=>"?").join(",");
-  await run(stmt(db,"UPDATE notifications SET read_at=? WHERE user_id=? AND id IN ("+placeholders+") AND read_at IS NULL",now(),userId,...ids));
+  const readAt=now();
+  for(let offset=0;offset<ids.length;offset+=90){
+   const batch=ids.slice(offset,offset+90),placeholders=batch.map(()=>"?").join(",");
+   await run(stmt(db,"UPDATE notifications SET read_at=? WHERE user_id=? AND id IN ("+placeholders+")",readAt,userId,...batch));
+  }
   return json({ok:true});
  }
  if(action==="read_all"){
@@ -2194,26 +2197,30 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   return json(after?{items,next}:items);
  }
  if(p==="/notifications/read"&&m==="POST"){
-  // Snapshot only unread notifications. New notices arriving during the bridge
-  // round-trip must remain unread until the next refresh/read action.
-  const rows=await all(stmt(env.DB_SOCIAL,"SELECT id FROM notifications WHERE user_id=? AND read_at IS NULL ORDER BY created_at DESC",u.id));
-  const notificationIds=[...new Set(rows.map(row=>String(row.id||"")).filter(value=>PROFILE_UUID.test(value)))];
+  // With ids, mark only those owned notifications; without ids, mark the current unread snapshot.
+  // D1 permits 100 bound variables; the two fixed values leave room for at most 98 IDs.
+  const readRequest=await body(request);
+  let notificationIds=[];
+  if(Object.prototype.hasOwnProperty.call(readRequest||{},"ids")){
+   if(!Array.isArray(readRequest.ids)||!readRequest.ids.length||readRequest.ids.length>200)return bad("通知IDを1〜200件で指定してください",400);
+   notificationIds=[...new Set(readRequest.ids.map(value=>String(value||"")).filter(value=>PROFILE_UUID.test(value)))];
+   if(!notificationIds.length)return bad("通知IDが正しくありません",400);
+  }else{
+   const rows=await all(stmt(env.DB_SOCIAL,"SELECT id FROM notifications WHERE user_id=? AND read_at IS NULL ORDER BY created_at DESC",u.id));
+   notificationIds=[...new Set(rows.map(row=>String(row.id||"")).filter(value=>PROFILE_UUID.test(value)))];
+  }
   const readAt=now();
   let updated=0;
-  // Apply only the IDs that were successfully synchronized, in bounded batches.
-  for(let offset=0;offset<notificationIds.length;offset+=200){
-   const batch=notificationIds.slice(offset,offset+200);
-   const placeholders=batch.map(()=>"?").join(",");
+  for(let offset=0;offset<notificationIds.length;offset+=90){
+   const batch=notificationIds.slice(offset,offset+90),placeholders=batch.map(()=>"?").join(",");
    const result=await run(stmt(env.DB_SOCIAL,
     "UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL AND id IN ("+placeholders+")",
     readAt,u.id,...batch
    ));
    updated+=Number(result?.meta?.changes||0);
   }
-  // Cross-service mirroring is best-effort. The local read state must not be
-  // blocked by a missing/misconfigured KURO LAB bridge secret or a 503 upstream.
   if(notificationIds.length&&!await syncKuroLabNotificationReads(env,u.id,notificationIds)){
-   console.warn("[kuro-sns-worker] local bulk read saved; KURO LAB mirror deferred",{userId:u.id,count:notificationIds.length});
+   console.warn("[kuro-sns-worker] local notification reads saved; KURO LAB mirror deferred",{userId:u.id,count:notificationIds.length});
   }
   return json({ok:true,updated,mirror:"best-effort"});
  }
