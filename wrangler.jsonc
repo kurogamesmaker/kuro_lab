@@ -23,6 +23,14 @@
       "/*"
     ]
   },
+  "durable_objects": {
+    "bindings": [
+      { "name": "KURO_MARKET_REALTIME", "class_name": "KuroMarketRealtime" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1-kuro-market-realtime", "new_sqlite_classes": ["KuroMarketRealtime"] }
+  ],
   "services": [
     {
       "binding": "KURO_WORLD_REALTIME",
