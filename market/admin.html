@@ -543,7 +543,7 @@ sns(){
  '<div class="mt"><button class="btn '+(enabled?'r':'g')+'" onclick="toggleOfficialAccountPosting('+(!enabled)+')"'+disabled+'>'+(enabled?'自動投稿を停止':'自動投稿を有効化')+'</button></div>'+
  '<p class="note mt">停止中もニュース記事の生成・公開は継続します。再開後は停止中に公開された記事も配信キューに入り、順次投稿されます。</p>'+
  '<button class="btn sm o mt" onclick="loadOfficialAccount()">設定を再読み込み</button></div></div></div>'+
- '<div class="card mt"><h2>運用ルール</h2><div class="body"><ul><li>アカウントIDは固定です（@kuro_market_news）。</li><li>プロフィール変更はKURO SNS共通プロフィールに反映されます。</li><li>自動投稿は既存のMarket Cronを利用し、別の常時実行AIは追加しません。</li><li>同じニュース記事は二重投稿されないよう管理します。</li></ul></div></div>';
+ '<div class="card mt"><h2>運用ルール</h2><div class="body"><ul><li>アカウントIDは固定です（@kuro_market_news）。</li><li>プロフィール変更はKURO SNS上の表示プロフィールに反映されます。</li><li>自動投稿は既存のMarket Cronを利用し、別の常時実行AIは追加しません。</li><li>同じニュース記事は二重投稿されないよう管理します。</li></ul></div></div>';
 },
 bots(){
  const data=marketBotData||{},settings=data.settings||{},summary=data.summary||{},bots=Array.isArray(data.bots)?data.bots:[],trades=Array.isArray(data.trades)?data.trades:[];
