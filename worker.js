@@ -7,6 +7,7 @@ import { handleKuroMarketCompanyAuth } from "./kuro-market-company-auth-d1.js";
 import { handleKuroMarketRequest, handleKuroMarketScheduledNews } from "./kuro-market-d1.js";
 import { handleKuroMarketBotsRequest, handleKuroMarketScheduledBots } from "./market-bots-d1.js";
 import { handleKuroMarketAiCompaniesRequest, handleKuroMarketScheduledAiCompanies } from "./market-ai-companies-d1.js";
+export { KuroMarketRealtime } from "./kuro-market-realtime.js";
 import { handleKuroD1AdminContent } from "./kuro-admin-content-d1.js";
 import { handleKuroD1PortalAnnouncements } from "./kuro-portal-announcements-d1.js";
 import { handleKuroD1UsageEvents } from "./kuro-usage-events-d1.js";
@@ -5672,6 +5673,15 @@ export default {
         console.error("KURO Market company authentication failed", error?.message || error);
         return json({ error: "会社ログインを処理できませんでした。" }, 503);
       }
+    }
+
+    if (url.pathname === "/api/kuro-market/realtime") {
+      if (request.method !== "GET" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+        return json({ error: "websocket_upgrade_required" }, 426);
+      }
+      if (!env?.KURO_MARKET_REALTIME) return json({ error: "market_realtime_unavailable" }, 503);
+      const id = env.KURO_MARKET_REALTIME.idFromName("global-market-feed");
+      return env.KURO_MARKET_REALTIME.get(id).fetch(request);
     }
 
     if (url.pathname === "/api/kuro-market/company") {
