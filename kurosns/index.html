@@ -7700,7 +7700,7 @@ $('#chatgroupinfo').onclick=async()=>{
             const addSelected=bx('追加','',async()=>{
               const userIds=[...new Set(picker.getSelected().map(user=>String(user&&user.id||'')).filter(Boolean))];
               if(!userIds.length)return toast('メンバーを選択してください');
-              if(!await ask('選択した'+handles.length+'人を、このグループに追加しますか？',false))return;
+              if(!await ask('選択した'+userIds.length+'人を、このグループに追加しますか？',false))return;
               await runDialogAction(addSelected,'追加中…',async()=>{
                 const result=await API.addGroupMembers(current.id,userIds);
                 await refreshGroupSettings((result.added||[]).length+'人のメンバーを追加しました');
