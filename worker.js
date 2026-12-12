@@ -5,7 +5,7 @@ import { findKuroIpBan } from "./kuro-ip-utils.js";
 import { handleKuroD1AdminActivity, handleKuroD1AdminCheck, handleKuroD1SecurityGate } from "./kuro-security-d1.js";
 import { handleKuroMarketCompanyAuth } from "./kuro-market-company-auth-d1.js";
 import { handleKuroMarketRequest, handleKuroMarketScheduledNews } from "./kuro-market-d1.js";
-import { handleKuroMarketBotsRequest, handleKuroMarketScheduledBots } from "./market-bots-d1.js";
+import { handleKuroMarketBotsRequest, handleKuroMarketScheduledBots, getKuroMarketRandomBotSchedule } from "./market-bots-d1.js";
 import { handleKuroMarketAiCompaniesRequest, handleKuroMarketScheduledAiCompanies } from "./market-ai-companies-d1.js";
 import { handleKuroMarketScheduledEconomy } from "./market-economy-d1.js";
 export { KuroMarketRealtime } from "./kuro-market-realtime.js";
@@ -6280,11 +6280,36 @@ export default {
           }
         }
 
-        // Market news monitoring runs on the existing per-minute Cron.
-        // The hourly tick additionally performs the existing periodic AI summary.
+        // News monitoring remains per-minute so event-driven BOT runs react quickly.
+        // BOT account evaluation itself is gated to five-minute slots, plus sparse event/random runs.
         marketNews = await handleKuroMarketScheduledNews(env, { periodic: isHourlyMaintenance });
 
-        const marketBots = await handleKuroMarketScheduledBots(env, { scheduledTime: controller?.scheduledTime });
+        const scheduledAt = Number(controller?.scheduledTime) > 0 ? Number(controller.scheduledTime) : Date.now();
+        const minuteOfHour = new Date(scheduledAt).getUTCMinutes();
+        const regularBotTick = minuteOfHour % 5 === 0;
+        const randomBotSchedule = getKuroMarketRandomBotSchedule(scheduledAt);
+        const newsBotEvent = Number(marketNews?.monitor?.detected || 0) > 0 ||
+          Boolean(marketNews?.event?.article);
+        let marketBots = {
+          skipped: true,
+          reason: "not_a_bot_run_time",
+          randomSlotsJst: randomBotSchedule.slots,
+          randomRunsPerDay: randomBotSchedule.count
+        };
+        if (regularBotTick || randomBotSchedule.due || newsBotEvent) {
+          const triggerType = regularBotTick ? "scheduled" : randomBotSchedule.due ? "random" : "event";
+          marketBots = await handleKuroMarketScheduledBots(env, {
+            scheduledTime: scheduledAt,
+            triggerType,
+            enableExtraTriggers: true,
+            randomEvent: randomBotSchedule.due,
+            newsEvent: newsBotEvent
+          });
+          marketBots.randomEvent = randomBotSchedule.due;
+          marketBots.newsEvent = newsBotEvent;
+          marketBots.randomSlotsJst = randomBotSchedule.slots;
+          marketBots.randomRunsPerDay = randomBotSchedule.count;
+        }
         const marketAiCompanies = await handleKuroMarketScheduledAiCompanies(env);
         const marketEconomy = await handleKuroMarketScheduledEconomy(env);
 
