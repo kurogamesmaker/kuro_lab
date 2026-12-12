@@ -3104,7 +3104,7 @@ const RemoteAPI={
   reports:()=>R('GET','/reports'),
   groupInfo:id=>R('GET','/groups/'+id),
   updateGroupConv:(id,patch)=>R('PATCH','/groups/'+id,patch),
-  addGroupMembers:(id,handles)=>R('POST','/groups/'+id+'/members',{handles}),
+  addGroupMembers:(id,userIds)=>R('POST','/groups/'+id+'/members',{userIds}),
   removeGroupMember:(id,userId)=>R('DELETE','/groups/'+id+'/members/'+encodeURIComponent(userId)),
   inviteGroupMembers:(id,handles,message='')=>R('POST','/groups/'+id+'/invites',{handles,message}),
   groupInvites:()=>R('GET','/group-invites'),
@@ -8023,11 +8023,11 @@ $('#chatgroupinfo').onclick=async()=>{
             const help=h('p','group-members-add-help','フォロー中のユーザーから選択してください。複数人をまとめて選べます。');
             const actions=h('div','group-members-add-actions');
             const addSelected=bx('追加','',async()=>{
-              const handles=picker.getHandles();
-              if(!handles.length)return toast('メンバーを選択してください');
+              const userIds=[...new Set(picker.getSelected().map(user=>String(user&&user.id||'')).filter(Boolean))];
+              if(!userIds.length)return toast('メンバーを選択してください');
               if(!await ask('選択した'+handles.length+'人を、このグループに追加しますか？',false))return;
               await runDialogAction(addSelected,'追加中…',async()=>{
-                const result=await API.addGroupMembers(current.id,handles);
+                const result=await API.addGroupMembers(current.id,userIds);
                 await refreshGroupSettings((result.added||[]).length+'人のメンバーを追加しました');
               });
             });
