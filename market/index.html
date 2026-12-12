@@ -189,7 +189,7 @@ const $=id=>document.getElementById(id);
 let S=load();
 function load(){
  return{cash:0,hold:{},hist:[],ord:[],wal:{},fxh:[],peg:{c:'USD',n:1},notice:null,halt:false,
-  news:[],cos:[],fx:[],priceHistory:{}}
+  news:[],cos:[],fx:[],priceHistory:{},shareInventory:{}}
 }
 /* KCO残高・保有資産はブラウザへ保存せず、D1から毎回ユーザー別に取得します。 */
 function save(){}
@@ -231,6 +231,7 @@ async function syncServerMarketState(repaint=true){
   const nextConfigVersion=Number(data.configVersion)||null;
   const configChanged=nextConfigVersion!==null&&marketConfigVersion!==null&&nextConfigVersion!==marketConfigVersion;
   S={...S,...data.state};
+  S.shareInventory=data.shareInventory&&typeof data.shareInventory==="object"?data.shareInventory:{};
   if(nextConfigVersion!==null)marketConfigVersion=nextConfigVersion;
   applyMarketAccount(data.account||null);
   save();
@@ -253,6 +254,7 @@ async function marketTradeAction(payload){
  const data=await response.json().catch(()=>null);
  if(!response.ok||!data?.ok)return{error:data?.error||"取引を保存できませんでした。"};
  applyMarketAccount(data.account);
+ if(data.shareInventory&&typeof data.shareInventory==="object")S.shareInventory=data.shareInventory;
  if(data.state&&typeof data.state==="object"){
   S={...S,...data.state};
   buildTape();
@@ -502,8 +504,8 @@ function chrome(){const T=mode==='fx'?FTABS:TABS,b=([k,l])=>`<button role="tab" 
  $('mnav').innerHTML=(mode==='fx'?T:T.filter(t=>['home','market','hold','hist','exchange'].includes(t[0]))).map(([k,l])=>`<button aria-selected="${k===tab}" onclick="setTab('${k}')">${l}</button>`).join('');
  $('m_s').setAttribute('aria-pressed',mode==='stock');$('m_f').setAttribute('aria-pressed',mode==='fx')}
 function table(rows,empty){return rows||`<tr><td colspan="9" style="text-align:center;color:var(--sub);padding:28px">${empty}</td></tr>`}
-function mrows(list){return list.map(c=>{const change=pct(c),hasQuote=Number(c.p)>0,shares=Number(c.sh)||0,cap=hasQuote&&shares>0?Number(c.p)*shares:null;return`<tr class="row" onclick="pick('${c.s}')"><td><span class="nm">${c.n}</span><span class="sec">${c.s} ・ ${c.sec}</span></td><td class="num">${f(c.p)}</td><td class="num ${cls(change)}">${change===null?'—':sg(Number(c.p)-Number(c.o))}</td><td class="num ${cls(change)}">${change===null?'—':arw(change)+' '+f(Math.abs(change))+'%'}</td><td class="num">${shares>0?f(shares,0)+' 株':'—'}</td><td class="num">${cap!==null?f(cap,0)+' KCO':'—'}</td><td>${hasQuote?spark(c.s,c.p,c.p>=c.o):'<span class="note">未設定</span>'}</td></tr>`}).join('')}
-const mhead='<thead><tr><th>銘柄</th><th>現在値 (KCO)</th><th>前日比</th><th>騰落率</th><th>発行済株式数</th><th>時価総額</th><th>推移</th></tr></thead>';
+function mrows(list){return list.map(c=>{const change=pct(c),hasQuote=Number(c.p)>0,shares=Number(c.sh)||0,cap=hasQuote&&shares>0?Number(c.p)*shares:null,inventory=S.shareInventory?.[c.s];return`<tr class="row" onclick="pick('${c.s}')"><td><span class="nm">${c.n}</span><span class="sec">${c.s} ・ ${c.sec}</span></td><td class="num">${f(c.p)}</td><td class="num ${cls(change)}">${change===null?'—':sg(Number(c.p)-Number(c.o))}</td><td class="num ${cls(change)}">${change===null?'—':arw(change)+' '+f(Math.abs(change))+'%'}</td><td class="num">${shares>0?f(shares,0)+' 株':'—'}</td><td class="num">${inventory?f(inventory.secondaryAvailableShares,0)+' 株':'取得中'}</td><td class="num">${inventory?f(inventory.primaryAvailableShares,0)+' 株':'取得中'}</td><td class="num">${cap!==null?f(cap,0)+' KCO':'—'}</td><td>${hasQuote?spark(c.s,c.p,c.p>=c.o):'<span class="note">未設定</span>'}</td></tr>`}).join('')}
+const mhead='<thead><tr><th>銘柄</th><th>現在値 (KCO)</th><th>前日比</th><th>騰落率</th><th>発行済株式数</th><th>市場購入可能株数</th><th>新規発行残数</th><th>時価総額</th><th>推移</th></tr></thead>';
 const tabsHtml=(cur,fn)=>`<span class="tabs">${Object.keys(GR).map(r=>`<button aria-pressed="${r===cur}" onclick="${fn}('${r}')">${r}</button>`).join('')}</span>`;
 const typeHtml=()=>`<span class="tabs"><button aria-pressed="${ctype==='candle'}" onclick="setType('candle')">ローソク足</button><button aria-pressed="${ctype==='line'}" onclick="setType('line')">ライン</button></span>`;
 function setType(t){ctype=t;if(tab==='market')render();else render()}
@@ -525,10 +527,13 @@ function mBoard(c){
  const empty='<tr><td colspan="3" class="note" style="text-align:center;padding:18px">実際の注文はまだありません</td></tr>';
  return `<table class="board"><thead><tr><th style="text-align:left">売数量</th><th style="text-align:center">気配値</th><th>買数量</th></tr></thead><tbody>${empty}</tbody></table><div class="note">実際の未約定注文が入ると、ここに板情報が表示されます。</div>`
 }
-function mStats(c){const w=candles(c.s,'1年',c.p,c.o),quoted=Number(c.p)>0,hi=w.length?Math.max(...w.map(k=>k.h)):null,lo=w.length?Math.min(...w.map(k=>k.l)):null;
+function mStats(c){const w=candles(c.s,'1年',c.p,c.o),quoted=Number(c.p)>0,hi=w.length?Math.max(...w.map(k=>k.h)):null,lo=w.length?Math.min(...w.map(k=>k.l)):null,inventory=S.shareInventory?.[c.s]||null;
  const traded=Number(c.vol)>0;
  const it=[['始値',f(c.op)],['高値',f(c.h)],['安値',f(c.l)],['前日終値',f(c.o)],['出来高',f(c.vol,0)+' 株'],['売買代金',traded&&quoted?f(c.vol*(c.p+c.op)/2,0)+' KCO':'—'],
-  ['時価総額',quoted&&Number(c.sh)>0?f(c.p*c.sh/1e6,1)+' 百万KCO':'—'],['発行済株式数',Number(c.sh)>0?f(c.sh,0)+' 株':'—'],['年初来高値',hi===null?'—':f(hi)],['年初来安値',lo===null?'—':f(lo)],['PER（予想）','—'],['配当利回り','—']];
+  ['時価総額',quoted&&Number(c.sh)>0?f(c.p*c.sh/1e6,1)+' 百万KCO':'—'],['発行済株式数',Number(c.sh)>0?f(c.sh,0)+' 株':'—'],
+  ['市場購入可能株数',inventory?f(inventory.secondaryAvailableShares,0)+' 株':'取得中'],['新規発行残数',inventory?f(inventory.primaryAvailableShares,0)+' 株':'取得中'],
+  ['個人保有株数',inventory?f(inventory.userHeldShares,0)+' 株':'取得中'],['BOT保有株数',inventory?f(inventory.botHeldShares,0)+' 株':'取得中'],
+  ['自己株式数',inventory?f(inventory.treasuryShares,0)+' 株':'取得中'],['未配分株数',inventory?f(inventory.unallocatedShares,0)+' 株':'取得中'],['年初来高値',hi===null?'—':f(hi)],['年初来安値',lo===null?'—':f(lo)],['PER（予想）','—'],['配当利回り','—']];
  return it.map(([a,b])=>`<div><small>${a}</small><span class="num">${b}</span></div>`).join('')}
 const holdTxt=c=>{const h=S.hold[c.s];return`<span>保有</span><span class="num">${h?f(h.q,0)+'株 ／ 平均 '+f(h.a):'なし'}</span>`};
 function primaryOffers(c){
