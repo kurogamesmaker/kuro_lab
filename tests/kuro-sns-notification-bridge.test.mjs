@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
-import snsWorker from "../test/kuro-sns-worker.js";
+import snsWorker from "../cloudflare/kuro-sns-api/worker.js";
 import { handleKuroSnsNotificationBridge, handleNotifications } from "../kuro-economy-d1.js";
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
@@ -11,6 +11,10 @@ const USER = "11111111-1111-4111-8111-111111111111";
 const ACTOR = "22222222-2222-4222-8222-222222222222";
 const NOTICE = "33333333-3333-4333-8333-333333333333";
 const POST = "44444444-4444-4444-8444-444444444444";
+const MANY_NOTICE_IDS = Array.from({ length: 120 }, (_, index) => {
+  const tail = String(index + 1).padStart(12, "0");
+  return "55555555-5555-4555-8555-" + tail;
+});
 
 async function sign(secret, timestamp, raw) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -92,6 +96,28 @@ test("KURO LAB applies KURO SNS read sync to all mirrored notification databases
   }
 });
 
+test("KURO LAB chunks large read syncs below the D1 bind-variable limit", async () => {
+  const backend = new CaptureD1();
+  const admin = new CaptureD1();
+  const store = new CaptureD1();
+  const request = await signedRequest("https://kurolab.cc.cd/api/kuro-sns-notifications", SECRET, {
+    action: "read", user_id: USER, ids: MANY_NOTICE_IDS
+  });
+  const response = await handleKuroSnsNotificationBridge(request, {
+    KURO_SNS_NOTIFICATION_SECRET: SECRET,
+    KURO_BACKEND_DB: backend,
+    KURO_ADMIN_DB: admin,
+    KURO_STORE_DB: store
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, updated: 2 });
+  for (const db of [backend, admin, store]) {
+    assert.equal(db.calls.length, 2);
+    assert.ok(db.calls.every(call => call.args.length <= 92));
+    assert.deepEqual(db.calls.map(call => call.args.length), [92, 32]);
+  }
+});
+
 test("KURO SNS accepts a valid signed LAB read-sync request", async () => {
   const db = new CaptureD1();
   const request = await signedRequest("https://api.kurosns.cc.cd/api/notifications/read-sync", SECRET, { action: "read", user_id: USER, ids: [NOTICE] });
@@ -99,6 +125,18 @@ test("KURO SNS accepts a valid signed LAB read-sync request", async () => {
   assert.equal(response.status, 200);
   assert.match(db.calls[0].sql, /UPDATE notifications SET read_at/);
   assert.deepEqual(db.calls[0].args.slice(1), [USER, NOTICE]);
+});
+
+test("KURO SNS chunks large authenticated LAB read-syncs below the D1 bind-variable limit", async () => {
+  const db = new CaptureD1();
+  const request = await signedRequest("https://api.kurosns.cc.cd/api/notifications/read-sync", SECRET, {
+    action: "read", user_id: USER, ids: MANY_NOTICE_IDS
+  });
+  const response = await snsWorker.fetch(request, { KURO_SNS_NOTIFICATION_SECRET: SECRET, DB_SOCIAL: db, ALLOWED_ORIGIN: "" });
+  assert.equal(response.status, 200);
+  assert.equal(db.calls.length, 2);
+  assert.ok(db.calls.every(call => call.args.length <= 92));
+  assert.deepEqual(db.calls.map(call => call.args.length), [92, 32]);
 });
 
 test("KURO SNS rejects invalid read-sync signatures without touching D1", async () => {
@@ -172,6 +210,23 @@ test("KURO LAB keeps notification reads successful when KURO SNS sync fails", as
     assert.deepEqual([backend, ...mirrors].map(db => db.calls.length), [1, 1, 1, 1], action + " must save the local read state");
   }
 });
+test("KURO LAB chunks 120 selected notification IDs into bounded D1 updates", async () => {
+  const events = [];
+  const backend = notificationReadDb("backend", events);
+  const mirrors = [notificationReadDb("sns", events), notificationReadDb("store", events), notificationReadDb("admin", events)];
+  const request = new Request("https://kurolab.cc.cd/api/kuro-economy/notifications", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "mark_read_many", ids: MANY_NOTICE_IDS })
+  });
+  const result = await handleNotifications(request, backend, { id: USER }, mirrors, {});
+  assert.equal(result.ok, true);
+  for (const db of [backend, ...mirrors]) {
+    assert.equal(db.calls.length, 2);
+    assert.ok(db.calls.every(call => call.args.length <= 92));
+    assert.deepEqual(db.calls.map(call => call.args.length), [92, 32]);
+  }
+});
+
 test("KURO LAB saves local notification read state before best-effort SNS mirroring", async t => {
   const originalFetch = globalThis.fetch;
   const events = [];
