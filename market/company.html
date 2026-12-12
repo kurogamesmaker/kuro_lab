@@ -541,7 +541,6 @@ function addBusinessOffer(){
   if(portfolio.offers.length>=25)return{e:'商品・サービスは25件まで登録できます'};
   portfolio.offers.push({id:crypto.randomUUID().replace(/-/g,''),name,model,segment,price,unitCost:0,fixedCost,capacity,capacityPerHour,unlimitedRequested,
    aiMetricsReview:{version:1,status:'pending',source:'queue',reason:'AI原価・品質判定キューに登録されました。登録順に判定します。'},
-   supplyReview:unlimitedRequested?{version:2,requested:true,approved:false,status:'pending',confidence:0,reason:'AI審査キューに登録されました。登録順に審査します。',source:'queue'}:{version:2,requested:false,approved:false,status:'not_requested',confidence:100,reason:'無制限供給の申請はありません。'},
    quality:3,churnPct:0,active:true,customers:0,lifetimeSales:0,lastSales:0,lastRevenue:0,lastExpenses:0,lastProfit:0,lastProcessedAt:''});
   return{m:'商品・サービスを登録：'+name};
  }));
