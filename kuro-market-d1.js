@@ -598,6 +598,69 @@ function validateCompanyState(next, current, symbol) {
       !Array.isArray(corp.log) || corp.log.length > 200) {
     throw Object.assign(new Error("決算・IR・操作ログの件数が上限を超えています。"), { status: 400 });
   }
+  const previousBusiness = current.corp?.[symbol]?.business && typeof current.corp[symbol].business === "object"
+    ? current.corp[symbol].business : { offers: [] };
+  const nextBusiness = corp.business && typeof corp.business === "object" && !Array.isArray(corp.business)
+    ? corp.business : { offers: [] };
+  const rawOffers = Array.isArray(nextBusiness.offers) ? nextBusiness.offers : null;
+  if (!rawOffers || rawOffers.length > 25) {
+    throw Object.assign(new Error("商品・サービスは1社につき25件まで登録できます。"), { status: 400 });
+  }
+  const allowedModels = new Set(["goods", "subscription", "service", "booking", "advertising"]);
+  const allowedSegments = new Set([
+    "food", "beverage", "daily", "apparel", "manufacturing", "it", "communication",
+    "transport", "lodging", "finance", "media", "entertainment", "energy", "realestate", "other"
+  ]);
+  const priorOffers = new Map((Array.isArray(previousBusiness.offers) ? previousBusiness.offers : [])
+    .filter(item => item && typeof item.id === "string").map(item => [item.id, item]));
+  const seenOfferIds = new Set();
+  for (const offer of rawOffers) {
+    if (!offer || typeof offer !== "object" || Array.isArray(offer) ||
+        !/^[A-Za-z0-9_-]{1,80}$/.test(String(offer.id || "")) || seenOfferIds.has(String(offer.id))) {
+      throw Object.assign(new Error("商品・サービスの識別子が正しくありません。"), { status: 400 });
+    }
+    seenOfferIds.add(String(offer.id));
+    const price = Number(offer.price), unitCost = Number(offer.unitCost), fixedCost = Number(offer.fixedCost);
+    const capacity = Number(offer.capacity), quality = Number(offer.quality), churn = Number(offer.churnPct);
+    if (!allowedModels.has(String(offer.model || "")) || !allowedSegments.has(String(offer.segment || "")) ||
+        !String(offer.name || "").trim() || String(offer.name).length > 48 ||
+        !Number.isFinite(price) || price <= 0 || price > 1e9 ||
+        !Number.isFinite(unitCost) || unitCost < 0 || unitCost > 1e9 ||
+        !Number.isFinite(fixedCost) || fixedCost < 0 || fixedCost > 1e12 ||
+        !Number.isSafeInteger(capacity) || capacity < 0 || capacity > 1e9 ||
+        !Number.isInteger(quality) || quality < 1 || quality > 5 ||
+        !Number.isFinite(churn) || churn < 0 || churn > 100 ||
+        typeof offer.active !== "boolean") {
+      throw Object.assign(new Error("商品・サービスの業種、価格、原価、固定費、供給量を確認してください。"), { status: 400 });
+    }
+    const previous = priorOffers.get(String(offer.id));
+    const engineFields = ["customers", "lifetimeSales", "lastSales", "lastRevenue", "lastExpenses", "lastProfit", "lastProcessedAt"];
+    if (previous) {
+      for (const key of engineFields) {
+        if (!equalValue(previous[key] ?? (key === "lastProcessedAt" ? "" : 0), offer[key] ?? (key === "lastProcessedAt" ? "" : 0))) {
+          throw Object.assign(new Error("販売数・契約者数などの市場計算結果は直接変更できません。"), { status: 403 });
+        }
+      }
+    } else if (engineFields.some(key => key === "lastProcessedAt"
+      ? Boolean(offer[key]) : Number(offer[key] || 0) !== 0)) {
+      throw Object.assign(new Error("新しい商品・サービスの販売実績は市場処理で自動計算されます。"), { status: 403 });
+    }
+  }
+  const protectedBusinessFields = [
+    "debt", "cycleCount", "lastCycleAt", "lastRevenue", "lastExpenses", "lastProfit",
+    "lastSales", "lastNewCustomers", "activeCustomers", "totalRevenue", "totalProfit",
+    "lastStockChangePct", "reputation"
+  ];
+  for (const key of protectedBusinessFields) {
+    if (!equalValue(previousBusiness[key] ?? null, nextBusiness[key] ?? null)) {
+      throw Object.assign(new Error("市場の売上・契約者・財務実績は自動計算されます。"), { status: 403 });
+    }
+  }
+  if (nextBusiness.population !== undefined || nextBusiness.lastProcessedAt !== undefined) {
+    throw Object.assign(new Error("NPC市場の全体設定は会社画面から変更できません。"), { status: 403 });
+  }
+  corp.business = { ...previousBusiness, offers: rawOffers };
+
   if (!equalValue(current.news, next.news)) {
     const suffix = current.news.slice(0, 19);
     if (!Array.isArray(next.news) || next.news.length !== Math.min(20, current.news.length + 1) ||
