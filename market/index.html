@@ -401,7 +401,7 @@ function paintChart(cv,st){const o=st.o,d=st.data,dpr=devicePixelRatio||1,W=cv.c
  st.vis=Math.max(15,Math.min(d.length,st.vis));st.off=Math.max(0,Math.min(d.length-st.vis,st.off));
  const end=d.length-st.off,start=end-st.vis,vs=d.slice(start,end);
  const L=6,R=60,T=24,AX=18,VH=Math.round(H*.16),PB=H-AX-VH-8,step=(W-L-R)/st.vis;st.step=step;
- const css=getComputedStyle(document.documentElement),C=n=>css.getPropertyValue(n).trim(),UP=C('--up'),DN=C('--down'),LN=C('--line'),SB=C('--sub'),INK=C('--ink');
+ const css=getComputedStyle(document.documentElement),C=n=>css.getPropertyValue(n).trim(),UP='#16a34a',DN='#dc2626',LN=C('--line'),SB=C('--sub'),INK=C('--ink');
  let mn=Math.min(...vs.map(k=>o.type==='line'?k.c:k.l)),mx=Math.max(...vs.map(k=>o.type==='line'?k.c:k.h));const pad=(mx-mn||1)*.06;mn-=pad;mx+=pad;
  const y=p=>T+(1-(p-mn)/(mx-mn))*(PB-T),X=i=>L+(i+.5)*step,vmax=Math.max(...vs.map(k=>k.v));
  g.font='11px "IBM Plex Mono",ui-monospace,monospace';g.textBaseline='middle';
