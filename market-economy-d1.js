@@ -407,7 +407,7 @@ export async function handleKuroMarketScheduledEconomy(env, options = {}) {
       corp.fin = Array.isArray(corp.fin) ? corp.fin : [];
       corp.fin.unshift({
         q: "NPC市場決算 " + now.slice(0, 16).replace("T", " "),
-        rev: result.revenue, op: result.netProfit, net: result.netProfit,
+        rev: result.revenue, expenses: result.expenses, op: result.netProfit, net: result.netProfit,
         source: "npc-market", sales: result.sales, customers: result.activeCustomers, createdAt: now
       });
       corp.fin = corp.fin.slice(0, 40);
