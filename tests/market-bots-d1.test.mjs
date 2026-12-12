@@ -81,7 +81,7 @@ function makeBatchDb({ enabled = 1 } = {}) {
       calls.statements += statements.length;
       const hasStopGuard = statements.some(statement =>
         /UPDATE market_bot_runtime SET cursor_bot_id/.test(statement.sql || "") &&
-        /EXISTS\\(SELECT 1 FROM market_bot_settings WHERE id=1 AND enabled=1\\)/.test(statement.sql || "")
+        String(statement.sql || "").includes("EXISTS(SELECT 1 FROM market_bot_settings WHERE id=1 AND enabled=1)")
       );
       if (hasStopGuard && Number(settings.enabled) !== 1) {
         throw new Error("market_tx_guard CHECK constraint failed");
