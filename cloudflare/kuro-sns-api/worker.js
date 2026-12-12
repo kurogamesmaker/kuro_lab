@@ -421,9 +421,27 @@ function safeHexEqual(left,right){
  let diff=0;for(let i=0;i<left.length;i++)diff|=left.charCodeAt(i)^right.charCodeAt(i);
  return diff===0;
 }
+async function postKuroLabNotificationBridge(env, raw, timestamp) {
+ const secrets=[...new Set([env?.KURO_SNS_NOTIFICATION_SECRET,env?.KURO_MARKET_NEWS_SECRET].map(value=>String(value||"").trim()).filter(Boolean))];
+ if(!secrets.length)return {ok:false,error:new Error("Notification bridge secret is not configured")};
+ let lastError=null;
+ for(const secret of secrets){
+  for(let attempt=0;attempt<2;attempt++){
+   try{
+    const signature=await hmacSha256Hex(secret,timestamp+"."+raw);
+    const response=await fetch(KURO_LAB_NOTIFICATION_URL,{method:"POST",headers:{"content-type":"application/json","x-kuro-sns-timestamp":timestamp,"x-kuro-sns-signature":signature},body:raw,signal:AbortSignal.timeout(3500)});
+    if(response.ok)return {ok:true};
+    lastError=new Error("HTTP "+response.status);
+    if(response.status===401)break;
+    if(response.status>=400&&response.status<500)return {ok:false,error:lastError};
+   }catch(error){lastError=error;}
+  }
+ }
+ return {ok:false,error:lastError||new Error("Notification bridge failed")};
+}
 async function syncNotificationToKuroLab(env,notification,extra={}){
- const secret=String(env.KURO_SNS_NOTIFICATION_SECRET||"");
- if(!secret){console.warn("[kuro-sns-worker] KURO LAB notification bridge secret is not configured");return false;}
+ const secretConfigured=!!(String(env.KURO_SNS_NOTIFICATION_SECRET||"").trim()||String(env.KURO_MARKET_NEWS_SECRET||"").trim());
+ if(!secretConfigured){console.warn("[kuro-sns-worker] KURO LAB notification bridge secret is not configured");return false;}
  const type=notification.kind==="dm"?"message":notification.kind;
  if(!["follow","like","reply","quote","message","mention","community"].includes(type))return false;
  const details={};
@@ -434,56 +452,45 @@ async function syncNotificationToKuroLab(env,notification,extra={}){
  const messageId=PROFILE_UUID.test(String(extra.messageId||""))?String(extra.messageId):null;
  const payload={action:"notification",notification:{id:notification.id,recipient_id:notification.user_id,actor_id:notification.actor_id,type,created_at:new Date(notification.created_at||Date.now()).toISOString(),group_id:groupId,message_id:messageId,notification_details:details}};
  const raw=JSON.stringify(payload),timestamp=String(Date.now());
- let lastError=null;
- for(let attempt=0;attempt<2;attempt++){
-  try{
-   const signature=await hmacSha256Hex(secret,timestamp+"."+raw);
-   const response=await fetch(KURO_LAB_NOTIFICATION_URL,{method:"POST",headers:{"content-type":"application/json","x-kuro-sns-timestamp":timestamp,"x-kuro-sns-signature":signature},body:raw,signal:AbortSignal.timeout(3500)});
-   if(response.ok)return true;
-   lastError=new Error("HTTP "+response.status);
-   if(response.status>=400&&response.status<500)break;
-  }catch(error){lastError=error;}
- }
- console.warn("[kuro-sns-worker] KURO LAB notification bridge failed",{notificationId:notification.id,error:String(lastError&&lastError.message||lastError)});
+ const delivery=await postKuroLabNotificationBridge(env,raw,timestamp);
+ if(delivery.ok)return true;
+ console.warn("[kuro-sns-worker] KURO LAB notification bridge failed",{notificationId:notification.id,error:String(delivery.error&&delivery.error.message||delivery.error)});
  return false;
 }
 async function syncKuroLabNotificationReads(env,userId,notificationIds=[]){
- const secret=String(env.KURO_SNS_NOTIFICATION_SECRET||"");
- if(!secret)return false;
+ const hasBridgeSecret=!!(String(env.KURO_SNS_NOTIFICATION_SECRET||"").trim()||String(env.KURO_MARKET_NEWS_SECRET||"").trim());
+ if(!hasBridgeSecret)return false;
  const ids=[...new Set((notificationIds||[]).map(value=>String(value||"")).filter(value=>PROFILE_UUID.test(value)))];
  if(!PROFILE_UUID.test(String(userId||""))||!ids.length)return true;
  let complete=true;
  for(let offset=0;offset<ids.length;offset+=90){
   const batch=ids.slice(offset,offset+90),raw=JSON.stringify({action:"read",user_id:String(userId),ids:batch}),timestamp=String(Date.now());
-  let synced=false,lastError=null;
-  for(let attempt=0;attempt<2&&!synced;attempt++){
-   try{
-    const signature=await hmacSha256Hex(secret,timestamp+"."+raw);
-    const response=await fetch(KURO_LAB_NOTIFICATION_URL,{method:"POST",headers:{"content-type":"application/json","x-kuro-sns-timestamp":timestamp,"x-kuro-sns-signature":signature},body:raw,signal:AbortSignal.timeout(3500)});
-    if(response.ok){synced=true;break;}
-    lastError=new Error("HTTP "+response.status);
-    if(response.status>=400&&response.status<500)break;
-   }catch(error){lastError=error;}
-  }
-  if(!synced){
+  const delivery=await postKuroLabNotificationBridge(env,raw,timestamp);
+  if(!delivery.ok){
    complete=false;
-   console.warn("[kuro-sns-worker] KURO LAB notification read sync failed",{userId,notificationCount:batch.length,error:String(lastError&&lastError.message||lastError)});
+   console.warn("[kuro-sns-worker] KURO LAB notification read sync failed",{userId,notificationCount:batch.length,error:String(delivery.error&&delivery.error.message||delivery.error)});
   }
  }
  return complete;
 }
 async function handleKuroLabReadSync(request,env){
  if(request.method!=="POST")return bad("POST required",405);
- const secret=String(env.KURO_SNS_NOTIFICATION_SECRET||"");
- if(!secret)return bad("Notification bridge is not configured",503);
+ const secrets=[...new Set([env.KURO_SNS_NOTIFICATION_SECRET,env.KURO_MARKET_NEWS_SECRET].map(value=>String(value||"").trim()).filter(Boolean))];
+ if(!secrets.length)return bad("Notification bridge is not configured",503);
  const raw=await request.text();
  if(new TextEncoder().encode(raw).byteLength>16384)return bad("Request too large",413);
  const timestamp=String(request.headers.get("x-kuro-sns-timestamp")||"");
  const signature=String(request.headers.get("x-kuro-sns-signature")||"").toLowerCase();
  const timestampNumber=Number(timestamp);
  if(!/^[0-9]{10,16}$/.test(timestamp)||!Number.isFinite(timestampNumber)||Math.abs(Date.now()-timestampNumber)>300000)return bad("Invalid bridge timestamp",401);
- const expected=await hmacSha256Hex(secret,timestamp+"."+raw);
- if(!/^[a-f0-9]{64}$/.test(signature)||!safeHexEqual(signature,expected))return bad("Invalid bridge signature",401);
+ let signatureValid=false;
+ if(/^[a-f0-9]{64}$/.test(signature)){
+  for(const secret of secrets){
+   const expected=await hmacSha256Hex(secret,timestamp+"."+raw);
+   if(safeHexEqual(signature,expected)){signatureValid=true;break;}
+  }
+ }
+ if(!signatureValid)return bad("Invalid bridge signature",401);
  let input;
  try{input=raw?JSON.parse(raw):{};}catch{return bad("Invalid JSON body",400);}
  if(!input||typeof input!=="object"||Array.isArray(input))return bad("Invalid JSON body",400);
