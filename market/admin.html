@@ -404,7 +404,7 @@ function saveMarketBotSettings(){
  if(!need())return;
  const settings=marketBotData.settings||{},maxTrades=Number($('marketBotMaxTrades')?.value||settings.maxTradesPerTick||3);
  const cooldown=Number($('marketBotCooldown')?.value||settings.cooldownSeconds||180),enabled=$('marketBotEnabled')?.checked===true;
- go({title:'市場BOTの一括設定を保存します',ok:'保存する',lines:['全体稼働：'+(enabled?'ON':'OFF'),'1回のCronで評価：最大'+Number(settings.maxEvaluationsPerTick||250)+'人','1回のCronでの最大売買：'+maxTrades+'件','BOTの再評価待機：'+Math.round(cooldown/60)+'分']},()=>{(async()=>{
+ go({title:'市場BOTの一括設定を保存します',ok:'保存する',lines:['全体稼働：'+(enabled?'ON':'OFF'),'1回のBOT実行で評価：最大'+Number(settings.maxEvaluationsPerTick||250)+'人','1回のCronでの最大売買：'+maxTrades+'件','BOTの再評価待機：'+Math.round(cooldown/60)+'分']},()=>{(async()=>{
   try{marketBotData=await window.marketAdminApi('POST',{action:'settings',enabled,maxTradesPerTick:maxTrades,cooldownSeconds:cooldown},null,'/api/kuro-market/bots');marketBotError='';render();toast('市場BOTの一括設定を保存しました');}
   catch(error){toast(error?.message||'BOT設定を保存できませんでした',1);}
  })()});
@@ -572,9 +572,9 @@ bots(){
  const batchRows=batches.map(item=>'<tr><td>'+esc(new Date(item.created_at).toLocaleString('ja-JP'))+'</td><td class="num">'+f(item.evaluated_count,0)+'</td><td class="num">'+f(item.trade_count,0)+'</td><td class="num">'+f(item.volume,0)+'</td><td class="num">'+f(item.notional)+'</td><td class="l">'+esc(item.batch_id)+'</td></tr>').join('');
  return (marketBotError?'<div class="card body"><p class="note">'+esc(marketBotError)+'</p><button class="btn" onclick="loadMarketBots()">再読み込み</button></div>':'')+
  '<div class="grid g4">'+k('投資家BOT',f(summary.botCount||0,0),'目標 10,000人')+k('稼働中',f(summary.enabledCount||0,0),'統合エンジン配下')+k('仮想資金合計',f(summary.totalCash||0,0)+' KCO','BOT専用資金')+k('累計売買',f(summary.tradeCount||0,0),'BOT約定履歴')+'</div>'+
- '<div class="card mt"><h2>統合BOTエンジン</h2><div class="body"><p class="note">10,000人分の投資家プロフィールを1つの定期処理で管理します。投資家ごとのWorker通信や個別AIはありません。毎分のCronで最大250人を順番に評価し、最大6件の注文を1つのD1トランザクションで反映します。BOTの残高・保有株は個別に保持し、売買処理は既存の市場価格更新・約定処理を利用します。</p>'+
+ '<div class="card mt"><h2>統合BOTエンジン</h2><div class="body"><p class="note">10,000人分の投資家プロフィールを1つの統合エンジンで管理します。投資家ごとのWorker通信や個別AIはありません。通常は5分ごとに最大250人を順番に評価し、ニュース発生・大きな株価変動時には臨時実行、さらに日本時間で1日2〜3回ランダムに追加実行します。1回の実行は最大6件の注文を1つのD1トランザクションで反映し、BOTの残高・保有株は個別に保持します。</p>'+
  '<div class="frm mt" style="grid-template-columns:1fr 1fr 1fr auto">'+field('自動売買','<label class="chk"><input type="checkbox" id="marketBotEnabled" '+(settings.enabled?'checked':'')+'> 市場BOT全体を稼働</label>')+
- field('1回のCronでの最大売買','<select id="marketBotMaxTrades">'+[1,2,3,4,5,6].map(v=>'<option value="'+v+'" '+(Number(settings.maxTradesPerTick||3)===v?'selected':'')+'>'+v+'件</option>').join('')+'</select>')+
+ field('1回のBOT実行での最大売買','<select id="marketBotMaxTrades">'+[1,2,3,4,5,6].map(v=>'<option value="'+v+'" '+(Number(settings.maxTradesPerTick||3)===v?'selected':'')+'>'+v+'件</option>').join('')+'</select>')+
  field('BOTごとの再評価待機時間','<select id="marketBotCooldown">'+[120,180,300,600,900,1800,3600].map(v=>'<option value="'+v+'" '+(Number(settings.cooldownSeconds||180)===v?'selected':'')+'>'+Math.round(v/60)+'分</option>').join('')+'</select>')+
  '<button class="btn" style="align-self:end" onclick="saveMarketBotSettings()">設定を保存</button></div>'+
  '<p class="note mt">毎回の評価上限：'+f(settings.maxEvaluationsPerTick||250,0)+'人 ／ 最終実行：'+(data.runtime?.lastRunAt?esc(new Date(data.runtime.lastRunAt).toLocaleString('ja-JP')):'未実行')+' ／ 最終バッチ：'+esc(data.runtime?.lastBatchId||'—')+'</p></div></div>'+
