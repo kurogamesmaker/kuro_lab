@@ -1,0 +1,317 @@
+const NPC_MARKET_POPULATION = 100000;
+const ECONOMY_INTERVAL_MS = 15 * 60 * 1000;
+const ECONOMY_META_KEY = "__MARKET_ECONOMY__";
+const MODELS = new Set(["goods", "subscription", "service", "booking", "advertising"]);
+const SEGMENTS = new Set([
+  "food", "beverage", "daily", "apparel", "manufacturing", "it", "communication",
+  "transport", "lodging", "finance", "media", "entertainment", "energy", "realestate", "other"
+]);
+const MODEL_LABELS = {
+  goods: "商品販売", subscription: "サブスクリプション", service: "都度サービス",
+  booking: "予約・宿泊", advertising: "広告契約"
+};
+const SEGMENT_LABELS = {
+  food: "食品", beverage: "飲料", daily: "日用品", apparel: "アパレル",
+  manufacturing: "製造", it: "IT", communication: "通信", transport: "運輸",
+  lodging: "宿泊", finance: "金融", media: "メディア", entertainment: "娯楽",
+  energy: "エネルギー", realestate: "不動産", other: "その他"
+};
+const MARKET_DEMAND = {
+  "goods:food": 4200, "goods:beverage": 4600, "goods:daily": 2800,
+  "goods:apparel": 1500, "goods:manufacturing": 1100, "goods:other": 1400,
+  "subscription:it": 900, "subscription:communication": 1300,
+  "subscription:entertainment": 850, "subscription:finance": 450,
+  "subscription:media": 350, "subscription:other": 400,
+  "service:food": 900, "service:transport": 1500, "service:finance": 850,
+  "service:energy": 1000, "service:entertainment": 900, "service:other": 750,
+  "booking:lodging": 850, "booking:realestate": 280,
+  "booking:transport": 450, "booking:other": 250,
+  "advertising:media": 650, "advertising:it": 350, "advertising:other": 220
+};
+const REFERENCE_PRICE = {
+  "goods:food": 180, "goods:beverage": 150, "goods:daily": 260,
+  "goods:apparel": 3200, "goods:manufacturing": 9000, "goods:other": 600,
+  "subscription:it": 1200, "subscription:communication": 900,
+  "subscription:entertainment": 1000, "subscription:finance": 1500,
+  "subscription:media": 800, "subscription:other": 900,
+  "service:food": 500, "service:transport": 800, "service:finance": 1600,
+  "service:energy": 900, "service:entertainment": 700, "service:other": 700,
+  "booking:lodging": 9000, "booking:realestate": 12000,
+  "booking:transport": 2500, "booking:other": 1800,
+  "advertising:media": 3000, "advertising:it": 2500, "advertising:other": 1800
+};
+const RECURRING_MODELS = new Set(["subscription", "advertising"]);
+
+function num(value, fallback = 0) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, num(value, min)));
+}
+function money(value) {
+  return Math.round(num(value) * 100) / 100;
+}
+function cleanText(value, max, fallback = "") {
+  return String(value || "").replace(/[\u0000-\u001f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) || fallback;
+}
+function modelKey(offer) {
+  return offer.model + ":" + offer.segment;
+}
+function marketAnchor(offer) {
+  return REFERENCE_PRICE[modelKey(offer)] || 700;
+}
+function marketDemand(offer) {
+  return MARKET_DEMAND[modelKey(offer)] || 500;
+}
+function demandPriceFactor(offer) {
+  return clamp(Math.pow(marketAnchor(offer) / offer.price, 0.55), 0.25, 1.6);
+}
+
+export function normalizeBusinessOffer(value, index = 0) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const model = MODELS.has(String(value.model || "")) ? String(value.model) : "goods";
+  const segment = SEGMENTS.has(String(value.segment || "")) ? String(value.segment) : "other";
+  const price = num(value.price, NaN);
+  if (!Number.isFinite(price) || price <= 0 || price > 1e9) return null;
+  const capacity = Math.floor(num(value.capacity, 1000));
+  if (!Number.isSafeInteger(capacity) || capacity < 0 || capacity > 1e9) return null;
+  const id = cleanText(value.id, 80, "offer-" + index);
+  return {
+    id, name: cleanText(value.name, 48, "新しい商品・サービス"),
+    model, segment, price: money(price),
+    unitCost: money(clamp(value.unitCost, 0, 1e9)),
+    fixedCost: money(clamp(value.fixedCost, 0, 1e12)),
+    capacity, quality: Math.round(clamp(value.quality, 1, 5)),
+    churnPct: money(clamp(value.churnPct, 0, 100)),
+    active: value.active !== false,
+    customers: Math.floor(clamp(value.customers, 0, 1e9)),
+    lifetimeSales: Math.floor(clamp(value.lifetimeSales, 0, 1e12)),
+    lastSales: Math.floor(clamp(value.lastSales, 0, 1e9)),
+    lastRevenue: money(clamp(value.lastRevenue, 0, 1e15)),
+    lastExpenses: money(clamp(value.lastExpenses, 0, 1e15)),
+    lastProfit: money(clamp(value.lastProfit, -1e15, 1e15)),
+    lastProcessedAt: cleanText(value.lastProcessedAt, 40, "")
+  };
+}
+
+export function normalizeBusinessPortfolio(value) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const rawOffers = Array.isArray(source.offers) ? source.offers.slice(0, 25) : [];
+  return {
+    offers: rawOffers.map((offer, index) => normalizeBusinessOffer(offer, index)).filter(Boolean)
+  };
+}
+
+export function calculateNpcMarketCycle(companies, now = new Date().toISOString()) {
+  const entries = [];
+  for (const company of Array.isArray(companies) ? companies : []) {
+    const symbol = cleanText(company?.symbol, 8, "").toUpperCase();
+    const business = normalizeBusinessPortfolio(company?.business);
+    const reputation = clamp(company?.reputation, 0, 100);
+    for (const offer of business.offers) {
+      if (!offer.active) continue;
+      const priceFactor = demandPriceFactor(offer);
+      const qualityFactor = 0.65 + offer.quality * 0.07;
+      const reputationFactor = clamp(0.9 + (reputation - 50) * 0.002, 0.8, 1.1);
+      entries.push({
+        symbol, offer, priceFactor,
+        score: priceFactor * qualityFactor * reputationFactor
+      });
+    }
+  }
+
+  const groups = new Map();
+  for (const entry of entries) {
+    const key = modelKey(entry.offer);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(entry);
+  }
+  const outcomes = new Map();
+  const groupSummaries = [];
+  for (const [key, group] of groups) {
+    const sample = group[0].offer;
+    const averagePriceFactor = group.reduce((sum, entry) => sum + entry.priceFactor, 0) / group.length;
+    const demand = Math.max(0, Math.floor(marketDemand(sample) * clamp(averagePriceFactor, 0.2, 1.6)));
+    const totalScore = group.reduce((sum, entry) => sum + entry.score, 0) || 1;
+    let allocated = 0;
+    for (const entry of group) {
+      const share = entry.score / totalScore;
+      const targetUnits = Math.floor(demand * share);
+      const sales = Math.min(entry.offer.capacity, targetUnits);
+      const recurring = RECURRING_MODELS.has(entry.offer.model);
+      const churned = recurring ? Math.floor(entry.offer.customers * entry.offer.churnPct / 100) : 0;
+      const customers = recurring ? Math.max(0, entry.offer.customers - churned + sales) : 0;
+      const revenue = recurring ? customers * entry.offer.price : sales * entry.offer.price;
+      const variableCost = recurring ? customers * entry.offer.unitCost : sales * entry.offer.unitCost;
+      const expenses = variableCost + entry.offer.fixedCost;
+      const profit = revenue - expenses;
+      const updatedOffer = {
+        ...entry.offer,
+        customers,
+        lifetimeSales: entry.offer.lifetimeSales + sales,
+        lastSales: sales,
+        lastRevenue: money(revenue),
+        lastExpenses: money(expenses),
+        lastProfit: money(profit),
+        lastProcessedAt: now
+      };
+      const current = outcomes.get(entry.symbol) || {
+        symbol: entry.symbol, revenue: 0, expenses: 0, netProfit: 0, sales: 0,
+        newCustomers: 0, activeCustomers: 0, offers: [], segments: []
+      };
+      current.revenue += revenue;
+      current.expenses += expenses;
+      current.netProfit += profit;
+      current.sales += sales;
+      if (recurring) current.newCustomers += sales;
+      current.activeCustomers += customers;
+      current.offers.push(updatedOffer);
+      current.segments.push({ key, sales, demand, share });
+      outcomes.set(entry.symbol, current);
+      allocated += sales;
+    }
+    groupSummaries.push({ key, demand, supplied: allocated, offerCount: group.length });
+  }
+
+  return {
+    population: NPC_MARKET_POPULATION,
+    intervalMinutes: 15,
+    cycleAt: now,
+    groups: groupSummaries,
+    companies: [...outcomes.values()].map(result => ({
+      ...result,
+      revenue: money(result.revenue),
+      expenses: money(result.expenses),
+      netProfit: money(result.netProfit),
+      offers: result.offers
+    }))
+  };
+}
+
+function safePriceMove(company, profit, revenue, expenses) {
+  const current = num(company?.p, 0);
+  if (!(current > 0)) return null;
+  const base = num(company?.o, current) > 0 ? num(company.o, current) : current;
+  const margin = profit / Math.max(1000, revenue + expenses);
+  const move = clamp(margin * 0.018, -0.02, 0.02);
+  const next = Math.max(0.01, Math.round(clamp(current * (1 + move), base * 0.8, base * 1.2) * 100) / 100);
+  return { before: current, after: next, percent: current > 0 ? (next / current - 1) * 100 : 0 };
+}
+
+export async function handleKuroMarketScheduledEconomy(env, options = {}) {
+  const db = env?.KURO_BACKEND_DB;
+  if (!db) return { skipped: true, reason: "market_database_unavailable" };
+  const nowMs = Number(options.nowMs) || Date.now();
+  const now = new Date(nowMs).toISOString();
+  try {
+    const shared = await marketGetSharedRow(db);
+    if (!shared) return { skipped: true, reason: "market_state_unavailable" };
+    const state = marketNormalizeState(marketParseJson(shared.state_json, {}));
+    state.corp = state.corp && typeof state.corp === "object" && !Array.isArray(state.corp) ? state.corp : {};
+    const metadata = state.corp[ECONOMY_META_KEY] && typeof state.corp[ECONOMY_META_KEY] === "object"
+      ? state.corp[ECONOMY_META_KEY] : {};
+    const lastProcessedAt = num(metadata.lastProcessedAt);
+    if (!options.force && lastProcessedAt > 0 && nowMs - lastProcessedAt < ECONOMY_INTERVAL_MS) {
+      return { skipped: true, reason: "economy_cycle_not_due", nextAt: new Date(lastProcessedAt + ECONOMY_INTERVAL_MS).toISOString() };
+    }
+    const input = [];
+    for (const company of state.cos) {
+      const corp = state.corp[company.s];
+      const business = corp && typeof corp === "object" ? corp.business : null;
+      if (!business || !Array.isArray(business.offers) || !business.offers.some(offer => offer?.active !== false)) continue;
+      input.push({
+        symbol: company.s,
+        business,
+        reputation: num(business.reputation, 50)
+      });
+    }
+    if (!input.length) return { skipped: true, reason: "no_active_business_offers" };
+
+    const cycle = calculateNpcMarketCycle(input, now);
+    const updatedCompanies = [];
+    for (const result of cycle.companies) {
+      const company = state.cos.find(item => item.s === result.symbol);
+      const corp = state.corp[result.symbol];
+      if (!company || !corp) continue;
+      const business = corp.business && typeof corp.business === "object" ? corp.business : { offers: [] };
+      const previousCash = Math.max(0, num(corp.cash));
+      const previousDebt = Math.max(0, num(business.debt));
+      let cashAfter = previousCash + result.netProfit;
+      let debtAfter = previousDebt;
+      if (cashAfter < 0) {
+        debtAfter += Math.abs(cashAfter);
+        cashAfter = 0;
+      } else if (debtAfter > 0) {
+        const debtPayment = Math.min(debtAfter, cashAfter);
+        debtAfter -= debtPayment;
+        cashAfter -= debtPayment;
+      }
+      corp.cash = money(cashAfter);
+      business.debt = money(debtAfter);
+      business.offers = result.offers;
+      business.cycleCount = Math.max(0, Math.floor(num(business.cycleCount))) + 1;
+      business.lastCycleAt = now;
+      business.lastRevenue = result.revenue;
+      business.lastExpenses = result.expenses;
+      business.lastProfit = result.netProfit;
+      business.lastSales = result.sales;
+      business.lastNewCustomers = result.newCustomers;
+      business.activeCustomers = result.activeCustomers;
+      business.totalRevenue = money(num(business.totalRevenue) + result.revenue);
+      business.totalProfit = money(num(business.totalProfit) + result.netProfit);
+      corp.business = business;
+      corp.fin = Array.isArray(corp.fin) ? corp.fin : [];
+      corp.fin.unshift({
+        q: "NPC市場決算 " + now.slice(0, 16).replace("T", " "),
+        rev: result.revenue, op: result.netProfit, net: result.netProfit,
+        source: "npc-market", sales: result.sales, customers: result.activeCustomers, createdAt: now
+      });
+      corp.fin = corp.fin.slice(0, 40);
+      corp.log = Array.isArray(corp.log) ? corp.log : [];
+      corp.log.unshift({
+        t: new Date(nowMs).toLocaleString("ja-JP"),
+        a: "統合NPC市場：売上 " + result.revenue.toLocaleString("ja-JP") +
+          " KCO／経費 " + result.expenses.toLocaleString("ja-JP") +
+          " KCO／損益 " + result.netProfit.toLocaleString("ja-JP") +
+          " KCO／販売・新規契約 " + result.sales.toLocaleString("ja-JP") + " 件"
+      });
+      corp.log = corp.log.slice(0, 200);
+      const priceMove = safePriceMove(company, result.netProfit, result.revenue, result.expenses);
+      if (priceMove) {
+        company.p = priceMove.after;
+        company.h = Math.max(num(company.h, priceMove.before), priceMove.after);
+        company.l = Math.min(num(company.l, priceMove.before), priceMove.after);
+        state.priceHistory = state.priceHistory && typeof state.priceHistory === "object" ? state.priceHistory : {};
+        const history = Array.isArray(state.priceHistory[result.symbol]) ? state.priceHistory[result.symbol] : [];
+        history.push([nowMs, priceMove.after, result.sales]);
+        state.priceHistory[result.symbol] = history.slice(-500);
+        business.lastStockChangePct = Math.round(priceMove.percent * 100) / 100;
+      }
+      updatedCompanies.push({
+        symbol: result.symbol, revenue: result.revenue, expenses: result.expenses,
+        netProfit: result.netProfit, sales: result.sales, newCustomers: result.newCustomers,
+        activeCustomers: result.activeCustomers, cash: corp.cash, debt: business.debt
+      });
+    }
+    if (!updatedCompanies.length) return { skipped: true, reason: "no_company_results" };
+
+    state.corp[ECONOMY_META_KEY] = {
+      lastProcessedAt: nowMs, intervalMinutes: 15, population: NPC_MARKET_POPULATION,
+      cycleCount: Math.max(0, Math.floor(num(metadata.cycleCount))) + 1
+    };
+    const saved = await db.prepare(
+      "UPDATE market_shared_state SET state_json=?,version=version+1,config_version=config_version+1,updated_at=?,updated_by=NULL WHERE id=1 AND version=? AND config_version=?"
+    ).bind(JSON.stringify(state), now, Number(shared.version || 1), Number(shared.config_version || 1)).run();
+    if (Number(saved?.meta?.changes || 0) === 0) {
+      return { skipped: true, reason: "market_state_changed_during_economy_cycle" };
+    }
+    return {
+      ok: true, population: NPC_MARKET_POPULATION, intervalMinutes: 15,
+      cycleAt: now, companiesProcessed: updatedCompanies.length, companies: updatedCompanies
+    };
+  } catch (error) {
+    console.error("[KURO MARKET NPC ECONOMY]", String(error?.message || error).slice(0, 200));
+    return { skipped: true, reason: "npc_economy_cycle_failed" };
+  }
+}
