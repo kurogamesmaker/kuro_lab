@@ -95,17 +95,24 @@ function normalizeMarketState(value) {
     };
   }).filter(item => item && item.id && item.title && item.body);
   const rawSettings = source.newsSettings && typeof source.newsSettings === "object" && !Array.isArray(source.newsSettings) ? source.newsSettings : {};
+  const capacityVersion = Number(rawSettings.capacityVersion) || 0;
   const intervalHours = Number(rawSettings.intervalHours);
+  const configuredCooldown = Number(rawSettings.eventCooldownMinutes);
+  const configuredDailyLimit = Number(rawSettings.dailyArticleLimit);
   const newsSettings = {
     autoGenerate: rawSettings.autoGenerate === true,
-    intervalHours: Number.isInteger(intervalHours) && intervalHours >= 1 && intervalHours <= 24 ? intervalHours : 2,
+    intervalHours: Number.isInteger(intervalHours) && intervalHours >= 1 && intervalHours <= 24
+      ? (capacityVersion < 2 && intervalHours === 6 ? 2 : intervalHours) : 2,
+    capacityVersion: 2,
     lastAttemptAt: Number(rawSettings.lastAttemptAt) || 0,
     lastGeneratedAt: Number(rawSettings.lastGeneratedAt) || 0,
     lastEventGeneratedAt: Number(rawSettings.lastEventGeneratedAt) || 0,
     monitorEnabled: rawSettings.monitorEnabled !== false,
     eventDriven: rawSettings.eventDriven !== false,
-    eventCooldownMinutes: Number.isInteger(Number(rawSettings.eventCooldownMinutes)) && Number(rawSettings.eventCooldownMinutes) >= 1 && Number(rawSettings.eventCooldownMinutes) <= 60 ? Number(rawSettings.eventCooldownMinutes) : 2,
-    dailyArticleLimit: Number.isInteger(Number(rawSettings.dailyArticleLimit)) && Number(rawSettings.dailyArticleLimit) >= 1 && Number(rawSettings.dailyArticleLimit) <= 300 ? Number(rawSettings.dailyArticleLimit) : 120,
+    eventCooldownMinutes: Number.isInteger(configuredCooldown) && configuredCooldown >= 1 && configuredCooldown <= 60
+      ? (capacityVersion < 2 && configuredCooldown === 5 ? 2 : configuredCooldown) : 2,
+    dailyArticleLimit: Number.isInteger(configuredDailyLimit) && configuredDailyLimit >= 1 && configuredDailyLimit <= 300
+      ? (capacityVersion < 2 && configuredDailyLimit === 12 ? 120 : configuredDailyLimit) : 120,
     lastStatus: String(rawSettings.lastStatus || "未生成").slice(0, 40),
     lastError: String(rawSettings.lastError || "").slice(0, 200)
   };
@@ -761,17 +768,24 @@ const MARKET_NEWS_INTERVALS = new Set(Array.from({ length: 24 }, (_, index) => i
 
 function marketNewsSettings(value) {
   const source = value && typeof value === "object" ? value : {};
+  const capacityVersion = Number(source.capacityVersion) || 0;
   const intervalHours = Number(source.intervalHours);
+  const eventCooldown = Number(source.eventCooldownMinutes);
+  const dailyLimit = Number(source.dailyArticleLimit);
   return {
     autoGenerate: source.autoGenerate === true,
-    intervalHours: MARKET_NEWS_INTERVALS.has(intervalHours) ? intervalHours : 2,
+    intervalHours: MARKET_NEWS_INTERVALS.has(intervalHours)
+      ? (capacityVersion < 2 && intervalHours === 6 ? 2 : intervalHours) : 2,
+    capacityVersion: 2,
     lastAttemptAt: Number(source.lastAttemptAt) || 0,
     lastGeneratedAt: Number(source.lastGeneratedAt) || 0,
     lastEventGeneratedAt: Number(source.lastEventGeneratedAt) || 0,
     monitorEnabled: source.monitorEnabled !== false,
     eventDriven: source.eventDriven !== false,
-    eventCooldownMinutes: Number.isInteger(Number(source.eventCooldownMinutes)) && Number(source.eventCooldownMinutes) >= 1 && Number(source.eventCooldownMinutes) <= 60 ? Number(source.eventCooldownMinutes) : 2,
-    dailyArticleLimit: Number.isInteger(Number(source.dailyArticleLimit)) && Number(source.dailyArticleLimit) >= 1 && Number(source.dailyArticleLimit) <= 300 ? Number(source.dailyArticleLimit) : 120,
+    eventCooldownMinutes: Number.isInteger(eventCooldown) && eventCooldown >= 1 && eventCooldown <= 60
+      ? (capacityVersion < 2 && eventCooldown === 5 ? 2 : eventCooldown) : 2,
+    dailyArticleLimit: Number.isInteger(dailyLimit) && dailyLimit >= 1 && dailyLimit <= 300
+      ? (capacityVersion < 2 && dailyLimit === 12 ? 120 : dailyLimit) : 120,
     lastStatus: String(source.lastStatus || "未生成").slice(0, 40),
     lastError: String(source.lastError || "").slice(0, 200)
   };
@@ -1214,6 +1228,15 @@ async function generateKuroMarketNews(db, env, { force = false, scheduled = fals
   const settings = marketNewsSettings(state.newsSettings);
   const now = Date.now();
   if (scheduled && !settings.autoGenerate) return { skipped: true, reason: "auto_generation_disabled" };
+  if (scheduled) {
+    const recentArticles = state.newsArticles.filter(item => {
+      const createdAt = Date.parse(item.createdAt || "");
+      return Number.isFinite(createdAt) && now - createdAt < 24 * 60 * 60 * 1000;
+    }).length;
+    if (recentArticles >= settings.dailyArticleLimit) {
+      return { skipped: true, reason: "daily_article_limit" };
+    }
+  }
   const intervalMs = settings.intervalHours * 60 * 60 * 1000;
   if (scheduled && !event && (
       (settings.lastGeneratedAt && now - settings.lastGeneratedAt < intervalMs) ||
