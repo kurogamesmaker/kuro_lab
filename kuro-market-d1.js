@@ -346,7 +346,7 @@ async function executePendingOrders(db, sharedRow) {
   await guardedBatch(db, [sharedUpdate, ...accountUpdates], companyCashUpdates);
   return await getSharedRow(db);
 }
-async function getTotalHeldStockShares(db, symbol) {
+async function getHeldStockShares(db, symbol) {
   const path = '$."' + String(symbol).replace(/"/g, "") + '".q';
   const row = await db.prepare(
     "SELECT COALESCE(SUM(CAST(json_extract(holdings_json, ?) AS REAL)),0) AS total " +
@@ -371,7 +371,7 @@ async function getBotHeldStockShares(db, symbol) {
 }
 async function getTotalHeldStockShares(db, symbol) {
   const [userShares, botShares] = await Promise.all([
-    getTotalHeldStockShares(db, symbol),
+    getHeldStockShares(db, symbol),
     getBotHeldStockShares(db, symbol)
   ]);
   return Math.max(0, userShares + botShares);
