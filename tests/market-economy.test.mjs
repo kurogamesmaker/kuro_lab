@@ -90,6 +90,30 @@ test("inactive offers do not generate sales or company outcomes", () => {
   assert.equal(result.companies.length, 0);
 });
 
+test("pausing a subscription cancels its aggregate NPC customers next cycle", () => {
+  const result = calculateNpcMarketCycle([
+    {
+      symbol: "KIT",
+      business: {
+        offers: [offer({
+          id: "paused-plan",
+          model: "subscription",
+          segment: "it",
+          price: 1200,
+          customers: 250,
+          active: false,
+          churnPct: 5,
+          capacity: 10000
+        })]
+      },
+      reputation: 50
+    }
+  ]);
+  assert.equal(result.companies[0].newCustomers, 0);
+  assert.equal(result.companies[0].activeCustomers, 0);
+  assert.equal(result.companies[0].revenue, 0);
+});
+
 test("subscription market cannot exceed the virtual NPC population", () => {
   const result = calculateNpcMarketCycle([
     {
