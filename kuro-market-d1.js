@@ -1313,8 +1313,8 @@ async function generateKuroMarketNews(db, env, { force = false, scheduled = fals
     for (let attempt = 0; attempt < 2 && !parsedArticle; attempt++) {
       const modelResult = await env.AI.run(MARKET_NEWS_MODEL, {
         messages,
-        temperature: 0.25,
-        max_tokens: 1000,
+        temperature: 0.15,
+        max_tokens: 1800,
         response_format: { type: "json_schema", json_schema: schema.schema }
       });
       let raw = modelResult?.response ?? modelResult;
