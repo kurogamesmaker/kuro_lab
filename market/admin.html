@@ -255,8 +255,9 @@ const val=id=>$(id).value,num=id=>+$(id).value,txt=id=>$(id).value.trim();
 let S=null,tab='dash',marketAccounts=[],marketAudit=[],marketTargetUserId='',marketStateVersion=1,marketAccountVersion=1;
 let marketAccountPage=1,marketAccountTotal=0,marketAccountHasMore=false,marketAccountSearch='';
 let marketBotData={settings:{enabled:false,maxTradesPerTick:3,cooldownSeconds:180},summary:{},bots:[],trades:[]},marketBotError='';
+let marketAiCompanyData={settings:{enabled:false,intervalMinutes:360},summary:{},companies:[],decisions:[]},marketAiCompanyError='';
 const MARKET_ACCOUNT_PAGE_SIZE=100;
-const TABS=[['dash','ダッシュボード'],['co','企業管理'],['ops','市場操作'],['asset','資産管理'],['ord','注文・取引'],['fx','為替'],['news','AIニュース編集部'],['bots','AIトレーダー'],['sys','ログ・バックアップ']];
+const TABS=[['dash','ダッシュボード'],['co','企業管理'],['ops','市場操作'],['asset','資産管理'],['ord','注文・取引'],['fx','為替'],['news','AIニュース編集部'],['bots','AIトレーダー'],['aico','AI経営企業'],['sys','ログ・バックアップ']];
 const SHARED_FIELDS=['cos','fx','news','newsArticles','newsSettings','notice','halt','peg','corp','fxUpdatedAt','priceHistory'];
 const ACCOUNT_FIELDS=['cash','hold','wal','ord','hist','fxh'];
 function pickFields(source,keys){
@@ -388,6 +389,62 @@ function saveMarketBotSettings(){
   catch(error){toast(error?.message||'BOT設定を保存できませんでした',1);}
  })()});
 }
+
+async function loadMarketAiCompanies(){
+ try{marketAiCompanyData=await window.marketAdminApi('GET',null,null,'/api/kuro-market/ai-companies');marketAiCompanyError='';}
+ catch(error){marketAiCompanyError=error?.message||'AI経営企業を読み込めませんでした';}
+ if(tab==='aico')render();
+}
+function saveMarketAiCompanySettings(){
+ if(!need())return;
+ const enabled=$('marketAiCompanyEnabled')?.checked===true;
+ const intervalMinutes=Number($('marketAiCompanyInterval')?.value||360);
+ go({title:'AI経営企業の全体設定を保存します',ok:'保存する',lines:['全体稼働：'+(enabled?'ON':'OFF'),'AI判断の間隔：'+(intervalMinutes/60)+'時間','1回の実行で処理する会社：最大1社']},()=>{(async()=>{
+  try{marketAiCompanyData=await window.marketAdminApi('POST',{action:'settings',enabled,intervalMinutes},null,'/api/kuro-market/ai-companies');marketAiCompanyError='';render();toast('AI経営企業の設定を保存しました');}
+  catch(error){toast(error?.message||'AI経営企業の設定を保存できませんでした',1);}
+ })()});
+}
+function addMarketAiCompany(){
+ if(!need())return;
+ const symbol=String($('marketAiCompanySymbol')?.value||'').trim().toUpperCase();
+ const persona=String($('marketAiCompanyPersona')?.value||'stability');
+ const company=(S?.cos||[]).find(item=>item.s===symbol);
+ if(!company){toast('登録する上場企業を選択してください',1);return}
+ go({title:'この企業にAI社長を割り当てます',ok:'登録する',lines:[company.n+'（'+company.s+'）','経営方針：'+persona,'AI社長の初期運転資金は100,000 KCO（利用者の資産とは別管理）です。','AI全体設定がOFFの間、定期的なAI実行は行われません。']},()=>{(async()=>{
+  try{marketAiCompanyData=await window.marketAdminApi('POST',{action:'add',symbol,persona},null,'/api/kuro-market/ai-companies');marketAiCompanyError='';render();toast('AI経営企業に登録しました');}
+  catch(error){toast(error?.message||'AI経営企業を登録できませんでした',1);}
+ })()});
+}
+function updateMarketAiCompany(symbol,persona,enabled){
+ if(!need())return;
+ go({title:'AI社長の経営設定を変更します',ok:'変更する',lines:[symbol,'経営方針：'+persona,'稼働状態：'+(enabled?'ON':'OFF')]},()=>{(async()=>{
+  try{marketAiCompanyData=await window.marketAdminApi('POST',{action:'profile',symbol,persona,enabled},null,'/api/kuro-market/ai-companies');marketAiCompanyError='';render();toast('AI社長の設定を更新しました');}
+  catch(error){toast(error?.message||'AI社長の設定を更新できませんでした',1);}
+ })()});
+}
+function changeMarketAiCompanyPersona(symbol,persona){
+ const company=(marketAiCompanyData.companies||[]).find(item=>item.symbol===symbol);if(!company)return;
+ updateMarketAiCompany(symbol,persona,company.enabled);
+}
+function toggleMarketAiCompany(symbol,enabled){
+ const company=(marketAiCompanyData.companies||[]).find(item=>item.symbol===symbol);if(!company)return;
+ updateMarketAiCompany(symbol,company.persona,enabled);
+}
+function removeMarketAiCompany(symbol){
+ if(!need())return;
+ go({title:'AI社長を停止します',ok:'停止する',lines:[symbol,'経営判断は停止します。財務履歴と過去のレポートは保持されます。']},()=>{(async()=>{
+  try{marketAiCompanyData=await window.marketAdminApi('POST',{action:'remove',symbol},null,'/api/kuro-market/ai-companies');marketAiCompanyError='';render();toast('AI社長を停止しました');}
+  catch(error){toast(error?.message||'AI社長を停止できませんでした',1);}
+ })()});
+}
+function runMarketAiCompany(symbol){
+ if(!need())return;
+ go({title:'AI社長に今すぐ経営判断させます',ok:'実行する',lines:[symbol,'Cloudflare Workers AIを1回呼び出します。','完了後、経営レポートをMarket Newsに公開します。']},()=>{(async()=>{
+  try{const result=await window.marketAdminApi('POST',{action:'run',symbol},null,'/api/kuro-market/ai-companies');marketAiCompanyData=result;marketAiCompanyError='';render();toast('AI社長の経営判断が完了しました');}
+  catch(error){toast(error?.message||'AI社長の経営判断に失敗しました',1);}
+ })()});
+}
+
 function toggleMarketBot(botId,enabled){
  if(!need())return;
  const bot=marketBotData.bots.find(item=>item.botId===botId);if(!bot)return;
@@ -483,6 +540,46 @@ bots(){
  '<p class="note mt">最終設定更新：'+(settings.updatedAt?esc(new Date(settings.updatedAt).toLocaleString('ja-JP')):'—')+'</p></div></div>'+
  '<div class="card mt"><h2>BOT一覧（'+bots.length+'体）</h2><div class="scroll"><table><thead><tr><th class="l">BOT</th><th>戦略</th><th>状態</th><th>専用残高</th><th>取引回数</th><th>最終取引</th><th>操作</th></tr></thead><tbody>'+(botRows||'<tr><td colspan="7" class="note">BOTが登録されていません。</td></tr>')+'</tbody></table></div></div>'+
  '<div class="card mt"><h2>直近のBOT約定（'+trades.length+'件）</h2><div class="scroll"><table><thead><tr><th>日時</th><th class="l">BOT</th><th>銘柄</th><th>売買</th><th>数量</th><th>約定価格</th><th>取引金額</th></tr></thead><tbody>'+(tradeRows||'<tr><td colspan="7" class="note">まだBOT取引はありません。</td></tr>')+'</tbody></table></div></div>';
+},
+
+aico(){
+ const data=marketAiCompanyData||{},settings=data.settings||{},summary=data.summary||{},companies=Array.isArray(data.companies)?data.companies:[],decisions=Array.isArray(data.decisions)?data.decisions:[];
+ const personas=[['growth','成長重視'],['stability','安定重視'],['efficiency','効率重視'],['innovation','研究開発重視'],['value','収益性重視']];
+ const available=(S?.cos||[]).filter(company=>!companies.some(item=>item.symbol===company.s)&&Number(company.p)>0&&Number(company.sh)>0);
+ const candidateOptions=available.map(company=>'<option value="'+esc(company.s)+'">'+esc(company.n)+'（'+esc(company.s)+'）</option>').join('');
+ const k=(label,value,sub)=>'<div class="card kpi body"><small>'+label+'</small><div class="big num">'+value+'</div><small>'+sub+'</small></div>';
+ const companyRows=companies.map(company=>{
+  const personaOptions=personas.map(item=>'<option value="'+item[0]+'" '+(company.persona===item[0]?'selected':'')+'>'+item[1]+'</option>').join('');
+  return '<tr><td class="l"><strong>'+esc(company.companyName)+'</strong><span class="sec">'+esc(company.symbol)+'</span></td>'+
+   '<td><select onchange="changeMarketAiCompanyPersona(\''+esc(company.symbol)+'\',this.value)">'+personaOptions+'</select></td>'+
+   '<td><span class="pill '+(company.enabled?'on':'off')+'">'+(company.enabled?'稼働':'停止')+'</span></td>'+
+   '<td class="num">'+f(company.cash,0)+' KCO</td><td class="num">'+f(company.revenue,0)+' / '+f(company.expenses,0)+'</td>'+
+   '<td class="num '+cls(company.netProfit)+'">'+sg(company.netProfit)+' KCO</td>'+
+   '<td class="num">'+f(company.decisionCount,0)+'</td>'+
+   '<td><small>'+esc(company.lastDecisionAt?new Date(company.lastDecisionAt).toLocaleString('ja-JP'):'未実行')+'</small>'+
+   (company.lastError?'<p class="note" style="color:var(--down)">'+esc(company.lastError)+'</p>':'')+
+   '<p class="note">'+esc(company.lastSummary||'経営判断はまだありません')+'</p></td>'+
+   '<td style="white-space:nowrap"><button class="btn sm" onclick="runMarketAiCompany(\''+esc(company.symbol)+'\')" '+(company.enabled?'':'disabled')+'>今すぐ実行</button> '+
+   '<button class="btn sm '+(company.enabled?'r':'g')+'" onclick="toggleMarketAiCompany(\''+esc(company.symbol)+'\','+(company.enabled?'false':'true')+')">'+(company.enabled?'停止':'稼働')+'</button> '+
+   '<button class="btn sm o" onclick="removeMarketAiCompany(\''+esc(company.symbol)+'\')">解除</button></td></tr>';
+ }).join('');
+ const decisionRows=decisions.map(item=>'<tr><td>'+esc(item.created_at?new Date(item.created_at).toLocaleString('ja-JP'):'')+'</td>'+
+  '<td class="l">'+esc(item.company_name||item.symbol)+'<span class="sec">'+esc(item.symbol)+'</span></td>'+
+  '<td>'+esc(({marketing:'販売・広報',research:'研究開発',expansion:'事業拡大',efficiency:'効率化',hold:'現状維持'})[item.action]||item.action)+'</td>'+
+  '<td class="num">'+f(item.budget_kco,0)+' KCO</td><td class="num">'+sg(item.net_profit)+' KCO</td>'+
+  '<td class="l" style="white-space:normal">'+esc(item.headline)+'<p class="note">'+esc(item.rationale)+'</p></td></tr>').join('');
+ return (marketAiCompanyError?'<div class="card body"><p class="note">'+esc(marketAiCompanyError)+'</p><button class="btn" onclick="loadMarketAiCompanies()">再読み込み</button></div>':'')+
+  '<div class="grid g4">'+k('AI経営企業',f(summary.companyCount||companies.length,0),'最大8社')+k('個別稼働中',f(summary.enabledCount||0,0),'AI社長が有効')+k('累計経営判断',f(summary.decisionCount||0,0),'AIの実行回数')+k('実行間隔',f(settings.intervalMinutes||360,0),'分')+'</div>'+
+  '<div class="card mt"><h2>AI経営エンジン設定</h2><div class="body"><p class="note">AI社長は定期的に財務を確認し、投資・研究開発・販売促進・効率化を判断します。AI判断はシミュレーション上の企業財務だけに反映し、利用者のKCO・ポイント・保有株・発行済株式数・株価は直接変更しません。AI全体をONにするまで定期実行は行われません。</p>'+
+   '<div class="frm mt" style="grid-template-columns:1fr 1fr auto">'+field('全体稼働','<label class="chk"><input type="checkbox" id="marketAiCompanyEnabled" '+(settings.enabled?'checked':'')+'> AI社長を定期稼働</label>')+
+   field('AI判断の間隔','<select id="marketAiCompanyInterval">'+[[360,'6時間'],[720,'12時間'],[1440,'24時間']].map(item=>'<option value="'+item[0]+'" '+(Number(settings.intervalMinutes||360)===item[0]?'selected':'')+'>'+item[1]+'</option>').join('')+'</select>')+
+   '<button class="btn" style="align-self:end" onclick="saveMarketAiCompanySettings()">設定を保存</button></div><p class="note mt">1回のCronにつき最大1社を処理します。失敗時は10分後に再試行します。最終更新：'+esc(settings.updatedAt?new Date(settings.updatedAt).toLocaleString('ja-JP'):'—')+'</p></div></div>'+
+  '<div class="card mt"><h2>AI経営企業を登録</h2><div class="body"><p class="note">既存の上場企業からAI社長を割り当てます。初値と発行済株式数が設定された企業だけ登録できます。</p><div class="frm" style="grid-template-columns:1fr 1fr auto">'+
+   field('対象企業','<select id="marketAiCompanySymbol">'+(candidateOptions||'<option value="">登録できる上場企業がありません</option>')+'</select>')+
+   field('AI社長の経営方針','<select id="marketAiCompanyPersona">'+personas.map(item=>'<option value="'+item[0]+'">'+item[1]+'</option>').join('')+'</select>')+
+   '<button class="btn" style="align-self:end" onclick="addMarketAiCompany()" '+(available.length?'':'disabled')+'>AI社長を割り当てる</button></div></div></div>'+
+  '<div class="card mt"><h2>AI経営企業一覧（'+companies.length+'社）</h2><div class="scroll"><table><thead><tr><th class="l">企業</th><th>経営方針</th><th>状態</th><th>現金残高</th><th>売上 / 経費</th><th>損益</th><th>判断回数</th><th>最新の経営報告</th><th>操作</th></tr></thead><tbody>'+(companyRows||'<tr><td colspan="9" class="note">AI社長が割り当てられた企業はありません。</td></tr>')+'</tbody></table></div></div>'+
+  '<div class="card mt"><h2>経営判断履歴（最新'+decisions.length+'件）</h2><div class="scroll"><table><thead><tr><th>日時</th><th class="l">企業</th><th>判断</th><th>投資額</th><th>営業損益</th><th class="l">AI経営レポート / 判断理由</th></tr></thead><tbody>'+(decisionRows||'<tr><td colspan="6" class="note">まだ経営判断はありません。</td></tr>')+'</tbody></table></div></div>';
 },
 sys(){const s=S;
  return`<div class="grid g2"><div class="card"><h2>バックアップ</h2><div class="body"><button class="btn" onclick="exportData()">データを書き出す（JSON）</button>
@@ -732,7 +829,7 @@ function importData(el){
 }
 function changePw(){toast('管理画面のログインはKURO共通アカウントで管理しています。パスワードはKURO Labのアカウント設定から変更してください。',1)}
 /* ===== 描画 ===== */
-function setTab(t){tab=t;render();scrollTo(0,0);if(t==='news')refreshKuroMarketNewsAdmin().catch(error=>toast(error?.message||'AIニュース状態を取得できませんでした',1));if(t==='bots')loadMarketBots()}
+function setTab(t){tab=t;render();scrollTo(0,0);if(t==='news')refreshKuroMarketNewsAdmin().catch(error=>toast(error?.message||'AIニュース状態を取得できませんでした',1));if(t==='bots')loadMarketBots();if(t==='aico')loadMarketAiCompanies()}
 function render(){
  const ok=authed();$('lo').hidden=!ok;$('iv').hidden=!ok;$('nav').hidden=!ok;const bn=$('bn');
  if(!ok){$('hl').innerHTML='';bn.hidden=true;$('view').innerHTML=lockView();return}
