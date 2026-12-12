@@ -250,6 +250,7 @@ test("AI news generation saves a fact-linked draft, never auto-publishes it", as
         AI: {
           async run(model, options) {
             assert.equal(model, "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+            assert.equal(options.max_tokens, 1800);
             assert.ok(options.messages.some(message => String(message.content).includes("quote-KRTC")));
             return {
               response: JSON.stringify({
@@ -288,6 +289,7 @@ test("AI news retries once when generated numeric claims are unsupported by sour
           async run(model, options) {
             attempts += 1;
             assert.equal(model, "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+            assert.equal(options.max_tokens, 1800);
             if (attempts === 1) {
               return { response: JSON.stringify({
                 title: "KURO TECHの価格動向を確認",
