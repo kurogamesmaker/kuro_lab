@@ -53,6 +53,21 @@ test("KURO LAB accepts authenticated SNS notifications and strips unapproved met
   assert.equal(JSON.stringify(db.calls[0].args).includes("DM本文は保存しない"), false);
 });
 
+test("KURO LAB accepts the shared Market News secret as a compatibility key for SNS notifications", async () => {
+  const db = new CaptureD1();
+  const request = await signedRequest("https://kurolab.cc.cd/api/kuro-sns-notifications", SECRET, {
+    action: "notification",
+    notification: { id: NOTICE, recipient_id: USER, actor_id: ACTOR, type: "like", created_at: Date.now() }
+  });
+  const response = await handleKuroSnsNotificationBridge(request, {
+    KURO_SNS_NOTIFICATION_SECRET: "a-different-rotated-secret",
+    KURO_MARKET_NEWS_SECRET: SECRET,
+    KURO_BACKEND_DB: db
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, duplicate: false });
+});
+
 test("KURO LAB notification ingestion ignores repeated event IDs", async () => {
   const db = new CaptureD1(0);
   const request = await signedRequest("https://kurolab.cc.cd/api/kuro-sns-notifications", SECRET, {
