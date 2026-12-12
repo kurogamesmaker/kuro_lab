@@ -1474,6 +1474,24 @@ async function handleKuroMarketNewsRequest(request, env, db, origin) {
   const row = await ensureSharedState(db);
   const state = normalizeMarketState(parseJson(row?.state_json, {}));
   const articleId = String(body.articleId || "").slice(0, 80);
+  if (action === "retract") {
+    if (!articleId) throw Object.assign(new Error("ニュース記事が指定されていません。"), { status: 400 });
+    const secret = String(env?.KURO_MARKET_NEWS_SECRET || env?.KURO_SNS_NOTIFICATION_SECRET || "");
+    if (!secret) throw Object.assign(new Error("公式アカウント連携の署名設定がありません。"), { status: 503 });
+    const payload = JSON.stringify({ action: "delete_delivery", articleId });
+    const timestamp = String(Date.now());
+    const signature = await marketNewsHmacHex(secret, "kuro-market-news:v1\\n" + timestamp + "\\n" + payload);
+    const response = await fetch(MARKET_NEWS_SNS_ENDPOINT, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-kuro-market-timestamp": timestamp, "x-kuro-market-signature": signature },
+      body: payload,
+      signal: AbortSignal.timeout(15000)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || result?.ok !== true) throw Object.assign(new Error(result?.error || "SNS配信を削除できませんでした。"), { status: response.status || 502 });
+    await adminAudit(db, auth.user.id, "market_news_delivery_retracted", null, { articleId, deletedPosts: Number(result.deletedPosts || 0), deletedMessages: Number(result.deletedMessages || 0) });
+    return json({ ok: true, retraction: result, articles: state.newsArticles, settings: marketNewsSettings(state.newsSettings) }, 200, origin);
+  }
   if (action === "settings") {
     const next = marketNewsSettings({
       ...state.newsSettings,
@@ -1601,14 +1619,33 @@ function marketNewsSafeHexEqual(left, right) {
   for (let i = 0; i < left.length; i++) difference |= left.charCodeAt(i) ^ right.charCodeAt(i);
   return difference === 0;
 }
-async function publishMarketNewsToSns(db, env) {
-  const now = Date.now();
+async function ensureMarketNewsSnsState(db) {
   await db.prepare(`
     CREATE TABLE IF NOT EXISTS market_news_sns_state (
       id INTEGER PRIMARY KEY CHECK(id=1),
-      enabled_at INTEGER NOT NULL
+      enabled_at INTEGER NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 0,
+      chat_enabled INTEGER NOT NULL DEFAULT 1,
+      delivery_version INTEGER NOT NULL DEFAULT 1
     )
   `).run();
+  try { await db.prepare("ALTER TABLE market_news_sns_state ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1").run(); } catch (_) {}
+  try { await db.prepare("ALTER TABLE market_news_sns_state ADD COLUMN chat_enabled INTEGER NOT NULL DEFAULT 1").run(); } catch (_) {}
+  try { await db.prepare("ALTER TABLE market_news_sns_state ADD COLUMN delivery_version INTEGER NOT NULL DEFAULT 0").run(); } catch (_) {}
+  await db.prepare("INSERT OR IGNORE INTO market_news_sns_state(id,enabled_at) VALUES(1,?)").bind(Date.now()).run();
+  let state = await db.prepare("SELECT enabled_at,enabled,chat_enabled,delivery_version FROM market_news_sns_state WHERE id=1").first();
+  if (Number(state?.delivery_version || 0) < 1) {
+    // Migration v1: move new delivery to chat and keep timeline posting available as an explicit opt-in.
+    await db.prepare("UPDATE market_news_sns_state SET enabled=0,chat_enabled=1,enabled_at=?,delivery_version=1 WHERE id=1")
+      .bind(Date.now()).run();
+    state = await db.prepare("SELECT enabled_at,enabled,chat_enabled,delivery_version FROM market_news_sns_state WHERE id=1").first();
+  }
+  return state || { enabled_at: Date.now(), enabled: 0, chat_enabled: 1, delivery_version: 1 };
+}
+
+async function publishMarketNewsToSns(db, env) {
+  const now = Date.now();
+  const activation = await ensureMarketNewsSnsState(db);
   await db.prepare(`
     CREATE TABLE IF NOT EXISTS market_news_sns_outbox (
       article_id TEXT PRIMARY KEY,
@@ -1622,14 +1659,11 @@ async function publishMarketNewsToSns(db, env) {
       updated_at INTEGER NOT NULL
     )
   `).run();
-  await db.prepare("INSERT OR IGNORE INTO market_news_sns_state(id,enabled_at) VALUES(1,?)").bind(now - 5 * 60 * 1000).run();
-  try { await db.prepare("ALTER TABLE market_news_sns_state ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1").run(); } catch (_) {}
-  const activation = await db.prepare("SELECT enabled_at,enabled FROM market_news_sns_state WHERE id=1").first();
   const shared = await ensureSharedState(db);
   const state = normalizeMarketState(parseJson(shared?.state_json, {}));
   const eligible = state.newsArticles.filter(article => {
     const publishedAt = Date.parse(article.publishedAt || "");
-    return article.status === "published" && Number.isFinite(publishedAt) && publishedAt >= Number(activation?.enabled_at || now);
+    return article.status === "published" && Number.isFinite(publishedAt) && publishedAt >= Number(activation.enabled_at || now);
   });
   if (eligible.length) {
     const statements = eligible.map(article => {
@@ -1647,17 +1681,24 @@ async function publishMarketNewsToSns(db, env) {
     });
     await db.batch(statements);
   }
-  if (Number(activation?.enabled ?? 1) !== 1) return { skipped: true, reason: "auto_publish_disabled", queued: eligible.length };
+  const postEnabled = Number(activation.enabled ?? 0) === 1;
+  const chatEnabled = Number(activation.chat_enabled ?? 1) === 1;
+  if (!postEnabled && !chatEnabled) return { skipped: true, reason: "all_delivery_disabled", queued: eligible.length };
   const secret = String(env?.KURO_MARKET_NEWS_SECRET || env?.KURO_SNS_NOTIFICATION_SECRET || "");
   if (!secret) return { skipped: true, reason: "shared_secret_not_configured", queued: eligible.length };
   const pendingResult = await db.prepare("SELECT article_id,article_json,attempts FROM market_news_sns_outbox WHERE status='pending' AND next_attempt_at<=? AND attempts<12 ORDER BY created_at ASC LIMIT 5")
     .bind(now).all();
   const pending = Array.isArray(pendingResult?.results) ? pendingResult.results : [];
-  let delivered = 0, failed = 0;
+  let delivered = 0, failed = 0, chatDelivered = 0;
   for (const item of pending) {
     const timestamp = String(Date.now());
     try {
-      const signature = await marketNewsHmacHex(secret, "kuro-market-news:v1\n" + timestamp + "\n" + item.article_json);
+      const dispatchPayload = JSON.stringify({
+        ...parseJson(item.article_json, {}),
+        postEnabled,
+        chatEnabled
+      });
+      const signature = await marketNewsHmacHex(secret, "kuro-market-news:v1\n" + timestamp + "\n" + dispatchPayload);
       const response = await fetch(MARKET_NEWS_SNS_ENDPOINT, {
         method: "POST",
         headers: {
@@ -1665,16 +1706,17 @@ async function publishMarketNewsToSns(db, env) {
           "X-Kuro-Market-Timestamp": timestamp,
           "X-Kuro-Market-Signature": signature
         },
-        body: item.article_json,
-        signal: AbortSignal.timeout(10000)
+        body: dispatchPayload,
+        signal: AbortSignal.timeout(15000)
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok || result?.ok !== true || !result?.postId) {
+      if (!response.ok || result?.ok !== true) {
         throw new Error("SNS endpoint returned " + response.status + ": " + String(result?.error || "invalid response").slice(0, 120));
       }
       await db.prepare("UPDATE market_news_sns_outbox SET status='delivered',attempts=attempts+1,next_attempt_at=0,last_error='',post_id=?,updated_at=? WHERE article_id=? AND status='pending'")
-        .bind(String(result.postId), Date.now(), item.article_id).run();
+        .bind(result.postId ? String(result.postId) : null, Date.now(), item.article_id).run();
       delivered++;
+      chatDelivered += Number(result.chatDelivered || 0);
     } catch (error) {
       const attempts = Number(item.attempts || 0) + 1;
       const delay = Math.min(60 * 60 * 1000, 30000 * Math.pow(2, Math.min(attempts - 1, 7)));
@@ -1683,9 +1725,8 @@ async function publishMarketNewsToSns(db, env) {
       failed++;
     }
   }
-  return { skipped: false, queued: eligible.length, attempted: pending.length, delivered, failed };
+  return { skipped: false, queued: eligible.length, attempted: pending.length, delivered, chatDelivered, failed, postEnabled, chatEnabled };
 }
-
 export async function handleKuroMarketScheduledNews(env, { periodic = false } = {}) {
   const db = env?.KURO_BACKEND_DB;
   if (!db) return { skipped: true, reason: "market_database_unavailable" };
@@ -1968,12 +2009,9 @@ export async function handleKuroMarketRequest(request, env) {
       const auth = await requireMarketAdmin(request, env);
       const secret = String(env?.KURO_MARKET_NEWS_SECRET || env?.KURO_SNS_NOTIFICATION_SECRET || "");
       if (!secret) throw Object.assign(new Error("公式アカウント連携の署名設定がありません。"), { status: 503 });
-      const stateTable = db.prepare("CREATE TABLE IF NOT EXISTS market_news_sns_state(id INTEGER PRIMARY KEY CHECK(id=1),enabled_at INTEGER NOT NULL,enabled INTEGER NOT NULL DEFAULT 1)");
-      await stateTable.run();
-      try { await db.prepare("ALTER TABLE market_news_sns_state ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1").run(); } catch (_) {}
-      await db.prepare("INSERT OR IGNORE INTO market_news_sns_state(id,enabled_at,enabled) VALUES(1,?,1)").bind(Date.now()).run();
+      const deliverySettings = await ensureMarketNewsSnsState(db);
       if (request.method === "GET") {
-        const settings = await db.prepare("SELECT enabled FROM market_news_sns_state WHERE id=1").first();
+        const settings = deliverySettings;
         const payload = JSON.stringify({action:"get_profile"});
         const timestamp = String(Date.now());
         const signature = await marketNewsHmacHex(secret,"kuro-market-news:v1\n"+timestamp+"\n"+payload);
@@ -1982,18 +2020,19 @@ export async function handleKuroMarketRequest(request, env) {
         });
         const result = await response.json().catch(()=>({}));
         if (!response.ok || result?.ok !== true) throw Object.assign(new Error(result?.error || "公式アカウント情報を読み込めません。"), { status: response.status || 502 });
-        return json({ok:true,enabled:Number(settings?.enabled ?? 1)===1,profile:result.profile},200,origin);
+        return json({ok:true,enabled:Number(settings?.enabled ?? 0)===1,chatEnabled:Number(settings?.chat_enabled ?? 1)===1,profile:result.profile},200,origin);
       }
       if (request.method !== "POST") return json({error:"method_not_allowed"},405,origin);
       const raw = await request.text();
       if (new TextEncoder().encode(raw).byteLength > 5000) throw Object.assign(new Error("リクエストが大きすぎます。"),{status:413});
       let body; try { body=raw?JSON.parse(raw):{}; } catch (_) { throw Object.assign(new Error("JSONが正しくありません。"),{status:400}); }
-      if (body.action === "set_enabled") {
+      if (body.action === "set_enabled" || body.action === "set_chat_enabled") {
         const enabled = body.enabled === true ? 1 : 0;
-        await db.prepare("UPDATE market_news_sns_state SET enabled=? WHERE id=1").bind(enabled).run();
+        const column = body.action === "set_chat_enabled" ? "chat_enabled" : "enabled";
+        await db.prepare("UPDATE market_news_sns_state SET " + column + "=? WHERE id=1").bind(enabled).run();
         await db.prepare("INSERT INTO market_admin_audit(id,actor_user_id,action,target_user_id,metadata_json,created_at) VALUES(?,?,?,?,?,?)")
-          .bind(crypto.randomUUID(),auth.user.id,"market_news_sns_toggle",null,JSON.stringify({enabled:Boolean(enabled)}),new Date().toISOString()).run();
-        return json({ok:true,enabled:Boolean(enabled)},200,origin);
+          .bind(crypto.randomUUID(),auth.user.id,body.action==="set_chat_enabled"?"market_news_chat_toggle":"market_news_sns_toggle",null,JSON.stringify({enabled:Boolean(enabled)}),new Date().toISOString()).run();
+        return json({ok:true,enabled:Boolean(enabled),channel:body.action==="set_chat_enabled"?"chat":"post"},200,origin);
       }
       if (body.action === "update_profile") {
         const payload = JSON.stringify({action:"update_profile",displayName:body.displayName,bio:body.bio,avatarUrl:body.avatarUrl,website:body.website});
