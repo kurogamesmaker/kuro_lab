@@ -612,7 +612,9 @@ function applyCompanyShareIssue(state, symbol, quantity, price, timestamp = new 
     ...existingLots,
     { id: crypto.randomUUID(), quantity: q, price: issuePrice, createdAt: timestamp }
   ];
-  corp.secondaryAvailableShares = Math.max(0, Math.floor(Number(corp.secondaryAvailableShares) || 0));
+  if (Object.prototype.hasOwnProperty.call(corp, "secondaryAvailableShares")) {
+    corp.secondaryAvailableShares = Math.max(0, Math.floor(Number(corp.secondaryAvailableShares) || 0));
+  }
   // Issuing shares increases the listing's share count, but does not fund the company.
   // Funds are credited only when a buyer actually acquires these primary shares.
   const validQuote = value => Number.isFinite(Number(value)) && Number(value) > 0;
