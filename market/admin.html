@@ -211,31 +211,36 @@ window.marketAdminAuthReady=(async()=>{
   const adminRole=String(result?.role||"").trim().toLowerCase();
   if(result?.isAdmin!==true||result.userId!==data.session.user.id||!["admin","owner"].includes(adminRole))throw new Error("KURO MARKETの管理画面はKUROADMINのadmin/owner権限を持つアカウントのみ利用できます。");
   window.marketAdminAuthorized=true;
-  window.marketAdminUpload=async function(file){
+  async function marketAdminRequest(makeRequest){
    const {data:current,error:sessionError}=await db.auth.getSession();
    if(sessionError)throw sessionError;
-   const token=current.session?.access_token;
-   if(!token)throw new Error("ログイン状態を確認できません。");
-   const response=await fetch("/kurosns-api/api/uploads",{
+   let token=current.session?.access_token;
+   if(!token)throw new Error("ログイン状態を確認できません。再ログインしてください。");
+   let response=await makeRequest(token);
+   if(response.status===401){
+    const refreshed=await db.auth.refreshSession();
+    token=refreshed.data?.session?.access_token||"";
+    if(!refreshed.error&&token)response=await makeRequest(token);
+   }
+   return response;
+  }
+  window.marketAdminUpload=async function(file){
+   const response=await marketAdminRequest(token=>fetch("/kurosns-api/api/uploads",{
     method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
     headers:{"Authorization":"Bearer "+token,"Content-Type":file.type||"application/octet-stream"},
     body:file
-   });
+   }));
    const result=await response.json().catch(()=>null);
    if(!response.ok||!result?.url)throw new Error(result?.error||"アイコン画像をアップロードできませんでした。");
    return result;
   };
   window.marketAdminApi=async function(method,body,query,endpoint="/api/kuro-market/admin"){
-   const {data:current,error:sessionError}=await db.auth.getSession();
-   if(sessionError)throw sessionError;
-   const token=current.session?.access_token;
-   if(!token)throw new Error("ログイン状態を確認できません。");
    const queryString=query instanceof URLSearchParams&&query.toString()?"?"+query.toString():"";
-   const response=await fetch(endpoint+queryString,{
+   const response=await marketAdminRequest(token=>fetch(endpoint+queryString,{
     method,credentials:"same-origin",cache:"no-store",
     headers:{"Authorization":"Bearer "+token,"Accept":"application/json",...(body?{"Content-Type":"application/json"}:{})},
     ...(body?{body:JSON.stringify(body)}:{})
-   });
+   }));
    const result=await response.json().catch(()=>null);
    if(!response.ok)throw new Error(result?.error||"市場データを保存できませんでした。");
    return result;
