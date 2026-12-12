@@ -186,10 +186,16 @@ export function normalizeBusinessOffer(value, index = 0, companyInfo = {}) {
         reason: cleanText(savedMetrics.reason, 240, "AIが原価と品質を判定しました。"),
         reviewedAt: cleanText(savedMetrics.reviewedAt, 40, "")
       }
-    : {
-        version: 1, status: "pending", source: "queue", reviewKey,
-        reason: "AI原価・品質判定キューに登録され、登録順に処理されます。"
-      };
+    : savedMetrics?.status === "pending" || savedMetrics?.source === "queue" ||
+      (savedMetrics?.source === "workers_ai" && savedMetrics?.reviewKey !== reviewKey)
+      ? {
+          version: 1, status: "pending", source: "queue", reviewKey,
+          reason: "AI原価・品質判定キューに登録され、登録順に処理されます。"
+        }
+      : {
+          version: 1, status: "legacy", source: "legacy", reviewKey,
+          reason: "既存商品の登録値を維持しています。"
+        };
   const supplyReview = reviewUnlimitedSupply(reviewInput, companyInfo);
   return {
     id, name, model, segment, price: money(price),
