@@ -2444,6 +2444,43 @@ export async function handleKuroAdminUserSocialStats(request, env = {}) {
   }
 }
 
+
+async function handleInternalMarketNews(request,env){
+ const secret=String(env?.KURO_SNS_NOTIFICATION_SECRET||"");
+ if(!secret)return bad("Market News bridge is not configured",503);
+ if(request.method!=="POST")return bad("POST required",405);
+ const raw=await request.text();
+ if(new TextEncoder().encode(raw).byteLength>5000)return bad("Request too large",413);
+ const timestamp=String(request.headers.get("x-kuro-market-timestamp")||"");
+ const signature=String(request.headers.get("x-kuro-market-signature")||"").toLowerCase();
+ const stamp=Number(timestamp);
+ if(!/^\\d{10,16}$/.test(timestamp)||!Number.isFinite(stamp)||Math.abs(Date.now()-stamp)>5*60*1000||!/^[a-f0-9]{64}$/.test(signature))return bad("Invalid Market News signature",401);
+ const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ const signed=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode("kuro-market-news:v1\\n"+timestamp+"\\n"+raw)));
+ const expected=Array.from(signed,b=>b.toString(16).padStart(2,"0")).join("");
+ let diff=0;for(let i=0;i<64;i++)diff|=expected.charCodeAt(i)^signature.charCodeAt(i);
+ if(diff!==0)return bad("Invalid Market News signature",401);
+ let payload;try{payload=raw?JSON.parse(raw):{}}catch{return bad("Invalid JSON",400)}
+ const action=String(payload.action||"");
+ const db=env.DB_SOCIAL;
+ if(!db)return bad("Social database is unavailable",503);
+ await run(stmt(db,"CREATE TABLE IF NOT EXISTS market_news_official_profile(id INTEGER PRIMARY KEY CHECK(id=1),display_name TEXT NOT NULL DEFAULT 'KURO MARKET NEWS',bio TEXT NOT NULL DEFAULT '',avatar_url TEXT NOT NULL DEFAULT '',website TEXT NOT NULL DEFAULT '',updated_at INTEGER NOT NULL)"));
+ await run(stmt(db,"INSERT OR IGNORE INTO market_news_official_profile(id,display_name,bio,avatar_url,website,updated_at) VALUES(1,'KURO MARKET NEWS','KURO MARKET公式ニュースアカウント','','',?)",now()));
+ if(action==="get_profile"){
+  const row=await first(stmt(db,"SELECT display_name,bio,avatar_url,website FROM market_news_official_profile WHERE id=1"));
+  return json({ok:true,profile:{displayName:String(row?.display_name||"KURO MARKET NEWS"),bio:String(row?.bio||""),avatarUrl:String(row?.avatar_url||""),website:String(row?.website||"")}});
+ }
+ if(action==="update_profile"){
+  const displayName=String(payload.displayName||"").trim().slice(0,60),bio=String(payload.bio||"").trim().slice(0,500);
+  const avatarUrl=String(payload.avatarUrl||"").trim().slice(0,2048),website=String(payload.website||"").trim().slice(0,2048);
+  for(const value of [avatarUrl,website])if(value){let parsed;try{parsed=new URL(value)}catch{return bad("Invalid profile URL",400)}if(parsed.protocol!=="https:")return bad("Profile URLs must use HTTPS",400)}
+  if(!displayName)return bad("Display name is required",400);
+  await run(stmt(db,"UPDATE market_news_official_profile SET display_name=?,bio=?,avatar_url=?,website=?,updated_at=? WHERE id=1",displayName,bio,avatarUrl,website,now()));
+  return json({ok:true,profile:{displayName,bio,avatarUrl,website}});
+ }
+ return bad("Unsupported Market News action",400);
+}
+
 export default {async fetch(request,env,ctx){
  const url=new URL(request.url);
  try{
@@ -2452,7 +2489,7 @@ export default {async fetch(request,env,ctx){
   if(url.pathname==="/api/auth-gate")return cors(await handleAuthGate(request,env),request,env);
   if(url.pathname==="/api/health")return cors(json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"}),request,env);
   if(url.pathname==="/api/notifications/read-sync")return cors(await handleKuroLabReadSync(request,env),request,env);
-  if(url.pathname==="/api/admin/user-social-stats")return cors(await handleKuroAdminUserSocialStats(request,env),request,env);
+  if(url.pathname==="/api/admin/user-social-stats")return cors(await handleKuroAdminUserSocialStats(request,env),request,env);\n  if(url.pathname==="/api/internal/market-news")return cors(await handleInternalMarketNews(request,env),request,env);
   if(url.pathname==="/api/hashtags/suggest"&&request.method==="GET"){
    const query=normalizeHashtag(url.searchParams.get("q")||"").slice(0,30);
    const rows=await all(stmt(env.DB_POSTS,"SELECT body FROM posts WHERE parent_id IS NULL ORDER BY created_at DESC LIMIT 1500"));
