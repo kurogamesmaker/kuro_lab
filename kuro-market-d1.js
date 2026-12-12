@@ -830,8 +830,7 @@ const MARKET_NEWS_AGENTS = Object.freeze({
     name: "編集部AI", category: "特集",
     description: "定期まとめ・総合ニュースを編集",
     instructions: "担当はKURO MARKET編集部です。入力factsから全体像を読みやすく整理し、推測を事実として書かず、複数分野の重要点をまとめてください。"
-  }
-
+  },
   tech: { name: "テクノロジー記者AI", category: "企業動向", description: "IT・ソフトウェア・半導体企業を担当", instructions: "技術企業の市場データと登録済み企業情報を整理してください。新製品や技術発表を事実として創作しないでください。" },
   finance: { name: "金融記者AI", category: "企業動向", description: "金融サービス・金融業界を担当", instructions: "金融企業の価格・登録済み情報を扱ってください。預金、融資、利益などfactsにない数字を補わないでください。" },
   food: { name: "食品産業記者AI", category: "企業動向", description: "食品・飲料・農業関連を担当", instructions: "食品関連企業の登録情報と株価を整理してください。販売数量や商品展開を推測で書かないでください。" },
