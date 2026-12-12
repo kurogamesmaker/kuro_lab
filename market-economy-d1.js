@@ -278,7 +278,9 @@ export async function handleKuroMarketScheduledEconomy(env, options = {}) {
       }
       corp.cash = money(cashAfter);
       business.debt = money(debtAfter);
-      business.offers = result.offers;
+      const processedOffers = new Map(result.offers.map(offer => [offer.id, offer]));
+      business.offers = (Array.isArray(business.offers) ? business.offers : [])
+        .map(offer => processedOffers.get(offer.id) || offer);
       business.cycleCount = Math.max(0, Math.floor(num(business.cycleCount))) + 1;
       business.lastCycleAt = now;
       business.lastRevenue = result.revenue;
