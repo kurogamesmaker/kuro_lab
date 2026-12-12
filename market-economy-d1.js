@@ -134,14 +134,41 @@ export function calculateNpcMarketCycle(companies, now = new Date().toISOString(
     const averagePriceFactor = group.reduce((sum, entry) => sum + entry.priceFactor, 0) / group.length;
     const demand = Math.max(0, Math.floor(marketDemand(sample) * clamp(averagePriceFactor, 0.2, 1.6)));
     const totalScore = group.reduce((sum, entry) => sum + entry.score, 0) || 1;
-    let allocated = 0;
-    for (const entry of group) {
+    const recurring = RECURRING_MODELS.has(sample.model);
+    const planned = group.map(entry => {
       const share = entry.score / totalScore;
       const targetUnits = Math.floor(demand * share);
-      const sales = Math.min(entry.offer.capacity, targetUnits);
-      const recurring = RECURRING_MODELS.has(entry.offer.model);
+      return { entry, share, plannedSales: Math.min(entry.offer.capacity, targetUnits), sales: 0 };
+    });
+    let acquisitionLimit = planned.reduce((sum, item) => sum + item.plannedSales, 0);
+    if (recurring) {
+      const existingCustomers = group.reduce((sum, entry) => sum + entry.offer.customers, 0);
+      const expectedChurn = group.reduce((sum, entry) =>
+        sum + Math.floor(entry.offer.customers * entry.offer.churnPct / 100), 0);
+      const availableMarketSlots = Math.max(0, NPC_MARKET_POPULATION - existingCustomers + expectedChurn);
+      acquisitionLimit = Math.min(acquisitionLimit, availableMarketSlots);
+    }
+    const plannedTotal = planned.reduce((sum, item) => sum + item.plannedSales, 0);
+    let allocated = 0;
+    for (const item of planned) {
+      item.sales = plannedTotal > acquisitionLimit && plannedTotal > 0
+        ? Math.floor(item.plannedSales * acquisitionLimit / plannedTotal)
+        : item.plannedSales;
+      allocated += item.sales;
+    }
+    let remainingAllocation = acquisitionLimit - allocated;
+    for (const item of planned) {
+      if (remainingAllocation <= 0) break;
+      if (item.sales < item.plannedSales) {
+        item.sales += 1;
+        remainingAllocation -= 1;
+      }
+    }
+    allocated = 0;
+    for (const item of planned) {
+      const { entry, share, sales } = item;
       const churned = recurring ? Math.floor(entry.offer.customers * entry.offer.churnPct / 100) : 0;
-      const customers = recurring ? Math.max(0, entry.offer.customers - churned + sales) : 0;
+      const customers = recurring ? Math.min(NPC_MARKET_POPULATION, Math.max(0, entry.offer.customers - churned + sales)) : 0;
       const revenue = recurring ? customers * entry.offer.price : sales * entry.offer.price;
       const variableCost = recurring ? customers * entry.offer.unitCost : sales * entry.offer.unitCost;
       const expenses = variableCost + entry.offer.fixedCost;
