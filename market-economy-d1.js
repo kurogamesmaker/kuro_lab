@@ -1,3 +1,5 @@
+import { marketGetSharedRow, marketNormalizeState, marketParseJson } from "./kuro-market-d1.js";
+
 const NPC_MARKET_POPULATION = 100000;
 const ECONOMY_INTERVAL_MS = 15 * 60 * 1000;
 const ECONOMY_META_KEY = "__MARKET_ECONOMY__";
