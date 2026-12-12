@@ -296,13 +296,25 @@ async function runCompany(env, db, symbol, options = {}) {
     const operatingCash = ledgerInitialized
       ? Math.max(0, number(initialCorp.cash))
       : Math.max(0, number(initialCorp.cash), number(profile.cash));
+    const activeBusiness = Array.isArray(initialCorp.business?.offers) &&
+      initialCorp.business.offers.some(offer => offer?.active !== false);
+    const businessRevenue = Math.max(0, number(initialCorp.business?.lastRevenue));
+    const businessExpenses = Math.max(0, number(initialCorp.business?.lastExpenses));
+    const financeProfile = activeBusiness ? {
+      ...profile,
+      revenue: businessRevenue,
+      expenses: businessExpenses,
+      net_profit: number(initialCorp.business?.lastProfit, businessRevenue - businessExpenses),
+      reputation: number(initialCorp.aiManagement?.reputation, number(profile.reputation, 50)),
+      research_points: number(initialCorp.aiManagement?.researchPoints, number(profile.research_points))
+    } : profile;
     const companyContext = {
       name: listed.n, symbol: listed.s, industry: listed.sec,
       quote: { price: number(listed.p), referencePrice: number(listed.o), issuedShares: number(listed.sh) },
       finances: {
-        cash: operatingCash, revenue: number(profile.revenue), expenses: number(profile.expenses),
-        netProfit: number(profile.net_profit), reputation: number(profile.reputation, 50),
-        researchPoints: number(profile.research_points)
+        cash: operatingCash, revenue: number(financeProfile.revenue), expenses: number(financeProfile.expenses),
+        netProfit: number(financeProfile.net_profit), reputation: number(financeProfile.reputation, 50),
+        researchPoints: number(financeProfile.research_points)
       },
       corporateProfile: { ...initialCorp, cash: operatingCash },
       recentCompanyNews: state.newsArticles.filter(item => item.factIds?.includes("company-" + symbol)).slice(0, 3).map(item => ({
@@ -321,7 +333,16 @@ async function runCompany(env, db, symbol, options = {}) {
     ];
     const modelResult = await env.AI.run(MODEL, { messages, temperature: 0.3, max_tokens: 760 });
     const plan = normalizeCompanyPlan(parseModelObject(modelResult), operatingCash);
-    const cycle = calculateCompanyCycle({ ...profile, cash: operatingCash }, plan, now);
+    const managementCycle = calculateCompanyCycle({ ...financeProfile, cash: operatingCash }, plan, now);
+    const cycle = activeBusiness ? {
+      ...managementCycle,
+      revenue: businessRevenue,
+      expenses: businessExpenses + managementCycle.budgetKco,
+      netProfit: Math.round((businessRevenue - businessExpenses - managementCycle.budgetKco) * 100) / 100,
+      cash: Math.max(0, Math.round((operatingCash - managementCycle.budgetKco) * 100) / 100),
+      cumulativeRevenue: Math.max(0, number(initialCorp.business?.totalRevenue, profile.cumulative_revenue)),
+      cumulativeExpenses: Math.max(0, number(initialCorp.business?.totalExpenses, profile.cumulative_expenses) + managementCycle.budgetKco)
+    } : managementCycle;
     const latestShared = await marketGetSharedRow(db);
     if (!latestShared || Number(latestShared.config_version||1)!==Number(shared.config_version||1)) {
       throw Object.assign(new Error("AI判断中に会社・市場の管理情報が変更されました。次回の判断で最新情報を使います。"),{status:409});
@@ -334,7 +355,7 @@ async function runCompany(env, db, symbol, options = {}) {
     const companyChanges=applyAiCompanyChanges(latestState,symbol,plan.companyChanges,now);
     const shareIssue=applyAiCompanyShareIssue(latestState,symbol,plan.shareIssue,cycle.cash,now);
     const finalCash = Math.max(0, number(corp.cash, cycle.cash));
-    const priceImpact = calculateCompanyMarketImpact(profile, cycle);
+    const priceImpact = calculateCompanyMarketImpact(financeProfile, cycle);
     const previousPrice = number(latestCompany.p);
     const nextPrice = Math.max(0.01, Math.round(previousPrice * (1 + priceImpact) * 100) / 100);
     const actualPriceChange = previousPrice > 0 ? (nextPrice / previousPrice - 1) * 100 : 0;
@@ -349,13 +370,15 @@ async function runCompany(env, db, symbol, options = {}) {
 
     const periodNumber = Math.max(1, number(profile.decision_count) + 1);
     corp.cash = finalCash;
-    corp.fin.unshift({
-      q: "AI経営シミュレーション 第" + periodNumber + "期",
-      rev: cycle.revenue, op: cycle.netProfit, net: cycle.netProfit,
-      source: "ai-management", budgetKco: cycle.budgetKco,
-      action: cycle.action, cash: finalCash, createdAt: now
-    });
-    corp.fin = corp.fin.slice(0, 40);
+    if (!activeBusiness) {
+      corp.fin.unshift({
+        q: "AI経営シミュレーション 第" + periodNumber + "期",
+        rev: cycle.revenue, op: cycle.netProfit, net: cycle.netProfit,
+        source: "ai-management", budgetKco: cycle.budgetKco,
+        action: cycle.action, cash: finalCash, createdAt: now
+      });
+      corp.fin = corp.fin.slice(0, 40);
+    }
     const actionLabel = ({marketing:"販売・広報投資",research:"研究開発",expansion:"事業拡大",efficiency:"業務効率化",hold:"現状維持"})[cycle.action];
     corp.log.unshift({
       t: new Date(now).toLocaleString("ja-JP"),
