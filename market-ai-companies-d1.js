@@ -173,6 +173,26 @@ export function calculateCompanyCycle(profile, plan, now = new Date().toISOStrin
   };
 }
 
+/**
+ * Convert a simulated operating result into a small fundamental valuation move.
+ * This is not a random quote tick: unchanged fundamentals produce no movement.
+ */
+export function calculateCompanyMarketImpact(profile, cycle) {
+  const previousRevenue = Math.max(1, number(profile.revenue));
+  const previousProfit = number(profile.net_profit);
+  const revenueGrowth = (number(cycle.revenue) - previousRevenue) / previousRevenue;
+  const profitChange = (number(cycle.netProfit) - previousProfit) / Math.max(10000, Math.abs(previousProfit));
+  const reputationChange = clamp(
+    number(cycle.reputation, number(profile.reputation, 50)) - number(profile.reputation, 50),
+    -20, 20
+  );
+  const researchChange = clamp(number(cycle.researchPoints) - number(profile.research_points), 0, 10);
+  return clamp(
+    revenueGrowth * 0.12 + profitChange * 0.05 + reputationChange * 0.0015 + researchChange * 0.0005,
+    -0.04, 0.04
+  );
+}
+
 async function readSettings(db) {
   const row = await db.prepare("SELECT enabled,interval_minutes,max_runs_per_tick,updated_at FROM market_ai_company_settings WHERE id=1").first();
   if (!row) throw Object.assign(new Error("AI経営企業のDBスキーマが未適用です。デプロイのDB移行を確認してください。"), { status: 503 });
@@ -219,6 +239,9 @@ async function publishCompanyReport(db, company, plan, cycle, createdAt, operati
       ...(operations.shareIssue?["新株発行："+operations.shareIssue.quantity.toLocaleString("ja-JP")+"株、発行価格 "+operations.shareIssue.price.toLocaleString("ja-JP")+" KCO、調達額 "+operations.shareIssue.proceeds.toLocaleString("ja-JP")+" KCO。"]:[]),
       "今回のシミュレーション結果：売上 " + cycle.revenue.toLocaleString("ja-JP") + " KCO、経費 " + cycle.expenses.toLocaleString("ja-JP") +
         " KCO、営業損益 " + cycle.netProfit.toLocaleString("ja-JP") + " KCO。",
+      ...(operations.marketPriceChange ? ["業績連動の企業価値評価：株価 " + operations.marketPriceChange.before.toLocaleString("ja-JP") + " → " +
+        operations.marketPriceChange.after.toLocaleString("ja-JP") + " KCO（" + (operations.marketPriceChange.percent >= 0 ? "+" : "") +
+        operations.marketPriceChange.percent.toFixed(2) + "%）。"] : []),
       "これはKURO MARKET内のAI経営シミュレーション記録であり、現実の企業発表や実績ではありません。"
     ].join("\n\n");
     const article = {
@@ -268,15 +291,20 @@ async function runCompany(env, db, symbol, options = {}) {
     if (!env?.AI || typeof env.AI.run !== "function") {
       throw Object.assign(new Error("Cloudflare Workers AIが未接続です。"), { status: 503 });
     }
+    const initialCorp = ensureAiCompanyRecord(state, listed);
+    const ledgerInitialized = initialCorp.aiManagement?.initialized === true;
+    const operatingCash = ledgerInitialized
+      ? Math.max(0, number(initialCorp.cash))
+      : Math.max(0, number(initialCorp.cash), number(profile.cash));
     const companyContext = {
       name: listed.n, symbol: listed.s, industry: listed.sec,
       quote: { price: number(listed.p), referencePrice: number(listed.o), issuedShares: number(listed.sh) },
       finances: {
-        cash: number(profile.cash), revenue: number(profile.revenue), expenses: number(profile.expenses),
+        cash: operatingCash, revenue: number(profile.revenue), expenses: number(profile.expenses),
         netProfit: number(profile.net_profit), reputation: number(profile.reputation, 50),
         researchPoints: number(profile.research_points)
       },
-      corporateProfile: state.corp?.[symbol] || null,
+      corporateProfile: { ...initialCorp, cash: operatingCash },
       recentCompanyNews: state.newsArticles.filter(item => item.factIds?.includes("company-" + symbol)).slice(0, 3).map(item => ({
         title: item.title, summary: item.summary
       }))
@@ -292,8 +320,8 @@ async function runCompany(env, db, symbol, options = {}) {
       }
     ];
     const modelResult = await env.AI.run(MODEL, { messages, temperature: 0.3, max_tokens: 760 });
-    const plan = normalizeCompanyPlan(parseModelObject(modelResult), number(profile.cash));
-    const cycle = calculateCompanyCycle(profile, plan, now);
+    const plan = normalizeCompanyPlan(parseModelObject(modelResult), operatingCash);
+    const cycle = calculateCompanyCycle({ ...profile, cash: operatingCash }, plan, now);
     const latestShared = await marketGetSharedRow(db);
     if (!latestShared || Number(latestShared.config_version||1)!==Number(shared.config_version||1)) {
       throw Object.assign(new Error("AI判断中に会社・市場の管理情報が変更されました。次回の判断で最新情報を使います。"),{status:409});
@@ -301,13 +329,59 @@ async function runCompany(env, db, symbol, options = {}) {
     const latestState=marketNormalizeState(marketParseJson(latestShared.state_json,{}));
     const latestCompany=latestState.cos.find(item=>item.s===symbol);
     if(!latestCompany)throw Object.assign(new Error("対象企業が市場に存在しません。"),{status:404});
-    ensureAiCompanyRecord(latestState,latestCompany);
+    const corp = ensureAiCompanyRecord(latestState,latestCompany);
+    corp.cash = operatingCash;
     const companyChanges=applyAiCompanyChanges(latestState,symbol,plan.companyChanges,now);
     const shareIssue=applyAiCompanyShareIssue(latestState,symbol,plan.shareIssue,cycle.cash,now);
+    const finalCash = Math.max(0, number(corp.cash, cycle.cash));
+    const priceImpact = calculateCompanyMarketImpact(profile, cycle);
+    const previousPrice = number(latestCompany.p);
+    const nextPrice = Math.max(0.01, Math.round(previousPrice * (1 + priceImpact) * 100) / 100);
+    const actualPriceChange = previousPrice > 0 ? (nextPrice / previousPrice - 1) * 100 : 0;
+    latestCompany.p = nextPrice;
+    latestCompany.h = Math.max(number(latestCompany.h, previousPrice), nextPrice);
+    latestCompany.l = Math.min(number(latestCompany.l, previousPrice), nextPrice);
+    latestState.priceHistory = latestState.priceHistory && typeof latestState.priceHistory === "object"
+      ? latestState.priceHistory : {};
+    const quotePoints = Array.isArray(latestState.priceHistory[symbol]) ? latestState.priceHistory[symbol] : [];
+    quotePoints.push([nowMs, nextPrice, 0]);
+    latestState.priceHistory[symbol] = quotePoints.slice(-500);
+
+    const periodNumber = Math.max(1, number(profile.decision_count) + 1);
+    corp.cash = finalCash;
+    corp.fin.unshift({
+      q: "AI経営シミュレーション 第" + periodNumber + "期",
+      rev: cycle.revenue, op: cycle.netProfit, net: cycle.netProfit,
+      source: "ai-management", budgetKco: cycle.budgetKco,
+      action: cycle.action, cash: finalCash, createdAt: now
+    });
+    corp.fin = corp.fin.slice(0, 40);
+    const actionLabel = ({marketing:"販売・広報投資",research:"研究開発",expansion:"事業拡大",efficiency:"業務効率化",hold:"現状維持"})[cycle.action];
+    corp.log.unshift({
+      t: new Date(now).toLocaleString("ja-JP"),
+      a: "AI経営：" + actionLabel + "／売上 " + cycle.revenue.toLocaleString("ja-JP") +
+        " KCO・損益 " + cycle.netProfit.toLocaleString("ja-JP") + " KCO／株価 " +
+        previousPrice.toLocaleString("ja-JP") + " → " + nextPrice.toLocaleString("ja-JP") + " KCO"
+    });
+    corp.log = corp.log.slice(0, 200);
+    corp.aiManagement = {
+      initialized: true, source: "KURO MARKET AI",
+      decisionCount: periodNumber, status: finalCash > 0 ? "営業中" : "資金難",
+      reputation: cycle.reputation, researchPoints: cycle.researchPoints,
+      lastAction: cycle.action, lastActionLabel: actionLabel,
+      lastRevenue: cycle.revenue, lastExpenses: cycle.expenses, lastProfit: cycle.netProfit,
+      lastBudgetKco: cycle.budgetKco, lastCash: finalCash,
+      lastStockPrice: nextPrice, lastStockChangePct: Math.round(actualPriceChange * 100) / 100,
+      lastDecisionAt: now
+    };
+    const marketPriceChange = {
+      before: previousPrice, after: nextPrice,
+      percent: Math.round(actualPriceChange * 100) / 100
+    };
     const finalCompanyName=String(latestCompany.n||profile.company_name);
     const updated=db.prepare(
       "UPDATE market_ai_companies SET company_name=?,cash=?,revenue=?,expenses=?,net_profit=?,cumulative_revenue=?,cumulative_expenses=?,reputation=?,research_points=?,decision_count=decision_count+1,last_action=?,last_summary=?,last_decision_at=?,next_run_at=?,last_error='',version=version+1,updated_at=? WHERE symbol=? AND version=?"
-    ).bind(finalCompanyName,cycle.cash,cycle.revenue,cycle.expenses,cycle.netProfit,cycle.cumulativeRevenue,cycle.cumulativeExpenses,
+    ).bind(finalCompanyName,finalCash,cycle.revenue,cycle.expenses,cycle.netProfit,cycle.cumulativeRevenue,cycle.cumulativeExpenses,
       cycle.reputation,cycle.researchPoints,cycle.action,plan.summary,now,reservationExpiry,now,symbol,reservedVersion);
     const decisionId=crypto.randomUUID();
     const insert=db.prepare("INSERT INTO market_ai_company_decisions(id,symbol,action,budget_kco,revenue,expenses,net_profit,headline,summary,rationale,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
@@ -317,18 +391,19 @@ async function runCompany(env, db, symbol, options = {}) {
       .bind(crypto.randomUUID(),symbol,"company_update",JSON.stringify({changes:companyChanges}),now));
     if(shareIssue)actionInserts.push(db.prepare("INSERT INTO market_ai_company_actions(id,symbol,action_type,details_json,created_at) VALUES(?,?,?,?,?)")
       .bind(crypto.randomUUID(),symbol,"share_issue",JSON.stringify(shareIssue),now));
-    if(companyChanges.length||shareIssue)required.push(db.prepare(
+    required.push(db.prepare(
       "UPDATE market_shared_state SET state_json=?,version=version+1,config_version=config_version+1,updated_at=?,updated_by=NULL WHERE id=1 AND version=? AND config_version=?"
     ).bind(JSON.stringify(latestState),now,Number(latestShared.version||1),Number(latestShared.config_version||1)));
     required.push(...actionInserts);
     await marketGuardedBatch(db,required);
-    await publishCompanyReport(db,{company_name:finalCompanyName,symbol},plan,cycle,now,{companyChanges,shareIssue});
+    await publishCompanyReport(db,{company_name:finalCompanyName,symbol},plan,cycle,now,{companyChanges,shareIssue,marketPriceChange});
     if(options.actorUserId){try{await marketAdminAudit(db,options.actorUserId,"market_ai_company_run",null,{
       symbol,action:cycle.action,decisionId,budgetKco:cycle.budgetKco,companyChanges:companyChanges.length,
       shareIssue:shareIssue?{quantity:shareIssue.quantity,proceeds:shareIssue.proceeds}:null
     });}catch(_){}}
-    return {ok:true,symbol,action:cycle.action,budgetKco:cycle.budgetKco,cash:cycle.cash,revenue:cycle.revenue,
-      expenses:cycle.expenses,netProfit:cycle.netProfit,companyChanges,shareIssue,decisionId,createdAt:now};
+    return {ok:true,symbol,action:cycle.action,budgetKco:cycle.budgetKco,cash:finalCash,revenue:cycle.revenue,
+      expenses:cycle.expenses,netProfit:cycle.netProfit,stockPrice:nextPrice,stockChangePct:marketPriceChange.percent,
+      companyChanges,shareIssue,decisionId,createdAt:now};
   } catch (error) {
     const retryAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
     try {
