@@ -376,6 +376,67 @@ async function getTotalHeldStockShares(db, symbol) {
   ]);
   return Math.max(0, userShares + botShares);
 }
+
+async function getStockHoldingTotalsBySymbol(db, source) {
+  const table = source === "bot" ? "market_bot_accounts" : "market_user_accounts";
+  const sql =
+    "SELECT holding.key AS symbol, " +
+    "COALESCE(SUM(CASE WHEN CAST(COALESCE(json_extract(holding.value,'$.q'),0) AS REAL)>0 " +
+    "THEN CAST(json_extract(holding.value,'$.q') AS REAL) ELSE 0 END),0) AS total " +
+    "FROM " + table + " AS account, " +
+    "json_each(CASE WHEN json_valid(account.holdings_json)=1 THEN account.holdings_json ELSE '{}' END) AS holding " +
+    "GROUP BY holding.key";
+  try {
+    const rows = await getAll(db.prepare(sql));
+    return new Map(rows.map(row => [
+      String(row.symbol || "").toUpperCase(),
+      Math.max(0, Number(row.total) || 0)
+    ]));
+  } catch (error) {
+    if (source === "bot" && /no such table.*market_bot_accounts/i.test(String(error?.message || error))) {
+      return new Map();
+    }
+    throw error;
+  }
+}
+
+async function getClientShareInventory(db, state) {
+  const [userTotals, botTotals] = await Promise.all([
+    getStockHoldingTotalsBySymbol(db, "user"),
+    getStockHoldingTotalsBySymbol(db, "bot")
+  ]);
+  const inventory = {};
+  for (const company of Array.isArray(state?.cos) ? state.cos : []) {
+    const symbol = String(company?.s || "").toUpperCase();
+    if (!symbol) continue;
+    const issuedShares = Math.max(0, Math.floor(Number(company.sh) || 0));
+    const userHeldShares = userTotals.get(symbol) || 0;
+    const botHeldShares = botTotals.get(symbol) || 0;
+    const heldShares = userHeldShares + botHeldShares;
+    const corp = ensureCompanyShareInventory(state, symbol, heldShares);
+    const treasuryShares = Math.max(0, Math.floor(Number(corp?.treasury) || 0));
+    const primaryAvailableShares = Math.max(0, Math.floor(Number(corp?.primaryAvailableShares) || 0));
+    const unheldShares = Math.max(0, issuedShares - heldShares - treasuryShares - primaryAvailableShares);
+    const storedSecondary = corp
+      ? Math.max(0, Math.floor(Number(corp.secondaryAvailableShares) || 0))
+      : unheldShares;
+    const secondaryAvailableShares = Math.min(storedSecondary, unheldShares);
+    const unallocatedShares = Math.max(0, unheldShares - secondaryAvailableShares);
+    inventory[symbol] = {
+      issuedShares,
+      userHeldShares,
+      botHeldShares,
+      heldShares,
+      treasuryShares,
+      primaryAvailableShares,
+      secondaryAvailableShares,
+      totalAvailableShares: primaryAvailableShares + secondaryAvailableShares,
+      unallocatedShares,
+      isConsistent: unallocatedShares === 0 && heldShares + treasuryShares + primaryAvailableShares + secondaryAvailableShares === issuedShares
+    };
+  }
+  return inventory;
+}
 function normalizePrimaryIssueLots(corp, company, symbol) {
   const fallbackPrice = Number(corp.primaryIssuePrice) > 0
     ? Number(corp.primaryIssuePrice)
@@ -2397,12 +2458,13 @@ export async function handleKuroMarketRequest(request, env) {
       shared = await maybeRefreshFx(db, shared);
       shared = await executePendingOrders(db, shared);
       const state = sharedStateForClient(shared);
+      const shareInventory = await getClientShareInventory(db, state.state);
       let account = null;
       if (auth.user) {
         const row = await ensureUserAccount(db, auth.user.id);
         account = safeAccountForClient(row);
       }
-      return json({ ...state, account, userId: auth.user?.id || null, source: "cloudflare-d1" }, 200, origin);
+      return json({ ...state, shareInventory, account, userId: auth.user?.id || null, source: "cloudflare-d1" }, 200, origin);
     }
     if (url.pathname === "/api/kuro-market/admin/official-account") {
       const auth = await requireMarketAdmin(request, env);
@@ -2607,10 +2669,11 @@ export async function handleKuroMarketRequest(request, env) {
       if (latestShared) latestShared = await executePendingOrders(db, latestShared);
       const updated = await db.prepare("SELECT * FROM market_user_accounts WHERE user_id=? LIMIT 1").bind(auth.user.id).first();
       const latestState = latestShared ? sharedStateForClient(latestShared) : null;
+      const shareInventory = latestState ? await getClientShareInventory(db, latestState.state) : null;
       return json({
         ok: true,
         account: safeAccountForClient(updated),
-        ...(latestState ? { state: latestState.state, marketVersion: latestState.version } : {}),
+        ...(latestState ? { state: latestState.state, marketVersion: latestState.version, shareInventory } : {}),
         source: "cloudflare-d1"
       }, 200, origin);
     }
