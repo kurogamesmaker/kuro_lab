@@ -276,7 +276,22 @@ export async function handleKuroMarketBotsRequest(request, env) {
 
     const action = String(body.action || "");
     const now = new Date().toISOString();
-    if (action === "settings") {
+    if (action === "stop" || action === "resume") {
+      const enabled = action === "resume" ? 1 : 0;
+      const result = await db.prepare(
+        "UPDATE market_bot_settings SET enabled=?,updated_at=?,updated_by=? WHERE id=1"
+      ).bind(enabled, now, auth.user.id).run();
+      if (Number(result?.meta?.changes || 0) !== 1) {
+        throw Object.assign(new Error("BOT設定を更新できませんでした。"), { status: 503 });
+      }
+      await marketAdminAudit(
+        db,
+        auth.user.id,
+        enabled ? "market_bots_resume" : "market_bots_stop",
+        null,
+        { enabled: Boolean(enabled), source: "emergency_control" }
+      );
+    } else if (action === "settings") {
       const enabled = body.enabled === true ? 1 : 0;
       const max = Math.floor(Number(body.maxTradesPerTick));
       const cooldown = Math.floor(Number(body.cooldownSeconds));
@@ -479,7 +494,8 @@ export async function handleKuroMarketScheduledBots(env, options = {}) {
       ).bind(batchId, scheduledAt, candidates.length, intents.length, totalVolume, totalNotional, now),
       db.prepare(
         "UPDATE market_bot_runtime SET cursor_bot_id=?,last_run_at=?,last_batch_id=?,version=version+1,updated_at=? " +
-        "WHERE id=1 AND version=?"
+        "WHERE id=1 AND version=? AND EXISTS(" +
+        "SELECT 1 FROM market_bot_settings WHERE id=1 AND enabled=1)"
       ).bind(cursorBotId, now, batchId, now, Number(runtime.version) || 1)
     ];
 
