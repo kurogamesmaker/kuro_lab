@@ -300,14 +300,15 @@ async function runCompany(env, db, symbol, options = {}) {
       initialCorp.business.offers.some(offer => offer?.active !== false);
     const businessRevenue = Math.max(0, number(initialCorp.business?.lastRevenue));
     const businessExpenses = Math.max(0, number(initialCorp.business?.lastExpenses));
-    const financeProfile = activeBusiness ? {
+    const financeProfile = {
       ...profile,
-      revenue: businessRevenue,
-      expenses: businessExpenses,
-      net_profit: number(initialCorp.business?.lastProfit, businessRevenue - businessExpenses),
+      revenue: activeBusiness ? businessRevenue : 0,
+      expenses: activeBusiness ? businessExpenses : 0,
+      net_profit: activeBusiness
+        ? number(initialCorp.business?.lastProfit, businessRevenue - businessExpenses) : 0,
       reputation: number(initialCorp.aiManagement?.reputation, number(profile.reputation, 50)),
       research_points: number(initialCorp.aiManagement?.researchPoints, number(profile.research_points))
-    } : profile;
+    };
     const companyContext = {
       name: listed.n, symbol: listed.s, industry: listed.sec,
       quote: { price: number(listed.p), referencePrice: number(listed.o), issuedShares: number(listed.sh) },
@@ -332,7 +333,11 @@ async function runCompany(env, db, symbol, options = {}) {
       }
     ];
     const modelResult = await env.AI.run(MODEL, { messages, temperature: 0.3, max_tokens: 760 });
-    const plan = normalizeCompanyPlan(parseModelObject(modelResult), operatingCash);
+    const proposedPlan = normalizeCompanyPlan(parseModelObject(modelResult), operatingCash);
+    const plan = activeBusiness ? proposedPlan : {
+      ...proposedPlan, action: "hold", budgetKco: 0,
+      rationale: "事業の商品・サービスが登録されるまで、売上や経営投資を発生させません。"
+    };
     const managementCycle = calculateCompanyCycle({ ...financeProfile, cash: operatingCash }, plan, now);
     const cycle = activeBusiness ? {
       ...managementCycle,
