@@ -717,7 +717,9 @@ function validateCompanyState(next, current, symbol) {
   }
   const lots = Array.isArray(corp.primaryIssueLots) ? corp.primaryIssueLots : [];
   const lotTotal = lots.reduce((sum, lot) => sum + Math.floor(Number(lot?.quantity) || 0), 0);
-  if (lotTotal !== Math.floor(Number(corp.primaryAvailableShares) || 0) ||
+  const legacyLotsNotMigrated = !Array.isArray(corp.primaryIssueLots) &&
+    Number(corp.primaryAvailableShares || 0) > 0;
+  if ((!legacyLotsNotMigrated && lotTotal !== Math.floor(Number(corp.primaryAvailableShares) || 0)) ||
       lots.some(lot => !String(lot?.id || "").trim() || !(Number(lot?.quantity) > 0) ||
         !Number.isSafeInteger(Number(lot.quantity)) || !(Number(lot?.price) > 0) ||
         !Number.isFinite(Number(lot.price))) ||
@@ -2390,7 +2392,7 @@ export async function handleKuroMarketRequest(request, env) {
       const action = String(body.action || "");
       let sharedMarketChanged = false;
       const companyProceedsBySymbol = new Map();
-      if (action === "stock_trade" || action === "place_limit_order") {
+      if (action === "stock_trade" || action === "place_limit_order" || action === "primary_stock_trade") {
         const isPrimaryPurchase = action === "primary_stock_trade";
         const symbol = String(body.symbol || "").toUpperCase();
         const side = isPrimaryPurchase ? "buy" : String(body.side || "");
