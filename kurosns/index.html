@@ -7510,11 +7510,8 @@ async function sendPendingChatMessage(clientId){
     renderChatMessageUpdate(pending.conversationId,clientId,message);
     updateConversationPreview(pending.conversationId,message,false);
     if(typeof pending.onDelivery==='function')pending.onDelivery({ok:true,message});
-    if(REMOTE&&message.id&&UUID_RE.test(String(message.id))){
-      const pushEvent=pending.group?{groupMessageId:String(message.id)}:{messageId:String(message.id)};
-      void sendKuroPushEvent(pushEvent).catch(error=>console.warn('KURO chat push skipped:',error));
-      if(pending.group)void sendKuroPushEvent({groupMentionMessageId:String(message.id)}).catch(error=>console.warn('KURO group mention push skipped:',error));
-    }
+    // Chat push is emitted server-side after the authoritative DB_DM/DB_GROUP
+    // write and notification insert. Do not re-query the legacy KURO_SNS_DB mirror here.
     return true;
   }catch(error){
     pending.message.delivery='failed';
@@ -7926,10 +7923,8 @@ function sendKuroPushNotificationsFromResponse(value){
     seen.add(item);
     const id=item.notificationId||item.notification_id;
     if(typeof id==='string'&&UUID_RE.test(id))ids.add(id);
-    const directMessageId=item.messageId||item.message_id;
-    if(typeof directMessageId==='string'&&UUID_RE.test(directMessageId))void sendKuroPushEvent({messageId:directMessageId}).catch(error=>console.warn('KURO invite message push skipped:',error));
-    const groupMessageId=item.groupMessageId||item.group_message_id;
-    if(typeof groupMessageId==='string'&&UUID_RE.test(groupMessageId))void sendKuroPushEvent({groupMessageId}).catch(error=>console.warn('KURO invite group push skipped:',error));
+    // Message delivery notifications are emitted by the KURO SNS API after
+    // the primary DM/group database commit; only mirror notification IDs here.
     if(item.notification&&typeof item.notification==='object'){
       const nestedId=item.notification.id;
       if(typeof nestedId==='string'&&UUID_RE.test(nestedId))ids.add(nestedId);
