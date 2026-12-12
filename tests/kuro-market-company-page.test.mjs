@@ -225,3 +225,73 @@ test("legacy listings recover missing opening quote from their existing market q
   assert.equal(noPrice.p, null, "do not invent an initial price");
   assert.equal(noPrice.o, null, "do not invent a reference price");
 });
+
+test("market OHLC aggregation preserves executed share volume", () => {
+  const source = functionSource(marketHtml, "toOHLC", "candles");
+  const sandbox = { candleInterval: () => 1000 };
+  vm.runInNewContext(`${source}; this.toOHLC = toOHLC;`, sandbox);
+  const bars = JSON.parse(JSON.stringify(sandbox.toOHLC([
+    { t: 1001, price: 10, volume: 3 },
+    { t: 1500, price: 12, volume: 4 },
+    { t: 2200, price: 11, volume: 2 }
+  ], "1秒")));
+  assert.deepEqual(bars, [
+    { t: 1000, o: 10, h: 12, l: 10, c: 12, v: 7 },
+    { t: 2000, o: 11, h: 11, l: 11, c: 11, v: 2 }
+  ]);
+});
+
+test("market index averages retain unchanged companies and group simultaneous trades", () => {
+  const start = marketHtml.indexOf("function idxData(");
+  const end = marketHtml.indexOf("const tshort=", start + 1);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const source = marketHtml.slice(start, end);
+  const sandbox = {
+    S: { cos: [
+      { s: "AB" }, { s: "CD" }, { s: "EF" }
+    ], priceHistory: {
+      AB: [[800000, 10], [950000, 12, 2]],
+      CD: [[850000, 20], [950000, 22, 3]],
+      EF: [[850000, 40]]
+    } },
+    chartSpan: () => 100000,
+    Date: { now: () => 1000000 },
+    toOHLC: points => points
+  };
+  vm.runInNewContext(`${source}; this.idxData = idxData;`, sandbox);
+  const points = JSON.parse(JSON.stringify(sandbox.idxData("1日")));
+  assert.equal(points.length, 1);
+  assert.equal(points[0].price, (12 + 22 + 40) / 3);
+  assert.equal(points[0].volume, 5);
+});
+
+test("chart pointer handlers always target the latest chart state after a range reset", () => {
+  const source = functionSource(marketHtml, "chart", "zoom");
+  const listeners = {};
+  const canvasContext = { setTransform() {}, clearRect() {}, fillText() {} };
+  const canvas = {
+    clientWidth: 480, style: {}, addEventListener(name, callback) { listeners[name] = callback; },
+    getContext() { return canvasContext; }, setPointerCapture() {},
+    getBoundingClientRect() { return { left: 0 }; }
+  };
+  const sandbox = {
+    $: () => canvas, CS: {}, devicePixelRatio: 1,
+    getComputedStyle: () => ({ getPropertyValue: () => "#888" }),
+    paintChart(_canvas, state) { state.step = 10; }
+  };
+  vm.runInNewContext(`${source}; this.chart = chart; this.CS = CS;`, sandbox);
+  const options = { h: 260, vis: 60, type: "line", r: "1日" };
+  sandbox.chart("ch", [], options);
+  const oldState = sandbox.CS.ch;
+  delete sandbox.CS.ch;
+  sandbox.chart("ch", [{ t: 1, o: 1, h: 1, l: 1, c: 1, v: 0 }], options);
+  const activeState = sandbox.CS.ch;
+  assert.notEqual(activeState, oldState);
+  listeners.pointermove({ clientX: 120 });
+  assert.equal(activeState.hov, 120);
+  assert.equal(oldState.hov, null);
+  const previousVisibleCount = activeState.vis;
+  listeners.wheel({ preventDefault() {}, deltaX: 0, deltaY: 20 });
+  assert.notEqual(activeState.vis, previousVisibleCount);
+});
