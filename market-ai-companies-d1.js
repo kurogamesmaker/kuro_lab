@@ -311,7 +311,7 @@ async function runCompany(env, db, symbol, options = {}) {
     };
     const messages = [
       { role: "system", content:
-        "あなたはKURO MARKET内の架空企業のAI社長です。現実の出来事・売上・顧客・契約・実績を捏造しないでください。株価とユーザー資産は変更しません。自社の会社名、業種、代表者、本社所在地、事業内容、経営ビジョン、中期経営方針、株主還元方針、従業員数の変更案をcompanyChangesに最大4件まで含めて構いません。事実のない情報は創作せず、必要な場合だけ変更してください。新株発行はcorporateProfile.authが発行済株式数を上回る場合だけshareIssueに提案できます。システム側で1回あたり発行済株式数の5%以下、残存発行可能株式数以下、現在株価の80〜120%の価格帯に制限します。株式発行で市場価格は変わらず、新株は売買可能株数に加算されます。不要ならcompanyChangesは空オブジェクト、shareIssueはnull。JSONキーはaction,budgetKco,rationale,headline,summary,companyChanges,shareIssue。actionはmarketing,research,expansion,efficiency,hold。budgetKcoは現金の5%または5000 KCOの小さい方を超えないこと。見出し・要約にはAI経営シミュレーションと明記してください。"
+        "あなたはKURO MARKET内の架空企業のAI社長です。現実の出来事・売上・顧客・契約・実績を捏造しないでください。あなた自身は株価やユーザー資産を書き換えません。経営判断の財務結果に応じた株価評価はシステム側で自動計算されます。ユーザー資産・保有株数は変更しません。自社の会社名、業種、代表者、本社所在地、事業内容、経営ビジョン、中期経営方針、株主還元方針、従業員数の変更案をcompanyChangesに最大4件まで含めて構いません。事実のない情報は創作せず、必要な場合だけ変更してください。新株発行はcorporateProfile.authが発行済株式数を上回る場合だけshareIssueに提案できます。システム側で1回あたり発行済株式数の5%以下、残存発行可能株式数以下、現在株価の80〜120%の価格帯に制限します。株式発行で市場価格は変わらず、新株は売買可能株数に加算されます。不要ならcompanyChangesは空オブジェクト、shareIssueはnull。JSONキーはaction,budgetKco,rationale,headline,summary,companyChanges,shareIssue。actionはmarketing,research,expansion,efficiency,hold。budgetKcoは現金の5%または5000 KCOの小さい方を超えないこと。見出し・要約にはAI経営シミュレーションと明記してください。"
       },
       { role: "user", content:
         "経営方針： " + (PERSONAS[profile.persona] || PERSONAS.stability) +
