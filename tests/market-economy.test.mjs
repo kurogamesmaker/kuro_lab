@@ -135,3 +135,17 @@ test("subscription market cannot exceed the virtual NPC population", () => {
   assert.equal(result.companies[0].newCustomers, 0);
   assert.equal(result.companies[0].activeCustomers, 100000);
 });
+
+test("adding many offers does not multiply a company's share of the shared market", () => {
+  const portfolio = Array.from({ length: 10 }, (_, index) => offer({
+    id: "food-" + index,
+    name: "食品 " + index
+  }));
+  const result = calculateNpcMarketCycle([
+    { symbol: "KFA", business: { offers: portfolio }, reputation: 50 },
+    { symbol: "KFB", business: { offers: [offer({ id: "single", name: "競合商品" })] }, reputation: 50 }
+  ]);
+  const aSales = result.companies.find(company => company.symbol === "KFA").sales;
+  const bSales = result.companies.find(company => company.symbol === "KFB").sales;
+  assert.equal(aSales, bSales);
+});
