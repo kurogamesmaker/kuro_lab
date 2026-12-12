@@ -70,6 +70,37 @@ function demandPriceFactor(offer) {
   return clamp(Math.pow(marketAnchor(offer) / offer.price, 0.55), 0.25, 1.6);
 }
 
+const SEGMENT_COST_FACTOR = {
+  food: 1.0, beverage: 0.82, daily: 0.92, apparel: 1.08, manufacturing: 1.22,
+  it: 0.78, communication: 0.62, transport: 1.12, lodging: 1.18,
+  finance: 0.48, media: 0.58, entertainment: 0.72, energy: 1.15,
+  realestate: 1.2, other: 0.9
+};
+const MODEL_COST_RATIO = {
+  goods: 0.48, subscription: 0.2, service: 0.3, booking: 0.5, advertising: 0.1
+};
+
+// Lightweight management-AI estimates: no per-NPC calls or generative requests.
+export function calculateAiBusinessMetrics(value) {
+  const model = MODELS.has(String(value?.model || "")) ? String(value.model) : "goods";
+  const segment = SEGMENTS.has(String(value?.segment || "")) ? String(value.segment) : "other";
+  const price = Math.max(0.01, num(value?.price, 0.01));
+  const anchor = REFERENCE_PRICE[model + ":" + segment] || 700;
+  const pricePosition = price / anchor;
+  const quality = Math.round(clamp(3 + Math.log2(Math.max(0.25, pricePosition)) * 0.8, 1, 5));
+  const ratio = (MODEL_COST_RATIO[model] || 0.4) * (SEGMENT_COST_FACTOR[segment] || 0.9);
+  return { unitCost: money(Math.min(price * 0.9, price * ratio)), quality };
+}
+
+export function calculateNpcChurnPct(offer, reputation = 50) {
+  const anchor = marketAnchor(offer);
+  const pricePressure = Math.max(0, Math.log2(Math.max(0.25, offer.price / anchor)));
+  const qualityRelief = (offer.quality - 3) * 1.15;
+  const reputationRelief = (clamp(reputation, 0, 100) - 50) * 0.035;
+  const modelBase = offer.model === "advertising" ? 3.2 : 5.2;
+  return money(clamp(modelBase + pricePressure * 4.2 - qualityRelief - reputationRelief, 1, 25));
+}
+
 export function normalizeBusinessOffer(value, index = 0) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const model = MODELS.has(String(value.model || "")) ? String(value.model) : "goods";
@@ -79,13 +110,14 @@ export function normalizeBusinessOffer(value, index = 0) {
   const capacity = Math.floor(num(value.capacity, 1000));
   if (!Number.isSafeInteger(capacity) || capacity < 0 || capacity > 1e9) return null;
   const id = cleanText(value.id, 80, "offer-" + index);
+  const aiMetrics = calculateAiBusinessMetrics({ model, segment, price });
   return {
     id, name: cleanText(value.name, 48, "新しい商品・サービス"),
     model, segment, price: money(price),
-    unitCost: money(clamp(value.unitCost, 0, 1e9)),
+    unitCost: aiMetrics.unitCost,
     fixedCost: money(clamp(value.fixedCost, 0, 1e12)),
-    capacity, quality: Math.round(clamp(value.quality, 1, 5)),
-    churnPct: money(clamp(value.churnPct, 0, 100)),
+    capacity, quality: aiMetrics.quality,
+    churnPct: 0,
     active: value.active !== false,
     customers: Math.floor(clamp(value.customers, 0, 1e9)),
     lifetimeSales: Math.floor(clamp(value.lifetimeSales, 0, 1e12)),
@@ -119,7 +151,8 @@ export function calculateNpcMarketCycle(companies, now = new Date().toISOString(
       const reputationFactor = clamp(0.9 + (reputation - 50) * 0.002, 0.8, 1.1);
       entries.push({
         symbol, offer, priceFactor,
-        score: offer.active ? priceFactor * qualityFactor * reputationFactor : 0
+        score: offer.active ? priceFactor * qualityFactor * reputationFactor : 0,
+        reputation
       });
     }
   }
@@ -190,8 +223,10 @@ export function calculateNpcMarketCycle(companies, now = new Date().toISOString(
     allocated = 0;
     for (const item of planned) {
       const { entry, share, sales } = item;
+      const npcChurnPct = recurring
+        ? calculateNpcChurnPct(entry.offer, entry.reputation) : 0;
       const churned = recurring
-        ? (entry.offer.active ? Math.floor(entry.offer.customers * entry.offer.churnPct / 100) : entry.offer.customers) : 0;
+        ? (entry.offer.active ? Math.floor(entry.offer.customers * npcChurnPct / 100) : entry.offer.customers) : 0;
       const customers = recurring ? Math.min(NPC_MARKET_POPULATION, Math.max(0, entry.offer.customers - churned + sales)) : 0;
       const revenue = recurring ? customers * entry.offer.price : sales * entry.offer.price;
       const variableCost = recurring ? customers * entry.offer.unitCost : sales * entry.offer.unitCost;
@@ -199,6 +234,7 @@ export function calculateNpcMarketCycle(companies, now = new Date().toISOString(
       const profit = revenue - expenses;
       const updatedOffer = {
         ...entry.offer,
+        churnPct: npcChurnPct,
         customers,
         lifetimeSales: entry.offer.lifetimeSales + sales,
         lastSales: sales,
