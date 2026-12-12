@@ -148,11 +148,11 @@ function rd(){return S?JSON.parse(JSON.stringify(S)):null}
 /* 企業ごとの経営データ。未登録の数値は推測で補わない。 */
 function ens(s,sym){const c=s.cos.find(x=>x.s===sym);if(!c)return null;let k=s.corp[sym];
  if(!k)k=s.corp[sym]={info:{legal:c.n+' 株式会社',ceo:'',founded:'',hq:'',biz:'',emp:0,url:''},policy:{vision:'',mid:'',div:'none',payout:0,ret:''},cash:0,treasury:0,auth:0,fin:[],ir:[],log:[]};
- k.info=k.info||{};k.policy=k.policy||{};k.fin=k.fin||[];k.ir=k.ir||[];k.log=k.log||[];k.treasury=Number(k.treasury)||0;k.auth=Number(k.auth)||0;return k}
+ k.info=k.info||{};k.policy=k.policy||{};k.fin=k.fin||[];k.ir=k.ir||[];k.log=k.log||[];k.business=k.business&&typeof k.business==='object'?k.business:{offers:[]};k.business.offers=Array.isArray(k.business.offers)?k.business.offers:[];k.treasury=Number(k.treasury)||0;k.auth=Number(k.auth)||0;return k}
 let S=null,SYM=sessionStorage.getItem(SKS)||'',tab='dash',marketSharedVersion=1;
 const authed=()=>window.companyAdminVerified===true&&window.companySessionVerified===true&&window.companySessionSymbol===SYM&&sessionStorage.getItem(SKO)==='1'&&!!S&&S.cos.some(c=>c.s===SYM);
 const cur=()=>S.cos.find(c=>c.s===SYM),K=()=>ens(S,SYM);
-const TABS=[['dash','概要'],['info','会社情報'],['policy','経営方針'],['shares','株式管理'],['fin','財務・決算'],['holders','株主'],['ir','IR発表'],['security','会社ログイン設定'],['log','操作ログ']];
+const TABS=[['dash','概要'],['business','事業経営'],['info','会社情報'],['policy','経営方針'],['shares','株式管理'],['fin','財務・決算'],['holders','株主'],['ir','IR発表'],['security','会社ログイン設定'],['log','操作ログ']];
 function toast(m,err){const t=$('toast');t.textContent=m;t.className='show'+(err?' err':'');clearTimeout(toast.h);toast.h=setTimeout(()=>t.className='',3400)}
 /* ===== 経営操作モード・確認ダイアログ ===== */
 let edit=false,editEnd=0,editTimer=null;const EDIT_MS=10*60*1000;
@@ -369,6 +369,41 @@ dash(){const c=cur(),k=K(),st=stats(c,k),l=k.fin[0],h=S.hold[SYM],ai=k.aiManagem
  <div class="card"><h2>業績と株価指標<span class="hint">${l?esc(l.q):'決算は未登録です'}</span></h2>${l?kv([['売上',f(l.rev)+' KCO'],['営業利益',f(l.op)+' KCO'],['純利益',f(l.net)+' KCO'],['直近'+st.f4.length+'期の1株利益(EPS)',st.eps!=null?f(st.eps,3)+' KCO':'-'],['株価収益率(PER)',st.per?f(st.per,1)+' 倍':'-']]):'<div class="body" style="color:var(--sub)">「財務・決算」から決算を登録すると表示されます。</div>'}</div></div>
  <div class="grid g2 mt"><div class="card"><h2>経営方針</h2><div class="body">${k.policy.vision?`<div class="txt">${esc(k.policy.vision)}</div>`:'<span style="color:var(--sub)">未設定です</span>'}<p class="note">配当方針：${esc(DIVP[k.policy.div]||'-')}${k.policy.div==='perf'?'（配当性向の目標 '+f(k.policy.payout,0)+'%）':''}</p></div></div>
  <div class="card"><h2>直近の経営操作</h2><div class="scroll"><table><tbody>${trow(k.log.slice(0,5).map(x=>`<tr><td class="l w"><small style="color:var(--sub)">${esc(x.t)}</small><br>${esc(x.a)}</td></tr>`).join(''),1,'操作履歴はまだありません')}</tbody></table></div></div></div>`},
+business(){const k=K(),b=k.business||{offers:[]},offers=Array.isArray(b.offers)?b.offers:[],sumRevenue=Number(b.lastRevenue||0),sumProfit=Number(b.lastProfit||0);
+ const models={goods:'商品販売',subscription:'サブスクリプション',service:'都度サービス',booking:'予約・宿泊',advertising:'広告契約'};
+ const segments={food:'食品',beverage:'飲料',daily:'日用品',apparel:'アパレル',manufacturing:'製造',it:'IT',communication:'通信',transport:'運輸',lodging:'宿泊',finance:'金融',media:'メディア',entertainment:'娯楽',energy:'エネルギー',realestate:'不動産',other:'その他'};
+ const options=Object.entries(segments).map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join('');
+ const rows=offers.map(o=>'<tr><td class="l"><b>'+esc(o.name)+'</b><small class="note">'+esc(models[o.model]||o.model)+' · '+esc(segments[o.segment]||o.segment)+'</small></td>'+
+  '<td><input style="min-width:95px" type="number" min="0.01" step="0.01" id="bo_price_'+esc(o.id)+'" value="'+esc(o.price)+'" aria-label="価格"></td>'+
+  '<td><input style="min-width:85px" type="number" min="0" step="0.01" id="bo_cost_'+esc(o.id)+'" value="'+esc(o.unitCost||0)+'" aria-label="単位原価"></td>'+
+  '<td><input style="min-width:85px" type="number" min="0" step="0.01" id="bo_fixed_'+esc(o.id)+'" value="'+esc(o.fixedCost||0)+'" aria-label="固定費"></td>'+
+  '<td><input style="min-width:80px" type="number" min="0" step="1" id="bo_capacity_'+esc(o.id)+'" value="'+esc(o.capacity||0)+'" aria-label="供給上限"></td>'+
+  '<td class="num">'+f(o.lastSales||0,0)+(o.model==='subscription'||o.model==='advertising'?'<small class="note">契約者 '+f(o.customers||0,0)+'</small>':'')+'</td>'+
+  '<td class="num">'+f(o.lastRevenue||0,0)+'<small class="note '+cls(o.lastProfit||0)+'">利益 '+sg(o.lastProfit||0)+'</small></td>'+
+  '<td><span class="pill '+(o.active?'on':'off')+'">'+(o.active?'販売中':'停止')+'</span></td>'+
+  '<td style="white-space:nowrap"><button class="btn sm" onclick="saveBusinessOffer(\''+esc(o.id)+'\')">条件保存</button> <button class="btn sm o" onclick="toggleBusinessOffer(\''+esc(o.id)+'\')">'+(o.active?'停止':'再開')+'</button> <button class="btn sm r" onclick="deleteBusinessOffer(\''+esc(o.id)+'\')">削除</button></td></tr>').join('');
+ const kp=(label,value,unit,sub)=>'<div class="card kpi body"><small>'+label+'</small><div class="big num">'+value+'<span class="unit">'+unit+'</span></div><small>'+sub+'</small></div>';
+ return'<div class="grid g4">'+kp('仮想NPC市場','100,000','人','個別顧客データなし')+
+  kp('商品・サービス',f(offers.length,0),'件','登録上限25件')+
+  kp('前回売上',f(sumRevenue,0),'KCO','直近の市場サイクル')+
+  kp('前回利益',sg(sumProfit),'KCO','売上 − 経費')+'</div>'+
+  '<div class="card mt"><h2>統合NPC市場について</h2><div class="body"><p>画面上はNPC顧客が存在しますが、裏側では市場全体を1つの仮想顧客として集計します。NPC一人ひとりのプロフィールや購入履歴は作成しません。</p>'+
+  '<p class="note">市場処理は15分ごと（ゲーム内の1か月相当）。価格・品質・企業の評判・供給上限に応じて、同じ事業モデル・業種の市場需要を企業間で分配します。価格は各企業が設定します。</p>'+
+  '<p class="note">現在の事業サイクル：'+esc(b.lastCycleAt?new Date(b.lastCycleAt).toLocaleString("ja-JP"):'まだ実績はありません')+
+  ' ／ 累計売上 '+f(b.totalRevenue||0,0)+' KCO ／ 累計利益 '+sg(b.totalProfit||0)+' KCO ／ 市場上の契約者 '+f(b.activeCustomers||0,0)+' 人</p></div></div>'+
+  '<div class="card mt"><h2>商品・サービスを追加する</h2><div class="body"><div class="frm">'+
+  field('商品・サービス名','<input id="bo_name" maxlength="48" placeholder="例：KURO天然水 / KUROクラウド">')+
+  field('収益モデル','<select id="bo_model"><option value="goods">商品販売（個数ごと）</option><option value="subscription">サブスク（月額契約）</option><option value="service">都度サービス（利用ごと）</option><option value="booking">予約・宿泊（予約ごと）</option><option value="advertising">広告契約（継続契約）</option></select>')+
+  field('業種','<select id="bo_segment">'+options+'</select>')+
+  field('販売価格・月額料金 (KCO)','<input id="bo_price" type="number" min="0.01" step="0.01" placeholder="企業が自由に設定">')+
+  field('1件あたり原価 (KCO)','<input id="bo_unit_cost" type="number" min="0" step="0.01" value="0">')+
+  field('1サイクル固定費 (KCO)','<input id="bo_fixed_cost" type="number" min="0" step="0.01" value="0">')+
+  field('1サイクル供給上限','<input id="bo_capacity" type="number" min="0" step="1" value="1000">')+
+  field('品質 (1〜5)','<select id="bo_quality"><option value="1">1 - 低</option><option value="2">2</option><option value="3" selected>3 - 標準</option><option value="4">4</option><option value="5">5 - 高</option></select>')+
+  field('契約解約率 (%)','<input id="bo_churn" type="number" min="0" max="100" step="0.1" value="5">')+
+  '</div><p class="note">食品などは商品を個数で販売。ITなどは月額サブスクとして契約を積み上げます。契約解約率はサブスク・広告契約に適用します。</p><button class="btn mt" onclick="addBusinessOffer()">商品・サービスを登録</button></div></div>'+
+  '<div class="card mt"><h2>事業一覧（'+offers.length+'件）</h2><div class="scroll"><table><thead><tr><th class="l">商品・サービス</th><th>価格</th><th>単位原価</th><th>固定費</th><th>供給上限</th><th>前回販売 / 契約</th><th>前回売上 / 利益</th><th>状態</th><th>操作</th></tr></thead><tbody>'+(rows||'<tr><td colspan="9" class="empty">まだ事業がありません。最初の商品・サービスを登録してください。</td></tr>')+'</tbody></table></div><p class="note body">価格・原価・固定費・供給上限は各行から変更できます。市場結果（販売数・契約数・売上・利益）は市場エンジンが自動更新します。</p></div>';
+},
 info(){const c=cur(),i=K().info,employeeCount=S.corp[SYM]?f(i.emp,0):'—';
  const infoField=(label,id,value,type='text',wide=false)=>`<div${wide?' class="full"':''}><label>${label}</label><div class="frm" style="grid-template-columns:minmax(0,1fr) auto;align-items:start"><div>${type==='textarea'?'<textarea id="'+id+'" maxlength="400">'+esc(value)+'</textarea>':'<input id="'+id+'" type="'+type+'" maxlength="120" value="'+esc(value)+'">'}</div><button class="btn sm" onclick="saveInfoField('${id}')">この項目だけ保存</button></div></div>`;
  return`<div class="card"><h2>会社情報<span class="hint">各項目の横にあるボタンで、その項目だけを個別に保存できます。</span></h2><div class="body"><div class="grid g2">
@@ -473,6 +508,67 @@ function savePolicy(){
  go({title:'変更した経営方針だけを更新します',danger:Object.prototype.hasOwnProperty.call(patch,'div'),ok:'更新する',lines:L},()=>mut((s,k)=>{
   Object.assign(k.policy,patch);
   return{m:'経営方針を部分更新（'+Object.keys(patch).join('、')+'）'};
+ }));
+}
+/* ===== 操作：事業経営 ===== */
+function readBusinessNumber(id,min,max,integer=false){
+ const raw=txt(id),value=Number(raw);
+ if(raw===''||!Number.isFinite(value)||value<min||value>max||(integer&&!Number.isSafeInteger(value)))return null;
+ return value;
+}
+function addBusinessOffer(){
+ if(!need())return;
+ const name=txt('bo_name'),model=val('bo_model'),segment=val('bo_segment');
+ const price=readBusinessNumber('bo_price',0.01,1e9),unitCost=readBusinessNumber('bo_unit_cost',0,1e9),
+  fixedCost=readBusinessNumber('bo_fixed_cost',0,1e12),capacity=readBusinessNumber('bo_capacity',0,1e9,true),
+  quality=readBusinessNumber('bo_quality',1,5,true),churnPct=readBusinessNumber('bo_churn',0,100);
+ if(!name||name.length>48||![price,unitCost,fixedCost,capacity,quality,churnPct].every(x=>x!==null))
+  return toast('商品名・価格・原価・固定費・供給上限・品質を確認してください',1);
+ if(!['goods','subscription','service','booking','advertising'].includes(model))return toast('収益モデルを確認してください',1);
+ go({title:'商品・サービスを登録します',ok:'登録する',lines:[
+  name,({goods:'商品販売',subscription:'サブスクリプション',service:'都度サービス',booking:'予約・宿泊',advertising:'広告契約'})[model],
+  '価格：'+f(price)+' KCO ／ 原価：'+f(unitCost)+' KCO ／ 固定費：'+f(fixedCost)+' KCO',
+  '供給上限：'+f(capacity,0)+' 件 ／ 品質：'+quality+' ／ 解約率：'+f(churnPct)+'%'
+ ]},()=>mut((s,corp)=>{
+  const portfolio=corp.business&&typeof corp.business==='object'?corp.business:(corp.business={offers:[]});
+  portfolio.offers=Array.isArray(portfolio.offers)?portfolio.offers:[];
+  if(portfolio.offers.length>=25)return{e:'商品・サービスは25件まで登録できます'};
+  portfolio.offers.push({id:crypto.randomUUID().replace(/-/g,''),name,model,segment,price,unitCost,fixedCost,capacity,quality,churnPct,active:true,
+   customers:0,lifetimeSales:0,lastSales:0,lastRevenue:0,lastExpenses:0,lastProfit:0,lastProcessedAt:''});
+  return{m:'商品・サービスを登録：'+name};
+ }));
+}
+function saveBusinessOffer(id){
+ if(!need())return;
+ const offer=(K().business?.offers||[]).find(item=>item.id===id);if(!offer)return;
+ const price=readBusinessNumber('bo_price_'+id,0.01,1e9),unitCost=readBusinessNumber('bo_cost_'+id,0,1e9),
+  fixedCost=readBusinessNumber('bo_fixed_'+id,0,1e12),capacity=readBusinessNumber('bo_capacity_'+id,0,1e9,true);
+ if([price,unitCost,fixedCost,capacity].some(value=>value===null))return toast('価格・原価・固定費・供給上限を確認してください',1);
+ go({title:'事業条件を更新します',ok:'保存する',lines:[
+  offer.name,'価格：'+f(offer.price)+' → '+f(price)+' KCO',
+  '単位原価：'+f(offer.unitCost)+' → '+f(unitCost)+' KCO',
+  '固定費：'+f(offer.fixedCost)+' → '+f(fixedCost)+' KCO',
+  '供給上限：'+f(offer.capacity,0)+' → '+f(capacity,0)+' 件'
+ ]},()=>mut((s,corp)=>{
+  const target=(corp.business?.offers||[]).find(item=>item.id===id);if(!target)return{e:'商品・サービスが見つかりません'};
+  Object.assign(target,{price,unitCost,fixedCost,capacity});
+  return{m:'事業条件を更新：'+target.name};
+ }));
+}
+function toggleBusinessOffer(id){
+ if(!need())return;
+ const offer=(K().business?.offers||[]).find(item=>item.id===id);if(!offer)return;
+ go({title:offer.active?'販売を停止します':'販売を再開します',ok:offer.active?'停止する':'再開する',lines:[offer.name]},()=>mut((s,corp)=>{
+  const target=(corp.business?.offers||[]).find(item=>item.id===id);if(!target)return{e:'商品・サービスが見つかりません'};
+  target.active=!target.active;return{m:target.name+(target.active?'の販売を再開':'の販売を停止')};
+ }));
+}
+function deleteBusinessOffer(id){
+ if(!need())return;
+ const offer=(K().business?.offers||[]).find(item=>item.id===id);if(!offer)return;
+ go({title:'事業を削除します',danger:1,ok:'削除する',lines:[offer.name,'この商品・サービスの販売を停止し、事業一覧から削除します。既に確定した会社の財務履歴は残ります。']},()=>mut((s,corp)=>{
+  corp.business.offers=(corp.business.offers||[]).filter(item=>item.id!==id);
+  return{m:'事業を削除：'+offer.name};
  }));
 }
 /* ===== 操作：株式 ===== */
