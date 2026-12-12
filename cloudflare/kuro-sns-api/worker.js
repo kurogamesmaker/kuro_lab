@@ -2468,7 +2468,7 @@ async function handleInternalMarketNews(request,env){
  await run(stmt(db,"INSERT OR IGNORE INTO market_news_official_profile(id,display_name,bio,avatar_url,website,updated_at) VALUES(1,'KURO MARKET NEWS','KURO MARKET公式ニュースアカウント','','',?)",now()));
  if(action==="get_profile"){
   const row=await first(stmt(db,"SELECT display_name,bio,avatar_url,website FROM market_news_official_profile WHERE id=1"));
-  return json({ok:true,profile:{displayName:String(row?.display_name||"KURO MARKET NEWS"),bio:String(row?.bio||""),avatarUrl:String(row?.avatar_url||""),website:String(row?.website||"")}});
+  return json({ok:true,profile:{username:"kuro_market_news",display_name:String(row?.display_name||"KURO MARKET NEWS"),bio:String(row?.bio||""),avatar_url:String(row?.avatar_url||""),website:String(row?.website||"")}});
  }
  if(action==="update_profile"){
   const displayName=String(payload.displayName||"").trim().slice(0,60),bio=String(payload.bio||"").trim().slice(0,500);
@@ -2476,7 +2476,7 @@ async function handleInternalMarketNews(request,env){
   for(const value of [avatarUrl,website])if(value){let parsed;try{parsed=new URL(value)}catch{return bad("Invalid profile URL",400)}if(parsed.protocol!=="https:")return bad("Profile URLs must use HTTPS",400)}
   if(!displayName)return bad("Display name is required",400);
   await run(stmt(db,"UPDATE market_news_official_profile SET display_name=?,bio=?,avatar_url=?,website=?,updated_at=? WHERE id=1",displayName,bio,avatarUrl,website,now()));
-  return json({ok:true,profile:{displayName,bio,avatarUrl,website}});
+  return json({ok:true,profile:{username:"kuro_market_news",display_name:displayName,bio,avatar_url:avatarUrl,website}});
  }
  return bad("Unsupported Market News action",400);
 }
