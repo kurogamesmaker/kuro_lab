@@ -20,7 +20,11 @@ jobs:
       - name: Run the complete test suite
         run: npm test
       - name: Check KURO WORLD client and Worker syntax
+        if: always()
         run: |
+          node --check worker.js
+          node --check market-economy-d1.js
+          node --check market-supply-review-queue.js
           node --check world/world-config.js
           node --input-type=module --check < world/world-engine.js
           node --input-type=module --check < world-realtime/worker.js
