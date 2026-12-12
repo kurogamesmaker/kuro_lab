@@ -14,7 +14,7 @@ function tokenFor(userId = USER_ID) {
   const encode = value => btoa(JSON.stringify(value)).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
   return encode({ alg: "HS256", typ: "JWT" }) + "." + encode({ sub: userId, session_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", iat: Math.floor(Date.now() / 1000) }) + ".test-signature";
 }
-function fakeDb({ role = "admin", account = null, accounts = [], state = STATE, calls = [] } = {}) {
+function fakeDb({ role = "admin", account = null, accounts = [], botAccounts = [], state = STATE, calls = [] } = {}) {
   const accountProvided = Boolean(account);
   const createdAt = new Date().toISOString();
   const accountRow = account || {
@@ -47,6 +47,26 @@ function fakeDb({ role = "admin", account = null, accounts = [], state = STATE, 
         },
         async all() {
           calls.push({ sql, values, method: "all" });
+          const aggregate = rows => {
+            const totals = new Map();
+            for (const row of rows) {
+              let holdings = {};
+              try { holdings = JSON.parse(row?.holdings_json || "{}"); } catch (_) {}
+              for (const [symbol, holding] of Object.entries(holdings)) {
+                const quantity = Number(holding?.q || 0);
+                if (Number.isFinite(quantity) && quantity > 0) {
+                  totals.set(symbol, (totals.get(symbol) || 0) + quantity);
+                }
+              }
+            }
+            return Array.from(totals, ([symbol, total]) => ({ symbol, total }));
+          };
+          if (/FROM market_user_accounts AS account,\\s*json_each/i.test(sql)) {
+            return { results: aggregate(accounts) };
+          }
+          if (/FROM market_bot_accounts AS account,\\s*json_each/i.test(sql)) {
+            return { results: aggregate(botAccounts) };
+          }
           return { results: /FROM market_user_accounts/.test(sql) ? accounts : [] };
         },
         async run() {
@@ -732,4 +752,45 @@ test("admin market config saves use config_version independently from quote tick
     assert.equal(update.values.at(-1), 4);
     assert.equal(update.values.at(-1), sharedRow.config_version);
   });
+});
+
+
+test("public market state reports current share inventory including human and BOT holdings", async () => {
+  const state = {
+    ...STATE,
+    corp: {
+      KRTC: {
+        cash: 1000, treasury: 50, auth: 1000000,
+        primaryAvailableShares: 2000, primaryIssuePrice: 120,
+        info: {}, policy: { payout: 0 }, fin: [], ir: [], log: []
+      }
+    }
+  };
+  const accounts = [
+    { holdings_json: JSON.stringify({ KRTC: { q: 1200, a: 100 } }) },
+    { holdings_json: JSON.stringify({ KRTC: { q: 300, a: 110 } }) }
+  ];
+  const botAccounts = [
+    { holdings_json: JSON.stringify({ KRTC: { q: 250, a: 105 } }) }
+  ];
+  const db = fakeDb({ state, accounts, botAccounts });
+  const response = await handleKuroMarketRequest(
+    request("/api/kuro-market/state", "GET", null, false),
+    { KURO_BACKEND_DB: db }
+  );
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  const inventory = result.shareInventory.KRTC;
+  assert.equal(inventory.issuedShares, 1000000);
+  assert.equal(inventory.userHeldShares, 1500);
+  assert.equal(inventory.botHeldShares, 250);
+  assert.equal(inventory.heldShares, 1750);
+  assert.equal(inventory.treasuryShares, 50);
+  assert.equal(inventory.primaryAvailableShares, 2000);
+  assert.equal(inventory.secondaryAvailableShares, 996200);
+  assert.equal(inventory.totalAvailableShares, 998200);
+  assert.equal(inventory.unallocatedShares, 0);
+  assert.equal(inventory.isConsistent, true);
+  assert.ok(db.calls.some(call => call.method === "all" && /FROM market_user_accounts AS account/.test(call.sql)));
+  assert.ok(db.calls.some(call => call.method === "all" && /FROM market_bot_accounts AS account/.test(call.sql)));
 });
