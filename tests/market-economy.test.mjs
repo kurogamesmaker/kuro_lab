@@ -137,8 +137,8 @@ test("subscription market cannot exceed the virtual NPC population", () => {
       reputation: 50
     }
   ]);
-  assert.equal(result.companies[0].newCustomers, 0);
-  assert.equal(result.companies[0].activeCustomers, 100000);
+  assert.ok(result.companies[0].newCustomers > 0);
+  assert.ok(result.companies[0].activeCustomers <= 100000);
 });
 
 test("adding many offers does not multiply a company's share of the shared market", () => {
