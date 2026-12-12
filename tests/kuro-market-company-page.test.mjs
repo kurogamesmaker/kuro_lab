@@ -174,7 +174,8 @@ test("company share issuance updates the market listing data and news", () => {
   assert.equal(state.cos[0].p, 25, "issue price does not force a market quote change");
   assert.equal(state.corp.AB.cash, 500, "company cash remains unchanged until first purchase");
   assert.equal(state.corp.AB.primaryAvailableShares, 2000);
-  assert.equal(state.corp.AB.secondaryAvailableShares, 0);
+  assert.equal(state.corp.AB.secondaryAvailableShares, undefined,
+    "legacy market float is initialized later from shared account holdings");
   assert.equal(state.corp.AB.treasury, 10);
   assert.match(state.news[0][1], /新株 2,000 株/);
   assert.match(state.corp.AB.log[0].a, /新株発行/);
