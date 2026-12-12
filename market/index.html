@@ -530,14 +530,6 @@ function mStats(c){const w=candles(c.s,'1年',c.p,c.o),quoted=Number(c.p)>0,hi=w
   ['時価総額',quoted&&Number(c.sh)>0?f(c.p*c.sh/1e6,1)+' 百万KCO':'—'],['発行済株式数',Number(c.sh)>0?f(c.sh,0)+' 株':'—'],['年初来高値',hi===null?'—':f(hi)],['年初来安値',lo===null?'—':f(lo)],['PER（予想）','—'],['配当利回り','—']];
  return it.map(([a,b])=>`<div><small>${a}</small><span class="num">${b}</span></div>`).join('')}
 const holdTxt=c=>{const h=S.hold[c.s];return`<span>保有</span><span class="num">${h?f(h.q,0)+'株 ／ 平均 '+f(h.a):'なし'}</span>`};
-const views={
-home(){return`<div class="grid g3" id="hk">${homeKpi()}</div>
- <div class="grid g2" style="margin-top:16px"><div class="card"><h2><span>KURO平均株価チャート <span class="live" id="hc">約定データ待ち</span></span>${tabsHtml(ixr,'setIx')}</h2>
- <div class="body">${marketClockHtml()}${chartTools('ix')}<canvas id="ix"></canvas>${hintTxt}</div></div>
- <div class="card"><h2>騰落ランキング</h2><div id="hm">${homeMov()}</div></div></div>
- <div class="grid g2" style="margin-top:16px"><div class="card"><h2>市場一覧</h2><div class="scroll"><table>${mhead}<tbody id="hl">${mrows(S.cos)}</tbody></table></div></div>
- <div class="card news"><h2><span>経済ニュース</span><a class="market-news-more" href="/market/news.html">すべて見る →</a></h2><div id="marketNewsList" class="market-news-list"><div class="market-news-empty">ニュースを読み込んでいます…</div></div></div></div>
- <p class="note">KURO COIN（KC）とKCOは「ポイント交換」から交換できます。レート：1 KC = 100 KCO。</p>`},
 function primaryOffers(c){
  const corp=S.corp?.[c?.s]||{};
  const raw=Array.isArray(corp.primaryIssueLots)?corp.primaryIssueLots:[];
@@ -589,6 +581,14 @@ async function buyPrimary(){
  el.style.color='var(--sub)';el.textContent=`${q.toLocaleString('ja-JP')}株を1株 ${f(offer.price)} KCOで購入しました。会社資金へ ${f(offer.price*q)} KCOが入金されました。`;
  refresh();
 }
+const views={
+home(){return`<div class="grid g3" id="hk">${homeKpi()}</div>
+ <div class="grid g2" style="margin-top:16px"><div class="card"><h2><span>KURO平均株価チャート <span class="live" id="hc">約定データ待ち</span></span>${tabsHtml(ixr,'setIx')}</h2>
+ <div class="body">${marketClockHtml()}${chartTools('ix')}<canvas id="ix"></canvas>${hintTxt}</div></div>
+ <div class="card"><h2>騰落ランキング</h2><div id="hm">${homeMov()}</div></div></div>
+ <div class="grid g2" style="margin-top:16px"><div class="card"><h2>市場一覧</h2><div class="scroll"><table>${mhead}<tbody id="hl">${mrows(S.cos)}</tbody></table></div></div>
+ <div class="card news"><h2><span>経済ニュース</span><a class="market-news-more" href="/market/news.html">すべて見る →</a></h2><div id="marketNewsList" class="market-news-list"><div class="market-news-empty">ニュースを読み込んでいます…</div></div></div></div>
+ <p class="note">KURO COIN（KC）とKCOは「ポイント交換」から交換できます。レート：1 KC = 100 KCO。</p>`},
 market(){const c=cur();if(!c)return'<div class="card body">銘柄がありません。現在、表示できる銘柄はありません。</div>';
  const offers=primaryOffers(c),firstOffer=offers[0],initialPrimaryTotal=firstOffer?firstOffer.price*Number($('p_q')?.value||1):0;
  return`<div class="grid g2"><div class="card"><h2><span>${c.n}<span class="tag">${c.s}</span><span class="tag">${c.sec}</span></span>${tabsHtml(rg,'setRg')}</h2>
