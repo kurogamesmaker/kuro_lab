@@ -295,6 +295,7 @@ export async function handleKuroMarketScheduledBots(env, options = {}) {
     const minute = Math.floor(scheduledAt / 60000);
     const intents = [];
     const usedSymbols = new Set();
+    const shareAvailabilityBySymbol = new Map();
 
     for (const row of candidates) {
       if (row.last_trade_at && Date.parse(row.last_trade_at) > cooldownCutoff) continue;
@@ -322,12 +323,17 @@ export async function handleKuroMarketScheduledBots(env, options = {}) {
       } else {
         const positionValue = heldQuantity * price;
         quantity = buyQuantity(company, price, account.cash, positionValue);
-        const humanHeld = await marketGetHeldStockShares(db, company.s);
-        const investorHeld = await getBotHeldShares(db, company.s);
-        availableShares = Math.max(
-          0,
-          Math.floor(Number(company.sh) - humanHeld - investorHeld)
-        );
+        if (!shareAvailabilityBySymbol.has(company.s)) {
+          const [humanHeld, investorHeld] = await Promise.all([
+            marketGetHeldStockShares(db, company.s),
+            getBotHeldShares(db, company.s)
+          ]);
+          shareAvailabilityBySymbol.set(
+            company.s,
+            Math.max(0, Math.floor(Number(company.sh) - humanHeld - investorHeld))
+          );
+        }
+        availableShares = shareAvailabilityBySymbol.get(company.s);
         quantity = Math.min(quantity, availableShares);
       }
 
