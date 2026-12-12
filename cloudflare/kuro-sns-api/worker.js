@@ -2489,7 +2489,8 @@ export default {async fetch(request,env,ctx){
   if(url.pathname==="/api/auth-gate")return cors(await handleAuthGate(request,env),request,env);
   if(url.pathname==="/api/health")return cors(json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"}),request,env);
   if(url.pathname==="/api/notifications/read-sync")return cors(await handleKuroLabReadSync(request,env),request,env);
-  if(url.pathname==="/api/admin/user-social-stats")return cors(await handleKuroAdminUserSocialStats(request,env),request,env);\n  if(url.pathname==="/api/internal/market-news")return cors(await handleInternalMarketNews(request,env),request,env);
+  if(url.pathname==="/api/admin/user-social-stats")return cors(await handleKuroAdminUserSocialStats(request,env),request,env);
+  if(url.pathname==="/api/internal/market-news")return cors(await handleInternalMarketNews(request,env),request,env);
   if(url.pathname==="/api/hashtags/suggest"&&request.method==="GET"){
    const query=normalizeHashtag(url.searchParams.get("q")||"").slice(0,30);
    const rows=await all(stmt(env.DB_POSTS,"SELECT body FROM posts WHERE parent_id IS NULL ORDER BY created_at DESC LIMIT 1500"));
