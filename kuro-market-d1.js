@@ -116,7 +116,7 @@ function normalizeMarketState(value) {
     corp: source.corp && typeof source.corp === "object" && !Array.isArray(source.corp) ? source.corp : {},
     fxUpdatedAt: Number(source.fxUpdatedAt) || 0,
     chartEpoch: Math.max(0, Number(source.chartEpoch) || 0),
-    priceHistory: source.priceHistory && typeof source.priceHistory === "object" ? Object.fromEntries(Object.entries(source.priceHistory).slice(0,500).map(([sym, rows]) => [String(sym).slice(0,6), Array.isArray(rows) ? rows.slice(-500).filter(p => Array.isArray(p) && Number.isFinite(Number(p[0])) && Number(p[1]) > 0).map(p => [Number(p[0]), Number(p[1])]) : []])) : {}
+    priceHistory: source.priceHistory && typeof source.priceHistory === "object" ? Object.fromEntries(Object.entries(source.priceHistory).slice(0,500).map(([sym, rows]) => [String(sym).slice(0,6), Array.isArray(rows) ? rows.slice(-500).filter(p => Array.isArray(p) && Number.isFinite(Number(p[0])) && Number(p[1]) > 0).map(p => [Number(p[0]), Number(p[1]), Math.max(0, Number(p[2]) || 0)]) : []])) : {}
   };
 }
 function accountFromRow(row) {
@@ -373,7 +373,7 @@ function applyStockTrade(account, state, side, symbol, quantity, price, availabl
   company.vol = (Number(company.vol) || 0) + q;
   state.priceHistory = state.priceHistory && typeof state.priceHistory === "object" ? state.priceHistory : {};
   const points = Array.isArray(state.priceHistory[symbol]) ? state.priceHistory[symbol] : [];
-  points.push([Date.now(), company.p]);
+  points.push([Date.now(), company.p, q]);
   state.priceHistory[symbol] = points.slice(-500);
   account.hist.unshift({ t: new Date().toLocaleString("ja-JP"), side, sym: symbol, n: company.n, q, p: price, fee });
   account.hist = account.hist.slice(0, 100);
