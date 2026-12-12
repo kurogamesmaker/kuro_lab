@@ -210,7 +210,7 @@ async function runCompany(env, db, symbol, options = {}) {
     const modelResult = await env.AI.run(MODEL, { messages, temperature: 0.3, max_tokens: 420 });
     const plan = normalizeCompanyPlan(parseModelObject(modelResult), number(profile.cash));
     const cycle = calculateCompanyCycle(profile, plan, now);
-    const updated = await db.prepare(
+    const updated = db.prepare(
       "UPDATE market_ai_companies SET cash=?,revenue=?,expenses=?,net_profit=?,cumulative_revenue=?,cumulative_expenses=?,reputation=?,research_points=?,decision_count=decision_count+1,last_action=?,last_summary=?,last_decision_at=?,next_run_at=?,last_error='',version=version+1,updated_at=? WHERE symbol=? AND version=?"
     ).bind(
       cycle.cash, cycle.revenue, cycle.expenses, cycle.netProfit, cycle.cumulativeRevenue, cycle.cumulativeExpenses,
