@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import {
   normalizeBusinessOffer,
   normalizeBusinessPortfolio,
-  calculateNpcMarketCycle
+  calculateNpcMarketCycle,
+  calculateAiBusinessMetrics,
+  calculateNpcChurnPct
 } from "../market-economy-d1.js";
 
 function offer(overrides = {}) {
@@ -28,6 +30,8 @@ test("business offers reject invalid prices and normalize a bounded portfolio", 
   const portfolio = normalizeBusinessPortfolio({ offers: [offer(), offer({ id: "offer-b" }), offer({ id: "bad", price: -1 })] });
   assert.equal(portfolio.offers.length, 2);
   assert.equal(portfolio.offers[0].price, 180);
+  assert.equal(portfolio.offers[0].unitCost, calculateAiBusinessMetrics(offer()).unitCost);
+  assert.equal(portfolio.offers[0].quality, calculateAiBusinessMetrics(offer()).quality);
 });
 
 test("one shared NPC food market is divided between competing companies", () => {
@@ -79,8 +83,9 @@ test("subscription customers accumulate and monthly revenue follows active contr
   const second = calculateNpcMarketCycle([
     { symbol: "KIT", business: { offers: first.companies[0].offers }, reputation: 50 }
   ]);
-  assert.equal(second.companies[0].activeCustomers, 1710);
-  assert.equal(second.companies[0].revenue, 1710 * 1200);
+  const churned = Math.floor(900 * first.companies[0].offers[0].churnPct / 100);
+  assert.equal(second.companies[0].activeCustomers, 900 - churned + 900);
+  assert.equal(second.companies[0].revenue, (900 - churned + 900) * 1200);
 });
 
 test("inactive offers do not generate sales or company outcomes", () => {
@@ -148,4 +153,21 @@ test("adding many offers does not multiply a company's share of the shared marke
   const aSales = result.companies.find(company => company.symbol === "KFA").sales;
   const bSales = result.companies.find(company => company.symbol === "KFB").sales;
   assert.equal(aSales, bSales);
+});
+
+test("AI automatically estimates unit cost and quality from model, industry and price", () => {
+  const standard = calculateAiBusinessMetrics({ model: "goods", segment: "food", price: 180 });
+  const premium = calculateAiBusinessMetrics({ model: "goods", segment: "food", price: 540 });
+  assert.ok(standard.unitCost > 0);
+  assert.ok(standard.unitCost < 180);
+  assert.ok(premium.unitCost > standard.unitCost);
+  assert.ok(premium.quality > standard.quality);
+});
+
+test("NPC churn rises with an expensive subscription and improves with quality and reputation", () => {
+  const baseline = { model: "subscription", segment: "it", price: 1200, quality: 3 };
+  const expensive = { ...baseline, price: 3000 };
+  const premiumQuality = { ...expensive, quality: 5 };
+  assert.ok(calculateNpcChurnPct(expensive, 50) > calculateNpcChurnPct(baseline, 50));
+  assert.ok(calculateNpcChurnPct(premiumQuality, 90) < calculateNpcChurnPct(expensive, 50));
 });
