@@ -349,10 +349,14 @@ async function executePendingOrders(db, sharedRow) {
 async function getHeldStockShares(db, symbol) {
   const path = '$."' + String(symbol).replace(/"/g, "") + '".q';
   const row = await db.prepare(
-    "SELECT COALESCE(SUM(CAST(json_extract(holdings_json, ?) AS REAL)),0) AS total " +
-    "FROM market_user_accounts WHERE json_valid(holdings_json)=1 " +
-    "AND CAST(COALESCE(json_extract(holdings_json, ?),0) AS REAL)>0"
-  ).bind(path, path).first();
+    "SELECT " +
+    "(SELECT COALESCE(SUM(CASE WHEN CAST(COALESCE(json_extract(holdings_json, ?),0) AS REAL)>0 " +
+    "THEN CAST(json_extract(holdings_json, ?) AS REAL) ELSE 0 END),0) " +
+    "FROM market_user_accounts WHERE json_valid(holdings_json)=1) + " +
+    "(SELECT COALESCE(SUM(CASE WHEN CAST(COALESCE(json_extract(holdings_json, ?),0) AS REAL)>0 " +
+    "THEN CAST(json_extract(holdings_json, ?) AS REAL) ELSE 0 END),0) " +
+    "FROM market_bot_accounts WHERE json_valid(holdings_json)=1) AS total"
+  ).bind(path, path, path, path).first();
   return Math.max(0, Number(row?.total) || 0);
 }
 function normalizePrimaryIssueLots(corp, company, symbol) {
