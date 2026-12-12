@@ -1426,6 +1426,68 @@ async function generateKuroMarketNews(db, env, { force = false, scheduled = fals
   }
 }
 
+function buildMarketNewsDisplayData(state, articles) {
+  const companies = Array.isArray(state.cos) ? state.cos : [];
+  const quoteRows = companies.map(company => {
+    const price = Number(company?.p);
+    const referencePrice = Number(company?.o);
+    if (!company?.s || !(price > 0) || !(referencePrice > 0) ||
+        !Number.isFinite(price) || !Number.isFinite(referencePrice)) return null;
+    return {
+      symbol: String(company.s).slice(0, 12),
+      name: String(company.n || company.s).slice(0, 80),
+      sector: String(company.sec || "未分類").slice(0, 40),
+      price,
+      referencePrice,
+      changePercent: Number(((price / referencePrice - 1) * 100).toFixed(3))
+    };
+  }).filter(Boolean);
+  const topMovers = quoteRows.slice().sort((a, b) =>
+    Math.abs(b.changePercent) - Math.abs(a.changePercent)
+  ).slice(0, 6);
+  const fxRates = (Array.isArray(state.fx) ? state.fx : []).map(rate => {
+    const pair = String(rate?.k || "");
+    const value = Number(rate?.v);
+    const referenceValue = Number(rate?.o);
+    if (!/^KCO\/[A-Z]{3}$/.test(pair) || !(value > 0) || !(referenceValue > 0) ||
+        !Number.isFinite(value) || !Number.isFinite(referenceValue)) return null;
+    return {
+      pair,
+      value,
+      referenceValue,
+      changePercent: Number(((value / referenceValue - 1) * 100).toFixed(3))
+    };
+  }).filter(Boolean).slice(0, 8);
+  const articleQuotes = (Array.isArray(articles) ? articles : []).slice(0, 80).map(article => {
+    const symbols = new Set();
+    for (const fact of Array.isArray(article?.sourceFacts) ? article.sourceFacts : []) {
+      const symbol = String(fact?.symbol || "").toUpperCase();
+      if (/^[A-Z0-9_-]{1,12}$/.test(symbol)) symbols.add(symbol);
+    }
+    for (const factId of Array.isArray(article?.factIds) ? article.factIds : []) {
+      const match = String(factId).match(/^(?:quote|company)-([A-Z0-9_-]{1,12})$/i);
+      if (match) symbols.add(match[1].toUpperCase());
+    }
+    const related = [...symbols].slice(0, 2).map(symbol => {
+      const quote = quoteRows.find(item => item.symbol.toUpperCase() === symbol);
+      if (!quote) return null;
+      const points = (Array.isArray(state.priceHistory?.[symbol]) ? state.priceHistory[symbol] : [])
+        .filter(point => Array.isArray(point) && Number.isFinite(Number(point[0])) &&
+          Number.isFinite(Number(point[1])) && Number(point[1]) > 0)
+        .slice(-36)
+        .map(point => ({ time: Number(point[0]), price: Number(point[1]) }));
+      return { ...quote, points };
+    }).filter(Boolean);
+    return { articleId: String(article?.id || "").slice(0, 80), quotes: related };
+  }).filter(item => item.articleId);
+  return {
+    topMovers,
+    fxRates,
+    articleQuotes,
+    asOf: new Date().toISOString()
+  };
+}
+
 async function handleKuroMarketNewsRequest(request, env, db, origin) {
   const url = new URL(request.url);
   if (request.method === "GET") {
@@ -1445,8 +1507,9 @@ async function handleKuroMarketNewsRequest(request, env, db, origin) {
       fxCount: Array.isArray(state.fx) ? state.fx.length : 0,
       marketHalted: Boolean(state.halt)
     };
+    const marketData = buildMarketNewsDisplayData(state, articles);
     return json({
-      ok: true, articles, summary,
+      ok: true, articles, summary, marketData,
       settings: adminView ? marketNewsSettings(state.newsSettings) : undefined,
       monitor: adminView ? marketNewsRuntimeForAdmin(runtime) : undefined,
       agents: adminView ? marketNewsAgentCatalog(runtime) : undefined,
