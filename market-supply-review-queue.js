@@ -251,6 +251,21 @@ export async function handleKuroMarketSupplyReviewQueue(env, options = {}) {
       "WHERE status='processing' AND locked_until IS NOT NULL AND locked_until<?"
     ).bind(now, nowMs).run();
 
+    const activeJob = await db.prepare(
+      "SELECT job_id,seq,locked_until FROM market_supply_review_queue " +
+      "WHERE status='processing' AND locked_until>? ORDER BY seq ASC LIMIT 1"
+    ).bind(nowMs).first();
+    if (activeJob) {
+      const count = await db.prepare(
+        "SELECT COUNT(*) AS total FROM market_supply_review_queue WHERE status IN ('pending','retry','processing')"
+      ).first();
+      return {
+        ok: true, enqueued, processed: 0,
+        reason: "previous_review_in_progress",
+        pending: Number(count?.total || 0)
+      };
+    }
+
     const next = await db.prepare(
       "SELECT * FROM market_supply_review_queue WHERE status IN ('pending','retry') " +
       "ORDER BY seq ASC LIMIT 1"
