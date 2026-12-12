@@ -10,6 +10,83 @@ const ORIGINS = new Set([
   "https://admin.kurolab.cc.cd"
 ]);
 const MAX_INVESTORS_PER_TICK = 250;
+
+const BOT_SCHEDULE_INTERVAL_MS = 5 * 60 * 1000;
+const BOT_EVENT_COOLDOWN_MS = 30 * 60 * 1000;
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+function hashSeed(value) {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return hash >>> 0;
+}
+
+// A reproducible daily schedule gives the Worker a small random-looking
+// workload without requiring a separate database poll or random cron trigger.
+export function getKuroMarketRandomBotSchedule(scheduledAt = Date.now()) {
+  const timestamp = Number(scheduledAt);
+  const safeTimestamp = Number.isFinite(timestamp) && timestamp > 0 ? timestamp : Date.now();
+  const local = new Date(safeTimestamp + JST_OFFSET_MS);
+  const year = local.getUTCFullYear();
+  const month = String(local.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(local.getUTCDate()).padStart(2, "0");
+  const dayKey = year + "-" + month + "-" + day;
+  const currentMinute = local.getUTCHours() * 60 + local.getUTCMinutes();
+
+  let seed = hashSeed("kuro-market-bot-random:" + dayKey);
+  const next = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed;
+  };
+  const count = 2 + (next() % 2);
+  const slots = [];
+  for (let attempt = 0; slots.length < count && attempt < 1000; attempt++) {
+    const minute = 1 + (next() % 1438);
+    // Random runs never land on the regular five-minute schedule.
+    if (minute % 5 === 0) continue;
+    const tooClose = slots.some(existing => {
+      const distance = Math.abs(existing - minute);
+      return Math.min(distance, 1440 - distance) < 180;
+    });
+    if (!tooClose) slots.push(minute);
+  }
+  if (slots.length < count) {
+    const fallback = [7 * 60 + 13, 14 * 60 + 27, 21 * 60 + 41];
+    for (const minute of fallback) {
+      if (slots.length >= count) break;
+      if (!slots.some(existing => Math.min(Math.abs(existing - minute), 1440 - Math.abs(existing - minute)) < 180)) {
+        slots.push(minute);
+      }
+    }
+  }
+  slots.sort((a, b) => a - b);
+  return {
+    dayKey,
+    count,
+    slots,
+    currentMinute,
+    due: slots.includes(currentMinute)
+  };
+}
+
+function marketMovementSignature(companies) {
+  return companies
+    .filter(company => {
+      const price = Number(company.p);
+      const open = Number(company.o);
+      return price > 0 && open > 0 && Math.abs(price / open - 1) >= 0.05;
+    })
+    .map(company => {
+      const change = Number(company.p) / Number(company.o) - 1;
+      return String(company.s) + ":" + (change >= 0 ? "up" : "down");
+    })
+    .sort()
+    .slice(0, 40)
+    .join("|");
+}
 const LABELS = {
   momentum: "トレンド型",
   value: "バリュー型",
@@ -260,7 +337,16 @@ export async function handleKuroMarketScheduledBots(env, options = {}) {
     if (Number(setting.enabled) !== 1) return { skipped: true, reason: "market_bots_disabled" };
 
     const scheduledAt = Number(options?.scheduledTime) > 0 ? Number(options.scheduledTime) : Date.now();
-    const batchId = "market-bots-" + Math.floor(scheduledAt / 60000);
+    const triggerType = String(options?.triggerType || "scheduled");
+    const scheduleBucket = Math.floor(scheduledAt / BOT_SCHEDULE_INTERVAL_MS);
+    const randomSchedule = triggerType === "random" ? getKuroMarketRandomBotSchedule(scheduledAt) : null;
+    const batchId = triggerType === "event-extra"
+      ? "market-bots-event-extra-" + scheduleBucket
+      : triggerType === "event"
+        ? "market-bots-event-" + Math.floor(scheduledAt / 60000)
+        : triggerType === "random"
+          ? "market-bots-random-" + (randomSchedule?.dayKey || new Date(scheduledAt + JST_OFFSET_MS).toISOString().slice(0, 10)) + "-" + String(randomSchedule?.currentMinute ?? 0).padStart(4, "0")
+          : "market-bots-scheduled-" + scheduleBucket;
     const priorBatch = await db.prepare(
       "SELECT batch_id FROM market_bot_batches WHERE batch_id=? LIMIT 1"
     ).bind(batchId).first();
@@ -276,10 +362,31 @@ export async function handleKuroMarketScheduledBots(env, options = {}) {
     ).first();
     if (!runtime) return { skipped: true, reason: "market_bot_runtime_not_ready" };
 
+    const triggerState = await db.prepare(
+      "SELECT market_signature,last_event_run_at_ms,version FROM market_bot_trigger_state WHERE id=1"
+    ).first();
+    if (!triggerState) return { skipped: true, reason: "market_bot_trigger_state_not_ready" };
+
     const companies = state.cos.filter(company =>
       Number(company.p) > 0 && Number(company.o) > 0 && Number(company.sh) > 0
     );
     if (!companies.length) return { skipped: true, reason: "no_quoted_companies" };
+
+    const currentMarketSignature = marketMovementSignature(companies);
+    const previousMarketSignature = String(triggerState.market_signature || "");
+    const marketChanged = Boolean(currentMarketSignature && currentMarketSignature !== previousMarketSignature);
+    const newsEvent = options?.newsEvent === true;
+    const eventSignal = newsEvent || marketChanged;
+    const lastEventRunAt = Math.max(0, Number(triggerState.last_event_run_at_ms) || 0);
+    const eventCooldownReady = scheduledAt - lastEventRunAt >= BOT_EVENT_COOLDOWN_MS;
+    if (triggerType === "event" && !eventCooldownReady) {
+      return { skipped: true, reason: "market_bot_event_cooldown", batchId };
+    }
+    const eventEligible = eventSignal && eventCooldownReady;
+    const shouldRunEventExtra = options?.enableExtraTriggers === true &&
+      triggerType === "scheduled" && eventEligible;
+    const shouldCommitEventState = eventEligible && triggerType !== "scheduled";
+    const shouldResetMarketSignature = !currentMarketSignature && Boolean(previousMarketSignature);
 
     const now = new Date(scheduledAt).toISOString();
     const cooldownSeconds = Math.max(120, Math.min(3600, Number(setting.cooldown_seconds) || 180));
@@ -376,6 +483,15 @@ export async function handleKuroMarketScheduledBots(env, options = {}) {
       ).bind(cursorBotId, now, batchId, now, Number(runtime.version) || 1)
     ];
 
+    if (shouldCommitEventState || shouldResetMarketSignature) {
+      const nextSignature = shouldCommitEventState ? currentMarketSignature : "";
+      const nextEventRunAt = shouldCommitEventState ? scheduledAt : lastEventRunAt;
+      operations.push(db.prepare(
+        "UPDATE market_bot_trigger_state SET market_signature=?,last_event_run_at_ms=?,version=version+1,updated_at=? " +
+        "WHERE id=1 AND version=?"
+      ).bind(nextSignature, nextEventRunAt, now, Number(triggerState.version) || 1));
+    }
+
     if (intents.length) {
       operations.push(db.prepare(
         "UPDATE market_shared_state SET state_json=?,version=version+1,last_tick_ms=?,updated_at=?,updated_by=NULL " +
@@ -412,15 +528,36 @@ export async function handleKuroMarketScheduledBots(env, options = {}) {
       }
     }
 
+    let eventExtra = null;
+    if (shouldRunEventExtra) {
+      const reasons = [];
+      if (newsEvent) reasons.push("news");
+      if (marketChanged) reasons.push("market_movement");
+      eventExtra = await handleKuroMarketScheduledBots(env, {
+        scheduledTime: scheduledAt,
+        triggerType: "event-extra",
+        eventReasons: reasons,
+        enableExtraTriggers: false
+      });
+    }
+
     return {
       batchId,
+      triggerType,
       evaluated: candidates.length,
       executed: intents.length,
       volume: totalVolume,
       notional: totalNotional,
       executedAt: now,
       cursorBotId,
-      pendingOrdersProcessed: Boolean(pendingOrders)
+      pendingOrdersProcessed: Boolean(pendingOrders),
+      eventExtra: eventExtra ? {
+        skipped: Boolean(eventExtra.skipped),
+        reason: eventExtra.reason || null,
+        evaluated: Number(eventExtra.evaluated) || 0,
+        executed: Number(eventExtra.executed) || 0,
+        batchId: eventExtra.batchId || null
+      } : null
     };
   } catch (error) {
     const message = String(error?.message || error).slice(0, 180);
