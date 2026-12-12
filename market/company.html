@@ -376,7 +376,9 @@ business(){const k=K(),b=k.business||{offers:[]},offers=Array.isArray(b.offers)?
  const options=Object.entries(segments).map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join('');
  const rows=offers.map(o=>'<tr><td class="l"><b>'+esc(o.name)+'</b><small class="note">'+esc(models[o.model]||o.model)+' · '+esc(segments[o.segment]||o.segment)+'</small></td>'+
   '<td><input style="min-width:95px" type="number" min="0.01" step="0.01" id="bo_price_'+esc(o.id)+'" value="'+esc(o.price)+'" aria-label="価格"></td>'+
-  '<td><input style="min-width:85px" type="number" min="0" step="0.01" id="bo_cost_'+esc(o.id)+'" value="'+esc(o.unitCost||0)+'" aria-label="単位原価"></td>'+
+  '<td class="num">'+f(o.unitCost||0)+'<small class="note">AI自動算定</small></td>'+
+  '<td class="num">'+f(o.quality||3,0)+'/5<small class="note">AI評価</small></td>'+
+  '<td class="num">'+(o.model==='subscription'||o.model==='advertising'?(o.lastProcessedAt?f(o.churnPct||0,1)+'%':'市場判定待ち'):'対象外')+'<small class="note">NPC解約率</small></td>'+
   '<td><input style="min-width:85px" type="number" min="0" step="0.01" id="bo_fixed_'+esc(o.id)+'" value="'+esc(o.fixedCost||0)+'" aria-label="固定費"></td>'+
   '<td><input style="min-width:80px" type="number" min="0" step="1" id="bo_capacity_'+esc(o.id)+'" value="'+esc(o.capacity||0)+'" aria-label="供給上限"></td>'+
   '<td class="num">'+f(o.lastSales||0,0)+(o.model==='subscription'||o.model==='advertising'?'<small class="note">契約者 '+f(o.customers||0,0)+'</small>':'')+'</td>'+
@@ -389,7 +391,7 @@ business(){const k=K(),b=k.business||{offers:[]},offers=Array.isArray(b.offers)?
   kp('前回売上',f(sumRevenue,0),'KCO','直近の市場サイクル')+
   kp('前回利益',sg(sumProfit),'KCO','売上 − 経費')+'</div>'+
   '<div class="card mt"><h2>統合NPC市場について</h2><div class="body"><p>画面上はNPC顧客が存在しますが、裏側では市場全体を1つの仮想顧客として集計します。NPC一人ひとりのプロフィールや購入履歴は作成しません。</p>'+
-  '<p class="note">市場処理は15分ごと（ゲーム内の1か月相当）。価格・品質・企業の評判・供給上限に応じて、同じ事業モデル・業種の市場需要を企業間で分配します。価格は各企業が設定します。</p>'+
+  '<p class="note">市場処理は15分ごと（ゲーム内の1か月相当）。価格・AI算定品質・企業の評判・供給上限に応じて、同じ事業モデル・業種の市場需要を企業間で分配します。価格は各企業が設定します。</p>'+
   '<p class="note">現在の事業サイクル：'+esc(b.lastCycleAt?new Date(b.lastCycleAt).toLocaleString("ja-JP"):'まだ実績はありません')+
   ' ／ 累計売上 '+f(b.totalRevenue||0,0)+' KCO ／ 累計利益 '+sg(b.totalProfit||0)+' KCO ／ 市場上の契約者 '+f(b.activeCustomers||0,0)+' 人</p></div></div>'+
   '<div class="card mt"><h2>商品・サービスを追加する</h2><div class="body"><div class="frm">'+
@@ -397,13 +399,10 @@ business(){const k=K(),b=k.business||{offers:[]},offers=Array.isArray(b.offers)?
   field('収益モデル','<select id="bo_model"><option value="goods">商品販売（個数ごと）</option><option value="subscription">サブスク（月額契約）</option><option value="service">都度サービス（利用ごと）</option><option value="booking">予約・宿泊（予約ごと）</option><option value="advertising">広告契約（継続契約）</option></select>')+
   field('業種','<select id="bo_segment">'+options+'</select>')+
   field('販売価格・月額料金 (KCO)','<input id="bo_price" type="number" min="0.01" step="0.01" placeholder="企業が自由に設定">')+
-  field('1件あたり原価 (KCO)','<input id="bo_unit_cost" type="number" min="0" step="0.01" value="0">')+
   field('1サイクル固定費 (KCO)','<input id="bo_fixed_cost" type="number" min="0" step="0.01" value="0">')+
   field('1サイクル供給上限','<input id="bo_capacity" type="number" min="0" step="1" value="1000">')+
-  field('品質 (1〜5)','<select id="bo_quality"><option value="1">1 - 低</option><option value="2">2</option><option value="3" selected>3 - 標準</option><option value="4">4</option><option value="5">5 - 高</option></select>')+
-  field('契約解約率 (%)','<input id="bo_churn" type="number" min="0" max="100" step="0.1" value="5">')+
-  '</div><p class="note">食品などは商品を個数で販売。ITなどは月額サブスクとして契約を積み上げます。契約解約率はサブスク・広告契約に適用します。</p><button class="btn mt" onclick="addBusinessOffer()">商品・サービスを登録</button></div></div>'+
-  '<div class="card mt"><h2>事業一覧（'+offers.length+'件）</h2><div class="scroll"><table><thead><tr><th class="l">商品・サービス</th><th>価格</th><th>単位原価</th><th>固定費</th><th>供給上限</th><th>前回販売 / 契約</th><th>前回売上 / 利益</th><th>状態</th><th>操作</th></tr></thead><tbody>'+(rows||'<tr><td colspan="9" class="empty">まだ事業がありません。最初の商品・サービスを登録してください。</td></tr>')+'</tbody></table></div><p class="note body">価格・原価・固定費・供給上限は各行から変更できます。市場結果（販売数・契約数・売上・利益）は市場エンジンが自動更新します。</p></div>';
+  '</div><p class="note">食品などは商品を個数で販売。ITなどは月額サブスクとして契約を積み上げます。契約解約率はNPCが価格・品質・企業評判から自動決定します。企業側では設定できません。</p><button class="btn mt" onclick="addBusinessOffer()">商品・サービスを登録</button></div></div>'+
+  '<div class="card mt"><h2>事業一覧（'+offers.length+'件）</h2><div class="scroll"><table><thead><tr><th class="l">商品・サービス</th><th>価格</th><th>AI原価</th><th>AI品質</th><th>NPC解約率</th><th>固定費</th><th>供給上限</th><th>前回販売 / 契約</th><th>前回売上 / 利益</th><th>状態</th><th>操作</th></tr></thead><tbody>'+(rows||'<tr><td colspan="11" class="empty">まだ事業がありません。最初の商品・サービスを登録してください。</td></tr>')+'</tbody></table></div><p class="note body">価格・原価・固定費・供給上限は各行から変更できます。市場結果（販売数・契約数・売上・利益）は市場エンジンが自動更新します。</p></div>';
 },
 info(){const c=cur(),i=K().info,employeeCount=S.corp[SYM]?f(i.emp,0):'—';
  const infoField=(label,id,value,type='text',wide=false)=>`<div${wide?' class="full"':''}><label>${label}</label><div class="frm" style="grid-template-columns:minmax(0,1fr) auto;align-items:start"><div>${type==='textarea'?'<textarea id="'+id+'" maxlength="400">'+esc(value)+'</textarea>':'<input id="'+id+'" type="'+type+'" maxlength="120" value="'+esc(value)+'">'}</div><button class="btn sm" onclick="saveInfoField('${id}')">この項目だけ保存</button></div></div>`;
@@ -520,21 +519,20 @@ function readBusinessNumber(id,min,max,integer=false){
 function addBusinessOffer(){
  if(!need())return;
  const name=txt('bo_name'),model=val('bo_model'),segment=val('bo_segment');
- const price=readBusinessNumber('bo_price',0.01,1e9),unitCost=readBusinessNumber('bo_unit_cost',0,1e9),
-  fixedCost=readBusinessNumber('bo_fixed_cost',0,1e12),capacity=readBusinessNumber('bo_capacity',0,1e9,true),
-  quality=readBusinessNumber('bo_quality',1,5,true),churnPct=readBusinessNumber('bo_churn',0,100);
- if(!name||name.length>48||![price,unitCost,fixedCost,capacity,quality,churnPct].every(x=>x!==null))
-  return toast('商品名・価格・原価・固定費・供給上限・品質を確認してください',1);
+ const price=readBusinessNumber('bo_price',0.01,1e9),
+  fixedCost=readBusinessNumber('bo_fixed_cost',0,1e12),capacity=readBusinessNumber('bo_capacity',0,1e9,true);
+ if(!name||name.length>48||![price,fixedCost,capacity].every(x=>x!==null))
+  return toast('商品名・価格・固定費・供給上限を確認してください',1);
  if(!['goods','subscription','service','booking','advertising'].includes(model))return toast('収益モデルを確認してください',1);
  go({title:'商品・サービスを登録します',ok:'登録する',lines:[
   name,({goods:'商品販売',subscription:'サブスクリプション',service:'都度サービス',booking:'予約・宿泊',advertising:'広告契約'})[model],
-  '価格：'+f(price)+' KCO ／ 原価：'+f(unitCost)+' KCO ／ 固定費：'+f(fixedCost)+' KCO',
-  '供給上限：'+f(capacity,0)+' 件 ／ 品質：'+quality+' ／ 解約率：'+f(churnPct)+'%'
+  '価格：'+f(price)+' KCO ／ 固定費：'+f(fixedCost)+' KCO',
+  '供給上限：'+f(capacity,0)+' 件 ／ 原価・品質：経営AIが自動算定 ／ 解約率：NPC市場が自動判定'
  ]},()=>mut((s,corp)=>{
   const portfolio=corp.business&&typeof corp.business==='object'?corp.business:(corp.business={offers:[]});
   portfolio.offers=Array.isArray(portfolio.offers)?portfolio.offers:[];
   if(portfolio.offers.length>=25)return{e:'商品・サービスは25件まで登録できます'};
-  portfolio.offers.push({id:crypto.randomUUID().replace(/-/g,''),name,model,segment,price,unitCost,fixedCost,capacity,quality,churnPct,active:true,
+  portfolio.offers.push({id:crypto.randomUUID().replace(/-/g,''),name,model,segment,price,fixedCost,capacity,active:true,
    customers:0,lifetimeSales:0,lastSales:0,lastRevenue:0,lastExpenses:0,lastProfit:0,lastProcessedAt:''});
   return{m:'商品・サービスを登録：'+name};
  }));
@@ -542,17 +540,17 @@ function addBusinessOffer(){
 function saveBusinessOffer(id){
  if(!need())return;
  const offer=(K().business?.offers||[]).find(item=>item.id===id);if(!offer)return;
- const price=readBusinessNumber('bo_price_'+id,0.01,1e9),unitCost=readBusinessNumber('bo_cost_'+id,0,1e9),
+ const price=readBusinessNumber('bo_price_'+id,0.01,1e9),
   fixedCost=readBusinessNumber('bo_fixed_'+id,0,1e12),capacity=readBusinessNumber('bo_capacity_'+id,0,1e9,true);
- if([price,unitCost,fixedCost,capacity].some(value=>value===null))return toast('価格・原価・固定費・供給上限を確認してください',1);
+ if([price,fixedCost,capacity].some(value=>value===null))return toast('価格・固定費・供給上限を確認してください',1);
  go({title:'事業条件を更新します',ok:'保存する',lines:[
   offer.name,'価格：'+f(offer.price)+' → '+f(price)+' KCO',
-  '単位原価：'+f(offer.unitCost)+' → '+f(unitCost)+' KCO',
+  '原価・品質：経営AIが自動算定（価格変更に応じて更新）',
   '固定費：'+f(offer.fixedCost)+' → '+f(fixedCost)+' KCO',
   '供給上限：'+f(offer.capacity,0)+' → '+f(capacity,0)+' 件'
  ]},()=>mut((s,corp)=>{
   const target=(corp.business?.offers||[]).find(item=>item.id===id);if(!target)return{e:'商品・サービスが見つかりません'};
-  Object.assign(target,{price,unitCost,fixedCost,capacity});
+  Object.assign(target,{price,fixedCost,capacity});
   return{m:'事業条件を更新：'+target.name};
  }));
 }
