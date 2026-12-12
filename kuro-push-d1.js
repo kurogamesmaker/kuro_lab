@@ -493,7 +493,7 @@ export async function sendKuroD1PushForNotification(env, row) {
     } catch (error) {
       const statusCode = Number(error?.statusCode) || 0;
       console.warn("[kuro-push] notification bridge delivery failed", { statusCode, type: kind });
-      return { id: subscription.id, user_id: subscription.user_id, ok: false, stale: statusCode === 404 || statusCode === 410 };
+      return { id: subscription.id, user_id: subscription.user_id, ok: false, statusCode, stale: statusCode === 404 || statusCode === 410 };
     }
   });
   const staleIds = results.filter(result => !result.ok && result.stale).map(result => result.id);
@@ -509,6 +509,7 @@ export async function sendKuroD1PushForNotification(env, row) {
     sent: results.filter(result => result.ok).length,
     registered: results.length,
     failed: results.filter(result => !result.ok && !result.stale).length,
+    failureStatusCodes: results.filter(result => !result.ok).map(result => Number(result.statusCode) || 0).slice(0, 10),
     pruned
   };
 }
