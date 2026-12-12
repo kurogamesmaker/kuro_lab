@@ -135,14 +135,29 @@ export function calculateNpcMarketCycle(companies, now = new Date().toISOString(
   for (const [key, group] of groups) {
     const sample = group[0].offer;
     const activeEntries = group.filter(entry => entry.offer.active);
-    const averagePriceFactor = activeEntries.length
-      ? activeEntries.reduce((sum, entry) => sum + entry.priceFactor, 0) / activeEntries.length : 1;
+    const companyStats = new Map();
+    for (const entry of activeEntries) {
+      const stats = companyStats.get(entry.symbol) || { score: 0, priceFactor: 0, offers: 0, productScore: 0 };
+      stats.score += entry.score;
+      stats.priceFactor += entry.priceFactor;
+      stats.offers += 1;
+      stats.productScore += entry.score;
+      companyStats.set(entry.symbol, stats);
+    }
+    for (const stats of companyStats.values()) {
+      stats.score /= stats.offers;
+      stats.priceFactor /= stats.offers;
+    }
+    const averagePriceFactor = companyStats.size
+      ? [...companyStats.values()].reduce((sum, stats) => sum + stats.priceFactor, 0) / companyStats.size : 1;
     const demand = activeEntries.length
       ? Math.max(0, Math.floor(marketDemand(sample) * clamp(averagePriceFactor, 0.2, 1.6))) : 0;
-    const totalScore = activeEntries.reduce((sum, entry) => sum + entry.score, 0) || 1;
+    const totalCompanyScore = [...companyStats.values()].reduce((sum, stats) => sum + stats.score, 0) || 1;
     const recurring = RECURRING_MODELS.has(sample.model);
     const planned = group.map(entry => {
-      const share = entry.offer.active ? entry.score / totalScore : 0;
+      const company = companyStats.get(entry.symbol);
+      const share = entry.offer.active && company
+        ? (company.score / totalCompanyScore) * (entry.score / Math.max(1e-9, company.productScore)) : 0;
       const targetUnits = entry.offer.active ? Math.floor(demand * share) : 0;
       return { entry, share, plannedSales: Math.min(entry.offer.capacity, targetUnits), sales: 0 };
     });
