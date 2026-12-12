@@ -356,6 +356,35 @@ test("legacy accounts with any existing market assets or history do not receive 
   });
 });
 
+test("stock buys cannot exceed the company's issued share count across all users", async () => {
+  await withAuthFetch(async () => {
+    const limitedState = {
+      ...STATE,
+      cos: [{ ...STATE.cos[0], sh: 100 }]
+    };
+    const db = fakeDb({
+      state: limitedState,
+      account: {
+        user_id: USER_ID, cash: 10000, holdings_json: "{}", wallets_json: "{}",
+        orders_json: "[]", history_json: "[]", fx_history_json: "[]", version: 1,
+        created_at: new Date().toISOString(), updated_at: new Date().toISOString()
+      },
+      accounts: [{
+        user_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        holdings_json: JSON.stringify({ KRTC: { q: 99, a: 120 } })
+      }]
+    });
+    const response = await handleKuroMarketRequest(request("/api/kuro-market/trade", "POST", {
+      action: "stock_trade", side: "buy", symbol: "KRTC", quantity: 2
+    }), { KURO_BACKEND_DB: db });
+    const result = await response.json();
+    assert.equal(response.status, 400);
+    assert.match(result.error, /発行済株式数の上限/);
+    assert.equal(db.calls.some(call => typeof call.sql === "string" &&
+      call.sql.includes("UPDATE market_user_accounts SET cash=?,holdings_json=?,wallets_json=")), false);
+  });
+});
+
 test("stock trades write the authenticated user's balance and holdings to D1", async () => {
   await withAuthFetch(async () => {
     const db = fakeDb({ account: { user_id: USER_ID, cash: 10000, holdings_json: "{}", wallets_json: "{}", orders_json: "[]", history_json: "[]", fx_history_json: "[]", version: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString() } });
