@@ -61,10 +61,10 @@ function fakeDb({ role = "admin", account = null, accounts = [], botAccounts = [
             }
             return Array.from(totals, ([symbol, total]) => ({ symbol, total }));
           };
-          if (/FROM market_user_accounts AS account,\\s*json_each/i.test(sql)) {
+          if (/FROM market_user_accounts AS account,\s*json_each/i.test(sql)) {
             return { results: aggregate(accounts) };
           }
-          if (/FROM market_bot_accounts AS account,\\s*json_each/i.test(sql)) {
+          if (/FROM market_bot_accounts AS account,\s*json_each/i.test(sql)) {
             return { results: aggregate(botAccounts) };
           }
           return { results: /FROM market_user_accounts/.test(sql) ? accounts : [] };
