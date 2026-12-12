@@ -891,33 +891,38 @@ export async function handleNotifications(request, db, user, mirrorDbs = [], env
   if (action === "mark_read") {
     const id = String(body.id || "");
     if (!UUID_RE.test(id)) throw new KuroEconomyError(400, "通知IDが正しくありません。");
-    // Confirm the cross-service read before committing the local D1 copies.
-    await syncSnsReadState(env, user.id, "read", [id]);
+    // Commit the local read state first. Cross-service mirroring is best-effort:
+    // a temporary KURO SNS bridge outage must not make the user's notification unread.
+    const readAt = isoNow();
     const results = await Promise.all(sources.map(source => source.prepare(
       "UPDATE notifications SET read_at=? WHERE id=? AND recipient_id=? AND read_at IS NULL"
-    ).bind(isoNow(), id, user.id).run()));
+    ).bind(readAt, id, user.id).run()));
     const updated = Math.max(0, ...results.map(result => Number(result?.meta?.changes || 0)));
-    return { ok: true, updated };
+    try { await syncSnsReadState(env, user.id, "read", [id]); }
+    catch (error) { console.warn("KURO SNS notification read mirror deferred", String(error?.message || error).slice(0, 160)); }
+    return { ok: true, updated, mirror: "best-effort" };
   }
   if (action === "mark_read_many") {
     const ids = Array.isArray(body.ids) ? Array.from(new Set(body.ids.map(value => String(value || "")).filter(value => UUID_RE.test(value)))) : [];
     if (!ids.length || ids.length > 200) throw new KuroEconomyError(400, "通知IDを1〜200件で指定してください。");
-    // Do not mark local copies read while the SNS counterpart is still unread.
-    await syncSnsReadState(env, user.id, "read", ids);
+    // Local-first read update; bridge failures are logged and retried by later syncs.
     const placeholders = ids.map(() => "?").join(",");
     const results = await Promise.all(sources.map(source => source.prepare(
       "UPDATE notifications SET read_at=? WHERE recipient_id=? AND read_at IS NULL AND id IN (" + placeholders + ")"
     ).bind(isoNow(), user.id, ...ids).run()));
     const updated = Math.max(0, ...results.map(result => Number(result?.meta?.changes || 0)));
-    return { ok: true, updated };
+    try { await syncSnsReadState(env, user.id, "read", ids); }
+    catch (error) { console.warn("KURO SNS notification batch read mirror deferred", String(error?.message || error).slice(0, 160)); }
+    return { ok: true, updated, mirror: "best-effort" };
   }
   if (action === "mark_all_read") {
-    await syncSnsReadState(env, user.id, "read_all");
     const results = await Promise.all(sources.map(source => source.prepare(
       "UPDATE notifications SET read_at=? WHERE recipient_id=? AND read_at IS NULL"
     ).bind(isoNow(), user.id).run()));
     const updated = Math.max(0, ...results.map(result => Number(result?.meta?.changes || 0)));
-    return { ok: true, updated };
+    try { await syncSnsReadState(env, user.id, "read_all"); }
+    catch (error) { console.warn("KURO SNS mark-all-read mirror deferred", String(error?.message || error).slice(0, 160)); }
+    return { ok: true, updated, mirror: "best-effort" };
   }
   throw new KuroEconomyError(400, "通知操作が正しくありません。");
 }
