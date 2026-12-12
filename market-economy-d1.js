@@ -101,38 +101,50 @@ export function calculateNpcChurnPct(offer, reputation = 50) {
   return money(clamp(modelBase + pricePressure * 4.2 - qualityRelief - reputationRelief, 1, 25));
 }
 
-export function reviewUnlimitedSupply(value, companyInfo = {}) {
-  if (value?.unlimitedRequested !== true) {
-    return { version: 1, requested: false, approved: false, status: "not_requested", confidence: 100, reason: "無制限供給の申請はありません。" };
-  }
+export function getSupplyReviewInput(value, companyInfo = {}) {
   const model = MODELS.has(String(value?.model || "")) ? String(value.model) : "goods";
   const segment = SEGMENTS.has(String(value?.segment || "")) ? String(value.segment) : "other";
-  const name = cleanText(value?.name, 48, "");
-  const context = [name, companyInfo?.biz, companyInfo?.sec].map(item => String(item || "")).join(" ");
-  const softwareLicense = /(セキュリティソフト|ウイルス対策ソフト|アンチウイルス|ソフトウェアライセンス|ソフトライセンス|ダウンロードソフト|ゲームライセンス|security software|antivirus|anti-virus|software license|downloadable software|digital license)/i.test(context);
-  const infrastructure = /(サーバー|server|ホスティング|hosting|ストレージ|storage|バックアップ|backup|cdn|回線|帯域|クラウド基盤)/i.test(name);
+  return {
+    name: cleanText(value?.name, 48, ""),
+    model,
+    modelLabel: MODEL_LABELS[model] || model,
+    segment,
+    segmentLabel: SEGMENT_LABELS[segment] || segment,
+    companyIndustry: cleanText(companyInfo?.sec, 100, ""),
+    companyBusiness: cleanText(companyInfo?.biz, 500, "")
+  };
+}
 
-  if (segment === "it" && ["goods", "subscription"].includes(model) && softwareLicense && !infrastructure) {
+export function getSupplyReviewKey(value, companyInfo = {}) {
+  return JSON.stringify(getSupplyReviewInput(value, companyInfo));
+}
+
+export function reviewUnlimitedSupply(value, companyInfo = {}) {
+  if (value?.unlimitedRequested !== true) {
     return {
-      version: 1, requested: true, approved: true, status: "approved", confidence: 98,
-      reason: "デジタルソフトウェア／ライセンスで、物理在庫や製造数量による供給上限がないと判定しました。NPC需要の範囲内で販売します。"
+      version: 2, requested: false, approved: false, status: "not_requested",
+      confidence: 100, reason: "無制限供給の申請はありません。"
     };
   }
-  if (segment === "it" && ["subscription", "service"].includes(model) && infrastructure) {
+  const reviewKey = getSupplyReviewKey(value, companyInfo);
+  const previous = value?.supplyReview;
+  if (previous?.source === "workers_ai" && previous?.reviewKey === reviewKey &&
+      ["approved", "conditional", "rejected"].includes(String(previous.status))) {
     return {
-      version: 1, requested: true, approved: false, status: "conditional", confidence: 92,
-      reason: "サーバー容量・通信帯域・保存容量などのインフラ制約があるため、無制限にはできません。1時間あたりの供給上限を適用します。"
+      version: 2, requested: true, approved: previous.status === "approved",
+      status: previous.status,
+      confidence: clamp(previous.confidence, 0, 100),
+      reason: cleanText(previous.reason, 240, "AI審査が完了しました。"),
+      source: "workers_ai", reviewKey,
+      reviewedAt: cleanText(previous.reviewedAt, 40, "")
     };
   }
-  const physicalSegments = new Set(["food", "beverage", "daily", "apparel", "manufacturing", "transport", "lodging", "energy", "realestate"]);
-  const reason = physicalSegments.has(segment)
-    ? "原材料・在庫・製造設備・輸送能力などの物理的制約があるため、有限供給と判定しました。"
-    : model === "booking"
-      ? "予約枠・座席・客室などの提供枠に上限があるため、有限供給と判定しました。"
-      : model === "advertising"
-        ? "広告枠・契約可能な掲載量に上限があるため、有限供給と判定しました。"
-        : "事業名・業種・収益モデルから、無制限供給を裏付ける条件を確認できませんでした。1時間あたりの供給上限を適用します。";
-  return { version: 1, requested: true, approved: false, status: "rejected", confidence: 95, reason };
+  return {
+    version: 2, requested: true, approved: false, status: "pending",
+    confidence: 0,
+    reason: "AI審査キューに登録され、登録順に審査されます。",
+    source: "queue", reviewKey
+  };
 }
 
 export function normalizeBusinessOffer(value, index = 0, companyInfo = {}) {
@@ -362,7 +374,10 @@ export async function handleKuroMarketScheduledEconomy(env, options = {}) {
       input.push({
         symbol: company.s,
         business,
-        info: corp.info && typeof corp.info === "object" ? corp.info : {},
+        info: {
+          ...(corp.info && typeof corp.info === "object" ? corp.info : {}),
+          sec: company.sec || ""
+        },
         reputation: num(corp.aiManagement?.reputation, num(business.reputation, 50))
       });
     }
