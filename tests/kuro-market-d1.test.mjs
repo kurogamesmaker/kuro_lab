@@ -123,12 +123,19 @@ test("market BOT API requires a full KURO MARKET admin role", async () => {
   });
 });
 
-test("public market news endpoint only returns published AI articles", async () => {
+test("public market news endpoint only returns published AI articles and related D1 chart data", async () => {
   const state = {
     ...STATE,
+    priceHistory: {
+      KRTC: [[Date.now() - 60000, 115, 10], [Date.now(), 120.5, 5]]
+    },
     newsArticles: [
       { id: "draft-1", status: "draft", title: "下書き記事", summary: "非公開", body: "下書き本文です。" },
-      { id: "live-1", status: "published", title: "公開記事", summary: "公開要約", body: "公開本文です。", category: "市場速報" }
+      {
+        id: "live-1", status: "published", title: "公開記事", summary: "公開要約",
+        body: "公開本文です。", category: "市場速報", factIds: ["quote-KRTC"],
+        sourceFacts: [{ id: "quote-KRTC", type: "市場価格データ", symbol: "KRTC", company: "KURO TECH" }]
+      }
     ]
   };
   const db = fakeDb({ state });
@@ -140,6 +147,9 @@ test("public market news endpoint only returns published AI articles", async () 
   assert.equal(response.status, 200);
   assert.deepEqual(result.articles.map(article => article.id), ["live-1"]);
   assert.equal(result.summary.companyCount, 1);
+  assert.equal(result.marketData.topMovers[0].symbol, "KRTC");
+  assert.equal(result.marketData.articleQuotes[0].articleId, "live-1");
+  assert.deepEqual(result.marketData.articleQuotes[0].quotes[0].points.map(point => point.price), [115, 120.5]);
 });
 
 test("news admin endpoint requires a KURO admin account and can read drafts", async () => {
