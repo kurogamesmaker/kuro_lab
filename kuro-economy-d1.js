@@ -804,12 +804,19 @@ export async function handleKuroSnsNotificationBridge(request, env = {}) {
     const autoPushType = shouldAutoPushKuroSnsNotification(type, groupId);
     if (!duplicate && autoPushType) {
       try {
-        await sendKuroD1PushForNotification(env, {
+        const delivery = await sendKuroD1PushForNotification(env, {
           id, recipient_id: recipientId, actor_id: actorId, type,
           group_id: groupId, message_id: messageId, notification_details: details
         });
+        console.info("[kuro-push] SNS notification delivery", {
+          type,
+          sent: Number(delivery?.sent) || 0,
+          registered: Number(delivery?.registered) || 0,
+          failed: Number(delivery?.failed) || 0,
+          skipped: delivery?.skipped || null
+        });
       } catch (pushError) {
-        console.warn("KURO SNS notification push delivery skipped", { type, message: String(pushError?.message || pushError).slice(0, 160) });
+        console.warn("[kuro-push] SNS notification delivery error", { type, message: String(pushError?.message || pushError).slice(0, 160) });
       }
     }
     return response({ ok: true, duplicate });
