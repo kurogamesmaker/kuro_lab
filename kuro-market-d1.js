@@ -2805,6 +2805,7 @@ export {
  json as marketJson, parseJson as marketParseJson, getAll as marketGetAll,
  requireMarketAdmin as marketRequireAdmin, getSharedRow as marketGetSharedRow,
  executePendingOrders as marketExecutePendingOrders, applyStockTrade as marketApplyStockTrade,
- getHeldStockShares as marketGetHeldStockShares, guardedBatch as marketGuardedBatch, adminAudit as marketAdminAudit,
+ getHeldStockShares as marketGetHeldStockShares, ensureCompanyShareInventory as marketEnsureCompanyShareInventory,
+ guardedBatch as marketGuardedBatch, adminAudit as marketAdminAudit,
  normalizeMarketState as marketNormalizeState
 };
