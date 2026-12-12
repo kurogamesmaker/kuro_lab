@@ -359,7 +359,7 @@ dash(){const c=cur(),k=K(),st=stats(c,k),l=k.fin[0],h=S.hold[SYM],ai=k.aiManagem
  return`<div class="grid g4">${kp('株価',f(c.p),'KCO',Number(c.p)>0&&Number(c.o)>0?`<span class="${cls(pct(c))} num">${arw(pct(c))} ${sg(pct(c))}%</span>`:'初値未設定')}
  ${kp('時価総額',Number(c.p)>0&&Number(c.sh)>0?f(c.p*c.sh/1e6,1):'—','百万KCO','株価 × 発行済株式数')}
  ${kp('会社資金',S.corp[SYM]?f(k.cash,0):'—','KCO','増資・自社株買い・配当に使われます')}
- ${kp('発行済株式数',Number(c.sh)>0?f(c.sh,0):'—','株','発行可能 '+(Number(k.auth)>0?f(k.auth,0):'—')+'株')}</div>\${ai?'<div class="card mt"><h2>AI経営シミュレーション <span class="hint">'+esc(ai.status||'稼働状況不明')+'</span></h2><div class="body"><div class="grid g4">'+
+ ${kp('発行済株式数',Number(c.sh)>0?f(c.sh,0):'—','株','発行可能 '+(Number(k.auth)>0?f(k.auth,0):'—')+'株')}</div>${ai?'<div class="card mt"><h2>AI経営シミュレーション <span class="hint">'+esc(ai.status||'稼働状況不明')+'</span></h2><div class="body"><div class="grid g4">'+
  kp('直近売上',f(ai.lastRevenue,0),'KCO','シミュレーション')+
  kp('直近損益',f(ai.lastProfit,0),'KCO','経費を差し引いた損益')+
  kp('会社資金',f(ai.lastCash,0),'KCO','会社の運転資金')+
