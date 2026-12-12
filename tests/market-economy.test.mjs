@@ -89,3 +89,25 @@ test("inactive offers do not generate sales or company outcomes", () => {
   ]);
   assert.equal(result.companies.length, 0);
 });
+
+test("subscription market cannot exceed the virtual NPC population", () => {
+  const result = calculateNpcMarketCycle([
+    {
+      symbol: "KIT",
+      business: {
+        offers: [offer({
+          id: "full-market",
+          model: "subscription",
+          segment: "it",
+          price: 1200,
+          customers: 100000,
+          churnPct: 0,
+          capacity: 10000
+        })]
+      },
+      reputation: 50
+    }
+  ]);
+  assert.equal(result.companies[0].newCustomers, 0);
+  assert.equal(result.companies[0].activeCustomers, 100000);
+});
