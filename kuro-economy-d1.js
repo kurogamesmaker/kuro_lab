@@ -813,6 +813,7 @@ export async function handleKuroSnsNotificationBridge(request, env = {}) {
           sent: Number(delivery?.sent) || 0,
           registered: Number(delivery?.registered) || 0,
           failed: Number(delivery?.failed) || 0,
+          failureStatusCodes: Array.isArray(delivery?.failureStatusCodes) ? delivery.failureStatusCodes : [],
           skipped: delivery?.skipped || null
         });
       } catch (pushError) {
