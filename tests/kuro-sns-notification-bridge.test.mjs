@@ -25,6 +25,27 @@ async function signedRequest(url, secret, payload) {
   const timestamp = String(Date.now()), raw = JSON.stringify(payload), signature = await sign(secret, timestamp, raw);
   return new Request(url, { method: "POST", headers: { "content-type": "application/json", "x-kuro-sns-timestamp": timestamp, "x-kuro-sns-signature": signature }, body: raw });
 }
+
+async function signedMarketNewsRequest(url, secret, payload) {
+  const timestamp = String(Date.now()), raw = JSON.stringify(payload);
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const bytes = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("kuro-market-news:v1\n" + timestamp + "\n" + raw)));
+  const signature = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  return new Request(url, { method: "POST", headers: { "content-type": "application/json", "x-kuro-market-timestamp": timestamp, "x-kuro-market-signature": signature }, body: raw });
+}
+class MarketNewsProfileD1 {
+  constructor() { this.calls = []; }
+  prepare(sql) {
+    const owner = this;
+    return { bind(...args) { return {
+      run: async () => { owner.calls.push({ sql, args }); return { meta: { changes: 1 } }; },
+      first: async () => {
+        owner.calls.push({ sql, args });
+        return { display_name: "KURO MARKET NEWS", bio: "", avatar_url: "", website: "" };
+      }
+    }; } };
+  }
+}
 class CaptureD1 {
   constructor(changes = 1) { this.calls = []; this.changes = changes; }
   prepare(sql) {
@@ -131,6 +152,44 @@ test("KURO LAB chunks large read syncs below the D1 bind-variable limit", async 
     assert.ok(db.calls.every(call => call.args.length <= 92));
     assert.deepEqual(db.calls.map(call => call.args.length), [92, 32]);
   }
+});
+
+
+test("KURO SNS accepts the dedicated Market News secret even when the notification secret has rotated", async () => {
+  const db = new MarketNewsProfileD1();
+  const request = await signedMarketNewsRequest(
+    "https://api.kurosns.cc.cd/api/internal/market-news",
+    SECRET,
+    { action: "get_profile" }
+  );
+  const response = await snsWorker.fetch(request, {
+    KURO_SNS_NOTIFICATION_SECRET: "old-rotated-notification-secret",
+    KURO_MARKET_NEWS_SECRET: SECRET,
+    DB_SOCIAL: db,
+    ALLOWED_ORIGIN: ""
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.ok, true);
+  assert.equal(result.profile.username, "kuro_market_news");
+  assert.ok(db.calls.some(call => /CREATE TABLE IF NOT EXISTS market_news_official_profile/.test(call.sql)));
+});
+
+test("KURO SNS still rejects invalid Market News signatures", async () => {
+  const db = new MarketNewsProfileD1();
+  const request = await signedMarketNewsRequest(
+    "https://api.kurosns.cc.cd/api/internal/market-news",
+    "not-the-configured-secret",
+    { action: "get_profile" }
+  );
+  const response = await snsWorker.fetch(request, {
+    KURO_SNS_NOTIFICATION_SECRET: "old-rotated-notification-secret",
+    KURO_MARKET_NEWS_SECRET: SECRET,
+    DB_SOCIAL: db,
+    ALLOWED_ORIGIN: ""
+  });
+  assert.equal(response.status, 401);
+  assert.equal(db.calls.length, 0);
 });
 
 test("KURO SNS accepts a valid signed LAB read-sync request", async () => {
