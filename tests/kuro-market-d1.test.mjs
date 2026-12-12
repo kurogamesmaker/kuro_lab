@@ -464,6 +464,83 @@ test("stock trades write the authenticated user's balance and holdings to D1", a
   });
 });
 
+
+test("the first purchase of newly issued shares credits the company once", async () => {
+  await withAuthFetch(async () => {
+    const issuedState = {
+      ...STATE,
+      corp: { KRTC: { cash: 500, primaryAvailableShares: 10, secondaryAvailableShares: 0, auth: 1000, treasury: 0, log: [] } }
+    };
+    const db = fakeDb({
+      state: issuedState,
+      account: {
+        user_id: USER_ID, cash: 10000, holdings_json: "{}", wallets_json: "{}",
+        orders_json: "[]", history_json: "[]", fx_history_json: "[]", version: 1,
+        created_at: new Date().toISOString(), updated_at: new Date().toISOString()
+      }
+    });
+    const response = await handleKuroMarketRequest(request("/api/kuro-market/trade", "POST", {
+      action: "stock_trade", side: "buy", symbol: "KRTC", quantity: 2
+    }), { KURO_BACKEND_DB: db });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.ok, true);
+    const sharedUpdate = db.calls.find(call => typeof call.sql === "string" && call.sql.includes("UPDATE market_shared_state SET state_json=?"));
+    assert.ok(sharedUpdate);
+    const saved = JSON.parse(sharedUpdate.values[0]);
+    assert.equal(saved.corp.KRTC.cash, 741);
+    assert.equal(saved.corp.KRTC.primaryAvailableShares, 8);
+    assert.equal(saved.corp.KRTC.secondaryAvailableShares, 0);
+    assert.ok(Math.abs(result.account.cash - 9758.759) < 0.000001);
+    const companyCashUpdate = db.calls.find(call =>
+      typeof call.sql === "string" && call.sql.includes("UPDATE market_ai_companies SET cash=cash+?")
+    );
+    assert.ok(companyCashUpdate);
+    assert.equal(companyCashUpdate.values[0], 241);
+    assert.equal(companyCashUpdate.values[2], "KRTC");
+  });
+});
+
+test("resold shares are treated as secondary and never fund the company again", async () => {
+  await withAuthFetch(async () => {
+    const issuedState = {
+      ...STATE,
+      corp: { KRTC: { cash: 500, primaryAvailableShares: 5, secondaryAvailableShares: 0, auth: 1000, treasury: 0, log: [] } }
+    };
+    const db = fakeDb({
+      state: issuedState,
+      account: {
+        user_id: USER_ID, cash: 10000,
+        holdings_json: JSON.stringify({ KRTC: { q: 2, a: 110 } }),
+        wallets_json: "{}", orders_json: "[]", history_json: "[]", fx_history_json: "[]", version: 1,
+        created_at: new Date().toISOString(), updated_at: new Date().toISOString()
+      }
+    });
+    const sellResponse = await handleKuroMarketRequest(request("/api/kuro-market/trade", "POST", {
+      action: "stock_trade", side: "sell", symbol: "KRTC", quantity: 2
+    }), { KURO_BACKEND_DB: db });
+    assert.equal(sellResponse.status, 200);
+    const afterSellCall = db.calls.filter(call => typeof call.sql === "string" && call.sql.includes("UPDATE market_shared_state SET state_json=?")).at(-1);
+    const afterSell = JSON.parse(afterSellCall.values[0]);
+    assert.equal(afterSell.corp.KRTC.cash, 500);
+    assert.equal(afterSell.corp.KRTC.secondaryAvailableShares, 2);
+    assert.equal(afterSell.corp.KRTC.primaryAvailableShares, 5);
+
+    const buyResponse = await handleKuroMarketRequest(request("/api/kuro-market/trade", "POST", {
+      action: "stock_trade", side: "buy", symbol: "KRTC", quantity: 2
+    }), { KURO_BACKEND_DB: db });
+    assert.equal(buyResponse.status, 200);
+    const afterBuyCall = db.calls.filter(call => typeof call.sql === "string" && call.sql.includes("UPDATE market_shared_state SET state_json=?")).at(-1);
+    const afterBuy = JSON.parse(afterBuyCall.values[0]);
+    assert.equal(afterBuy.corp.KRTC.cash, 500);
+    assert.equal(afterBuy.corp.KRTC.secondaryAvailableShares, 0);
+    assert.equal(afterBuy.corp.KRTC.primaryAvailableShares, 5);
+    assert.equal(db.calls.some(call =>
+      typeof call.sql === "string" && call.sql.includes("UPDATE market_ai_companies SET cash=cash+?")
+    ), false);
+  });
+});
+
 test("pending limit buy orders fill at the current quote after a market refresh and move the shared price", async () => {
   await withAuthFetch(async () => {
     const pendingAccount = {
