@@ -38,7 +38,9 @@ export class KuroMarketRealtime {
     this.state.acceptWebSocket(server);
     try {
       const row = await this.env.KURO_BACKEND_DB.prepare("SELECT state_json,version FROM market_shared_state WHERE id=1 LIMIT 1").first();
-      server.send(JSON.stringify(marketPayload(row, Date.now(), 0)));
+      const connectedAt = Date.now();
+      server.send(JSON.stringify(marketPayload(row, connectedAt, connectedAt)));
+      await this.state.storage.put("lastPublishedAt", Math.floor(connectedAt / 1000) * 1000);
     } catch (error) {
       server.close(1011, "market snapshot unavailable");
       return Response.json({ error: "market_snapshot_unavailable" }, { status: 503 });
