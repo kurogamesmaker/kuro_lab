@@ -1642,7 +1642,7 @@ async function publishMarketNewsToSns(db, env) {
     await db.batch(statements);
   }
   if (Number(activation?.enabled ?? 1) !== 1) return { skipped: true, reason: "auto_publish_disabled", queued: eligible.length };
-  const secret = String(env?.KURO_SNS_NOTIFICATION_SECRET || "");
+  const secret = String(env?.KURO_MARKET_NEWS_SECRET || env?.KURO_SNS_NOTIFICATION_SECRET || "");
   if (!secret) return { skipped: true, reason: "shared_secret_not_configured", queued: eligible.length };
   const pendingResult = await db.prepare("SELECT article_id,article_json,attempts FROM market_news_sns_outbox WHERE status='pending' AND next_attempt_at<=? AND attempts<12 ORDER BY created_at ASC LIMIT 5")
     .bind(now).all();
@@ -1942,7 +1942,7 @@ export async function handleKuroMarketRequest(request, env) {
     }
     if (url.pathname === "/api/kuro-market/admin/official-account") {
       const auth = await requireMarketAdmin(request, env);
-      const secret = String(env?.KURO_SNS_NOTIFICATION_SECRET || "");
+      const secret = String(env?.KURO_MARKET_NEWS_SECRET || env?.KURO_SNS_NOTIFICATION_SECRET || "");
       if (!secret) throw Object.assign(new Error("公式アカウント連携の署名設定がありません。"), { status: 503 });
       const stateTable = db.prepare("CREATE TABLE IF NOT EXISTS market_news_sns_state(id INTEGER PRIMARY KEY CHECK(id=1),enabled_at INTEGER NOT NULL,enabled INTEGER NOT NULL DEFAULT 1)");
       await stateTable.run();
