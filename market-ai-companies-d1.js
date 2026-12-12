@@ -218,7 +218,7 @@ async function publishCompanyReport(db, company, plan, cycle, createdAt, operati
       ...(operations.companyChanges?.length?["会社情報の更新："+operations.companyChanges.map(item=>item.field).join("・")]:[]),
       ...(operations.shareIssue?["新株発行："+operations.shareIssue.quantity.toLocaleString("ja-JP")+"株、発行価格 "+operations.shareIssue.price.toLocaleString("ja-JP")+" KCO、調達額 "+operations.shareIssue.proceeds.toLocaleString("ja-JP")+" KCO。"]:[]),
       "今回のシミュレーション結果：売上 " + cycle.revenue.toLocaleString("ja-JP") + " KCO、経費 " + cycle.expenses.toLocaleString("ja-JP") +
-        " KCO、営業損益 " + cycle.netProfit.toLocaleString("ja-JP") + " KCO。
+        " KCO、営業損益 " + cycle.netProfit.toLocaleString("ja-JP") + " KCO。",
       "これはKURO MARKET内のAI経営シミュレーション記録であり、現実の企業発表や実績ではありません。"
     ].join("\n\n");
     const article = {
