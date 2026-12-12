@@ -625,7 +625,7 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
     const contribution = Number(body.contribution || 0);
     const founder = String(body.founder || "").trim().slice(0, 40);
     if (!/^[A-Z0-9]{2,6}$/.test(symbol) || !name || name.length > 40 || !(price > 0) ||
-        !(shares >= 1000 && shares <= 1e15) || !(contribution >= 0) || !Number.isFinite(contribution) || contribution > 1e15) {
+        (!Number.isSafeInteger(shares) || shares < 0 || shares > 1e15) || !(contribution >= 0) || !Number.isFinite(contribution) || contribution > 1e15) {
       throw Object.assign(new Error("会社名・コード・初値・発行済株式数・出資額を確認してください。"), { status: 400 });
     }
     const quantity = contribution > 0 ? Math.floor(contribution / price) : 0;
@@ -643,7 +643,7 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
     state.corp[symbol] = {
       info: { legal: name + " 株式会社", ceo: founder, founded: new Date().toISOString().slice(0, 10), hq: "", biz: "", emp: 1, url: "" },
       policy: { vision: "", mid: "", div: "none", payout: 0, ret: "" },
-      cash: used, treasury: 0, auth: shares * 4, fin: [], ir: [],
+      cash: used, treasury: 0, auth: Math.max(shares * 4, 1000000), fin: [], ir: [],
       log: [{ t: new Date().toLocaleString("ja-JP"), a: "会社を設立・上場（初値 " + price + " KCO、発行済 " + shares + "株、創業者出資 " + used + " KCO）" }]
     };
     state.news.unshift(["本日", name + "（" + symbol + "）が新規上場しました"]);
