@@ -569,9 +569,9 @@ function saveBusinessOffer(id){
    ? {version:1,status:'pending',source:'queue',reason:'商品条件が変更されたためAI原価・品質を再判定します。'}
    : target.aiMetricsReview;
   const supplyReview = unlimitedRequested
-   ? (productChanged || target.supplyReview?.source!=='workers_ai'
+   ? (productChanged
       ? {version:2,requested:true,approved:false,status:'pending',confidence:0,reason:'AI審査キューに登録され、登録順に審査されます。',source:'queue'}
-      : target.supplyReview)
+      : target.supplyReview || {version:2,requested:true,approved:false,status:'pending',confidence:0,reason:'AI審査キューに登録され、登録順に審査されます。',source:'queue'})
    : {version:2,requested:false,approved:false,status:'not_requested',confidence:100,reason:'無制限供給の申請はありません。'};
   Object.assign(target,{price,fixedCost,capacity,capacityPerHour,unlimitedRequested,aiMetricsReview,supplyReview});
   return{m:productChanged?'事業条件を更新し、AI審査キューへ登録：'+target.name:'事業条件を更新：'+target.name};
