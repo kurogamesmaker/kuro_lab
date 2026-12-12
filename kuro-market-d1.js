@@ -298,7 +298,9 @@ async function executePendingOrders(db, sharedRow) {
 
       // Execute at the current market quote, not the user's limit price.
       // Keep an unfillable order open (for example, insufficient cash/holdings).
-      const result = applyStockTrade(account, state, side, symbol, quantity, Number(company.p));
+      const heldShares = side === "buy" ? await getHeldStockShares(db, symbol) : 0;
+      const availableShares = Math.max(0, Math.floor(Number(company.sh) - heldShares));
+      const result = applyStockTrade(account, state, side, symbol, quantity, Number(company.p), availableShares);
       if (result.error) {
         remaining.push(order);
         continue;
@@ -323,7 +325,15 @@ async function executePendingOrders(db, sharedRow) {
   await guardedBatch(db, [sharedUpdate, ...accountUpdates]);
   return await getSharedRow(db);
 }
-function applyStockTrade(account, state, side, symbol, quantity, price) {
+async function getHeldStockShares(db, symbol) {
+  const rows = await getAll(db.prepare("SELECT holdings_json FROM market_user_accounts"));
+  return rows.reduce((total, row) => {
+    const holdings = parseJson(row?.holdings_json, {});
+    const quantity = Number(holdings?.[symbol]?.q || 0);
+    return total + (Number.isFinite(quantity) && quantity > 0 ? quantity : 0);
+  }, 0);
+}
+function applyStockTrade(account, state, side, symbol, quantity, price, availableShares = Infinity) {
   const q = Math.floor(quantity);
   const company = state.cos.find(item => item.s === symbol);
   if (state.halt) return { error: "現在、取引は停止されています。" };
@@ -334,6 +344,7 @@ function applyStockTrade(account, state, side, symbol, quantity, price) {
   const amount = price * q;
   const fee = amount * MARKET_FEE;
   if (side === "buy") {
+    if (q > availableShares) return { error: "発行済株式数の上限に達しています。売却されるまで追加購入できません。" };
     if (amount + fee > account.cash) return { error: "KCO残高が不足しています。" };
     const holding = account.hold[symbol] || { q: 0, a: 0 };
     holding.a = (holding.a * holding.q + amount) / (holding.q + q);
@@ -1805,7 +1816,9 @@ export async function handleKuroMarketRequest(request, env) {
         if (!(price > 0) || !Number.isFinite(price)) throw Object.assign(new Error("価格を確認してください。"), { status: 400 });
         if (action === "place_limit_order" && !state.halt &&
           ((side === "buy" && company.p <= price) || (side === "sell" && company.p >= price))) {
-          const result = applyStockTrade(account, state, side, symbol, q, company.p);
+          const heldShares = side === "buy" ? await getHeldStockShares(db, symbol) : 0;
+          const availableShares = Math.max(0, Math.floor(Number(company.sh) - heldShares));
+          const result = applyStockTrade(account, state, side, symbol, q, company.p, availableShares);
           if (result.error) throw Object.assign(new Error(result.error), { status: 400 });
           sharedMarketChanged = true;
         } else if (action === "place_limit_order") {
@@ -1813,7 +1826,9 @@ export async function handleKuroMarketRequest(request, env) {
           account.ord.push({ id: crypto.randomUUID(), side, sym: symbol, q, lp: price });
           account.ord = account.ord.slice(-100);
         } else {
-          const result = applyStockTrade(account, state, side, symbol, q, price);
+          const heldShares = side === "buy" ? await getHeldStockShares(db, symbol) : 0;
+          const availableShares = Math.max(0, Math.floor(Number(company.sh) - heldShares));
+          const result = applyStockTrade(account, state, side, symbol, q, price, availableShares);
           if (result.error) throw Object.assign(new Error(result.error), { status: state.halt ? 423 : 400 });
           sharedMarketChanged = true;
         }
