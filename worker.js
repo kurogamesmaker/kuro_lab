@@ -5701,7 +5701,7 @@ export default {
       return await handleKuroMarketAiCompaniesRequest(request, env);
     }
 
-    if (["/api/kuro-market/state", "/api/kuro-market/trade", "/api/kuro-market/admin", "/api/kuro-market/news", "/api/kuro-market/exchange"].includes(url.pathname)) {
+    if (["/api/kuro-market/state", "/api/kuro-market/trade", "/api/kuro-market/admin", "/api/kuro-market/admin/official-account", "/api/kuro-market/news", "/api/kuro-market/exchange"].includes(url.pathname)) {
       try {
         return await handleKuroMarketRequest(request, env);
       } catch (error) {
