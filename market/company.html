@@ -225,16 +225,29 @@ function candles(sym,range,price,open){
  return points.filter(p=>Number(p[0])>=cutoff).map(p=>({t:Number(p[0]),o:Number(p[1]),h:Number(p[1]),l:Number(p[1]),c:Number(p[1]),v:0}));
 }
 function idxSeries(range){
- const events=[];
+ const span=({"1日":86400000,"1週間":604800000,"1か月":2592000000,"1年":31536000000})[range]||31536000000;
+ const cutoff=Date.now()-span,latest=new Map(),events=[];
  for(const c of (S?.cos||[])){
   const rows=Array.isArray(S.priceHistory?.[c.s])?S.priceHistory[c.s]:[];
-  for(const point of rows){const t=Number(point?.[0]),price=Number(point?.[1]);if(t>0&&price>0)events.push({t,sym:c.s,price})}
+  let baseline=null;
+  for(const point of rows){
+   const t=Number(point?.[0]),price=Number(point?.[1]),volume=Math.max(0,Number(point?.[2])||0);
+   if(!(t>0&&price>0))continue;
+   if(t<cutoff){if(!baseline||t>baseline.t)baseline={t,price}}
+   else events.push({t,sym:c.s,price,volume});
+  }
+  if(baseline)latest.set(c.s,baseline.price);
  }
- events.sort((a,b)=>a.t-b.t);if(!events.length)return[];
- const latest=new Map(),out=[];
- for(const event of events){latest.set(event.sym,event.price);const values=[...latest.values()],average=values.reduce((sum,value)=>sum+value,0)/values.length;out.push({t:event.t,o:average,h:average,l:average,c:average,v:0})}
- const span=({"1日":86400000,"1週間":604800000,"1か月":2592000000,"1年":31536000000})[range]||31536000000;
- const cutoff=Date.now()-span;return out.filter(point=>point.t>=cutoff);
+ events.sort((a,b)=>a.t-b.t||a.sym.localeCompare(b.sym));if(!events.length)return[];
+ const out=[];
+ for(let i=0;i<events.length;){
+  const t=events[i].t;let volume=0;
+  while(i<events.length&&events[i].t===t){latest.set(events[i].sym,events[i].price);volume+=events[i].volume;i++}
+  if(!latest.size)continue;
+  const values=[...latest.values()],average=values.reduce((sum,value)=>sum+value,0)/values.length;
+  out.push({t,o:average,h:average,l:average,c:average,v:volume});
+ }
+ return out;
 }
 const pd2=n=>String(n).padStart(2,'0');
 const tshort={'1日':t=>{const d=new Date(t);return pd2(d.getHours())+':'+pd2(d.getMinutes())},'1週間':t=>{const d=new Date(t);return(d.getMonth()+1)+'/'+d.getDate()+' '+pd2(d.getHours())+'時'},'1か月':t=>{const d=new Date(t);return(d.getMonth()+1)+'/'+d.getDate()},'1年':t=>{const d=new Date(t);return String(d.getFullYear()).slice(2)+'/'+(d.getMonth()+1)}};
