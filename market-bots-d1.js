@@ -478,6 +478,7 @@ export async function handleKuroMarketScheduledBots(env, options = {}) {
         price,
         notional: price * quantity,
         fee: Number(trade.fee) || 0,
+        companyProceeds: Number(result.companyProceeds) || 0,
         cash: account.cash,
         holdings: account.hold,
         version: Number(row.version) || 1
@@ -531,9 +532,20 @@ export async function handleKuroMarketScheduledBots(env, options = {}) {
       ));
     }
 
-    // The batch marker, cursor, shared quote update, investor balances and trade
-    // ledger commit together. A retry cannot execute the same minute twice.
-    await marketGuardedBatch(db, operations);
+    const companyProceedsBySymbol = new Map();
+    for (const item of intents) {
+      if (Number(item.companyProceeds) > 0) {
+        companyProceedsBySymbol.set(item.symbol, (companyProceedsBySymbol.get(item.symbol) || 0) + Number(item.companyProceeds));
+      }
+    }
+    const companyCashUpdates = Array.from(companyProceedsBySymbol, ([symbol, amount]) =>
+      db.prepare("UPDATE market_ai_companies SET cash=cash+?,version=version+1,updated_at=? WHERE symbol=?")
+        .bind(amount, now, symbol)
+    );
+
+    // The batch marker, cursor, shared quote update, investor balances, issuer
+    // proceeds and trade ledger commit together exactly once.
+    await marketGuardedBatch(db, operations, companyCashUpdates);
 
     let pendingOrders = null;
     if (intents.length) {
