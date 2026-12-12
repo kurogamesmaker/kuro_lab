@@ -101,22 +101,63 @@ export function calculateNpcChurnPct(offer, reputation = 50) {
   return money(clamp(modelBase + pricePressure * 4.2 - qualityRelief - reputationRelief, 1, 25));
 }
 
-export function normalizeBusinessOffer(value, index = 0) {
+export function reviewUnlimitedSupply(value, companyInfo = {}) {
+  if (value?.unlimitedRequested !== true) {
+    return { version: 1, requested: false, approved: false, status: "not_requested", confidence: 100, reason: "無制限供給の申請はありません。" };
+  }
+  const model = MODELS.has(String(value?.model || "")) ? String(value.model) : "goods";
+  const segment = SEGMENTS.has(String(value?.segment || "")) ? String(value.segment) : "other";
+  const name = cleanText(value?.name, 48, "");
+  const context = [name, companyInfo?.biz, companyInfo?.sec].map(item => String(item || "")).join(" ");
+  const softwareLicense = /(セキュリティソフト|ウイルス対策ソフト|アンチウイルス|ソフトウェアライセンス|ソフトライセンス|ダウンロードソフト|ゲームライセンス|security software|antivirus|anti-virus|software license|downloadable software|digital license)/i.test(context);
+  const infrastructure = /(サーバー|server|ホスティング|hosting|ストレージ|storage|バックアップ|backup|cdn|回線|帯域|クラウド基盤)/i.test(name);
+
+  if (segment === "it" && ["goods", "subscription"].includes(model) && softwareLicense && !infrastructure) {
+    return {
+      version: 1, requested: true, approved: true, status: "approved", confidence: 98,
+      reason: "デジタルソフトウェア／ライセンスで、物理在庫や製造数量による供給上限がないと判定しました。NPC需要の範囲内で販売します。"
+    };
+  }
+  if (segment === "it" && ["subscription", "service"].includes(model) && infrastructure) {
+    return {
+      version: 1, requested: true, approved: false, status: "conditional", confidence: 92,
+      reason: "サーバー容量・通信帯域・保存容量などのインフラ制約があるため、無制限にはできません。1時間あたりの供給上限を適用します。"
+    };
+  }
+  const physicalSegments = new Set(["food", "beverage", "daily", "apparel", "manufacturing", "transport", "lodging", "energy", "realestate"]);
+  const reason = physicalSegments.has(segment)
+    ? "原材料・在庫・製造設備・輸送能力などの物理的制約があるため、有限供給と判定しました。"
+    : model === "booking"
+      ? "予約枠・座席・客室などの提供枠に上限があるため、有限供給と判定しました。"
+      : model === "advertising"
+        ? "広告枠・契約可能な掲載量に上限があるため、有限供給と判定しました。"
+        : "事業名・業種・収益モデルから、無制限供給を裏付ける条件を確認できませんでした。1時間あたりの供給上限を適用します。";
+  return { version: 1, requested: true, approved: false, status: "rejected", confidence: 95, reason };
+}
+
+export function normalizeBusinessOffer(value, index = 0, companyInfo = {}) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const model = MODELS.has(String(value.model || "")) ? String(value.model) : "goods";
   const segment = SEGMENTS.has(String(value.segment || "")) ? String(value.segment) : "other";
   const price = num(value.price, NaN);
   if (!Number.isFinite(price) || price <= 0 || price > 1e9) return null;
-  const capacity = Math.floor(num(value.capacity, 1000));
-  if (!Number.isSafeInteger(capacity) || capacity < 0 || capacity > 1e9) return null;
+  // Legacy capacity was stored per 15-minute cycle. Convert it to an equivalent hourly rate.
+  const hasHourlyCapacity = value.capacityPerHour !== undefined && value.capacityPerHour !== null && value.capacityPerHour !== "";
+  const legacyCycleCapacity = Math.floor(num(value.capacity, 1000));
+  const capacityPerHour = Math.floor(num(hasHourlyCapacity ? value.capacityPerHour : legacyCycleCapacity * 4, 4000));
+  if (!Number.isSafeInteger(capacityPerHour) || capacityPerHour < 0 || capacityPerHour > 4e9) return null;
+  const capacity = Math.floor(capacityPerHour / 4);
   const id = cleanText(value.id, 80, "offer-" + index);
+  const name = cleanText(value.name, 48, "新しい商品・サービス");
   const aiMetrics = calculateAiBusinessMetrics({ model, segment, price });
+  const supplyReview = reviewUnlimitedSupply({ ...value, name, model, segment }, companyInfo);
   return {
-    id, name: cleanText(value.name, 48, "新しい商品・サービス"),
-    model, segment, price: money(price),
+    id, name, model, segment, price: money(price),
     unitCost: aiMetrics.unitCost,
     fixedCost: money(clamp(value.fixedCost, 0, 1e12)),
-    capacity, quality: aiMetrics.quality,
+    capacity, capacityPerHour, supplyRemainder: clamp(value.supplyRemainder, 0, 0.999999),
+    unlimitedRequested: value.unlimitedRequested === true, supplyReview,
+    quality: aiMetrics.quality,
     churnPct: 0,
     aiMetricsVersion: 1,
     active: value.active !== false,
@@ -130,11 +171,11 @@ export function normalizeBusinessOffer(value, index = 0) {
   };
 }
 
-export function normalizeBusinessPortfolio(value) {
+export function normalizeBusinessPortfolio(value, companyInfo = {}) {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   const rawOffers = Array.isArray(source.offers) ? source.offers.slice(0, 25) : [];
   return {
-    offers: rawOffers.map((offer, index) => normalizeBusinessOffer(offer, index)).filter(Boolean)
+    offers: rawOffers.map((offer, index) => normalizeBusinessOffer(offer, index, companyInfo)).filter(Boolean)
   };
 }
 
@@ -142,7 +183,7 @@ export function calculateNpcMarketCycle(companies, now = new Date().toISOString(
   const entries = [];
   for (const company of Array.isArray(companies) ? companies : []) {
     const symbol = cleanText(company?.symbol, 8, "").toUpperCase();
-    const business = normalizeBusinessPortfolio(company?.business);
+    const business = normalizeBusinessPortfolio(company?.business, company?.info || {});
     const reputation = clamp(company?.reputation, 0, 100);
     for (const offer of business.offers) {
       const recurring = RECURRING_MODELS.has(offer.model);
@@ -192,8 +233,16 @@ export function calculateNpcMarketCycle(companies, now = new Date().toISOString(
       const company = companyStats.get(entry.symbol);
       const share = entry.offer.active && company
         ? (company.score / totalCompanyScore) * (entry.score / Math.max(1e-9, company.productScore)) : 0;
+      const rawQuarterCapacity = entry.offer.capacityPerHour / 4 + entry.offer.supplyRemainder;
+      const quarterCapacity = entry.offer.supplyReview?.approved === true
+        ? Number.MAX_SAFE_INTEGER : Math.floor(rawQuarterCapacity);
+      const nextSupplyRemainder = entry.offer.supplyReview?.approved === true
+        ? entry.offer.supplyRemainder : rawQuarterCapacity - Math.floor(rawQuarterCapacity);
       const targetUnits = entry.offer.active ? Math.floor(demand * share) : 0;
-      return { entry, share, plannedSales: Math.min(entry.offer.capacity, targetUnits), sales: 0 };
+      return {
+        entry, share, plannedSales: Math.min(quarterCapacity, targetUnits),
+        sales: 0, supplyRemainder: nextSupplyRemainder
+      };
     });
     let acquisitionLimit = planned.reduce((sum, item) => sum + item.plannedSales, 0);
     if (recurring) {
@@ -235,6 +284,7 @@ export function calculateNpcMarketCycle(companies, now = new Date().toISOString(
       const profit = revenue - expenses;
       const updatedOffer = {
         ...entry.offer,
+        supplyRemainder: item.supplyRemainder,
         churnPct: npcChurnPct,
         customers,
         lifetimeSales: entry.offer.lifetimeSales + sales,
@@ -312,6 +362,7 @@ export async function handleKuroMarketScheduledEconomy(env, options = {}) {
       input.push({
         symbol: company.s,
         business,
+        info: corp.info && typeof corp.info === "object" ? corp.info : {},
         reputation: num(corp.aiManagement?.reputation, num(business.reputation, 50))
       });
     }
