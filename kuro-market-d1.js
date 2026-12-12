@@ -73,7 +73,7 @@ function normalizeMarketState(value) {
   const peg = source.peg && typeof source.peg === "object" ? source.peg : fallback.peg;
   const pegCurrency = /^[A-Z]{3}$/.test(String(peg.c || "")) ? String(peg.c) : "USD";
   const pegNumber = Number(peg.n);
-  const rawArticles = Array.isArray(source.newsArticles) ? source.newsArticles.slice(0, 100) : [];
+  const rawArticles = Array.isArray(source.newsArticles) ? source.newsArticles.slice(0, 500) : [];
   const newsArticles = rawArticles.map(item => {
     if (!item || typeof item !== "object" || Array.isArray(item)) return null;
     const status = item.status === "published" ? "published" : "draft";
@@ -98,14 +98,14 @@ function normalizeMarketState(value) {
   const intervalHours = Number(rawSettings.intervalHours);
   const newsSettings = {
     autoGenerate: rawSettings.autoGenerate === true,
-    intervalHours: Number.isInteger(intervalHours) && intervalHours >= 1 && intervalHours <= 24 ? intervalHours : 6,
+    intervalHours: Number.isInteger(intervalHours) && intervalHours >= 1 && intervalHours <= 24 ? intervalHours : 2,
     lastAttemptAt: Number(rawSettings.lastAttemptAt) || 0,
     lastGeneratedAt: Number(rawSettings.lastGeneratedAt) || 0,
     lastEventGeneratedAt: Number(rawSettings.lastEventGeneratedAt) || 0,
     monitorEnabled: rawSettings.monitorEnabled !== false,
     eventDriven: rawSettings.eventDriven !== false,
-    eventCooldownMinutes: Number.isInteger(Number(rawSettings.eventCooldownMinutes)) && Number(rawSettings.eventCooldownMinutes) >= 1 && Number(rawSettings.eventCooldownMinutes) <= 60 ? Number(rawSettings.eventCooldownMinutes) : 5,
-    dailyArticleLimit: Number.isInteger(Number(rawSettings.dailyArticleLimit)) && Number(rawSettings.dailyArticleLimit) >= 1 && Number(rawSettings.dailyArticleLimit) <= 100 ? Number(rawSettings.dailyArticleLimit) : 12,
+    eventCooldownMinutes: Number.isInteger(Number(rawSettings.eventCooldownMinutes)) && Number(rawSettings.eventCooldownMinutes) >= 1 && Number(rawSettings.eventCooldownMinutes) <= 60 ? Number(rawSettings.eventCooldownMinutes) : 2,
+    dailyArticleLimit: Number.isInteger(Number(rawSettings.dailyArticleLimit)) && Number(rawSettings.dailyArticleLimit) >= 1 && Number(rawSettings.dailyArticleLimit) <= 300 ? Number(rawSettings.dailyArticleLimit) : 120,
     lastStatus: String(rawSettings.lastStatus || "未生成").slice(0, 40),
     lastError: String(rawSettings.lastError || "").slice(0, 200)
   };
@@ -764,14 +764,14 @@ function marketNewsSettings(value) {
   const intervalHours = Number(source.intervalHours);
   return {
     autoGenerate: source.autoGenerate === true,
-    intervalHours: MARKET_NEWS_INTERVALS.has(intervalHours) ? intervalHours : 6,
+    intervalHours: MARKET_NEWS_INTERVALS.has(intervalHours) ? intervalHours : 2,
     lastAttemptAt: Number(source.lastAttemptAt) || 0,
     lastGeneratedAt: Number(source.lastGeneratedAt) || 0,
     lastEventGeneratedAt: Number(source.lastEventGeneratedAt) || 0,
     monitorEnabled: source.monitorEnabled !== false,
     eventDriven: source.eventDriven !== false,
-    eventCooldownMinutes: Number.isInteger(Number(source.eventCooldownMinutes)) && Number(source.eventCooldownMinutes) >= 1 && Number(source.eventCooldownMinutes) <= 60 ? Number(source.eventCooldownMinutes) : 5,
-    dailyArticleLimit: Number.isInteger(Number(source.dailyArticleLimit)) && Number(source.dailyArticleLimit) >= 1 && Number(source.dailyArticleLimit) <= 100 ? Number(source.dailyArticleLimit) : 12,
+    eventCooldownMinutes: Number.isInteger(Number(source.eventCooldownMinutes)) && Number(source.eventCooldownMinutes) >= 1 && Number(source.eventCooldownMinutes) <= 60 ? Number(source.eventCooldownMinutes) : 2,
+    dailyArticleLimit: Number.isInteger(Number(source.dailyArticleLimit)) && Number(source.dailyArticleLimit) >= 1 && Number(source.dailyArticleLimit) <= 300 ? Number(source.dailyArticleLimit) : 120,
     lastStatus: String(source.lastStatus || "未生成").slice(0, 40),
     lastError: String(source.lastError || "").slice(0, 200)
   };
@@ -831,7 +831,60 @@ const MARKET_NEWS_AGENTS = Object.freeze({
     description: "定期まとめ・総合ニュースを編集",
     instructions: "担当はKURO MARKET編集部です。入力factsから全体像を読みやすく整理し、推測を事実として書かず、複数分野の重要点をまとめてください。"
   }
+
+  tech: { name: "テクノロジー記者AI", category: "企業動向", description: "IT・ソフトウェア・半導体企業を担当", instructions: "技術企業の市場データと登録済み企業情報を整理してください。新製品や技術発表を事実として創作しないでください。" },
+  finance: { name: "金融記者AI", category: "企業動向", description: "金融サービス・金融業界を担当", instructions: "金融企業の価格・登録済み情報を扱ってください。預金、融資、利益などfactsにない数字を補わないでください。" },
+  food: { name: "食品産業記者AI", category: "企業動向", description: "食品・飲料・農業関連を担当", instructions: "食品関連企業の登録情報と株価を整理してください。販売数量や商品展開を推測で書かないでください。" },
+  retail: { name: "小売記者AI", category: "企業動向", description: "小売・EC・流通企業を担当", instructions: "小売・EC企業の市場データを整理し、売上や来店者数などfactsにない実績は作らないでください。" },
+  transport: { name: "運輸記者AI", category: "企業動向", description: "鉄道・航空・自動車・運輸企業を担当", instructions: "運輸関連企業の登録データを扱ってください。運行状況や輸送実績はfactsにある場合だけ記載してください。" },
+  energy: { name: "エネルギー記者AI", category: "企業動向", description: "電力・エネルギー企業を担当", instructions: "エネルギー関連銘柄の価格と登録情報を説明してください。燃料価格や発電量を作らないでください。" },
+  realestate: { name: "不動産記者AI", category: "企業動向", description: "不動産・建設企業を担当", instructions: "不動産・建設企業の市場データを扱い、物件価格や開発計画は登録factsにある場合のみ記載してください。" },
+  manufacturing: { name: "製造業記者AI", category: "企業動向", description: "製造・機械・工業企業を担当", instructions: "製造業の企業情報と価格動向を整理してください。生産量や受注高を推測しないでください。" },
+  telecom: { name: "通信記者AI", category: "企業動向", description: "通信・ネットワーク企業を担当", instructions: "通信企業の登録情報と市場価格を扱い、契約者数や通信障害を創作しないでください。" },
+  gaming: { name: "ゲーム産業記者AI", category: "企業動向", description: "ゲーム・eスポーツ企業を担当", instructions: "ゲーム産業の銘柄と登録情報を扱ってください。新作発表や販売本数をfactsなしに記載しないでください。" },
+  media: { name: "メディア記者AI", category: "企業動向", description: "映像・出版・広告・配信企業を担当", instructions: "メディア企業の登録情報と市場データを整理してください。視聴率や購読数は推測しないでください。" },
+  healthcare: { name: "ヘルスケア記者AI", category: "企業動向", description: "医療・ヘルスケア企業を担当", instructions: "医療関連企業の公開登録情報と価格データだけを扱い、臨床結果や承認情報を創作しないでください。" },
+  logistics: { name: "物流記者AI", category: "企業動向", description: "物流・倉庫・配送企業を担当", instructions: "物流企業の企業情報と市場価格を整理し、配送量や倉庫稼働率などの未登録データを作らないでください。" },
+  materials: { name: "素材産業記者AI", category: "企業動向", description: "素材・化学・鉱業関連を担当", instructions: "素材企業の登録factsと価格動向を扱ってください。商品相場や生産量をfactsなしに断定しないでください。" },
+  tourism: { name: "観光記者AI", category: "企業動向", description: "旅行・観光・宿泊関連を担当", instructions: "観光企業の登録情報と市場価格を整理してください。旅行需要や予約数を推測しないでください。" },
+  banking: { name: "銀行記者AI", category: "企業動向", description: "銀行・決済サービスを担当", instructions: "銀行・決済企業の登録factsと株価を扱い、預金残高や決済件数を作らないでください。" },
+  insurance: { name: "保険記者AI", category: "企業動向", description: "保険・リスクサービス企業を担当", instructions: "保険会社の登録情報と市場データを整理してください。保険料収入や支払額を推測しないでください。" },
+  startups: { name: "新興企業記者AI", category: "企業動向", description: "新興・成長企業を担当", instructions: "登録された企業情報と市場データだけで新興企業を紹介してください。資金調達や成長率を創作しないでください。" },
+  earnings: { name: "決算記者AI", category: "企業動向", description: "登録済み決算データを担当", instructions: "入力factsに登録された決算データのみを正確に説明してください。未登録の売上・利益・予想を補わないでください。" },
+  ir: { name: "IR記者AI", category: "企業動向", description: "企業IR・公式登録情報を担当", instructions: "登録されたIR情報の要点を伝えてください。会社が発表していない方針や発言を創作しないでください。" },
+  ipo: { name: "新規上場記者AI", category: "特集", description: "新規上場・上場企業の変化を担当", instructions: "確認できる上場情報と企業データを整理してください。上場予定や審査状況はfactsにない限り断定しないでください。" },
+  dividend: { name: "配当記者AI", category: "企業動向", description: "登録済み配当情報を担当", instructions: "配当情報がfactsに含まれる場合だけ正確に扱い、未登録の配当額や権利日を作らないでください。" },
+  risk: { name: "リスク分析AI", category: "経済分析", description: "市場リスク・急変・注意点を担当", instructions: "factsから確認できる変動と不確実性を冷静に説明してください。根拠のない危機予測や断定は禁止です。" },
+  macro: { name: "マクロ経済AI", category: "経済分析", description: "市場全体・上昇下落の広がりを担当", instructions: "市場全体の上昇・下落銘柄数と市場状態を分析してください。現実世界の政策や景気統計を持ち込まないでください。" },
+  trend: { name: "トレンド観測AI", category: "価格分析", description: "複数時点の価格変化の傾向を担当", instructions: "入力された価格データの比較だけで傾向を説明してください。将来価格の断定やデータにない時系列を作らないでください。" },
+  research: { name: "調査記者AI", category: "特集", description: "複数企業・業種の横断比較を担当", instructions: "複数のfactsを比較して共通点と相違点を整理してください。因果関係はデータで確認できる範囲に限定してください。" },
+  consumer: { name: "消費産業記者AI", category: "企業動向", description: "消費関連・生活産業を担当", instructions: "消費関連企業の登録情報と価格データを扱い、消費者動向や市場シェアを推測で書かないでください。" },
+  global: { name: "国際市場記者AI", category: "経済分析", description: "為替・複数業種の横断動向を担当", instructions: "KURO MARKET内で提供された為替と企業データだけを整理してください。現実の国際ニュースや相場の原因を追加しないでください。" },
+  commodities: { name: "商品市場記者AI", category: "価格分析", description: "素材・商品関連の登録データを担当", instructions: "入力された商品・素材関連factsだけを説明してください。登録されていない市況価格や需給要因を創作しないでください。" }
 });
+
+function marketNewsSectorAgent(company) {
+  const sector = String(company?.sector || "").toLowerCase();
+  const routes = [
+    [/tech|it|software|semiconductor|technology|テクノロジー|情報|半導体|ソフト/, "tech"],
+    [/bank|finance|financial|金融|銀行|決済/, "banking"],
+    [/insurance|保険/, "insurance"],
+    [/food|飲料|食品|農業/, "food"],
+    [/retail|e-commerce|ec|小売|流通/, "retail"],
+    [/transport|rail|airline|automotive|運輸|鉄道|航空|自動車/, "transport"],
+    [/energy|power|電力|エネルギー/, "energy"],
+    [/real estate|property|construction|不動産|建設/, "realestate"],
+    [/manufactur|industrial|機械|製造|工業/, "manufacturing"],
+    [/telecom|通信|ネットワーク/, "telecom"],
+    [/game|gaming|ゲーム|エンタメ/, "gaming"],
+    [/media|出版|映像|広告|配信/, "media"],
+    [/health|medical|pharma|医療|ヘルス|医薬/, "healthcare"],
+    [/logistic|shipping|warehouse|物流|倉庫|配送/, "logistics"],
+    [/material|chemical|mining|素材|化学|鉱業/, "materials"],
+    [/tourism|travel|hotel|観光|旅行|宿泊/, "tourism"]
+  ];
+  return routes.find(([pattern]) => pattern.test(sector))?.[1] || "analyst";
+}
 
 function marketNewsAgentCatalog(runtime = null) {
   return Object.entries(MARKET_NEWS_AGENTS).map(([id, agent]) => {
@@ -862,7 +915,7 @@ async function readMarketNewsRuntime(db) {
   return {
     ...marketNewsRuntimeDefaults(),
     ...(value && typeof value === "object" && !Array.isArray(value) ? value : {}),
-    events: Array.isArray(value?.events) ? value.events.slice(-60).map(item => {
+    events: Array.isArray(value?.events) ? value.events.slice(-120).map(item => {
       if (item?.status !== "processing") return item;
       const startedAt = Date.parse(item.processingAt || item.createdAt || "");
       return Number.isFinite(startedAt) && Date.now() - startedAt > 15 * 60 * 1000
@@ -894,7 +947,7 @@ function marketNewsFingerprint(value) {
 function buildMarketNewsMonitorSnapshot(state, now = Date.now()) {
   const companies = {};
   const corpSignatures = {};
-  const quoteRows = Array.isArray(state.cos) ? state.cos.slice(0, 100) : [];
+  const quoteRows = Array.isArray(state.cos) ? state.cos.slice(0, 500) : [];
   for (const company of quoteRows) {
     const symbol = String(company?.s || "").toUpperCase();
     const price = Number(company?.p);
@@ -963,7 +1016,7 @@ function detectMarketNewsEvents(previous, current, state, recentEvents = [], now
       const changePercent = (Number(quote.price) / Number(old.price) - 1) * 100;
       if (Number.isFinite(changePercent) && Math.abs(changePercent) >= 1.5) {
         const abs = Math.abs(changePercent);
-        const agentId = abs >= 5 ? "breaking" : abs >= 3 ? "analyst" : "stock";
+        const agentId = abs >= 5 ? "breaking" : marketNewsSectorAgent(quote);
         const facts = ["quote-" + symbol];
         if (current.corpSignatures?.[symbol]) facts.push("company-" + symbol);
         add(agentId, "stock_move", symbol, facts, abs >= 5 ? "high" : "normal", {
@@ -975,7 +1028,7 @@ function detectMarketNewsEvents(previous, current, state, recentEvents = [], now
     const oldCorp = previous.corpSignatures?.[symbol] || "";
     const newCorp = current.corpSignatures?.[symbol] || "";
     if (newCorp && oldCorp !== newCorp) {
-      add("company", "company_update", symbol, ["company-" + symbol, "quote-" + symbol], "normal",
+      add(marketNewsSectorAgent(quote), "company_update", symbol, ["company-" + symbol, "quote-" + symbol], "normal",
         { symbol, company: quote.name, sector: quote.sector }, 50);
     }
   }
@@ -995,7 +1048,7 @@ function detectMarketNewsEvents(previous, current, state, recentEvents = [], now
   const breadthThreshold = Math.max(2, Math.ceil((current.quoteCount || 1) * 0.25));
   if (Math.abs(current.risingCount - previous.risingCount) >= breadthThreshold ||
       Math.abs(current.fallingCount - previous.fallingCount) >= breadthThreshold) {
-    add("economy", "market_breadth", "market", ["market-overview"], "normal", {
+    add("macro", "market_breadth", "market", ["market-overview"], "normal", {
       previousRising: previous.risingCount, rising: current.risingCount,
       previousFalling: previous.fallingCount, falling: current.fallingCount,
       quoteCount: current.quoteCount
@@ -1013,7 +1066,7 @@ function detectMarketNewsEvents(previous, current, state, recentEvents = [], now
     }
   });
 
-  return candidates.sort((a, b) => b.priority - a.priority).slice(0, 20);
+  return candidates.sort((a, b) => b.priority - a.priority).slice(0, 40);
 }
 
 async function runMarketNewsMonitor(db) {
@@ -1031,7 +1084,7 @@ async function runMarketNewsMonitor(db) {
       return Number.isFinite(createdAt) && now - createdAt < 24 * 60 * 60 * 1000;
     }),
     ...found
-  ].slice(-60);
+  ].slice(-120);
   runtime.snapshot = snapshot;
   runtime.lastCheckedAt = now;
   runtime.monitorStatus = "稼働中";
@@ -1324,7 +1377,7 @@ async function generateKuroMarketNews(db, env, { force = false, scheduled = fals
       updatedAt: createdAt,
       publishedAt: scheduled ? createdAt : null
     };
-    currentState.newsArticles = [article, ...currentState.newsArticles].slice(0, 100);
+    currentState.newsArticles = [article, ...currentState.newsArticles].slice(0, 500);
     currentSettings.lastGeneratedAt = Date.now();
     if (event) currentSettings.lastEventGeneratedAt = Date.now();
     currentSettings.lastStatus = scheduled ? "自動公開しました" : "下書きを作成しました";
@@ -1608,7 +1661,10 @@ export async function handleKuroMarketScheduledNews(env, { periodic = false } = 
       const row = await ensureSharedState(db);
       const state = normalizeMarketState(parseJson(row?.state_json, {}));
       if (state.newsSettings.autoGenerate) {
-        periodicResult = await generateKuroMarketNews(db, env, { scheduled: true, agentId: "editor" });
+        const rotation = ["editor", "macro", "research", "global", "trend", "finance", "consumer", "risk", "commodities", "earnings", "ipo", "dividend", "tech", "food", "retail", "transport"];
+        const intervalMs = marketNewsSettings(state.newsSettings).intervalHours * 60 * 60 * 1000;
+        const rotationIndex = Math.floor(Date.now() / intervalMs) % rotation.length;
+        periodicResult = await generateKuroMarketNews(db, env, { scheduled: true, agentId: rotation[rotationIndex] });
       } else {
         periodicResult = { skipped: true, reason: "auto_generation_disabled" };
       }
