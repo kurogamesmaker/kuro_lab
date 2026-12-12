@@ -1,7 +1,7 @@
 import {
   marketJson, marketParseJson, marketGetAll, marketRequireAdmin, marketGetSharedRow,
   marketExecutePendingOrders, marketApplyStockTrade, marketGetHeldStockShares,
-  marketGuardedBatch, marketAdminAudit, marketNormalizeState
+  marketEnsureCompanyShareInventory, marketGuardedBatch, marketAdminAudit, marketNormalizeState
 } from "./kuro-market-d1.js";
 
 const ORIGINS = new Set([
@@ -436,6 +436,19 @@ export async function handleKuroMarketScheduledBots(env, options = {}) {
       const price = Number(company.p);
       let quantity = 0;
       let availableShares = Infinity;
+      if (!shareAvailabilityBySymbol.has(company.s)) {
+        const [humanHeld, investorHeld] = await Promise.all([
+          marketGetHeldStockShares(db, company.s),
+          getBotHeldShares(db, company.s)
+        ]);
+        const corp = marketEnsureCompanyShareInventory(state, company.s, humanHeld + investorHeld);
+        const totalUnheld = Math.max(0, Math.floor(Number(company.sh) - humanHeld - investorHeld - Number(corp?.treasury || 0)));
+        shareAvailabilityBySymbol.set(
+          company.s,
+          Math.min(totalUnheld, Math.max(0, Math.floor(Number(corp?.secondaryAvailableShares) || 0)))
+        );
+      }
+      availableShares = shareAvailabilityBySymbol.get(company.s);
 
       if (side === "sell") {
         quantity = Math.min(
@@ -445,17 +458,6 @@ export async function handleKuroMarketScheduledBots(env, options = {}) {
       } else {
         const positionValue = heldQuantity * price;
         quantity = buyQuantity(company, price, account.cash, positionValue);
-        if (!shareAvailabilityBySymbol.has(company.s)) {
-          const [humanHeld, investorHeld] = await Promise.all([
-            marketGetHeldStockShares(db, company.s),
-            getBotHeldShares(db, company.s)
-          ]);
-          shareAvailabilityBySymbol.set(
-            company.s,
-            Math.max(0, Math.floor(Number(company.sh) - humanHeld - investorHeld))
-          );
-        }
-        availableShares = shareAvailabilityBySymbol.get(company.s);
         quantity = Math.min(quantity, availableShares);
       }
 
