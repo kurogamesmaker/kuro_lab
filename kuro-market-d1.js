@@ -275,6 +275,7 @@ async function executePendingOrders(db, sharedRow) {
   if (!rows.length) return sharedRow;
 
   const accountUpdates = [];
+  const heldSharesBySymbol = new Map();
   for (const row of rows) {
     const account = accountFromRow(row);
     const orders = Array.isArray(account.ord) ? account.ord : [];
@@ -298,13 +299,18 @@ async function executePendingOrders(db, sharedRow) {
 
       // Execute at the current market quote, not the user's limit price.
       // Keep an unfillable order open (for example, insufficient cash/holdings).
-      const heldShares = side === "buy" ? await getHeldStockShares(db, symbol) : 0;
+      let heldShares = 0;
+      if (side === "buy") {
+        if (!heldSharesBySymbol.has(symbol)) heldSharesBySymbol.set(symbol, await getHeldStockShares(db, symbol));
+        heldShares = heldSharesBySymbol.get(symbol);
+      }
       const availableShares = Math.max(0, Math.floor(Number(company.sh) - heldShares));
       const result = applyStockTrade(account, state, side, symbol, quantity, Number(company.p), availableShares);
       if (result.error) {
         remaining.push(order);
         continue;
       }
+      if (side === "buy") heldSharesBySymbol.set(symbol, heldShares + quantity);
       filled = true;
     }
 
