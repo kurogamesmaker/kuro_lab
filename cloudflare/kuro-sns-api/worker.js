@@ -2198,9 +2198,6 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   // round-trip must remain unread until the next refresh/read action.
   const rows=await all(stmt(env.DB_SOCIAL,"SELECT id FROM notifications WHERE user_id=? AND read_at IS NULL ORDER BY created_at DESC",u.id));
   const notificationIds=[...new Set(rows.map(row=>String(row.id||"")).filter(value=>PROFILE_UUID.test(value)))];
-  if(notificationIds.length&&!await syncKuroLabNotificationReads(env,u.id,notificationIds)){
-   return bad("KURO LABへの通知既読同期に失敗しました。再度お試しください。",503);
-  }
   const readAt=now();
   let updated=0;
   // Apply only the IDs that were successfully synchronized, in bounded batches.
@@ -2213,7 +2210,12 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
    ));
    updated+=Number(result?.meta?.changes||0);
   }
-  return json({ok:true,updated});
+  // Cross-service mirroring is best-effort. The local read state must not be
+  // blocked by a missing/misconfigured KURO LAB bridge secret or a 503 upstream.
+  if(notificationIds.length&&!await syncKuroLabNotificationReads(env,u.id,notificationIds)){
+   console.warn("[kuro-sns-worker] local bulk read saved; KURO LAB mirror deferred",{userId:u.id,count:notificationIds.length});
+  }
+  return json({ok:true,updated,mirror:"best-effort"});
  }
  x=p.match(/^\/notifications\/([^/]+)\/read$/);
  if(x&&m==="POST"){
@@ -2221,13 +2223,13 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   if(!PROFILE_UUID.test(notificationId))return bad("通知IDが正しくありません",400);
   const owned=await first(stmt(env.DB_SOCIAL,"SELECT id FROM notifications WHERE id=? AND user_id=? LIMIT 1",notificationId,u.id));
   if(!owned)return bad("通知が見つかりません",404);
-  // Send the signed read receipt first. If KURO LAB is unavailable, keep this
-  // notification unread locally so the user can retry instead of splitting state.
+  // Save the local read receipt first; bridge synchronization must not block the UI.
+  const result=await run(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE id=? AND user_id=? AND read_at IS NULL",now(),notificationId,u.id));
+  const updated=Number(result?.meta?.changes||0);
   if(!await syncKuroLabNotificationReads(env,u.id,[notificationId])){
-   return bad("KURO LABへの通知既読同期に失敗しました。再度お試しください。",503);
+   console.warn("[kuro-sns-worker] local notification read saved; KURO LAB mirror deferred",{userId:u.id,notificationId});
   }
-  await run(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE id=? AND user_id=? AND read_at IS NULL",now(),notificationId,u.id));
-  return json({ok:true,updated:1});
+  return json({ok:true,updated,mirror:"best-effort"});
  }
  x=p.match(/^\/users\/([^/]+)$/);
  if(x&&m==="GET"){
