@@ -1322,6 +1322,13 @@ async function generateKuroMarketNews(db, env, { force = false, scheduled = fals
         if (raw.response && typeof raw.response === "object") raw = raw.response;
         else if (typeof raw.output === "string") raw = raw.output;
         else if (typeof raw.text === "string") raw = raw.text;
+        else if (Array.isArray(raw.choices)) {
+          const choice = raw.choices[0] || {};
+          raw = choice.message?.content ?? choice.text ?? raw;
+        }
+      }
+      if (Array.isArray(raw)) {
+        raw = raw.map(item => typeof item === "string" ? item : String(item?.text || "")).join("");
       }
       let candidate;
       try {
