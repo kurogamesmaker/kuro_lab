@@ -253,13 +253,20 @@ export async function handleKuroMarketSupplyReviewQueue(env, options = {}) {
 
     const next = await db.prepare(
       "SELECT * FROM market_supply_review_queue WHERE status IN ('pending','retry') " +
-      "AND next_attempt_at<=? ORDER BY seq ASC LIMIT 1"
-    ).bind(nowMs).first();
+      "ORDER BY seq ASC LIMIT 1"
+    ).first();
     if (!next) {
       const count = await db.prepare(
         "SELECT COUNT(*) AS total FROM market_supply_review_queue WHERE status IN ('pending','retry','processing')"
       ).first();
       return { ok: true, enqueued, processed: 0, pending: Number(count?.total || 0) };
+    }
+    if (Number(next.next_attempt_at || 0) > nowMs) {
+      return {
+        ok: true, enqueued, processed: 0,
+        reason: "fifo_retry_backoff",
+        nextAttemptAt: new Date(Number(next.next_attempt_at)).toISOString()
+      };
     }
     if (!env?.AI || typeof env.AI.run !== "function") {
       return { skipped: true, reason: "workers_ai_unavailable", enqueued };
