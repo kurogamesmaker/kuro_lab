@@ -2454,9 +2454,9 @@ async function handleInternalMarketNews(request,env){
  const timestamp=String(request.headers.get("x-kuro-market-timestamp")||"");
  const signature=String(request.headers.get("x-kuro-market-signature")||"").toLowerCase();
  const stamp=Number(timestamp);
- if(!/^\\d{10,16}$/.test(timestamp)||!Number.isFinite(stamp)||Math.abs(Date.now()-stamp)>5*60*1000||!/^[a-f0-9]{64}$/.test(signature))return bad("Invalid Market News signature",401);
+ if(!/^\d{10,16}$/.test(timestamp)||!Number.isFinite(stamp)||Math.abs(Date.now()-stamp)>5*60*1000||!/^[a-f0-9]{64}$/.test(signature))return bad("Invalid Market News signature",401);
  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
- const signed=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode("kuro-market-news:v1\\n"+timestamp+"\\n"+raw)));
+ const signed=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode("kuro-market-news:v1\n"+timestamp+"\n"+raw)));
  const expected=Array.from(signed,b=>b.toString(16).padStart(2,"0")).join("");
  let diff=0;for(let i=0;i<64;i++)diff|=expected.charCodeAt(i)^signature.charCodeAt(i);
  if(diff!==0)return bad("Invalid Market News signature",401);
