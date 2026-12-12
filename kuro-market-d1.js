@@ -505,7 +505,7 @@ async function prepareShareSplitAccountUpdate(db, symbol, multiplier, now) {
   const root = "$." + symbol;
   const quantityPath = root + ".q";
   const averagePath = root + ".a";
-  return db.prepare(`
+  const userUpdate = db.prepare(`
     UPDATE market_user_accounts
     SET holdings_json = CASE
       WHEN CAST(COALESCE(json_extract(holdings_json,?),0) AS REAL)>0
@@ -530,6 +530,20 @@ async function prepareShareSplitAccountUpdate(db, symbol, multiplier, now) {
     symbol, multiplier, multiplier, now,
     quantityPath, symbol
   );
+  const botUpdate = db.prepare(`
+    UPDATE market_bot_accounts
+    SET holdings_json = CASE
+      WHEN CAST(COALESCE(json_extract(holdings_json,?),0) AS REAL)>0
+      THEN json_set(holdings_json,?,json_extract(holdings_json,?)*?, ?,json_extract(holdings_json,?)/?)
+      ELSE holdings_json
+    END,
+    version=version+1,updated_at=?
+    WHERE CAST(COALESCE(json_extract(holdings_json,?),0) AS REAL)>0
+  `).bind(
+    quantityPath, quantityPath, quantityPath, multiplier,
+    averagePath, averagePath, multiplier, now, quantityPath
+  );
+  return [userUpdate, botUpdate];
 }
 async function adminAudit(db, actor, action, target, metadata) {
   await db.prepare(
@@ -931,7 +945,7 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
     const multiplier = Math.floor(Number(body.multiplier));
     if (!(multiplier >= 2 && multiplier <= 1000)) throw Object.assign(new Error("分割倍率は2〜1000の整数で指定してください。"), { status: 400 });
     const now = new Date().toISOString();
-    const accountUpdate = await prepareShareSplitAccountUpdate(db, symbol, multiplier, now);
+    const accountUpdates = await prepareShareSplitAccountUpdate(db, symbol, multiplier, now);
     const splitCorp = current.corp?.[symbol];
     if (splitCorp) normalizePrimaryIssueLots(splitCorp, company, symbol);
     for (const key of ["p", "o", "op", "h", "l"]) company[key] = Number(company[key]) / multiplier;
@@ -951,7 +965,7 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
     const sharedUpdate = db.prepare(
       "UPDATE market_shared_state SET state_json=?,version=version+1,config_version=config_version+1,updated_at=?,updated_by=? WHERE id=1 AND config_version=?"
     ).bind(JSON.stringify(current), now, auth.user.id, Number(body.configVersion || body.stateVersion || sharedRow.config_version || 1));
-    await guardedBatchWithOptional(db, [sharedUpdate], [accountUpdate]);
+    await guardedBatchWithOptional(db, [sharedUpdate], accountUpdates);
     await adminAudit(db, auth.user.id, "company_stock_split", null, { symbol, multiplier });
     return json({ ok: true, ...sharedStateForClient(await getSharedRow(db)), source: "cloudflare-d1" }, 200, origin);
   }
@@ -2607,7 +2621,7 @@ export async function handleKuroMarketRequest(request, env) {
         const update = db.prepare(
           "UPDATE market_shared_state SET state_json=?,version=version+1,config_version=config_version+1,updated_at=?,updated_by=? WHERE id=1 AND config_version=?"
         ).bind(JSON.stringify(state), now, auth.user.id, Number(body.configVersion || body.stateVersion || sharedRow.config_version || 1));
-        if (accountUpdate) await guardedBatchWithOptional(db, [update], [accountUpdate]);
+        if (accountUpdate) await guardedBatchWithOptional(db, [update], accountUpdate);
         else if (body.action === "remove_company") {
           const noPositionsGuard = db.prepare(
             "INSERT INTO market_tx_guard(ok) SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM market_user_accounts WHERE CAST(COALESCE(json_extract(holdings_json,?),0) AS REAL)>0 OR EXISTS (SELECT 1 FROM json_each(orders_json) WHERE json_extract(value,'$.sym')=?)) THEN 1 ELSE 0 END"
