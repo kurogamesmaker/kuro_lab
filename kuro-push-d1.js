@@ -903,6 +903,19 @@ export async function handleKuroD1Push(request, env) {
 
 
     if (action === "send") {
+      // Chat messages are committed to the primary KURO SNS databases, which
+      // already emit their push event server-side. Ignore legacy browser pushes
+      // that send a message ID to this mirrored KURO LAB database.
+      const chatMessageEvent = body?.event && typeof body.event === "object" &&
+        (typeof body.event.messageId === "string" && body.event.messageId ||
+         typeof body.event.groupMessageId === "string" && body.event.groupMessageId);
+      if (chatMessageEvent) {
+        return json({
+          success: true, sent: 0, registered: 0, failures: [], pruned: 0,
+          skipped: "chat_push_server_authoritative",
+          source: "cloudflare-worker"
+        }, 200, origin);
+      }
       const resolved = await resolveEvent(snsDb, user, body.event, trustedCallRecipients);
       const subscriptions = await getTargetSubscriptions(db, resolved.recipientIds);
       if (!subscriptions.length) {
