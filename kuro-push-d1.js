@@ -234,7 +234,35 @@ async function resolveEvent(snsDb, user, event, trustedCallRecipients = null) {
     const message = await snsDb.prepare(
       "SELECT id,conversation_id,sender_id,content FROM chat_messages WHERE id=? LIMIT 1"
     ).bind(messageId).first();
-    if (!message || message.sender_id !== user.id) {
+    // Some legacy clients submit a group message's ID in messageId instead of
+    // groupMessageId. Resolve it against the group table without relaxing ownership.
+    if (!message) {
+      const groupMessage = await snsDb.prepare(
+        "SELECT id,group_id,sender_id,content FROM group_chat_messages WHERE id=? LIMIT 1"
+      ).bind(messageId).first();
+      if (groupMessage) {
+        if (String(groupMessage.sender_id) !== String(user.id)) {
+          throw new KuroPushError(403, "自分が送信したグループメッセージを確認できません。", "GROUP_MESSAGE_FORBIDDEN");
+        }
+        const members = await snsDb.prepare(
+          "SELECT user_id FROM group_chat_members WHERE group_id=? LIMIT 200"
+        ).bind(groupMessage.group_id).all();
+        const memberIds = [...new Set((members?.results || []).map(row => String(row.user_id)).filter(Boolean))];
+        if (!memberIds.includes(String(user.id))) {
+          throw new KuroPushError(403, "グループへの参加を確認できません。", "GROUP_MEMBERSHIP_REQUIRED");
+        }
+        const group = await snsDb.prepare("SELECT name FROM group_conversations WHERE id=? LIMIT 1")
+          .bind(groupMessage.group_id).first();
+        return {
+          recipientIds: memberIds.filter(id => id !== String(user.id)),
+          title: group?.name ? String(group.name).slice(0, 80) : "KURO グループチャット",
+          message: String(groupMessage.content || "新しいグループメッセージが届いたよ").slice(0, 160),
+          tag: "kuro-group-" + groupMessage.group_id
+        };
+      }
+      throw new KuroPushError(403, "自分が送信したメッセージを確認できません。", "MESSAGE_FORBIDDEN");
+    }
+    if (String(message.sender_id) !== String(user.id)) {
       throw new KuroPushError(403, "自分が送信したメッセージを確認できません。", "MESSAGE_FORBIDDEN");
     }
     const conversation = await snsDb.prepare(
