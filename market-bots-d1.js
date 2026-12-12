@@ -537,6 +537,7 @@ export async function handleKuroMarketScheduledBots(env, options = {}) {
         scheduledTime: scheduledAt,
         triggerType: "event-extra",
         eventReasons: reasons,
+        newsEvent,
         enableExtraTriggers: false
       });
     }
