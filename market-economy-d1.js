@@ -110,6 +110,10 @@ export function getSupplyReviewInput(value, companyInfo = {}) {
     modelLabel: MODEL_LABELS[model] || model,
     segment,
     segmentLabel: SEGMENT_LABELS[segment] || segment,
+    price: money(clamp(value?.price, 0.01, 1e9)),
+    fixedCost: money(clamp(value?.fixedCost, 0, 1e12)),
+    capacityPerHour: Math.floor(clamp(value?.capacityPerHour ?? Number(value?.capacity || 0) * 4, 0, 1e9)),
+    unlimitedRequested: value?.unlimitedRequested === true,
     companyIndustry: cleanText(companyInfo?.sec, 100, ""),
     companyBusiness: cleanText(companyInfo?.biz, 500, "")
   };
@@ -161,17 +165,42 @@ export function normalizeBusinessOffer(value, index = 0, companyInfo = {}) {
   const capacity = Math.floor(capacityPerHour / 4);
   const id = cleanText(value.id, 80, "offer-" + index);
   const name = cleanText(value.name, 48, "新しい商品・サービス");
-  const aiMetrics = calculateAiBusinessMetrics({ model, segment, price });
-  const supplyReview = reviewUnlimitedSupply({ ...value, name, model, segment }, companyInfo);
+  const reviewInput = { ...value, name, model, segment, price, capacityPerHour };
+  const reviewKey = getSupplyReviewKey(reviewInput, companyInfo);
+  const savedMetrics = value.aiMetricsReview;
+  const metricsReady = savedMetrics?.source === "workers_ai" &&
+    savedMetrics?.reviewKey === reviewKey &&
+    Number.isFinite(Number(savedMetrics.unitCost)) &&
+    Number.isFinite(Number(savedMetrics.quality));
+  const fallbackMetrics = calculateAiBusinessMetrics({ model, segment, price });
+  const unitCost = metricsReady
+    ? money(clamp(savedMetrics.unitCost, 0, price))
+    : fallbackMetrics.unitCost;
+  const quality = metricsReady
+    ? Math.round(clamp(savedMetrics.quality, 1, 5))
+    : fallbackMetrics.quality;
+  const aiMetricsReview = metricsReady
+    ? {
+        version: 1, status: "completed", source: "workers_ai", reviewKey,
+        unitCost, quality,
+        reason: cleanText(savedMetrics.reason, 240, "AIが原価と品質を判定しました。"),
+        reviewedAt: cleanText(savedMetrics.reviewedAt, 40, "")
+      }
+    : {
+        version: 1, status: "pending", source: "queue", reviewKey,
+        reason: "AI原価・品質判定キューに登録され、登録順に処理されます。"
+      };
+  const supplyReview = reviewUnlimitedSupply(reviewInput, companyInfo);
   return {
     id, name, model, segment, price: money(price),
-    unitCost: aiMetrics.unitCost,
+    unitCost,
     fixedCost: money(clamp(value.fixedCost, 0, 1e12)),
     capacity, capacityPerHour, supplyRemainder: clamp(value.supplyRemainder, 0, 0.999999),
     unlimitedRequested: value.unlimitedRequested === true, supplyReview,
-    quality: aiMetrics.quality,
+    quality,
+    aiMetricsReview,
     churnPct: 0,
-    aiMetricsVersion: 1,
+    aiMetricsVersion: 2,
     active: value.active !== false,
     customers: Math.floor(clamp(value.customers, 0, 1e9)),
     lifetimeSales: Math.floor(clamp(value.lifetimeSales, 0, 1e12)),
@@ -199,6 +228,7 @@ export function calculateNpcMarketCycle(companies, now = new Date().toISOString(
     const reputation = clamp(company?.reputation, 0, 100);
     for (const offer of business.offers) {
       const recurring = RECURRING_MODELS.has(offer.model);
+      if (offer.aiMetricsReview?.status === "pending") continue;
       if (!offer.active && !(recurring && offer.customers > 0)) continue;
       const priceFactor = offer.active ? demandPriceFactor(offer) : 1;
       const qualityFactor = offer.active ? 0.65 + offer.quality * 0.07 : 0;
