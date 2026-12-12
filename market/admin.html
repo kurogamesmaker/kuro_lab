@@ -277,7 +277,7 @@ let marketBotData={settings:{enabled:false,maxTradesPerTick:3,cooldownSeconds:18
 let marketAiCompanyData={settings:{enabled:false,intervalMinutes:360},summary:{},companies:[],decisions:[]},marketAiCompanyError='';
 const MARKET_ACCOUNT_PAGE_SIZE=100;
 const TABS=[['dash','ダッシュボード'],['co','企業管理'],['ops','市場操作'],['asset','資産管理'],['ord','注文・取引'],['fx','為替'],['news','AIニュース編集部'],['sns','公式SNSアカウント'],['bots','AIトレーダー'],['aico','AI経営企業'],['sys','ログ・バックアップ']];
-let officialAccountData={enabled:true,profile:{username:'kuro_market_news',display_name:'KURO MARKET NEWS',bio:'',avatar_url:'',website:''}},officialAccountError='',officialAccountLoading=false;
+let officialAccountData={enabled:false,chatEnabled:true,profile:{username:'kuro_market_news',display_name:'KURO MARKET NEWS',bio:'',avatar_url:'',website:''}},officialAccountError='',officialAccountLoading=false;
 const SHARED_FIELDS=['cos','fx','news','newsArticles','newsSettings','notice','halt','peg','corp','fxUpdatedAt','priceHistory'];
 const ACCOUNT_FIELDS=['cash','hold','wal','ord','hist','fxh'];
 function pickFields(source,keys){
@@ -520,7 +520,7 @@ fx(){const s=S,P=s.peg,CCY=['USD','EUR','JPY','GBP','AUD','CAD','CHF','CNY','KRW
  <div class="card mt"><h2>現在のKCOレート</h2><div class="scroll"><table><thead><tr><th class="l">通貨ペア</th><th>レート</th><th>前日終値</th><th>前日比</th></tr></thead><tbody>${trow(s.fx.map(x=>{const d=(x.v/x.o-1)*100;return`<tr><td class="l">${esc(x.k)}</td><td class="num">${f(x.v,4)}</td><td class="num">${f(x.o,4)}</td><td class="num ${cls(d)}">${sg(d)}%</td></tr>`}).join(''),4,'レートはまだ読み込まれていません。市場画面（FX）を一度開いてください。')}</tbody></table></div></div>
  <div class="card mt"><h2>為替の取引履歴<button class="btn sm o" onclick="clearFxh()" ${s.fxh.length?'':'disabled'}>履歴を消去</button></h2><div class="scroll"><table><thead><tr><th class="l">日時</th><th class="l">売買</th><th class="l">通貨ペア</th><th>数量</th><th>レート</th><th>KCO金額</th></tr></thead><tbody>${trow(s.fxh.map(h=>`<tr><td class="l">${esc(h.t)}</td><td class="l ${h.side==='buy'?'up':'down'}">${h.side==='buy'?'買い':'売り'}</td><td class="l">${esc(h.k)}</td><td class="num">${f(h.u)}</td><td class="num">${f(h.r,4)}</td><td class="num">${f(h.kc)}</td></tr>`).join(''),6,'為替の取引履歴はありません')}</tbody></table></div></div>`},
 news(){const s=S,n=s.notice||{},settings=s.newsSettings||{},articles=Array.isArray(s.newsArticles)?s.newsArticles:[],monitor=s.newsMonitor||{},agents=Array.isArray(s.newsAgents)?s.newsAgents:[];
- const articleCards=articles.length?articles.map((article,i)=>'<div class="card mt"><div class="body"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><strong>'+esc(article.category||'経済分析')+'</strong><span class="pill '+(article.status==='published'?'on':'')+'">'+(article.status==='published'?'公開中':'下書き')+'</span></div><div class="frm mt">'+field('見出し','<input id="marketNewsTitle'+i+'" maxlength="100" value="'+esc(article.title)+'">')+field('要約','<textarea id="marketNewsSummary'+i+'" maxlength="320">'+esc(article.summary)+'</textarea>')+'<div class="full">'+field('本文','<textarea id="marketNewsBody'+i+'" maxlength="5000" style="min-height:150px">'+esc(article.body)+'</textarea>')+'</div></div><p class="note">根拠ID：'+esc((article.factIds||[]).join(' / ')||'なし')+' ・ 生成元：'+esc(article.generatedBy||'KURO AI編集部')+' ・ '+esc(article.createdAt||'')+'</p><div class="tabs mt"><button onclick="saveKuroMarketNewsArticle('+i+')">下書きを保存</button><button onclick="setKuroMarketNewsStatus('+i+',\''+(article.status==='published'?'unpublish':'publish')+'\')">'+(article.status==='published'?'公開を取り下げる':'公開する')+'</button><button onclick="deleteKuroMarketNewsArticle('+i+')" class="r">削除</button></div></div></div>').join(''):'<div class="empty">AI記事はまだありません。下の「AI記事を生成」から作成できます。</div>';
+ const articleCards=articles.length?articles.map((article,i)=>'<div class="card mt"><div class="body"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><strong>'+esc(article.category||'経済分析')+'</strong><span class="pill '+(article.status==='published'?'on':'')+'">'+(article.status==='published'?'公開中':'下書き')+'</span></div><div class="frm mt">'+field('見出し','<input id="marketNewsTitle'+i+'" maxlength="100" value="'+esc(article.title)+'">')+field('要約','<textarea id="marketNewsSummary'+i+'" maxlength="320">'+esc(article.summary)+'</textarea>')+'<div class="full">'+field('本文','<textarea id="marketNewsBody'+i+'" maxlength="5000" style="min-height:150px">'+esc(article.body)+'</textarea>')+'</div></div><p class="note">根拠ID：'+esc((article.factIds||[]).join(' / ')||'なし')+' ・ 生成元：'+esc(article.generatedBy||'KURO AI編集部')+' ・ '+esc(article.createdAt||'')+'</p><div class="tabs mt"><button onclick="saveKuroMarketNewsArticle('+i+')">下書きを保存</button><button onclick="setKuroMarketNewsStatus('+i+',\''+(article.status==='published'?'unpublish':'publish')+'\')">'+(article.status==='published'?'公開を取り下げる':'公開する')+'</button>'+(article.status==='published'?'<button onclick="retractKuroMarketNewsDelivery('+i+')" class="r">SNS配信を削除</button>':'')+'<button onclick="deleteKuroMarketNewsArticle('+i+')" class="r">削除</button></div></div></div>').join(''):'<div class="empty">AI記事はまだありません。下の「AI記事を生成」から作成できます。</div>';
  const agentCards=agents.map(agent=>'<div class="card"><div class="body"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><strong>'+esc(agent.name)+'</strong><span class="pill '+(agent.status==='自動公開'?'on':'')+'">'+esc(agent.status||'待機中')+'</span></div><div class="note">'+esc(agent.category)+' ・ '+esc(agent.description)+'</div>'+(agent.lastRunAt?'<div class="note">最終実行：'+esc(new Date(agent.lastRunAt).toLocaleString('ja-JP'))+'</div>':'')+(agent.lastError?'<div class="note" style="color:var(--up)">エラー：'+esc(agent.lastError)+'</div>':'')+'</div></div>').join('');
  const recentEvents=(monitor.events||[]).slice(0,8).map(event=>'<tr><td class="l">'+esc(event.type||'')+'</td><td class="l" style="white-space:normal">'+esc(event.key||event.dedupeKey||'')+'</td><td class="l">'+esc(event.status||'')+'</td><td class="l">'+esc(event.createdAt?new Date(event.createdAt).toLocaleString('ja-JP'):'')+'</td></tr>').join('');
  return`<div class="card"><h2>市場全体のお知らせ（市場トップにも表示）</h2><div class="body"><div class="frm" style="grid-template-columns:3fr 1fr auto auto">${field('メッセージ','<input id="nt_t" maxlength="120" value="'+esc(n.text||'')+'" placeholder="例：本日18時からメンテナンスを行います">')}${field('種類','<select id="nt_l"><option value="info" '+(n.lv!=='warn'?'selected':'')+'>通常</option><option value="warn" '+(n.lv==='warn'?'selected':'')+'>重要</option></select>')}<button class="btn" onclick="setNotice()">掲載</button><button class="btn o" onclick="clearNotice()">撤去</button></div></div></div>
@@ -546,23 +546,27 @@ news(){const s=S,n=s.notice||{},settings=s.newsSettings||{},articles=Array.isArr
  <div class="section-head mt"><h2>AIニュース記事管理（'+articles.length+'件）</h2></div>
  <div id="kuroMarketNewsArticles">${articleCards}</div>`},
 sns(){
- const profile=officialAccountData?.profile||{},enabled=!!officialAccountData?.enabled;
+ const profile=officialAccountData?.profile||{},postEnabled=!!officialAccountData?.enabled,chatEnabled=!!officialAccountData?.chatEnabled;
  const disabled=officialAccountLoading?' disabled':'';
  return (officialAccountError?'<div class="card body"><p class="note">'+esc(officialAccountError)+'</p><button class="btn sm" onclick="loadOfficialAccount()">再読み込み</button></div>':'')+
  '<div class="grid g2">'+
  '<div class="card"><h2>公式アカウント</h2><div class="body">'+
  '<div class="sw"><div><strong>KURO MARKET NEWS</strong><p class="note">@'+esc(profile.username||'kuro_market_news')+'</p></div><span class="pill on">システム専用</span></div>'+
- '<p class="note mt">KURO SNSにニュースを投稿する専用アカウントです。ログイン用のメールアドレス・パスワードは管理画面には表示しません。</p>'+
+ '<p class="note mt">KURO SNS内でニュースを届ける専用アカウントです。ログイン用のメールアドレス・パスワードは管理画面には表示しません。</p>'+
  '<div class="frm mt">'+field('表示名','<input id="officialDisplayName" maxlength="40" value="'+esc(profile.display_name||'')+'" placeholder="KURO MARKET NEWS">')+
  field('プロフィール文','<textarea id="officialBio" maxlength="300" rows="4">'+esc(profile.bio||'')+'</textarea>')+
  '<div class="full"><label for="officialAvatarFile">アイコン画像</label><div class="sw" style="justify-content:flex-start;align-items:center;gap:14px"><img id="officialAvatarPreview" src="'+esc(profile.avatar_url||'https://kurolab.cc.cd/favicon.ico')+'" alt="公式アカウントアイコン" style="width:76px;height:76px;object-fit:cover;border-radius:50%;border:1px solid var(--line);background:var(--bg)" onerror="this.style.opacity=.35"><div style="flex:1;min-width:0"><input id="officialAvatarFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" onchange="uploadOfficialAccountAvatar(this)"><button id="officialAvatarUpload" type="button" class="btn sm mt" onclick="$(\'officialAvatarFile\').click()">画像をアップロード</button><p class="note">PNG・JPG・WebP・GIF・AVIF／8MB以下。アップロード後にプロフィール保存を押してください。</p></div></div><label for="officialAvatarUrl" style="margin-top:10px">画像URL（直接指定する場合）</label><input id="officialAvatarUrl" maxlength="500" value="'+esc(profile.avatar_url||'')+'" placeholder="https://..." oninput="previewOfficialAvatar()"></div>'+
  field('Webサイト（HTTPS）','<input id="officialWebsite" maxlength="300" value="'+esc(profile.website||'')+'" placeholder="https://kurolab.cc.cd/market/news">')+
  '<button class="btn" onclick="saveOfficialAccountProfile()"'+disabled+'>プロフィールを保存</button></div></div></div>'+
- '<div class="card"><h2>自動投稿</h2><div class="body"><div class="sw"><div><strong>Market Newsの自動配信</strong><p class="note">公開されたニュースをKURO SNSへ通常投稿します。</p></div><span class="pill '+(enabled?'on':'off')+'">'+(enabled?'稼働中':'停止中')+'</span></div>'+
- '<div class="mt"><button class="btn '+(enabled?'r':'g')+'" onclick="toggleOfficialAccountPosting('+(!enabled)+')"'+disabled+'>'+(enabled?'自動投稿を停止':'自動投稿を有効化')+'</button></div>'+
- '<p class="note mt">停止中もニュース記事の生成・公開は継続します。再開後は停止中に公開された記事も配信キューに入り、順次投稿されます。</p>'+
+ '<div class="card"><h2>配信先設定</h2><div class="body">'+
+ '<div class="sw"><div><strong>通常投稿への配信</strong><p class="note">KURO SNSのホームタイムラインにニュースを投稿します。</p></div><span class="pill '+(postEnabled?'on':'off')+'">'+(postEnabled?'ON':'OFF')+'</span></div>'+
+ '<div class="mt"><button class="btn '+(postEnabled?'r':'g')+'" onclick="toggleOfficialAccountPosting('+(!postEnabled)+')"'+disabled+'>'+(postEnabled?'通常投稿をOFF':'通常投稿をON')+'</button></div>'+
+ '<div class="mt" style="border-top:1px solid var(--line);padding-top:16px;margin-top:16px">'+
+ '<div class="sw"><div><strong>トークへの配信</strong><p class="note">フォロワーには個人DM、公式アカウントが参加しているグループにはグループメッセージを送ります。</p></div><span class="pill '+(chatEnabled?'on':'off')+'">'+(chatEnabled?'ON':'OFF')+'</span></div>'+
+ '<div class="mt"><button class="btn '+(chatEnabled?'r':'g')+'" onclick="toggleOfficialAccountChat('+(!chatEnabled)+')"'+disabled+'>'+(chatEnabled?'トーク配信をOFF':'トーク配信をON')+'</button></div></div>'+
+ '<p class="note mt">2つの配信先は独立して切り替えられます。両方OFFなら送信を停止します。停止中の記事は配信待ちになり、再開後に順次送信されます。</p>'+
  '<button class="btn sm o mt" onclick="loadOfficialAccount()">設定を再読み込み</button></div></div></div>'+
- '<div class="card mt"><h2>運用ルール</h2><div class="body"><ul><li>アカウントIDは固定です（@kuro_market_news）。</li><li>プロフィール変更はKURO SNS上の表示プロフィールに反映されます。</li><li>自動投稿は既存のMarket Cronを利用し、別の常時実行AIは追加しません。</li><li>同じニュース記事は二重投稿されないよう管理します。</li></ul></div></div>';
+ '<div class="card mt"><h2>運用ルール</h2><div class="body"><ul><li>アカウントIDは固定です（@kuro_market_news）。</li><li>プロフィール変更はKURO SNS上の表示プロフィールに反映されます。</li><li>トーク配信は既存のDM・グループメッセージ基盤を利用し、別のメッセージシステムは作りません。</li><li>同じニュース記事が同じ相手・同じグループへ二重送信されないよう管理します。</li><li>ニュース記事のカードからSNSに配信済みの投稿・トークをまとめて撤回できます。</li></ul></div></div>';
 },
 bots(){
  const data=marketBotData||{},settings=data.settings||{},summary=data.summary||{},bots=Array.isArray(data.bots)?data.bots:[],trades=Array.isArray(data.trades)?data.trades:[];
@@ -822,12 +826,23 @@ async function setKuroMarketNewsStatus(index,action){
   }catch(error){toast(error?.message||'公開状態を変更できませんでした',1)}
  });
 }
+async function retractKuroMarketNewsDelivery(index){
+ if(!need())return;const article=S.newsArticles?.[index];if(!article)return;
+ go({title:'SNS配信済みニュースを撤回します',danger:1,ok:'撤回する',lines:[article.title,'KURO SNSの通常投稿と、配信済みの個人DM・グループメッセージを削除します。Marketの記事自体は残ります。']},async()=>{
+  try{
+   const result=await window.marketAdminApi('POST',{action:'retract',articleId:article.id},null,'/api/kuro-market/news');
+   const counts=result.retraction||{};
+   toast('SNS配信を撤回しました（投稿 '+Number(counts.deletedPosts||0)+'件・トーク '+Number(counts.deletedMessages||0)+'件）');
+  }catch(error){toast(error?.message||'SNS配信を撤回できませんでした',1)}
+ });
+}
 async function deleteKuroMarketNewsArticle(index){
  if(!need())return;const article=S.newsArticles?.[index];if(!article)return;
- go({title:'ニュース記事を削除します',danger:1,ok:'削除する',lines:[article.title,'削除した記事は元に戻せません。']},async()=>{
+ go({title:'ニュース記事を削除します',danger:1,ok:'削除する',lines:[article.title,'Marketの記事に加えて、SNSに配信済みの投稿・トークも削除します。']},async()=>{
   try{
+   await window.marketAdminApi('POST',{action:'retract',articleId:article.id},null,'/api/kuro-market/news');
    const result=await window.marketAdminApi('POST',{action:'delete',articleId:article.id},null,'/api/kuro-market/news');
-   S.newsArticles=result.articles||[];render();toast('ニュース記事を削除しました');
+   S.newsArticles=result.articles||[];render();toast('ニュース記事とSNS配信を削除しました');
   }catch(error){toast(error?.message||'記事を削除できませんでした',1)}
  });
 }
@@ -909,6 +924,13 @@ async function toggleOfficialAccountPosting(enabled){
   const result=await window.marketAdminApi('POST',{action:'set_enabled',enabled},null,'/api/kuro-market/admin/official-account');
   officialAccountData.enabled=!!result.enabled;render();toast(result.enabled?'Market Newsの自動投稿を有効にしました':'Market Newsの自動投稿を停止しました');
  }catch(error){toast(error?.message||'自動投稿設定を変更できませんでした',1);}
+}
+async function toggleOfficialAccountChat(enabled){
+ if(!edit){toast('変更するには右上の「介入」を押してください',1);return;}
+ try{
+  const result=await window.marketAdminApi('POST',{action:'set_chat_enabled',enabled},null,'/api/kuro-market/admin/official-account');
+  officialAccountData.chatEnabled=!!result.enabled;render();toast(result.enabled?'Market Newsのトーク配信を有効にしました':'Market Newsのトーク配信を停止しました');
+ }catch(error){toast(error?.message||'トーク配信設定を変更できませんでした',1);}
 }
 
 /* ===== 描画 ===== */
