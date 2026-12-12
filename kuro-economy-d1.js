@@ -763,16 +763,22 @@ async function fetchKuroSnsAdminUserStats(env, userId) {
 
 export async function handleKuroSnsNotificationBridge(request, env = {}) {
   if (request.method !== "POST") return response({ error: "POST required" }, 405);
-  const secret = String(env?.KURO_SNS_NOTIFICATION_SECRET || "");
-  if (!secret) return response({ error: "KURO SNS notification bridge is not configured" }, 503);
+  const secrets = [...new Set([env?.KURO_SNS_NOTIFICATION_SECRET, env?.KURO_MARKET_NEWS_SECRET].map(value => String(value || "").trim()).filter(Boolean))];
+  if (!secrets.length) return response({ error: "KURO SNS notification bridge is not configured" }, 503);
   const raw = await request.text();
   if (new TextEncoder().encode(raw).byteLength > 16384) return response({ error: "Request too large" }, 413);
   const timestamp = String(request.headers.get("x-kuro-sns-timestamp") || "");
   const signature = String(request.headers.get("x-kuro-sns-signature") || "").toLowerCase();
   const timestampNumber = Number(timestamp);
   if (!/^[0-9]{10,16}$/.test(timestamp) || !Number.isFinite(timestampNumber) || Math.abs(Date.now() - timestampNumber) > 300000) return response({ error: "Invalid bridge timestamp" }, 401);
-  const expected = await kuroHmacHex(secret, timestamp + "." + raw);
-  if (!/^[a-f0-9]{64}$/.test(signature) || !kuroSafeHexEqual(signature, expected)) return response({ error: "Invalid bridge signature" }, 401);
+  let signatureValid = false;
+  if (/^[a-f0-9]{64}$/.test(signature)) {
+    for (const secret of secrets) {
+      const expected = await kuroHmacHex(secret, timestamp + "." + raw);
+      if (kuroSafeHexEqual(signature, expected)) { signatureValid = true; break; }
+    }
+  }
+  if (!signatureValid) return response({ error: "Invalid bridge signature" }, 401);
   let body;
   try { body = raw ? JSON.parse(raw) : {}; } catch (_) { return response({ error: "Invalid JSON body" }, 400); }
   if (!body || typeof body !== "object" || Array.isArray(body)) return response({ error: "Invalid JSON body" }, 400);
