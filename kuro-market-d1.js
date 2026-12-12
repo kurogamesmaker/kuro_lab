@@ -1595,6 +1595,12 @@ async function marketNewsHmacHex(secret, value) {
   const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value)));
   return Array.from(signature, byte => byte.toString(16).padStart(2, "0")).join("");
 }
+function marketNewsSafeHexEqual(left, right) {
+  if (typeof left !== "string" || typeof right !== "string" || left.length !== right.length) return false;
+  let difference = 0;
+  for (let i = 0; i < left.length; i++) difference |= left.charCodeAt(i) ^ right.charCodeAt(i);
+  return difference === 0;
+}
 async function publishMarketNewsToSns(db, env) {
   const now = Date.now();
   await db.prepare(`
@@ -1642,7 +1648,7 @@ async function publishMarketNewsToSns(db, env) {
     await db.batch(statements);
   }
   if (Number(activation?.enabled ?? 1) !== 1) return { skipped: true, reason: "auto_publish_disabled", queued: eligible.length };
-  const secret = String(env?.KURO_SNS_NOTIFICATION_SECRET || env?.KURO_MARKET_NEWS_SECRET || "");
+  const secret = String(env?.KURO_MARKET_NEWS_SECRET || env?.KURO_SNS_NOTIFICATION_SECRET || "");
   if (!secret) return { skipped: true, reason: "shared_secret_not_configured", queued: eligible.length };
   const pendingResult = await db.prepare("SELECT article_id,article_json,attempts FROM market_news_sns_outbox WHERE status='pending' AND next_attempt_at<=? AND attempts<12 ORDER BY created_at ASC LIMIT 5")
     .bind(now).all();
@@ -1912,6 +1918,24 @@ export async function handleKuroMarketRequest(request, env) {
   }
   if (request.method === "POST" && origin && !ALLOWED_ORIGINS.has(origin)) return json({ error: "Origin not allowed" }, 403, origin);
   const url = new URL(request.url);
+  if (url.pathname === "/api/kuro-market/internal/verify-market-news") {
+    if (request.method !== "POST") return json({ ok: false }, 405, origin);
+    const secret = String(env?.KURO_MARKET_NEWS_SECRET || "");
+    if (!secret) return json({ ok: false }, 503, origin);
+    const timestamp = String(request.headers.get("x-kuro-market-timestamp") || "");
+    const timestampNumber = Number(timestamp);
+    if (!/^\\d{13}$/.test(timestamp) || !Number.isFinite(timestampNumber) ||
+        Math.abs(Date.now() - timestampNumber) > 5 * 60 * 1000) {
+      return json({ ok: false }, 401, origin);
+    }
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > 12000) return json({ ok: false }, 413, origin);
+    const supplied = String(request.headers.get("x-kuro-market-signature") || "").toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(supplied)) return json({ ok: false }, 401, origin);
+    const expected = await marketNewsHmacHex(secret, "kuro-market-news:v1\\n" + timestamp + "\\n" + raw);
+    if (!marketNewsSafeHexEqual(expected, supplied)) return json({ ok: false }, 401, origin);
+    return json({ ok: true }, 200, origin);
+  }
   const db = env?.KURO_BACKEND_DB;
   if (!db) return json({ error: "市場データベースに接続できません。" }, 503, origin);
   try {
