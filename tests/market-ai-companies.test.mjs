@@ -18,7 +18,10 @@ test("AI share issues respect authorization, per-cycle dilution and price bounds
  const state={cos:[{s:"KRAI",n:"KURO AIR",sec:"運輸",p:100,o:100,sh:1000}],corp:{KRAI:{info:{},policy:{},cash:0,treasury:0,auth:2000,fin:[],ir:[],log:[]}},news:[]};
  const issue=applyAiCompanyShareIssue(state,"KRAI",{quantity:1000,price:200,reason:"設備投資"},100000,"2026-12-12T02:00:00.000Z");
  assert.ok(issue);assert.equal(issue.quantity,50);assert.equal(issue.price,120);assert.equal(issue.issuedShares,1050);
- assert.equal(state.cos[0].p,100);assert.equal(state.corp.KRAI.cash,6000);
+ assert.equal(state.cos[0].p,100);
+ assert.equal(issue.proceeds,0);assert.equal(issue.cashReceived,0);assert.equal(issue.potentialProceeds,6000);
+ assert.equal(state.corp.KRAI.cash,0);assert.equal(state.corp.KRAI.primaryAvailableShares,50);
+ assert.equal(state.corp.KRAI.secondaryAvailableShares,0);
  state.cos[0].sh=state.corp.KRAI.auth;
  assert.equal(applyAiCompanyShareIssue(state,"KRAI",{quantity:10,price:100},100000),null);
 });
