@@ -31,6 +31,15 @@ function fakeDb({ role = "admin", account = null, accounts = [], state = STATE, 
           calls.push({ sql, values, method: "first" });
           if (/FROM market_shared_state/.test(sql)) return sharedRow;
           if (/FROM market_news_runtime/.test(sql)) return runtimeValue ? { value_json: runtimeValue, updated_at: new Date().toISOString() } : null;
+          if (/FROM market_user_accounts/.test(sql) && /SUM\(/i.test(sql)) {
+            const symbol = String(values[0] || "").match(/^\$\."([^"]+)"\.q$/)?.[1] || "";
+            const total = accounts.reduce((sum, row) => {
+              const holdings = JSON.parse(row?.holdings_json || "{}");
+              const quantity = Number(holdings?.[symbol]?.q || 0);
+              return sum + (Number.isFinite(quantity) && quantity > 0 ? quantity : 0);
+            }, 0);
+            return { total };
+          }
           if (/FROM market_user_accounts/.test(sql)) return accountRow;
           if (/FROM account_suspensions/.test(sql)) return null;
           if (/FROM admin_users/.test(sql)) return { user_id: USER_ID, role };
