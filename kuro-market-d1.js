@@ -418,6 +418,10 @@ function applyStockTrade(account, state, side, symbol, quantity, price, availabl
     if (q > availableShares) return { error: "発行済株式数の上限に達しています。売却されるまで追加購入できません。" };
     if (amount + fee > account.cash) return { error: "KCO残高が不足しています。" };
     if (corp) {
+      const companyCash = Number(corp.cash ?? 0);
+      if (!Number.isFinite(companyCash) || companyCash < 0 || companyCash > 1e15) {
+        return { error: "会社資金の上限を超えるため購入できません。" };
+      }
       const lots = normalizePrimaryIssueLots(corp, company, symbol);
       const primaryAvailable = Math.max(0, Math.floor(Number(corp.primaryAvailableShares) || 0));
       const secondaryAvailable = Math.max(0, Math.floor(Number(corp.secondaryAvailableShares) || 0));
@@ -428,6 +432,9 @@ function applyStockTrade(account, state, side, symbol, quantity, price, availabl
         if (Math.abs(Number(lot.price) - price) > 1e-8) return { error: "新株の発行価格が更新されています。画面を再読み込みしてください。" };
         primaryQuantity = q;
         companyProceeds = price * q;
+        if (!Number.isFinite(companyProceeds) || companyCash + companyProceeds > 1e15) {
+          return { error: "会社資金の上限を超えるため購入できません。" };
+        }
         lot.quantity -= q;
         corp.primaryIssueLots = lots.filter(item => item.quantity > 0);
         corp.primaryAvailableShares = Math.max(0, primaryAvailable - q);
@@ -435,11 +442,6 @@ function applyStockTrade(account, state, side, symbol, quantity, price, availabl
         if (q > secondaryAvailable) return { error: "市場で購入できる株式が不足しています。新株の購入欄も確認してください。" };
         secondaryQuantity = q;
         corp.secondaryAvailableShares = secondaryAvailable - q;
-      }
-      const companyCash = Number(corp.cash ?? 0);
-      if (!Number.isFinite(companyCash) || companyCash < 0 || companyCash > 1e15 ||
-          !Number.isFinite(companyProceeds) || companyCash + companyProceeds > 1e15) {
-        return { error: "会社資金の上限を超えるため購入できません。" };
       }
       if (companyProceeds > 0) {
         corp.cash = Math.round((companyCash + companyProceeds) * 100) / 100;
