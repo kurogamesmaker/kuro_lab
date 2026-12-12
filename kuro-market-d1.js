@@ -1610,7 +1610,8 @@ async function publishMarketNewsToSns(db, env) {
     )
   `).run();
   await db.prepare("INSERT OR IGNORE INTO market_news_sns_state(id,enabled_at) VALUES(1,?)").bind(now - 5 * 60 * 1000).run();
-  const activation = await db.prepare("SELECT enabled_at FROM market_news_sns_state WHERE id=1").first();
+  try { await db.prepare("ALTER TABLE market_news_sns_state ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1").run(); } catch (_) {}
+  const activation = await db.prepare("SELECT enabled_at,enabled FROM market_news_sns_state WHERE id=1").first();
   const shared = await ensureSharedState(db);
   const state = normalizeMarketState(parseJson(shared?.state_json, {}));
   const eligible = state.newsArticles.filter(article => {
@@ -1633,6 +1634,7 @@ async function publishMarketNewsToSns(db, env) {
     });
     await db.batch(statements);
   }
+  if (Number(activation?.enabled ?? 1) !== 1) return { skipped: true, reason: "auto_publish_disabled", queued: eligible.length };
   const secret = String(env?.KURO_SNS_NOTIFICATION_SECRET || "");
   if (!secret) return { skipped: true, reason: "shared_secret_not_configured", queued: eligible.length };
   const pendingResult = await db.prepare("SELECT article_id,article_json,attempts FROM market_news_sns_outbox WHERE status='pending' AND next_attempt_at<=? AND attempts<12 ORDER BY created_at ASC LIMIT 5")
@@ -1930,6 +1932,52 @@ export async function handleKuroMarketRequest(request, env) {
         account = safeAccountForClient(row);
       }
       return json({ ...state, account, userId: auth.user?.id || null, source: "cloudflare-d1" }, 200, origin);
+    }
+    if (url.pathname === "/api/kuro-market/admin/official-account") {
+      const auth = await requireMarketAdmin(request, env);
+      const secret = String(env?.KURO_SNS_NOTIFICATION_SECRET || "");
+      if (!secret) throw Object.assign(new Error("公式アカウント連携の署名設定がありません。"), { status: 503 });
+      const stateTable = db.prepare("CREATE TABLE IF NOT EXISTS market_news_sns_state(id INTEGER PRIMARY KEY CHECK(id=1),enabled_at INTEGER NOT NULL,enabled INTEGER NOT NULL DEFAULT 1)");
+      await stateTable.run();
+      try { await db.prepare("ALTER TABLE market_news_sns_state ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1").run(); } catch (_) {}
+      await db.prepare("INSERT OR IGNORE INTO market_news_sns_state(id,enabled_at,enabled) VALUES(1,?,1)").bind(Date.now()).run();
+      if (request.method === "GET") {
+        const settings = await db.prepare("SELECT enabled FROM market_news_sns_state WHERE id=1").first();
+        const payload = JSON.stringify({action:"get_profile"});
+        const timestamp = String(Date.now());
+        const signature = await marketNewsHmacHex(secret,"kuro-market-news:v1\n"+timestamp+"\n"+payload);
+        const response = await fetch("https://api.kurosns.cc.cd/api/internal/market-news",{
+          method:"POST",headers:{"content-type":"application/json","x-kuro-market-timestamp":timestamp,"x-kuro-market-signature":signature},body:payload,signal:AbortSignal.timeout(10000)
+        });
+        const result = await response.json().catch(()=>({}));
+        if (!response.ok || result?.ok !== true) throw Object.assign(new Error(result?.error || "公式アカウント情報を読み込めません。"), { status: response.status || 502 });
+        return json({ok:true,enabled:Number(settings?.enabled ?? 1)===1,profile:result.profile},200,origin);
+      }
+      if (request.method !== "POST") return json({error:"method_not_allowed"},405,origin);
+      const raw = await request.text();
+      if (new TextEncoder().encode(raw).byteLength > 5000) throw Object.assign(new Error("リクエストが大きすぎます。"),{status:413});
+      let body; try { body=raw?JSON.parse(raw):{}; } catch (_) { throw Object.assign(new Error("JSONが正しくありません。"),{status:400}); }
+      if (body.action === "set_enabled") {
+        const enabled = body.enabled === true ? 1 : 0;
+        await db.prepare("UPDATE market_news_sns_state SET enabled=? WHERE id=1").bind(enabled).run();
+        await db.prepare("INSERT INTO market_admin_audit(id,actor_user_id,action,target_user_id,metadata_json,created_at) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),auth.user.id,"market_news_sns_toggle",null,JSON.stringify({enabled:Boolean(enabled)}),new Date().toISOString()).run();
+        return json({ok:true,enabled:Boolean(enabled)},200,origin);
+      }
+      if (body.action === "update_profile") {
+        const payload = JSON.stringify({action:"update_profile",displayName:body.displayName,bio:body.bio,avatarUrl:body.avatarUrl,website:body.website});
+        const timestamp = String(Date.now());
+        const signature = await marketNewsHmacHex(secret,"kuro-market-news:v1\n"+timestamp+"\n"+payload);
+        const response = await fetch("https://api.kurosns.cc.cd/api/internal/market-news",{
+          method:"POST",headers:{"content-type":"application/json","x-kuro-market-timestamp":timestamp,"x-kuro-market-signature":signature},body:payload,signal:AbortSignal.timeout(10000)
+        });
+        const result = await response.json().catch(()=>({}));
+        if (!response.ok || result?.ok !== true) throw Object.assign(new Error(result?.error || "公式アカウント情報を保存できません。"), { status: response.status || 502 });
+        await db.prepare("INSERT INTO market_admin_audit(id,actor_user_id,action,target_user_id,metadata_json,created_at) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),auth.user.id,"market_news_sns_profile_update",null,JSON.stringify({username:"kuro_market_news"}),new Date().toISOString()).run();
+        return json({ok:true,profile:result.profile},200,origin);
+      }
+      return json({error:"unsupported_action"},400,origin);
     }
     if (url.pathname === "/api/kuro-market/admin" && request.method === "GET") {
       const auth = await requireMarketAdmin(request, env);
