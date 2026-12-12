@@ -230,22 +230,21 @@ export async function handleKuroMarketBotsRequest(request, env) {
   }
 }
 
-async function loadNextInvestorBatch(db, cursor, before, limit) {
-  const columns = "bot_id,name,strategy,cash,holdings_json,trade_count,version";
+async function loadNextInvestorBatch(db, cursor, limit) {
+  // Page over all enabled investors; cooldown skips still advance the cursor.
+  const columns = "bot_id,name,strategy,cash,holdings_json,trade_count,last_trade_at,version";
   const afterRows = await marketGetAll(db.prepare(
     "SELECT " + columns + " FROM market_bot_accounts " +
-    "WHERE enabled=1 AND (last_trade_at IS NULL OR last_trade_at<=?) AND bot_id>? " +
-    "ORDER BY bot_id LIMIT ?"
-  ).bind(before, cursor || "", limit));
+    "WHERE enabled=1 AND bot_id>? ORDER BY bot_id LIMIT ?"
+  ).bind(cursor || "", limit));
 
   if (afterRows.length >= limit || !cursor) return afterRows.slice(0, limit);
 
   const remaining = limit - afterRows.length;
   const beforeRows = await marketGetAll(db.prepare(
     "SELECT " + columns + " FROM market_bot_accounts " +
-    "WHERE enabled=1 AND (last_trade_at IS NULL OR last_trade_at<=?) AND bot_id<=? " +
-    "ORDER BY bot_id LIMIT ?"
-  ).bind(before, cursor, remaining));
+    "WHERE enabled=1 AND bot_id<=? ORDER BY bot_id LIMIT ?"
+  ).bind(cursor, remaining));
   return afterRows.concat(beforeRows).slice(0, limit);
 }
 
@@ -284,11 +283,10 @@ export async function handleKuroMarketScheduledBots(env, options = {}) {
 
     const now = new Date(scheduledAt).toISOString();
     const cooldownSeconds = Math.max(120, Math.min(3600, Number(setting.cooldown_seconds) || 180));
-    const before = new Date(scheduledAt - cooldownSeconds * 1000).toISOString();
+    const cooldownCutoff = scheduledAt - cooldownSeconds * 1000;
     const candidates = await loadNextInvestorBatch(
       db,
       String(runtime.cursor_bot_id || ""),
-      before,
       MAX_INVESTORS_PER_TICK
     );
     if (!candidates.length) return { skipped: true, reason: "no_eligible_investors" };
@@ -299,6 +297,7 @@ export async function handleKuroMarketScheduledBots(env, options = {}) {
     const usedSymbols = new Set();
 
     for (const row of candidates) {
+      if (row.last_trade_at && Date.parse(row.last_trade_at) > cooldownCutoff) continue;
       const account = {
         cash: Number(row.cash) || 0,
         hold: marketParseJson(row.holdings_json, {}),
