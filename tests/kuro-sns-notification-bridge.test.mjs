@@ -158,7 +158,7 @@ function notificationReadDb(name, events) {
     }
   };
 }
-test("KURO LAB does not commit notification read state when KURO SNS sync fails", async t => {
+test("KURO LAB keeps notification reads successful when KURO SNS sync fails", async t => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response("bridge unavailable", { status: 503 });
   t.after(() => { globalThis.fetch = originalFetch; });
@@ -166,14 +166,13 @@ test("KURO LAB does not commit notification read state when KURO SNS sync fails"
     const events = [];
     const backend = notificationReadDb("backend", events);
     const mirrors = [notificationReadDb("sns", events), notificationReadDb("store", events), notificationReadDb("admin", events)];
-    await assert.rejects(
-      handleNotifications(notificationReadRequest(action), backend, { id: USER }, mirrors, { KURO_SNS_NOTIFICATION_SECRET: SECRET }),
-      error => error && error.status === 503
-    );
-    assert.deepEqual([backend, ...mirrors].map(db => db.calls.length), [0, 0, 0, 0], action + " must not write before sync");
+    const result = await handleNotifications(notificationReadRequest(action), backend, { id: USER }, mirrors, { KURO_SNS_NOTIFICATION_SECRET: SECRET });
+    assert.equal(result.ok, true, action + " must not fail because the bridge is unavailable");
+    assert.equal(result.mirror, "best-effort");
+    assert.deepEqual([backend, ...mirrors].map(db => db.calls.length), [1, 1, 1, 1], action + " must save the local read state");
   }
 });
-test("KURO LAB synchronizes notification read state before updating local D1 copies", async t => {
+test("KURO LAB saves local notification read state before best-effort SNS mirroring", async t => {
   const originalFetch = globalThis.fetch;
   const events = [];
   globalThis.fetch = async (input, init = {}) => {
@@ -190,7 +189,8 @@ test("KURO LAB synchronizes notification read state before updating local D1 cop
     const mirrors = [notificationReadDb("sns", events), notificationReadDb("store", events), notificationReadDb("admin", events)];
     const result = await handleNotifications(notificationReadRequest(action), backend, { id: USER }, mirrors, { KURO_SNS_NOTIFICATION_SECRET: SECRET });
     assert.equal(result.ok, true);
-    assert.equal(events[0], "sns:" + (action === "mark_all_read" ? "read_all" : "read"));
+    assert.equal(events[0], "d1:backend");
+    assert.equal(events[events.length - 1], "sns:" + (action === "mark_all_read" ? "read_all" : "read"));
     assert.equal(events.filter(event => event.startsWith("d1:")).length, 4);
   }
 });
