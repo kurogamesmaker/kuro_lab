@@ -267,3 +267,41 @@ test("a stored Workers AI verdict is reused only for the same company and produc
   assert.equal(reviewUnlimitedSupply({ ...value, supplyReview: stored }, info).status, "approved");
   assert.equal(reviewUnlimitedSupply({ ...value, supplyReview: stored }, { ...info, biz: "クラウド監視サービス" }).status, "pending");
 });
+
+
+test("new products stay out of NPC sales until their queued AI assessment completes", () => {
+  const pending = offer({
+    aiMetricsReview: {
+      version: 1,
+      status: "pending",
+      source: "queue",
+      reason: "AI原価・品質判定待ち"
+    }
+  });
+  const result = calculateNpcMarketCycle([
+    { symbol: "KFA", business: { offers: [pending] }, reputation: 50 }
+  ]);
+  assert.equal(result.companies.length, 0);
+});
+
+test("Workers AI product cost and quality are reused only while the reviewed details match", () => {
+  const value = offer({ price: 240, capacityPerHour: 800, unlimitedRequested: false });
+  const info = { sec: "IT", biz: "ソフトウェアの販売" };
+  const reviewKey = getSupplyReviewKey(value, info);
+  const reviewed = {
+    source: "workers_ai",
+    status: "completed",
+    reviewKey,
+    unitCost: 88,
+    quality: 5,
+    reason: "ダウンロード型ソフトウェアの原価と品質を判定しました。"
+  };
+  const current = normalizeBusinessOffer({ ...value, aiMetricsReview: reviewed }, 0, info);
+  assert.equal(current.unitCost, 88);
+  assert.equal(current.quality, 5);
+  assert.equal(current.aiMetricsReview.status, "completed");
+
+  const changed = normalizeBusinessOffer({ ...value, price: 300, aiMetricsReview: reviewed }, 0, info);
+  assert.notEqual(changed.aiMetricsReview.status, "completed");
+  assert.equal(changed.aiMetricsReview.status, "pending");
+});
