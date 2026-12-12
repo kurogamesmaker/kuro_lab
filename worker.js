@@ -8,6 +8,7 @@ import { handleKuroMarketRequest, handleKuroMarketScheduledNews } from "./kuro-m
 import { handleKuroMarketBotsRequest, handleKuroMarketScheduledBots, getKuroMarketRandomBotSchedule } from "./market-bots-d1.js";
 import { handleKuroMarketAiCompaniesRequest, handleKuroMarketScheduledAiCompanies } from "./market-ai-companies-d1.js";
 import { handleKuroMarketScheduledEconomy } from "./market-economy-d1.js";
+import { handleKuroMarketSupplyReviewQueue } from "./market-supply-review-queue.js";
 export { KuroMarketRealtime } from "./kuro-market-realtime.js";
 import { handleKuroD1AdminContent } from "./kuro-admin-content-d1.js";
 import { handleKuroD1PortalAnnouncements } from "./kuro-portal-announcements-d1.js";
@@ -6311,6 +6312,7 @@ export default {
           marketBots.randomRunsPerDay = randomBotSchedule.count;
         }
         const marketAiCompanies = await handleKuroMarketScheduledAiCompanies(env);
+        const marketSupplyReview = await handleKuroMarketSupplyReviewQueue(env);
         const marketEconomy = await handleKuroMarketScheduledEconomy(env);
 
         // Emergency AI shutdown: do not load AI runtime settings, inspect bot queues,
@@ -6329,6 +6331,7 @@ export default {
           marketNews,
           marketBots,
           marketAiCompanies,
+          marketSupplyReview,
           marketEconomy,
           aiAutonomous,
           aiLab: { skipped: true, reason: "hard_kill_switch" }
