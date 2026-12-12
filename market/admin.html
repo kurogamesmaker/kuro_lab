@@ -216,7 +216,7 @@ window.marketAdminAuthReady=(async()=>{
    if(sessionError)throw sessionError;
    const token=current.session?.access_token;
    if(!token)throw new Error("ログイン状態を確認できません。");
-   const response=await fetch("https://api.kurosns.cc.cd/api/uploads",{
+   const response=await fetch("/kurosns-api/api/uploads",{
     method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
     headers:{"Authorization":"Bearer "+token,"Content-Type":file.type||"application/octet-stream"},
     body:file
