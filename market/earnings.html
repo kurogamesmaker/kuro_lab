@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#102b46">
+<title>KURO MARKET 企業業績</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f2f5f8;--panel:#fff;--ink:#17202c;--sub:#697789;--line:#dfe5ec;--navy:#102b46;--navy2:#1b4569;--gold:#c59a4a;--green:#168653;--green-bg:#e9f7ef;--red:#c43d4b;--red-bg:#fff0f1;--blue:#2873b9;--blue-bg:#edf5fc;--muted:#eef2f6;--shadow:0 8px 24px rgba(20,38,58,.05)}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0d131b;--panel:#151e29;--ink:#e9eef5;--sub:#9aa8b8;--line:#2b3746;--navy:#0b2035;--navy2:#173b5b;--gold:#d6aa59;--green:#4ed08b;--green-bg:#123728;--red:#ff7884;--red-bg:#3c2027;--blue:#71b7f1;--blue-bg:#172f45;--muted:#1d2937;--shadow:none}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.7 "IBM Plex Sans JP",system-ui,sans-serif;font-variant-numeric:tabular-nums}a{color:inherit}
+header{background:var(--navy);color:#fff;border-bottom:3px solid var(--gold)}.top{max-width:1180px;margin:auto;min-height:58px;padding:0 20px;display:flex;align-items:center;gap:18px}.brand{font-size:17px;font-weight:700;letter-spacing:.05em;text-decoration:none;white-space:nowrap}.brand b{color:var(--gold)}.topnav{margin-left:auto;display:flex;gap:18px;align-items:center}.topnav a{color:#dbe5ef;text-decoration:none;font-size:12px}.topnav a:hover,.topnav a[aria-current=page]{color:#fff}
+main{max-width:1180px;margin:0 auto;padding:24px 20px 64px}.hero{display:flex;align-items:end;justify-content:space-between;gap:16px;padding:8px 2px 18px}.kicker{font-size:10px;letter-spacing:.2em;color:var(--gold);font-weight:700}.hero h1{font-size:clamp(25px,4vw,36px);line-height:1.2;margin:6px 0}.hero p{margin:0;color:var(--sub);font-size:12px;max-width:720px}.hero-meta{font-size:11px;color:var(--sub);white-space:nowrap}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;min-width:0;box-shadow:var(--shadow)}.panel-head{padding:12px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:700}.panel-body{padding:14px 15px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:hidden;margin:0 0 18px}.stat{padding:14px 16px;border-right:1px solid var(--line);min-width:0}.stat:last-child{border:0}.stat small{display:block;color:var(--sub);font-size:10px;margin-bottom:4px}.value{font:600 21px/1.3 "IBM Plex Mono",monospace;letter-spacing:-.035em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.subnote{font-size:10px;color:var(--sub);margin-top:4px}
+.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;margin-bottom:15px}.toolbar input,.toolbar select{min-height:36px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--ink);padding:7px 10px;font:inherit;font-size:12px}.toolbar input{flex:1;min-width:190px}.toolbar select{min-width:125px}.refresh{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:4px;padding:7px 12px;font:inherit;font-size:11px;cursor:pointer}.refresh:hover{border-color:var(--gold)}
+.columns{display:grid;grid-template-columns:minmax(280px,.78fr) minmax(0,1.6fr);gap:15px;align-items:start}.company-list{display:grid;gap:8px;padding:10px}.company-card{display:block;width:100%;text-align:left;text-decoration:none;border:1px solid var(--line);border-radius:7px;padding:12px;background:var(--panel);color:var(--ink);cursor:pointer;transition:border-color .15s,background .15s}.company-card:hover,.company-card.active{border-color:var(--gold);background:var(--bg)}.company-top{display:flex;justify-content:space-between;gap:8px;align-items:start}.company-name{font-size:13px;font-weight:700;line-height:1.4}.symbol{font:10px "IBM Plex Mono",monospace;color:var(--sub);margin-top:3px}.sector{font-size:10px;color:var(--sub);white-space:nowrap}.company-values{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;padding-top:9px;border-top:1px solid var(--line)}.company-values small{display:block;color:var(--sub);font-size:9px}.company-values strong{font:600 12px "IBM Plex Mono",monospace}
+.detail{min-width:0}.detail-head{padding:15px 17px;border-bottom:1px solid var(--line)}.detail-title{display:flex;justify-content:space-between;gap:10px;align-items:start}.detail-title h2{font-size:19px;line-height:1.4;margin:0}.detail-title p{font-size:11px;color:var(--sub);margin:3px 0 0}.detail-actions{display:flex;gap:7px;flex-wrap:wrap}.detail-actions a{font-size:10px;color:var(--blue);text-decoration:none;border:1px solid var(--line);border-radius:4px;padding:5px 8px}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:13px 15px}.kpi{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;min-width:0}.kpi small{display:block;color:var(--sub);font-size:9px}.kpi strong{display:block;font:600 16px/1.4 "IBM Plex Mono",monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px}.kpi em{display:block;font-style:normal;color:var(--sub);font-size:9px;margin-top:2px}
+.section{padding:14px 16px;border-top:1px solid var(--line)}.section h3{font-size:12px;margin:0 0 10px}.section-note{font-size:10px;color:var(--sub);margin:0 0 9px;line-height:1.75}.chart-wrap{width:100%;overflow:hidden}.chart{width:100%;height:auto;display:block;min-height:150px}.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--sub);font-size:10px;margin-top:5px}.legend span:before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--blue);margin-right:5px}.legend .profit:before{background:var(--green)}
+.table-wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:560px;font-size:11px}th,td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th{font-size:9px;color:var(--sub);font-weight:600;background:var(--bg)}th:first-child,td:first-child{text-align:left}tbody tr:last-child td{border-bottom:0}.empty{padding:28px 16px;text-align:center;color:var(--sub);font-size:11px}.empty strong{display:block;color:var(--ink);font-size:13px;margin-bottom:5px}.positive{color:var(--green)}.negative{color:var(--red)}.tag{display:inline-flex;align-items:center;padding:2px 6px;border-radius:3px;background:var(--muted);color:var(--sub);font-size:9px}.tag.live{background:var(--green-bg);color:var(--green)}.tag.warn{background:var(--red-bg);color:var(--red)}
+.offer-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.offer{border:1px solid var(--line);border-radius:6px;padding:10px;min-width:0}.offer h4{margin:0;font-size:11px}.offer small{font-size:9px;color:var(--sub)}.offer-stats{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}.offer-stats span{font-size:9px;color:var(--sub)}.offer-stats b{display:block;color:var(--ink);font:600 11px "IBM Plex Mono",monospace;margin-top:2px}
+.note{padding:12px 14px;background:var(--panel);border:1px solid var(--line);color:var(--sub);font-size:10px;line-height:1.8;border-radius:6px;margin-top:14px}.note strong{color:var(--ink)}footer{max-width:1180px;margin:0 auto;padding:0 20px 24px;color:var(--sub);font-size:10px}
+@media(max-width:900px){.columns{grid-template-columns:1fr}.company-list{grid-template-columns:repeat(2,minmax(0,1fr))}.hero{align-items:start;flex-direction:column}.hero-meta{white-space:normal}}
+@media(max-width:620px){main{padding:16px 12px 48px}.top{padding:0 12px}.topnav{gap:10px}.topnav a{font-size:10px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat:nth-child(2){border-right:0}.stat:nth-child(-n+2){border-bottom:1px solid var(--line)}.stat{padding:11px 12px}.value{font-size:18px}.company-list{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px}.detail-head{padding:13px}.detail-title{flex-direction:column}.offer-grid{grid-template-columns:1fr}.hero-meta{font-size:10px}}
+</style>
+</head>
+<body>
+<header><div class="top"><a class="brand" href="/market/">KURO <b>MARKET</b></a><nav class="topnav"><a href="/market/">市場トップ</a><a href="/market/news.html">ニュース</a><a href="/market/earnings.html" aria-current="page">企業業績</a></nav></div></header>
+<main>
+<section class="hero"><div><div class="kicker">KURO ECONOMY / COMPANY REPORTS</div><h1>企業業績・営業レポート</h1><p>上場企業の売上、販売・契約数、費用、利益、商品・サービス別の営業実績を確認できます。表示する数値はKURO MARKETに保存された企業データです。</p></div><div class="hero-meta" id="updated">市場データを取得しています…</div></section>
+<section class="stats panel" aria-label="企業業績の概要">
+ <div class="stat"><small>上場企業</small><div class="value" id="stat-companies">—</div><div class="subnote">市場に登録された企業数</div></div>
+ <div class="stat"><small>業績記録あり</small><div class="value" id="stat-recorded">—</div><div class="subnote">決算または営業実績が保存済み</div></div>
+ <div class="stat"><small>保存済み決算売上合計</small><div class="value" id="stat-revenue">—</div><div class="subnote">取得できた直近40件以内の記録合計</div></div>
+ <div class="stat"><small>更新企業</small><div class="value" id="stat-updated">—</div><div class="subnote">直近24時間に業績記録を更新</div></div>
+</section>
+<div class="toolbar panel">
+ <input id="search" type="search" placeholder="企業名・銘柄コード・業種で検索" aria-label="企業検索">
+ <select id="sort" aria-label="並び順"><option value="revenue">直近売上順</option><option value="profit">直近利益順</option><option value="updated">更新が新しい順</option><option value="name">企業名順</option></select>
+ <button class="refresh" id="reload" type="button">データ更新</button>
+ <span class="hero-meta" id="result-count">—</span>
+</div>
+<div class="columns">
+ <section class="panel"><div class="panel-head"><span>上場企業一覧</span><span class="tag">保存済みデータ</span></div><div class="company-list" id="companies"><div class="empty">企業データを読み込んでいます…</div></div></section>
+ <section class="panel detail" id="detail"><div class="empty">企業を選択すると営業・売上の詳細を表示します。</div></section>
+</div>
+<div class="note"><strong>数値について</strong><br>売上・費用・販売数・顧客数は企業ごとに保存された実績値です。まだ記録されていない項目は「—」で表示します。企業が登録した決算、AI経営記録、NPC市場での営業実績は区別して表示します。保存済み期間の合計は全期間の累計とは限りません。</div>
+</main>
+<footer>KURO MARKET · COMPANY PERFORMANCE <span id="source-note">／ Cloudflare D1 market state</span></footer>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num=value=>value!==null&&value!==undefined&&value!==""&&Number.isFinite(Number(value))?Number(value):null;
+const fmt=value=>{const n=num(value);return n===null?"—":n.toLocaleString("ja-JP",{maximumFractionDigits:2});};
+const money=value=>{const n=num(value);return n===null?"—":fmt(n)+" KCO";};
+const signed=value=>{const n=num(value);return n===null?"—":(n>0?"+":"")+fmt(n);};
+const dateText=value=>{if(!value)return"—";const d=new Date(value);return Number.isNaN(d.getTime())?String(value):d.toLocaleString("ja-JP",{year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"});};
+const tone=value=>num(value)>0?"positive":num(value)<0?"negative":"";
+let companies=[],selectedSymbol="",marketState=null,lastLoadedAt=null;
+function getCorp(company){const raw=marketState?.corp?.[company.s];return raw&&typeof raw==="object"?raw:{};}
+function getSnapshot(company){
+ const corp=getCorp(company),business=corp.business&&typeof corp.business==="object"?corp.business:{},ai=corp.aiManagement&&typeof corp.aiManagement==="object"?corp.aiManagement:{};
+ const records=Array.isArray(corp.fin)?corp.fin:[];
+ const last=records[0]||null,offers=Array.isArray(business.offers)?business.offers:[];
+ const hasBusinessCycle=Number(business.cycleCount)>0||!!business.lastCycleAt;
+ const hasAi=ai.initialized===true;
+ let source="決算記録",revenue=last?num(last.rev):null,expenses=last?num(last.expenses):null,profit=last?num(last.net??last.op):null,sales=last?num(last.sales):null,customers=last?num(last.customers):null,updatedAt=last?.createdAt||null;
+ if(hasBusinessCycle){
+  source="NPC市場の営業実績";
+  revenue=num(business.lastRevenue);expenses=num(business.lastExpenses);profit=num(business.lastProfit);sales=num(business.lastSales);customers=num(business.activeCustomers);updatedAt=business.lastCycleAt||updatedAt;
+ }else if(hasAi){
+  source="AI経営シミュレーション";
+  revenue=num(ai.lastRevenue);expenses=num(ai.lastExpenses);profit=num(ai.lastProfit);updatedAt=ai.lastDecisionAt||updatedAt;
+ }
+ if(!updatedAt&&last?.q)updatedAt=last.q;
+ const savedRevenue=records.reduce((sum,row)=>sum+(num(row?.rev)||0),0);
+ const hasRecord=records.length>0||hasBusinessCycle||hasAi||offers.some(item=>num(item?.lastProcessedAt)||num(item?.lastRevenue)!==null);
+ return {corp,business,ai,records,last,offers,source,revenue,expenses,profit,sales,customers,updatedAt,savedRevenue,hasRecord};
+}
+function companyStatus(snapshot){
+ if(snapshot.ai.initialized===true)return '<span class="tag '+(snapshot.ai.status==="営業中"?"live":"warn")+'">'+esc(snapshot.ai.status||"AI経営")+'</span>';
+ if(snapshot.business.lastCycleAt)return '<span class="tag live">営業実績あり</span>';
+ return '<span class="tag">業績記録</span>';
+}
+function sortedCompanies(){
+ const q=$("search").value.trim().toLowerCase(),mode=$("sort").value;
+ let list=companies.map(company=>({company,snapshot:getSnapshot(company)})).filter(row=>{
+  if(!q)return true;
+  return [row.company.n,row.company.s,row.company.sec].some(value=>String(value||"").toLowerCase().includes(q));
+ });
+ list.sort((a,b)=>{
+  if(mode==="profit")return (b.snapshot.profit??-Infinity)-(a.snapshot.profit??-Infinity);
+  if(mode==="updated")return String(b.snapshot.updatedAt||"").localeCompare(String(a.snapshot.updatedAt||""));
+  if(mode==="name")return String(a.company.n||"").localeCompare(String(b.company.n||""),"ja");
+  return (b.snapshot.revenue??-Infinity)-(a.snapshot.revenue??-Infinity);
+ });
+ return list;
+}
+function renderCompanyList(){
+ const list=sortedCompanies();
+ $("result-count").textContent=list.length+"社を表示";
+ if(!list.length){$("companies").innerHTML='<div class="empty">条件に一致する企業はありません。</div>';return;}
+ $("companies").innerHTML=list.map(({company,snapshot})=>{
+  const active=company.s===selectedSymbol;
+  return '<a class="company-card '+(active?"active":"")+'" href="#'+encodeURIComponent(company.s)+'" data-symbol="'+esc(company.s)+'">'+
+   '<div class="company-top"><div><div class="company-name">'+esc(company.n||"名称未設定")+'</div><div class="symbol">'+esc(company.s)+'</div></div><span class="sector">'+esc(company.sec||"未分類")+'</span></div>'+
+   '<div class="company-top" style="margin-top:8px">'+companyStatus(snapshot)+'<span class="sector">'+esc(snapshot.source)+'</span></div>'+
+   '<div class="company-values"><div><small>直近売上</small><strong>'+money(snapshot.revenue)+'</strong></div><div><small>直近利益</small><strong class="'+tone(snapshot.profit)+'">'+money(snapshot.profit)+'</strong></div></div></a>';
+ }).join("");
+}
+function historyChart(records){
+ const rows=records.slice(0,12).reverse();
+ if(rows.length<2)return '<div class="empty">推移を表示できる決算履歴がまだありません。業績記録が2件以上保存されるとグラフを表示します。</div>';
+ const values=rows.flatMap(row=>[num(row.rev),num(row.net??row.op)]).filter(value=>value!==null);
+ if(!values.length)return '<div class="empty">グラフに使える数値がありません。</div>';
+ let min=Math.min(0,...values),max=Math.max(1,...values);
+ if(max===min)max=min+1;
+ const x=index=>28+(index/(rows.length-1))*644;
+ const y=value=>116-((value-min)/(max-min))*92;
+ const line=key=>rows.map((row,index)=>{const v=num(key==="rev"?row.rev:(row.net??row.op));return v===null?null:x(index).toFixed(1)+","+y(v).toFixed(1);}).filter(Boolean).join(" ");
+ const labels=rows.map((row,index)=>index===0||index===rows.length-1||index===Math.floor((rows.length-1)/2)?'<text x="'+x(index).toFixed(1)+'" y="145" fill="currentColor" opacity=".65" font-size="9" text-anchor="middle">'+esc(row.q||("第"+(index+1)+"期"))+'</text>':"").join("");
+ return '<div class="chart-wrap"><svg class="chart" viewBox="0 0 680 152" role="img" aria-label="保存済み決算の売上と利益の推移"><line x1="28" y1="116" x2="672" y2="116" stroke="currentColor" opacity=".2"/><line x1="28" y1="24" x2="672" y2="24" stroke="currentColor" opacity=".1" stroke-dasharray="3 4"/><polyline points="'+line("rev")+'" fill="none" stroke="var(--blue)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><polyline points="'+line("profit")+'" fill="none" stroke="var(--green)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>'+labels+'</svg><div class="legend"><span>売上高</span><span class="profit">利益</span></div></div>';
+}
+function renderOffers(offers){
+ if(!offers.length)return '<div class="empty">商品・サービスの営業データはまだ登録されていません。</div>';
+ return '<div class="offer-grid">'+offers.map(offer=>{
+  const status=offer.active===false?'<span class="tag">停止中</span>':'<span class="tag live">営業中</span>';
+  return '<article class="offer"><div class="company-top"><div><h4>'+esc(offer.name||"名称未設定")+'</h4><small>'+esc(offer.segment||offer.model||"商品・サービス")+'</small></div>'+status+'</div><div class="offer-stats">'+
+   '<span>直近販売・契約<b>'+fmt(offer.lastSales)+'</b></span><span>直近売上<b>'+money(offer.lastRevenue)+'</b></span>'+
+   '<span>累計販売・契約<b>'+fmt(offer.lifetimeSales)+'</b></span><span>顧客・契約数<b>'+fmt(offer.customers)+'</b></span>'+
+   '<span>直近費用<b>'+money(offer.lastExpenses)+'</b></span><span>直近利益<b class="'+tone(offer.lastProfit)+'">'+money(offer.lastProfit)+'</b></span>'+
+   '</div></article>';
+ }).join("")+'</div>';
+}
+function renderHistory(records){
+ if(!records.length)return '<div class="empty">決算履歴はまだ登録されていません。営業サイクルや決算登録後にここへ表示されます。</div>';
+ return '<div class="table-wrap"><table><thead><tr><th>期間・記録</th><th>売上高</th><th>費用</th><th>利益</th><th>販売・契約</th><th>顧客数</th><th>区分</th></tr></thead><tbody>'+
+  records.slice(0,20).map(row=>{
+   const label=row.source==="npc-market"?"NPC営業":row.source==="ai-management"?"AI経営":"企業決算";
+   return '<tr><td>'+esc(row.q||dateText(row.createdAt))+'</td><td>'+money(row.rev)+'</td><td>'+money(row.expenses)+'</td><td class="'+tone(row.net??row.op)+'">'+money(row.net??row.op)+'</td><td>'+fmt(row.sales)+'</td><td>'+fmt(row.customers)+'</td><td><span class="tag">'+label+'</span></td></tr>';
+  }).join("")+'</tbody></table></div>';
+}
+function renderDetail(){
+ const company=companies.find(item=>item.s===selectedSymbol);
+ if(!company){$("detail").innerHTML='<div class="empty">企業を選択すると営業・売上の詳細を表示します。</div>';return;}
+ const snap=getSnapshot(company),history=snap.records,recordCount=history.length;
+ const cash=num(snap.corp.cash),debt=num(snap.business.debt);
+ const margin=snap.revenue!==null&&snap.revenue>0&&snap.profit!==null?(snap.profit/snap.revenue*100):null;
+ $("detail").innerHTML=
+  '<div class="detail-head"><div class="detail-title"><div><h2>'+esc(company.n||"名称未設定")+'</h2><p>'+esc(company.s)+' ／ '+esc(company.sec||"業種未設定")+' ／ 最終更新 '+esc(dateText(snap.updatedAt))+'</p></div><div class="detail-actions"><a href="/market/company.html?symbol='+encodeURIComponent(company.s)+'">企業管理</a><a href="/market/news.html">ニュース</a></div></div></div>'+
+  '<div class="kpis">'+
+   '<div class="kpi"><small>直近売上高</small><strong>'+money(snap.revenue)+'</strong><em>'+esc(snap.source)+'</em></div>'+
+   '<div class="kpi"><small>直近費用</small><strong>'+money(snap.expenses)+'</strong><em>記録がない場合は —</em></div>'+
+   '<div class="kpi"><small>直近利益</small><strong class="'+tone(snap.profit)+'">'+money(snap.profit)+'</strong><em>利益率 '+(margin===null?"—":fmt(margin)+"%")+'</em></div>'+
+   '<div class="kpi"><small>販売・契約数</small><strong>'+fmt(snap.sales)+'</strong><em>直近営業サイクル</em></div>'+
+   '<div class="kpi"><small>顧客・契約数</small><strong>'+fmt(snap.customers)+'</strong><em>直近の有効顧客</em></div>'+
+   '<div class="kpi"><small>会社資金</small><strong>'+money(cash)+'</strong><em>企業会計データ</em></div>'+
+   '<div class="kpi"><small>負債</small><strong>'+money(debt)+'</strong><em>企業会計データ</em></div>'+
+   '<div class="kpi"><small>保存済み決算数</small><strong>'+fmt(recordCount)+'</strong><em>最大40件の保存枠</em></div>'+
+  '</div>'+
+  '<section class="section"><h3>売上・利益の推移</h3><p class="section-note">企業の決算履歴に保存された値を表示します。費用が記録されていない過去データは、推測せず「—」にしています。</p>'+historyChart(history)+'</section>'+
+  '<section class="section"><h3>商品・サービス別の営業状況</h3><p class="section-note">商品やサービスごとの直近販売数、売上、累計販売数、顧客数です。</p>'+renderOffers(snap.offers)+'</section>'+
+  '<section class="section"><h3>決算・業績履歴</h3><p class="section-note">保存されている最新20件を表示します。記録元を区別しています。</p>'+renderHistory(history)+'</section>';
+}
+function renderSummary(){
+ const snaps=companies.map(company=>getSnapshot(company));
+ const recorded=snaps.filter(item=>item.hasRecord);
+ const total=snaps.reduce((sum,item)=>sum+item.savedRevenue,0);
+ const since=Date.now()-24*60*60*1000;
+ const updated=snaps.filter(item=>{const d=new Date(item.updatedAt||0).getTime();return Number.isFinite(d)&&d>=since;}).length;
+ $("stat-companies").textContent=fmt(companies.length);
+ $("stat-recorded").textContent=fmt(recorded.length);
+ $("stat-revenue").textContent=money(total);
+ $("stat-updated").textContent=fmt(updated);
+}
+function render(){
+ renderSummary();
+ renderCompanyList();
+ renderDetail();
+ $("updated").textContent="最終取得 "+new Date(lastLoadedAt||Date.now()).toLocaleString("ja-JP");
+}
+function chooseFromHash(){
+ const wanted=decodeURIComponent(location.hash.replace(/^#/,"")).toUpperCase();
+ if(wanted&&companies.some(company=>company.s===wanted))selectedSymbol=wanted;
+ else if(!companies.some(company=>company.s===selectedSymbol))selectedSymbol=companies[0]?.s||"";
+ renderCompanyList();renderDetail();
+}
+async function load(){
+ $("reload").disabled=true;
+ $("companies").innerHTML='<div class="empty">企業データを読み込んでいます…</div>';
+ try{
+  const response=await fetch("/api/kuro-market/state",{method:"GET",credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json"}});
+  const data=await response.json().catch(()=>null);
+  if(!response.ok||!data?.state)throw new Error(data?.error||"企業業績データを取得できませんでした。");
+  marketState=data.state;
+  companies=Array.isArray(marketState.cos)?marketState.cos.filter(item=>item&&/^[A-Z0-9]{2,6}$/.test(String(item.s||""))):[];
+  lastLoadedAt=Date.now();
+  const hashSymbol=decodeURIComponent(location.hash.replace(/^#/,"")).toUpperCase();
+  if(hashSymbol&&companies.some(item=>item.s===hashSymbol))selectedSymbol=hashSymbol;
+  else if(!companies.some(item=>item.s===selectedSymbol))selectedSymbol=companies[0]?.s||"";
+  render();
+ }catch(error){
+  $("companies").innerHTML='<div class="empty"><strong>企業業績を読み込めませんでした</strong>'+esc(error.message||"通信エラー")+'<p><a href="/market/">市場トップへ戻る</a></p></div>';
+  $("updated").textContent="読み込みエラー";
+ }
+ finally{$("reload").disabled=false;}
+}
+$("reload").addEventListener("click",load);
+$("search").addEventListener("input",renderCompanyList);
+$("sort").addEventListener("change",renderCompanyList);
+window.addEventListener("hashchange",chooseFromHash);
+load();
+</script>
+</body>
+</html>
