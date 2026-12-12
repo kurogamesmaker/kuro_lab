@@ -174,10 +174,49 @@ test("market news minute monitor initializes state and exposes seven specialist 
     );
     const result = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(result.agents.length, 7);
+    assert.equal(result.agents.length, 36);
     assert.equal(result.monitor.monitorStatus, "稼働中");
-    assert.equal(result.settings.eventCooldownMinutes, 5);
-    assert.equal(result.settings.dailyArticleLimit, 12);
+    assert.equal(result.settings.eventCooldownMinutes, 2);
+    assert.equal(result.settings.dailyArticleLimit, 120);
+  });
+});
+
+test("market news newsroom accepts higher publishing limits and retains a larger article archive", async () => {
+  await withAuthFetch(async () => {
+    const db = fakeDb();
+    const response = await handleKuroMarketRequest(
+      request("/api/kuro-market/news", "POST", {
+        action: "settings",
+        autoGenerate: true,
+        intervalHours: 2,
+        eventCooldownMinutes: 1,
+        dailyArticleLimit: 300
+      }),
+      { KURO_BACKEND_DB: db, KURO_ADMIN_DB: db }
+    );
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.settings.eventCooldownMinutes, 1);
+    assert.equal(result.settings.dailyArticleLimit, 300);
+    assert.equal(result.settings.intervalHours, 2);
+
+    const archived = Array.from({ length: 140 }, (_, index) => ({
+      id: "news-" + index,
+      status: "published",
+      category: "経済分析",
+      title: "保存記事 " + index,
+      summary: "保存記事の要約",
+      body: "保存記事の本文です。市場データの記録を保持します。",
+      createdAt: new Date(Date.now() - index * 60000).toISOString()
+    }));
+    const archiveDb = fakeDb({ state: { ...STATE, newsArticles: archived } });
+    const archiveResponse = await handleKuroMarketRequest(
+      request("/api/kuro-market/news?admin=1"),
+      { KURO_BACKEND_DB: archiveDb, KURO_ADMIN_DB: archiveDb }
+    );
+    const archiveResult = await archiveResponse.json();
+    assert.equal(archiveResponse.status, 200);
+    assert.equal(archiveResult.articles.length, 140);
   });
 });
 
