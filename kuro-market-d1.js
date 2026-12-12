@@ -10,12 +10,11 @@ const ALLOWED_ORIGINS = new Set([
   "https://kurolab.cc.cd", "https://www.kurolab.cc.cd", "https://admin.kurolab.cc.cd"
 ]);
 const DEFAULT_FX = [];
+const REMOVED_COMPANY_SYMBOLS = new Set(["KREN", "KRMT"]);
 const DEFAULT_COMPANIES = [
   { s: "KRTC", n: "KURO TECH", sec: "テクノロジー" },
-  { s: "KREN", n: "KURO ENERGY", sec: "エネルギー" },
   { s: "KRBK", n: "KURO BANK", sec: "金融" },
-  { s: "KRFD", n: "KURO FOODS", sec: "食品" },
-  { s: "KRMT", n: "KURO MOTORS", sec: "輸送機器" }
+  { s: "KRFD", n: "KURO FOODS", sec: "食品" }
 ];
 
 function json(body, status = 200, origin = null) {
@@ -59,7 +58,7 @@ function defaultMarketState() {
 function normalizeMarketState(value) {
   const fallback = defaultMarketState();
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  const cos = Array.isArray(source.cos) ? source.cos.slice(0, 500).map(c => initCompany(c)) : fallback.cos;
+  const cos = (Array.isArray(source.cos) ? source.cos.slice(0, 500).map(c => initCompany(c)) : fallback.cos).filter(c => !REMOVED_COMPANY_SYMBOLS.has(String(c?.s || "").toUpperCase()));
   const fx = Array.isArray(source.fx) ? source.fx.slice(0, 30).filter(x =>
     x && typeof x.k === "string" && /^KCO\/[A-Z]{3}$/.test(x.k) && Number(x.v) > 0 && Number(x.o) > 0
   ).map(x => ({ k: x.k, v: Number(x.v), o: Number(x.o) })) : fallback.fx;
@@ -113,10 +112,10 @@ function normalizeMarketState(value) {
   return {
     cos, fx, news, newsArticles, newsSettings, notice, halt: Boolean(source.halt),
     peg: { c: pegCurrency, n: Number.isFinite(pegNumber) && pegNumber > 0 && pegNumber < 1e9 ? pegNumber : 1 },
-    corp: source.corp && typeof source.corp === "object" && !Array.isArray(source.corp) ? source.corp : {},
+    corp: source.corp && typeof source.corp === "object" && !Array.isArray(source.corp) ? Object.fromEntries(Object.entries(source.corp).filter(([sym]) => !REMOVED_COMPANY_SYMBOLS.has(String(sym).toUpperCase()))) : {},
     fxUpdatedAt: Number(source.fxUpdatedAt) || 0,
     chartEpoch: Math.max(0, Number(source.chartEpoch) || 0),
-    priceHistory: source.priceHistory && typeof source.priceHistory === "object" ? Object.fromEntries(Object.entries(source.priceHistory).slice(0,500).map(([sym, rows]) => [String(sym).slice(0,6), Array.isArray(rows) ? rows.slice(-500).filter(p => Array.isArray(p) && Number.isFinite(Number(p[0])) && Number(p[1]) > 0).map(p => [Number(p[0]), Number(p[1]), Math.max(0, Number(p[2]) || 0)]) : []])) : {}
+    priceHistory: source.priceHistory && typeof source.priceHistory === "object" ? Object.fromEntries(Object.entries(source.priceHistory).filter(([sym]) => !REMOVED_COMPANY_SYMBOLS.has(String(sym).toUpperCase())).slice(0,500).map(([sym, rows]) => [String(sym).slice(0,6), Array.isArray(rows) ? rows.slice(-500).filter(p => Array.isArray(p) && Number.isFinite(Number(p[0])) && Number(p[1]) > 0).map(p => [Number(p[0]), Number(p[1]), Math.max(0, Number(p[2]) || 0)]) : []])) : {}
   };
 }
 function accountFromRow(row) {
