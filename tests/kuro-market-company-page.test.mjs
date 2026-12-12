@@ -167,10 +167,14 @@ test("company share issuance updates the market listing data and news", () => {
   const result = sandbox.applyCompanyShareIssue(state, "AB", 2000, 30, "2026/12/11 19:00");
   assert.equal(result.previousShares, 1000);
   assert.equal(result.issuedShares, 3000);
-  assert.equal(result.proceeds, 60000);
+  assert.equal(result.proceeds, 0, "issuing shares does not immediately fund the company");
+  assert.equal(result.cashReceived, 0);
+  assert.equal(result.potentialProceeds, 60000);
   assert.equal(state.cos[0].sh, 3000);
   assert.equal(state.cos[0].p, 25, "issue price does not force a market quote change");
-  assert.equal(state.corp.AB.cash, 60500);
+  assert.equal(state.corp.AB.cash, 500, "company cash remains unchanged until first purchase");
+  assert.equal(state.corp.AB.primaryAvailableShares, 2000);
+  assert.equal(state.corp.AB.secondaryAvailableShares, 0);
   assert.equal(state.corp.AB.treasury, 10);
   assert.match(state.news[0][1], /新株 2,000 株/);
   assert.match(state.corp.AB.log[0].a, /新株発行/);
@@ -192,7 +196,9 @@ test("company share issue form calls the atomic market API", () => {
   const source = functionSource(html, "raise", "buyback");
   assert.match(source, /action:'issue'/);
   assert.match(source, /quantity:q,price:pr/);
-  assert.match(source, /市場へ反映済み/);
+  assert.match(source, /発行時の会社入金：0 KCO/);
+  assert.match(source, /初めて購入した時点で/);
+  assert.match(source, /会社への入金は購入成立時に反映/);
 });
 
 test("share issuance uses a version-guarded server update", () => {
