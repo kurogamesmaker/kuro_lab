@@ -494,7 +494,7 @@ function pick(s){sel=s;delete CS.ch;$('sq').value='';$('sr').hidden=true;setTab(
 addEventListener('click',e=>{if(!e.target.closest('.search'))$('sr').hidden=true});
 /* ===== 画面 ===== */
 const TABS=[['home','ホーム'],['market','市場'],['hold','保有資産'],['rank','ランキング'],['hist','履歴'],['exchange','ポイント交換']];
-let mode='stock',fsel='KCO/USD',fr='1秒',tab='home',sel='KRTC',rg='1秒',ixr='1秒',ctype='candle';
+let mode='stock',fsel='KCO/USD',fr='1秒',tab='home',sel='KRTC',rg='1秒',ixr='1秒',ctype='candle',buyType='market';
 function setTab(t){tab=t;render();scrollTo(0,0)}
 function chrome(){const T=mode==='fx'?FTABS:TABS,b=([k,l])=>`<button role="tab" aria-selected="${k===tab}" onclick="setTab('${k}')">${l}</button>`;
  $('nav').innerHTML=T.map(b).join('');
@@ -538,17 +538,89 @@ home(){return`<div class="grid g3" id="hk">${homeKpi()}</div>
  <div class="grid g2" style="margin-top:16px"><div class="card"><h2>市場一覧</h2><div class="scroll"><table>${mhead}<tbody id="hl">${mrows(S.cos)}</tbody></table></div></div>
  <div class="card news"><h2><span>経済ニュース</span><a class="market-news-more" href="/market/news.html">すべて見る →</a></h2><div id="marketNewsList" class="market-news-list"><div class="market-news-empty">ニュースを読み込んでいます…</div></div></div></div>
  <p class="note">KURO COIN（KC）とKCOは「ポイント交換」から交換できます。レート：1 KC = 100 KCO。</p>`},
+function primaryOffers(c){
+ const corp=S.corp?.[c?.s]||{};
+ const raw=Array.isArray(corp.primaryIssueLots)?corp.primaryIssueLots:[];
+ const offers=raw.map(lot=>({
+  id:String(lot?.id||''),quantity:Math.max(0,Math.floor(Number(lot?.quantity)||0)),
+  price:Number(lot?.price),createdAt:String(lot?.createdAt||'')
+ })).filter(lot=>lot.id&&lot.quantity>0&&lot.price>0&&Number.isFinite(lot.price));
+ if(offers.length)return offers;
+ const legacyQuantity=Math.max(0,Math.floor(Number(corp.primaryAvailableShares)||0));
+ const legacyPrice=Number(corp.primaryIssuePrice)>0?Number(corp.primaryIssuePrice):Number(c?.p);
+ return legacyQuantity>0&&legacyPrice>0
+  ?[{id:'legacy-'+c.s,quantity:legacyQuantity,price:legacyPrice,createdAt:'',legacy:true}]:[];
+}
+function primaryOfferOptions(c){
+ const offers=primaryOffers(c);
+ return offers.length
+  ?offers.map((offer,index)=>`<option value="${esc(offer.id)}" ${index===0?'selected':''}>${offer.price.toLocaleString('ja-JP')} KCO ／ 残り ${offer.quantity.toLocaleString('ja-JP')} 株${offer.legacy?'（旧発行分・価格記録なし）':''}</option>`).join('')
+  :'<option value="">購入できる新株はありません</option>';
+}
+function setBuyType(type){
+ buyType=type==='primary'?'primary':'market';
+ const marketPanel=$('market_order_panel'),primaryPanel=$('primary_order_panel');
+ if(marketPanel)marketPanel.hidden=buyType!=='market';
+ if(primaryPanel)primaryPanel.hidden=buyType!=='primary';
+ $('buy_kind_market')?.setAttribute('aria-pressed',String(buyType==='market'));
+ $('buy_kind_primary')?.setAttribute('aria-pressed',String(buyType==='primary'));
+ primaryEstimate();
+}
+function primaryEstimate(){
+ const c=cur(),offers=primaryOffers(c),id=$('p_lot')?.value||offers[0]?.id||'';
+ const offer=offers.find(item=>item.id===id),q=Math.floor(Number($('p_q')?.value)||0);
+ const unit=$('p_unit_price'),total=$('p_total'),status=$('p_offer_status');
+ if(unit)unit.textContent=offer?f(offer.price)+' KCO':'—';
+ if(total)total.textContent=offer&&q>0?f(offer.price*q)+' KCO（手数料 '+f(offer.price*q*FEE)+' KCO）':'—';
+ if(status)status.textContent=offer?`この募集の残りは ${f(offer.quantity,0)} 株です。発行価格で購入できます。`:'現在、購入できる新株はありません。会社が新株を発行すると、ここに募集内容が表示されます。';
+ const button=$('p_buy_button');
+ if(button)button.disabled=!offer||!(q>0)||q>offer.quantity;
+}
+async function buyPrimary(){
+ const c=cur(),offers=primaryOffers(c),id=$('p_lot')?.value||'',offer=offers.find(item=>item.id===id);
+ const q=Math.floor(Number($('p_q')?.value)||0),el=$('p_msg');
+ if(!offer){el.style.color='var(--up)';el.textContent='購入できる新株がありません。';return}
+ if(!(q>0)){el.style.color='var(--up)';el.textContent='数量を1以上の整数で入力してください。';return}
+ if(q>offer.quantity){el.style.color='var(--up)';el.textContent='募集残数を超えています。';return}
+ if(offer.price*q*(1+FEE)>S.cash){el.style.color='var(--up)';el.textContent='KCO残高が不足しています。';return}
+ el.style.color='var(--sub)';el.textContent='新株の購入を処理しています…';
+ const result=await marketTradeAction({action:'primary_stock_trade',symbol:c.s,quantity:q,issueLotId:id});
+ if(result.error){el.style.color='var(--up)';el.textContent=result.error;return}
+ el.style.color='var(--sub)';el.textContent=`${q.toLocaleString('ja-JP')}株を1株 ${f(offer.price)} KCOで購入しました。会社資金へ ${f(offer.price*q)} KCOが入金されました。`;
+ refresh();
+}
 market(){const c=cur();if(!c)return'<div class="card body">銘柄がありません。現在、表示できる銘柄はありません。</div>';
+ const offers=primaryOffers(c),firstOffer=offers[0],initialPrimaryTotal=firstOffer?firstOffer.price*Number($('p_q')?.value||1):0;
  return`<div class="grid g2"><div class="card"><h2><span>${c.n}<span class="tag">${c.s}</span><span class="tag">${c.sec}</span></span>${tabsHtml(rg,'setRg')}</h2>
  <div class="body"><div id="hp">${mHead(c)}</div>${marketClockHtml()}${chartTools('ch')}<canvas id="ch"></canvas>${hintTxt}</div></div>
- <div class="grid" style="align-content:start"><div class="card order"><h2>注文</h2><div class="body">
- <div class="est" id="hd" style="margin:0">${holdTxt(c)}</div>
- <label for="x_ot">注文種別</label><select id="x_ot" onchange="otc()"><option value="m">成行</option><option value="l">指値</option></select>
- <label for="x_lp">指値価格 (KCO)</label><input id="x_lp" type="number" step="0.01" min="0.01" disabled oninput="est()">
- <label for="x_q">数量（株）</label><input id="x_q" type="number" min="1" step="1" value="1" oninput="est()">
- <div class="est"><span>概算（手数料0.1%）</span><span class="num" id="x_est"></span></div>
- <div class="seg"><button class="btn b" onclick="go('buy')">買う</button><button class="btn s" onclick="go('sell')">売る</button></div>
- <div class="msg" id="x_msg" role="status"></div></div></div>
+ <div class="grid" style="align-content:start"><div class="card order"><h2>株式の購入・売却</h2><div class="body">
+ <div class="tabs buy-kind" role="group" aria-label="株式の購入方法">
+  <button id="buy_kind_market" aria-pressed="${buyType==='market'}" onclick="setBuyType('market')">市場で購入</button>
+  <button id="buy_kind_primary" aria-pressed="${buyType==='primary'}" onclick="setBuyType('primary')">新規発行株を購入</button>
+ </div>
+ <div id="market_order_panel" ${buyType==='market'?'':'hidden'}>
+  <div class="est" id="hd" style="margin:0">${holdTxt(c)}</div>
+  <p class="note">市場価格で売買する株式です。新株の発行価格とは別の価格です。</p>
+  <label for="x_ot">注文種別</label><select id="x_ot" onchange="otc()"><option value="m">成行</option><option value="l">指値</option></select>
+  <label for="x_lp">指値価格 (KCO)</label><input id="x_lp" type="number" step="0.01" min="0.01" disabled oninput="est()">
+  <label for="x_q">数量（株）</label><input id="x_q" type="number" min="1" step="1" value="1" oninput="est()">
+  <div class="est"><span>概算（手数料0.1%）</span><span class="num" id="x_est"></span></div>
+  <div class="seg"><button class="btn b" onclick="go('buy')">買う</button><button class="btn s" onclick="go('sell')">売る</button></div>
+  <div class="msg" id="x_msg" role="status"></div>
+ </div>
+ <div id="primary_order_panel" ${buyType==='primary'?'':'hidden'}>
+  <p class="note">会社が新しく発行した株式です。会社が決めた発行価格で購入し、手数料を除いた購入代金が会社資金に入ります。</p>
+  <div class="est" id="p_offer_status">${firstOffer?`この募集の残りは ${f(firstOffer.quantity,0)} 株です。発行価格で購入できます。`:'現在、購入できる新株はありません。会社が新株を発行すると、ここに募集内容が表示されます。'}</div>
+  <label for="p_lot">新株の募集・発行価格</label>
+  <select id="p_lot" onchange="primaryEstimate()">${primaryOfferOptions(c)}</select>
+  <label for="p_q">購入数量（株）</label>
+  <input id="p_q" type="number" min="1" step="1" value="1" oninput="primaryEstimate()">
+  <div class="est"><span>新株の発行価格</span><span class="num" id="p_unit_price">${firstOffer?f(firstOffer.price)+' KCO':'—'}</span></div>
+  <div class="est"><span>購入金額（手数料0.1%別）</span><span class="num" id="p_total">${firstOffer?f(initialPrimaryTotal)+' KCO（手数料 '+f(initialPrimaryTotal*FEE)+' KCO）':'—'}</span></div>
+  <button class="btn b" id="p_buy_button" onclick="buyPrimary()" ${offers.length?'':'disabled'}>新株を購入する</button>
+  <div class="msg" id="p_msg" role="status"></div>
+ </div>
+ </div></div>
  <div class="card"><h2>板情報</h2><div id="bd">${mBoard(c)}</div></div></div></div>
  <div class="card" style="margin-top:16px"><h2>銘柄情報</h2><div class="stats" id="st">${mStats(c)}</div></div>
  ${S.corp?.[c.s]?.aiManagement?.initialized
@@ -608,7 +680,7 @@ async function go(side){
  if(!(q>0)){el.style.color='var(--up)';el.textContent='数量を1以上の整数で入力してください';return}
  if(lim&&!(lp>0)){el.style.color='var(--up)';el.textContent='指値価格を入力してください';return}
  el.style.color='var(--sub)';el.textContent='サーバーに注文を送信しています…';
- const result=await marketTradeAction({action:lim?'place_limit_order':'stock_trade',side,symbol:c.s,quantity:q,limitPrice:lim?lp:null});
+ const result=await marketTradeAction({action:lim?'place_limit_order':'stock_trade',side,symbol:c.s,quantity:q,limitPrice:lim?lp:null,tradeType:'secondary'});
  if(result.error){el.style.color='var(--up)';el.textContent=result.error;return}
  el.style.color='var(--sub)';el.textContent=lim?'指値注文を受け付けました。':'成行注文が約定しました。';
  refresh();
