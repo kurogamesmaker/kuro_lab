@@ -1924,7 +1924,7 @@ export async function handleKuroMarketRequest(request, env) {
     if (!secret) return json({ ok: false }, 503, origin);
     const timestamp = String(request.headers.get("x-kuro-market-timestamp") || "");
     const timestampNumber = Number(timestamp);
-    if (!/^\\d{13}$/.test(timestamp) || !Number.isFinite(timestampNumber) ||
+    if (!/^\d{13}$/.test(timestamp) || !Number.isFinite(timestampNumber) ||
         Math.abs(Date.now() - timestampNumber) > 5 * 60 * 1000) {
       return json({ ok: false }, 401, origin);
     }
@@ -1932,7 +1932,7 @@ export async function handleKuroMarketRequest(request, env) {
     if (new TextEncoder().encode(raw).byteLength > 12000) return json({ ok: false }, 413, origin);
     const supplied = String(request.headers.get("x-kuro-market-signature") || "").toLowerCase();
     if (!/^[a-f0-9]{64}$/.test(supplied)) return json({ ok: false }, 401, origin);
-    const expected = await marketNewsHmacHex(secret, "kuro-market-news:v1\\n" + timestamp + "\\n" + raw);
+    const expected = await marketNewsHmacHex(secret, "kuro-market-news:v1\n" + timestamp + "\n" + raw);
     if (!marketNewsSafeHexEqual(expected, supplied)) return json({ ok: false }, 401, origin);
     return json({ ok: true }, 200, origin);
   }
