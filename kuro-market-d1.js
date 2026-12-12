@@ -623,19 +623,24 @@ function validateCompanyState(next, current, symbol) {
     seenOfferIds.add(String(offer.id));
     const price = Number(offer.price), unitCost = Number(offer.unitCost), fixedCost = Number(offer.fixedCost);
     const capacity = Number(offer.capacity), quality = Number(offer.quality), churn = Number(offer.churnPct);
+    const hasHourlyCapacity = offer.capacityPerHour !== undefined && offer.capacityPerHour !== null;
+    const capacityPerHour = hasHourlyCapacity ? Number(offer.capacityPerHour) : capacity * 4;
     if (!allowedModels.has(String(offer.model || "")) || !allowedSegments.has(String(offer.segment || "")) ||
         !String(offer.name || "").trim() || String(offer.name).length > 48 ||
         !Number.isFinite(price) || price <= 0 || price > 1e9 ||
         !Number.isFinite(unitCost) || unitCost < 0 || unitCost > 1e9 ||
         !Number.isFinite(fixedCost) || fixedCost < 0 || fixedCost > 1e12 ||
         !Number.isSafeInteger(capacity) || capacity < 0 || capacity > 1e9 ||
+        !Number.isSafeInteger(capacityPerHour) || capacityPerHour < 0 || capacityPerHour > 4e9 ||
+        (hasHourlyCapacity && capacity !== Math.floor(capacityPerHour / 4)) ||
+        (offer.unlimitedRequested !== undefined && typeof offer.unlimitedRequested !== "boolean") ||
         !Number.isInteger(quality) || quality < 1 || quality > 5 ||
         !Number.isFinite(churn) || churn < 0 || churn > 100 ||
         typeof offer.active !== "boolean") {
       throw Object.assign(new Error("商品・サービスの業種、価格、原価、固定費、供給量を確認してください。"), { status: 400 });
     }
     const previous = priorOffers.get(String(offer.id));
-    const engineFields = ["customers", "lifetimeSales", "lastSales", "lastRevenue", "lastExpenses", "lastProfit", "lastProcessedAt"];
+    const engineFields = ["customers", "lifetimeSales", "lastSales", "lastRevenue", "lastExpenses", "lastProfit", "lastProcessedAt", "supplyRemainder", "supplyReview"];
     if (previous) {
       for (const key of engineFields) {
         if (!equalValue(previous[key] ?? (key === "lastProcessedAt" ? "" : 0), offer[key] ?? (key === "lastProcessedAt" ? "" : 0))) {
@@ -643,7 +648,9 @@ function validateCompanyState(next, current, symbol) {
         }
       }
     } else if (engineFields.some(key => key === "lastProcessedAt"
-      ? Boolean(offer[key]) : Number(offer[key] || 0) !== 0)) {
+      ? Boolean(offer[key]) : key === "supplyReview"
+        ? offer[key] !== undefined && offer[key] !== null
+        : Number(offer[key] || 0) !== 0)) {
       throw Object.assign(new Error("新しい商品・サービスの販売実績は市場処理で自動計算されます。"), { status: 403 });
     }
   }
