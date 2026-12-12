@@ -401,7 +401,7 @@ async function runCompany(env, db, symbol, options = {}) {
     if (!activeBusiness) {
       corp.fin.unshift({
         q: "AI経営シミュレーション 第" + periodNumber + "期",
-        rev: cycle.revenue, op: cycle.netProfit, net: cycle.netProfit,
+        rev: cycle.revenue, expenses: cycle.expenses, op: cycle.netProfit, net: cycle.netProfit,
         source: "ai-management", budgetKco: cycle.budgetKco,
         action: cycle.action, cash: finalCash, createdAt: now
       });
