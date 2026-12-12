@@ -6,7 +6,8 @@ import {
   calculateNpcMarketCycle,
   calculateAiBusinessMetrics,
   calculateNpcChurnPct,
-  reviewUnlimitedSupply
+  reviewUnlimitedSupply,
+  getSupplyReviewKey
 } from "../market-economy-d1.js";
 
 function offer(overrides = {}) {
@@ -194,18 +195,19 @@ test("NPC churn rises with an expensive subscription and improves with quality a
   assert.ok(calculateNpcChurnPct(premiumQuality, 90) < calculateNpcChurnPct(expensive, 50));
 });
 
-test("AI approves unlimited supply for downloadable security software licenses", () => {
+test("unlimited supply requests remain queued until a Workers AI verdict is saved", () => {
   const review = reviewUnlimitedSupply({
     name: "セキュリティソフト",
     model: "subscription",
     segment: "it",
     unlimitedRequested: true
   });
-  assert.equal(review.status, "approved");
-  assert.equal(review.approved, true);
+  assert.equal(review.status, "pending");
+  assert.equal(review.approved, false);
+  assert.equal(review.source, "queue");
 });
 
-test("AI keeps physical goods on finite hourly supply even when unlimited is requested", () => {
+test("physical goods stay under their hourly cap while the AI review is queued", () => {
   const result = calculateNpcMarketCycle([
     { symbol: "KFA", business: { offers: [offer({
       name: "天然水",
@@ -214,11 +216,11 @@ test("AI keeps physical goods on finite hourly supply even when unlimited is req
       unlimitedRequested: true
     })] }, reputation: 50 }
   ]);
-  assert.equal(result.companies[0].offers[0].supplyReview.status, "rejected");
+  assert.equal(result.companies[0].offers[0].supplyReview.status, "pending");
   assert.equal(result.companies[0].sales, 1);
 });
 
-test("AI approves qualifying security software and waives only the supply cap, not NPC demand", () => {
+test("security software keeps its cap until the queued AI verdict approves it", () => {
   const result = calculateNpcMarketCycle([
     { symbol: "KIT", business: { offers: [offer({
       name: "セキュリティソフト",
@@ -230,17 +232,38 @@ test("AI approves qualifying security software and waives only the supply cap, n
       unlimitedRequested: true
     })] }, reputation: 50 }
   ]);
-  assert.equal(result.companies[0].offers[0].supplyReview.status, "approved");
-  assert.equal(result.companies[0].sales, 900);
+  assert.equal(result.companies[0].offers[0].supplyReview.status, "pending");
+  assert.equal(result.companies[0].sales, 1);
 });
 
-test("AI applies finite capacity to cloud infrastructure offers", () => {
+test("cloud infrastructure waits for AI review and remains capacity-limited", () => {
   const review = reviewUnlimitedSupply({
     name: "クラウドホスティング",
     model: "subscription",
     segment: "it",
     unlimitedRequested: true
   });
-  assert.equal(review.status, "conditional");
+  assert.equal(review.status, "pending");
   assert.equal(review.approved, false);
+});
+
+
+test("a stored Workers AI verdict is reused only for the same company and product details", () => {
+  const value = {
+    name: "セキュリティソフト",
+    model: "subscription",
+    segment: "it",
+    unlimitedRequested: true
+  };
+  const info = { sec: "IT", biz: "ダウンロード型セキュリティソフトの販売" };
+  const reviewKey = getSupplyReviewKey(value, info);
+  const stored = {
+    source: "workers_ai",
+    reviewKey,
+    status: "approved",
+    confidence: 98,
+    reason: "ダウンロード型ライセンスで、物理在庫や稼働容量に依存しないため。"
+  };
+  assert.equal(reviewUnlimitedSupply({ ...value, supplyReview: stored }, info).status, "approved");
+  assert.equal(reviewUnlimitedSupply({ ...value, supplyReview: stored }, { ...info, biz: "クラウド監視サービス" }).status, "pending");
 });
