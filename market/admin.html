@@ -888,7 +888,7 @@ async function uploadOfficialAccountAvatar(input){
 }
 function previewOfficialAvatar(){
  const url=txt('officialAvatarUrl'),preview=$('officialAvatarPreview');
- if(preview&&/^https:\/\/\//i.test(url))preview.src=url;
+ if(preview&&/^https:\/\//i.test(url))preview.src=url;
 }
 async function saveOfficialAccountProfile(){
  if(!edit){toast('変更するには右上の「介入」を押してください',1);return;}
