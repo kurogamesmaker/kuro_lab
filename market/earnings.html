@@ -78,7 +78,7 @@ function getSnapshot(company){
  }
  if(!updatedAt&&last?.q)updatedAt=last.q;
  const savedRevenue=records.reduce((sum,row)=>sum+(num(row?.rev)||0),0);
- const hasRecord=records.length>0||hasBusinessCycle||hasAi||offers.some(item=>num(item?.lastProcessedAt)||num(item?.lastRevenue)!==null);
+ const hasRecord=records.length>0||hasBusinessCycle||hasAi||offers.some(item=>!!item?.lastProcessedAt||Number(item?.lifetimeSales||0)>0||Number(item?.customers||0)>0);
  return {corp,business,ai,records,last,offers,source,revenue,expenses,profit,sales,customers,updatedAt,savedRevenue,hasRecord};
 }
 function companyStatus(snapshot){
@@ -151,7 +151,7 @@ function renderDetail(){
  const cash=num(snap.corp.cash),debt=num(snap.business.debt);
  const margin=snap.revenue!==null&&snap.revenue>0&&snap.profit!==null?(snap.profit/snap.revenue*100):null;
  $("detail").innerHTML=
-  '<div class="detail-head"><div class="detail-title"><div><h2>'+esc(company.n||"名称未設定")+'</h2><p>'+esc(company.s)+' ／ '+esc(company.sec||"業種未設定")+' ／ 最終更新 '+esc(dateText(snap.updatedAt))+'</p></div><div class="detail-actions"><a href="/market/company.html?symbol='+encodeURIComponent(company.s)+'">企業管理</a><a href="/market/news.html">ニュース</a></div></div></div>'+
+  '<div class="detail-head"><div class="detail-title"><div><h2>'+esc(company.n||"名称未設定")+'</h2><p>'+esc(company.s)+' ／ '+esc(company.sec||"業種未設定")+' ／ 最終更新 '+esc(dateText(snap.updatedAt))+'</p></div></div></div>'+
   '<div class="kpis">'+
    '<div class="kpi"><small>直近売上高</small><strong>'+money(snap.revenue)+'</strong><em>'+esc(snap.source)+'</em></div>'+
    '<div class="kpi"><small>直近費用</small><strong>'+money(snap.expenses)+'</strong><em>記録がない場合は —</em></div>'+
