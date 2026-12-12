@@ -165,7 +165,9 @@ export function calculateNpcMarketCycle(companies, now = new Date().toISOString(
     if (recurring) {
       const existingCustomers = group.reduce((sum, entry) => sum + entry.offer.customers, 0);
       const expectedChurn = group.reduce((sum, entry) =>
-        sum + Math.floor(entry.offer.customers * entry.offer.churnPct / 100), 0);
+        sum + (entry.offer.active
+          ? Math.floor(entry.offer.customers * entry.offer.churnPct / 100)
+          : entry.offer.customers), 0);
       const availableMarketSlots = Math.max(0, NPC_MARKET_POPULATION - existingCustomers + expectedChurn);
       acquisitionLimit = Math.min(acquisitionLimit, availableMarketSlots);
     }
