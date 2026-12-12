@@ -252,7 +252,7 @@ export async function handleKuroMarketScheduledEconomy(env, options = {}) {
       input.push({
         symbol: company.s,
         business,
-        reputation: num(business.reputation, 50)
+        reputation: num(corp.aiManagement?.reputation, num(business.reputation, 50))
       });
     }
     if (!input.length) return { skipped: true, reason: "no_active_business_offers" };
@@ -290,6 +290,7 @@ export async function handleKuroMarketScheduledEconomy(env, options = {}) {
       business.lastNewCustomers = result.newCustomers;
       business.activeCustomers = result.activeCustomers;
       business.totalRevenue = money(num(business.totalRevenue) + result.revenue);
+      business.totalExpenses = money(num(business.totalExpenses) + result.expenses);
       business.totalProfit = money(num(business.totalProfit) + result.netProfit);
       corp.business = business;
       corp.fin = Array.isArray(corp.fin) ? corp.fin : [];
