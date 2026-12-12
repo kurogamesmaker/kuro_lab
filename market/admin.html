@@ -563,7 +563,7 @@ bots(){
 },
 
 aico(){
- const data=marketAiCompanyData||{},settings=data.settings||{},summary=data.summary||{},companies=Array.isArray(data.companies)?data.companies:[],decisions=Array.isArray(data.decisions)?data.decisions:[];
+ const data=marketAiCompanyData||{},settings=data.settings||{},summary=data.summary||{},companies=Array.isArray(data.companies)?data.companies:[],decisions=Array.isArray(data.decisions)?data.decisions:[],actions=Array.isArray(data.actions)?data.actions:[];
  const personas=[['growth','成長重視'],['stability','安定重視'],['efficiency','効率重視'],['innovation','研究開発重視'],['value','収益性重視']];
  const available=(S?.cos||[]).filter(company=>!companies.some(item=>item.symbol===company.s)&&Number(company.p)>0&&Number(company.sh)>0);
  const candidateOptions=available.map(company=>'<option value="'+esc(company.s)+'">'+esc(company.n)+'（'+esc(company.s)+'）</option>').join('');
@@ -599,7 +599,8 @@ aico(){
    field('AI社長の経営方針','<select id="marketAiCompanyPersona">'+personas.map(item=>'<option value="'+item[0]+'">'+item[1]+'</option>').join('')+'</select>')+
    '<button class="btn" style="align-self:end" onclick="addMarketAiCompany()" '+(available.length?'':'disabled')+'>AI社長を割り当てる</button></div></div></div>'+
   '<div class="card mt"><h2>AI経営企業一覧（'+companies.length+'社）</h2><div class="scroll"><table><thead><tr><th class="l">企業</th><th>経営方針</th><th>状態</th><th>現金残高</th><th>売上 / 経費</th><th>損益</th><th>判断回数</th><th>最新の経営報告</th><th>操作</th></tr></thead><tbody>'+(companyRows||'<tr><td colspan="9" class="note">AI社長が割り当てられた企業はありません。</td></tr>')+'</tbody></table></div></div>'+
-  '<div class="card mt"><h2>経営判断履歴（最新'+decisions.length+'件）</h2><div class="scroll"><table><thead><tr><th>日時</th><th class="l">企業</th><th>判断</th><th>投資額</th><th>営業損益</th><th class="l">AI経営レポート / 判断理由</th></tr></thead><tbody>'+(decisionRows||'<tr><td colspan="6" class="note">まだ経営判断はありません。</td></tr>')+'</tbody></table></div></div>';
+  '<div class="card mt"><h2>経営判断履歴（最新'+decisions.length+'件）</h2><div class="scroll"><table><thead><tr><th>日時</th><th class="l">企業</th><th>判断</th><th>投資額</th><th>営業損益</th><th class="l">AI経営レポート / 判断理由</th></tr></thead><tbody>'+(decisionRows||'<tr><td colspan="6" class="note">まだ経営判断はありません。</td></tr>')+'</tbody></table></div></div>' +
+  '<div class="card mt"><h2>AIによる会社変更・株式発行履歴（最新'+actions.length+'件）</h2><div class="scroll"><table><thead><tr><th>日時</th><th class="l">企業</th><th>操作</th><th class="l">変更内容</th></tr></thead><tbody>'+(actions.map(item=>{const d=item.details||{};let detail="";if(item.actionType==="share_issue"){detail=f(d.quantity,0)+"株 × "+f(d.price)+" KCO、調達 "+f(d.proceeds)+" KCO（発行済 "+f(d.issuedShares,0)+"株）";if(d.reason)detail+=" / "+d.reason;}else{detail=(Array.isArray(d.changes)?d.changes:[]).map(x=>x.field+": "+String(x.before||"—")+" → "+String(x.after||"—")).join(" ／ ");}return '<tr><td>'+esc(item.created_at?new Date(item.created_at).toLocaleString('ja-JP'):'')+'</td><td class="l">'+esc(item.companyName||item.symbol)+'<span class="sec">'+esc(item.symbol)+'</span></td><td>'+(item.actionType==='share_issue'?'新株発行':'会社情報更新')+'</td><td class="l" style="white-space:normal">'+esc(detail||'変更内容なし')+'</td></tr>';}).join('')||'<tr><td colspan="4" class="note">AIによる会社変更・株式発行はまだありません。</td></tr>')+'</tbody></table></div></div>';
 },
 sys(){const s=S;
  return`<div class="grid g2"><div class="card"><h2>バックアップ</h2><div class="body"><button class="btn" onclick="exportData()">データを書き出す（JSON）</button>
