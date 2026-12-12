@@ -291,7 +291,7 @@ async function loadAdminData(preferredUserId='',selectFirst=false){
   fx:Array.isArray(marketState.fx)?marketState.fx:[],
   news:Array.isArray(marketState.news)?marketState.news:[],
   newsArticles:Array.isArray(marketState.newsArticles)?marketState.newsArticles:[],
-  newsSettings:marketState.newsSettings&&typeof marketState.newsSettings==='object'?marketState.newsSettings:{autoGenerate:false,intervalHours:6,lastStatus:'未生成',lastAttemptAt:0,lastGeneratedAt:0,lastError:''},
+  newsSettings:marketState.newsSettings&&typeof marketState.newsSettings==='object'?marketState.newsSettings:{autoGenerate:false,intervalHours:2,eventCooldownMinutes:2,dailyArticleLimit:120,capacityVersion:2,lastStatus:'未生成',lastAttemptAt:0,lastGeneratedAt:0,lastError:''},
   newsMonitor:{lastCheckedAt:0,monitorStatus:'初期化中',queuedEventCount:0,events:[],agentLogs:[]},
   newsAgents:[],
   cash:selected?Number(selected.cash):0,
@@ -511,7 +511,7 @@ news(){const s=S,n=s.notice||{},settings=s.newsSettings||{},articles=Array.isArr
  ${field('自動生成','<label class="chk"><input type="checkbox" id="marketNewsAuto" '+(settings.autoGenerate===true?'checked':'')+'> イベント発生時も自動生成</label>')}
  ${field('定期まとめ間隔','<select id="marketNewsInterval">'+Array.from({length:24},(_,i)=>i+1).map(hours=>'<option value="'+hours+'" '+(Number(settings.intervalHours||2)===hours?'selected':'')+'>'+(hours===24?'24時間（1日）':hours+'時間')+'ごと</option>').join('')+'</select>')}
  ${field('イベント記事の間隔','<select id="marketNewsCooldown">'+[1,2,3,5,10,15,30,60].map(minutes=>'<option value="'+minutes+'" '+(Number(settings.eventCooldownMinutes||2)===minutes?'selected':'')+'>'+minutes+'分以上あける</option>').join('')+'</select>')}
- ${field('24時間の記事上限（最大300件）','<select id="marketNewsDailyLimit">'+[30,50,75,100,120,150,200,300].map(limit=>'<option value="'+limit+'" '+(Number(settings.dailyArticleLimit||120)===limit?'selected':'')+'>'+limit+'件</option>').join('')+'</select>')}
+ ${field('24時間の記事上限（最大300件）','<select id="marketNewsDailyLimit">'+[3,6,12,20,30,50,75,100,120,150,200,300].map(limit=>'<option value="'+limit+'" '+(Number(settings.dailyArticleLimit||120)===limit?'selected':'')+'>'+limit+'件</option>').join('')+'</select>')}
  <div style="align-self:end;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="saveKuroMarketNewsSettings()">設定を保存</button><button class="btn g" onclick="generateKuroMarketNewsNow()">AI記事を生成</button></div>
  </div>
  <p class="note mt">生成状態：'+esc(settings.lastStatus||'未生成')+' ／ 最終生成：'+(settings.lastGeneratedAt?esc(new Date(settings.lastGeneratedAt).toLocaleString('ja-JP')):'なし')+(settings.lastError?'<br>エラー：'+esc(settings.lastError):'')+'</p>
