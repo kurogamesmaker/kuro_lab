@@ -437,13 +437,17 @@ export async function handleKuroMarketScheduledBots(env, options = {}) {
       let quantity = 0;
       let availableShares = Infinity;
       if (!shareAvailabilityBySymbol.has(company.s)) {
-        const totalHeld = await marketGetHeldStockShares(db, company.s);
+        const [humanHeld, investorHeld] = await Promise.all([
+          marketGetHeldStockShares(db, company.s),
+          getBotHeldShares(db, company.s)
+        ]);
+        const totalHeld = humanHeld + investorHeld;
         const corp = marketEnsureCompanyShareInventory(state, company.s, totalHeld);
         const totalUnheld = Math.max(0, Math.floor(Number(company.sh) - totalHeld - Number(corp?.treasury || 0)));
-        shareAvailabilityBySymbol.set(
-          company.s,
-          Math.min(totalUnheld, Math.max(0, Math.floor(Number(corp?.secondaryAvailableShares) || 0)))
-        );
+        const secondaryAvailable = corp
+          ? Math.max(0, Math.floor(Number(corp.secondaryAvailableShares) || 0))
+          : totalUnheld;
+        shareAvailabilityBySymbol.set(company.s, Math.min(totalUnheld, secondaryAvailable));
       }
       availableShares = shareAvailabilityBySymbol.get(company.s);
 
