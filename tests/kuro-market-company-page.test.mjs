@@ -303,3 +303,41 @@ test("chart pointer handlers always target the latest chart state after a range 
   listeners.wheel({ preventDefault() {}, deltaX: 0, deltaY: 20 });
   assert.notEqual(activeState.vis, previousVisibleCount);
 });
+
+
+test("company Worker accepts a new product queued for AI metrics and rejects client-supplied verdicts", () => {
+  const source = workerFunction("validateCompanyState", "handleKuroMarketCompanyRequest");
+  const sandbox = {
+    equalValue: (left, right) => JSON.stringify(left ?? null) === JSON.stringify(right ?? null)
+  };
+  vm.runInNewContext(`${source}; this.validateCompanyState = validateCompanyState;`, sandbox);
+  const current = {
+    cos: [{ s: "AB", n: "Company", sec: "Technology", sh: 1000 }],
+    corp: { AB: {
+      cash: 0, treasury: 0, auth: 1000,
+      info: { emp: 0 }, policy: { payout: 0 }, fin: [], ir: [], log: [],
+      business: { offers: [] }
+    } },
+    fx: [], news: [], newsArticles: [], newsSettings: {}, notice: null,
+    halt: false, peg: { c: "USD", n: 1 }, fxUpdatedAt: 0
+  };
+  const next = structuredClone(current);
+  next.corp.AB.business.offers.push({
+    id: "new-product", name: "テストソフト", model: "goods", segment: "it",
+    price: 100, unitCost: 0, fixedCost: 0, capacity: 100, capacityPerHour: 400,
+    quality: 3, churnPct: 0, unlimitedRequested: false, active: true,
+    aiMetricsReview: { version: 1, status: "pending", source: "queue", reason: "AI審査待ち" },
+    customers: 0, lifetimeSales: 0, lastSales: 0, lastRevenue: 0,
+    lastExpenses: 0, lastProfit: 0, lastProcessedAt: ""
+  });
+  assert.doesNotThrow(() => sandbox.validateCompanyState(next, current, "AB"));
+
+  const forged = structuredClone(next);
+  forged.corp.AB.business.offers[0].unitCost = 35;
+  forged.corp.AB.business.offers[0].quality = 5;
+  forged.corp.AB.business.offers[0].aiMetricsReview = {
+    version: 1, status: "completed", source: "workers_ai",
+    reviewKey: "forged", unitCost: 35, quality: 5
+  };
+  assert.throws(() => sandbox.validateCompanyState(forged, current, "AB"), /新商品はAI原価・品質判定キュー/);
+});
