@@ -70,6 +70,23 @@ CREATE INDEX IF NOT EXISTS idx_market_bot_batches_created
 
 -- Keep the original 15 named accounts for compatibility and add enough virtual
 -- investor profiles to make the total population exactly 10,000.
+INSERT OR IGNORE INTO market_bot_accounts(bot_id,name,strategy,enabled,cash,created_at,updated_at) VALUES
+('kuro-bot-momentum-01','トレンド観測01','momentum',1,10000,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+('kuro-bot-momentum-02','トレンド観測02','momentum',1,10000,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+('kuro-bot-momentum-03','トレンド観測03','momentum',1,10000,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+('kuro-bot-value-01','バリュー調査01','value',1,10000,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+('kuro-bot-value-02','バリュー調査02','value',1,10000,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+('kuro-bot-value-03','バリュー調査03','value',1,10000,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+('kuro-bot-contrarian-01','逆張り分析01','contrarian',1,10000,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+('kuro-bot-contrarian-02','逆張り分析02','contrarian',1,10000,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+('kuro-bot-contrarian-03','逆張り分析03','contrarian',1,10000,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+('kuro-bot-news-01','ニュース読解01','news',1,10000,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+('kuro-bot-news-02','ニュース読解02','news',1,10000,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+('kuro-bot-news-03','ニュース読解03','news',1,10000,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+('kuro-bot-balanced-01','市場バランス01','balanced',1,10000,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+('kuro-bot-balanced-02','市場バランス02','balanced',1,10000,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+('kuro-bot-balanced-03','市場バランス03','balanced',1,10000,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP);
+
 WITH digits(d) AS (
  VALUES(0),(1),(2),(3),(4),(5),(6),(7),(8),(9)
 ),
