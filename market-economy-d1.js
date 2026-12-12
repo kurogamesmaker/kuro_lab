@@ -112,13 +112,14 @@ export function calculateNpcMarketCycle(companies, now = new Date().toISOString(
     const business = normalizeBusinessPortfolio(company?.business);
     const reputation = clamp(company?.reputation, 0, 100);
     for (const offer of business.offers) {
-      if (!offer.active) continue;
-      const priceFactor = demandPriceFactor(offer);
-      const qualityFactor = 0.65 + offer.quality * 0.07;
+      const recurring = RECURRING_MODELS.has(offer.model);
+      if (!offer.active && !(recurring && offer.customers > 0)) continue;
+      const priceFactor = offer.active ? demandPriceFactor(offer) : 1;
+      const qualityFactor = offer.active ? 0.65 + offer.quality * 0.07 : 0;
       const reputationFactor = clamp(0.9 + (reputation - 50) * 0.002, 0.8, 1.1);
       entries.push({
         symbol, offer, priceFactor,
-        score: priceFactor * qualityFactor * reputationFactor
+        score: offer.active ? priceFactor * qualityFactor * reputationFactor : 0
       });
     }
   }
@@ -133,13 +134,16 @@ export function calculateNpcMarketCycle(companies, now = new Date().toISOString(
   const groupSummaries = [];
   for (const [key, group] of groups) {
     const sample = group[0].offer;
-    const averagePriceFactor = group.reduce((sum, entry) => sum + entry.priceFactor, 0) / group.length;
-    const demand = Math.max(0, Math.floor(marketDemand(sample) * clamp(averagePriceFactor, 0.2, 1.6)));
-    const totalScore = group.reduce((sum, entry) => sum + entry.score, 0) || 1;
+    const activeEntries = group.filter(entry => entry.offer.active);
+    const averagePriceFactor = activeEntries.length
+      ? activeEntries.reduce((sum, entry) => sum + entry.priceFactor, 0) / activeEntries.length : 1;
+    const demand = activeEntries.length
+      ? Math.max(0, Math.floor(marketDemand(sample) * clamp(averagePriceFactor, 0.2, 1.6))) : 0;
+    const totalScore = activeEntries.reduce((sum, entry) => sum + entry.score, 0) || 1;
     const recurring = RECURRING_MODELS.has(sample.model);
     const planned = group.map(entry => {
-      const share = entry.score / totalScore;
-      const targetUnits = Math.floor(demand * share);
+      const share = entry.offer.active ? entry.score / totalScore : 0;
+      const targetUnits = entry.offer.active ? Math.floor(demand * share) : 0;
       return { entry, share, plannedSales: Math.min(entry.offer.capacity, targetUnits), sales: 0 };
     });
     let acquisitionLimit = planned.reduce((sum, item) => sum + item.plannedSales, 0);
@@ -169,11 +173,12 @@ export function calculateNpcMarketCycle(companies, now = new Date().toISOString(
     allocated = 0;
     for (const item of planned) {
       const { entry, share, sales } = item;
-      const churned = recurring ? Math.floor(entry.offer.customers * entry.offer.churnPct / 100) : 0;
+      const churned = recurring
+        ? (entry.offer.active ? Math.floor(entry.offer.customers * entry.offer.churnPct / 100) : entry.offer.customers) : 0;
       const customers = recurring ? Math.min(NPC_MARKET_POPULATION, Math.max(0, entry.offer.customers - churned + sales)) : 0;
       const revenue = recurring ? customers * entry.offer.price : sales * entry.offer.price;
       const variableCost = recurring ? customers * entry.offer.unitCost : sales * entry.offer.unitCost;
-      const expenses = variableCost + entry.offer.fixedCost;
+      const expenses = entry.offer.active ? variableCost + entry.offer.fixedCost : 0;
       const profit = revenue - expenses;
       const updatedOffer = {
         ...entry.offer,
@@ -248,7 +253,8 @@ export async function handleKuroMarketScheduledEconomy(env, options = {}) {
     for (const company of state.cos) {
       const corp = state.corp[company.s];
       const business = corp && typeof corp === "object" ? corp.business : null;
-      if (!business || !Array.isArray(business.offers) || !business.offers.some(offer => offer?.active !== false)) continue;
+      if (!business || !Array.isArray(business.offers) || !business.offers.some(offer =>
+        offer?.active !== false || (RECURRING_MODELS.has(offer?.model) && num(offer?.customers) > 0))) continue;
       input.push({
         symbol: company.s,
         business,
