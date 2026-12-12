@@ -282,6 +282,7 @@ async function executePendingOrders(db, sharedRow) {
 
   const accountUpdates = [];
   const heldSharesBySymbol = new Map();
+  const companyProceedsBySymbol = new Map();
   for (const row of rows) {
     const account = accountFromRow(row);
     const orders = Array.isArray(account.ord) ? account.ord : [];
@@ -317,6 +318,9 @@ async function executePendingOrders(db, sharedRow) {
         continue;
       }
       if (side === "buy") heldSharesBySymbol.set(symbol, heldShares + quantity);
+      if (Number(result.companyProceeds) > 0) {
+        companyProceedsBySymbol.set(symbol, (companyProceedsBySymbol.get(symbol) || 0) + Number(result.companyProceeds));
+      }
       filled = true;
     }
 
@@ -334,7 +338,11 @@ async function executePendingOrders(db, sharedRow) {
   const sharedUpdate = db.prepare(
     "UPDATE market_shared_state SET state_json=?,version=version+1,last_tick_ms=?,updated_at=?,updated_by=NULL WHERE id=1 AND version=?"
   ).bind(JSON.stringify(state), Date.now(), now, Number(sharedRow.version));
-  await guardedBatch(db, [sharedUpdate, ...accountUpdates]);
+  const companyCashUpdates = Array.from(companyProceedsBySymbol, ([symbol, amount]) =>
+    db.prepare("UPDATE market_ai_companies SET cash=cash+?,version=version+1,updated_at=? WHERE symbol=?")
+      .bind(amount, now, symbol)
+  );
+  await guardedBatch(db, [sharedUpdate, ...accountUpdates], companyCashUpdates);
   return await getSharedRow(db);
 }
 async function getHeldStockShares(db, symbol) {
@@ -356,9 +364,39 @@ function applyStockTrade(account, state, side, symbol, quantity, price, availabl
   }
   const amount = price * q;
   const fee = amount * MARKET_FEE;
+  const corp = state.corp?.[symbol] && typeof state.corp[symbol] === "object" ? state.corp[symbol] : null;
+  let primaryQuantity = 0;
+  let secondaryQuantity = 0;
+  let companyProceeds = 0;
+
   if (side === "buy") {
     if (q > availableShares) return { error: "発行済株式数の上限に達しています。売却されるまで追加購入できません。" };
     if (amount + fee > account.cash) return { error: "KCO残高が不足しています。" };
+    if (corp) {
+      const primaryAvailable = Math.max(0, Math.floor(Number(corp.primaryAvailableShares) || 0));
+      const secondaryAvailable = Math.max(0, Math.floor(Number(corp.secondaryAvailableShares) || 0));
+      // Prefer already-circulating shares. Only the remaining first-sale shares
+      // are primary issuance and transfer proceeds to the issuing company.
+      secondaryQuantity = Math.min(q, secondaryAvailable);
+      primaryQuantity = Math.min(q - secondaryQuantity, primaryAvailable);
+      companyProceeds = price * primaryQuantity;
+      const companyCash = Math.max(0, Number(corp.cash) || 0);
+      if (!Number.isFinite(companyProceeds) || companyCash + companyProceeds > 1e15) {
+        return { error: "会社資金の上限を超えるため購入できません。" };
+      }
+      corp.secondaryAvailableShares = secondaryAvailable - secondaryQuantity;
+      corp.primaryAvailableShares = primaryAvailable - primaryQuantity;
+      if (companyProceeds > 0) {
+        corp.cash = Math.round((companyCash + companyProceeds) * 100) / 100;
+        const log = Array.isArray(corp.log) ? corp.log : (corp.log = []);
+        log.unshift({
+          t: new Date().toLocaleString("ja-JP"),
+          a: "新株の購入成立：" + primaryQuantity.toLocaleString("ja-JP") + "株 × " +
+            price.toLocaleString("ja-JP") + " KCO（会社入金 " + companyProceeds.toLocaleString("ja-JP") + " KCO）"
+        });
+        corp.log = log.slice(0, 200);
+      }
+    }
     const holding = account.hold[symbol] || { q: 0, a: 0 };
     holding.a = (holding.a * holding.q + amount) / (holding.q + q);
     holding.q += q;
@@ -367,10 +405,16 @@ function applyStockTrade(account, state, side, symbol, quantity, price, availabl
   } else if (side === "sell") {
     const holding = account.hold[symbol];
     if (!holding || holding.q < q) return { error: "保有数量が不足しています。" };
+    if (corp) {
+      const secondaryAvailable = Math.max(0, Math.floor(Number(corp.secondaryAvailableShares) || 0));
+      if (secondaryAvailable + q > 1e15) return { error: "流通株の在庫上限を超えています。" };
+      corp.secondaryAvailableShares = secondaryAvailable + q;
+    }
     holding.q -= q;
     if (!holding.q) delete account.hold[symbol];
     account.cash += amount - fee;
   } else return { error: "売買区分が正しくありません。" };
+
   const shares = Math.max(1, Number(company.sh) || 1);
   const impact = Math.min(0.02, Math.max(0.0001, Math.min(1, q / shares) * 0.5));
   const previousPrice = Number(company.p) || price;
@@ -382,9 +426,12 @@ function applyStockTrade(account, state, side, symbol, quantity, price, availabl
   const points = Array.isArray(state.priceHistory[symbol]) ? state.priceHistory[symbol] : [];
   points.push([Date.now(), company.p, q]);
   state.priceHistory[symbol] = points.slice(-500);
-  account.hist.unshift({ t: new Date().toLocaleString("ja-JP"), side, sym: symbol, n: company.n, q, p: price, fee });
+  account.hist.unshift({
+    t: new Date().toLocaleString("ja-JP"), side, sym: symbol, n: company.n, q, p: price, fee,
+    primaryQ: primaryQuantity, secondaryQ: secondaryQuantity, companyProceeds
+  });
   account.hist = account.hist.slice(0, 100);
-  return { error: null };
+  return { error: null, primaryQuantity, secondaryQuantity, companyProceeds };
 }
 async function saveAccount(db, userId, account, expectedVersion) {
   const now = new Date().toISOString();
@@ -469,8 +516,8 @@ async function guardedBatchWithOptional(db, requiredOperations, optionalOperatio
   statements.push(...optionalOperations);
   return db.batch(statements);
 }
-async function guardedBatch(db, operations) {
-  return guardedBatchWithOptional(db, operations);
+async function guardedBatch(db, operations, optionalOperations = []) {
+  return guardedBatchWithOptional(db, operations, optionalOperations);
 }
 function equalValue(left, right) {
   return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
@@ -490,32 +537,38 @@ function applyCompanyShareIssue(state, symbol, quantity, price, timestamp = new 
   const previousShares = Math.floor(Number(company.sh) || 0);
   const authorizedShares = Math.floor(Number(corp.auth) || 0);
   const issuedShares = previousShares + q;
-  const proceeds = q * issuePrice;
-  const currentCash = Number(corp.cash) || 0;
-  if (!Number.isSafeInteger(issuedShares) || issuedShares > authorizedShares || issuedShares > 1e15) {
-    throw Object.assign(new Error("発行可能株式総数を超えます。先に定款変更で上限を引き上げてください。"), { status: 400 });
+  const potentialProceeds = q * issuePrice;
+  const currentCash = Number(corp.cash || 0);
+  const primaryAvailableShares = Math.max(0, Math.floor(Number(corp.primaryAvailableShares) || 0)) + q;
+  if (!Number.isSafeInteger(issuedShares) || issuedShares > authorizedShares || issuedShares > 1e15 ||
+      !Number.isSafeInteger(primaryAvailableShares) || primaryAvailableShares > issuedShares) {
+    throw Object.assign(new Error("発行可能株式総数または新株在庫の上限を超えます。"), { status: 400 });
   }
-  if (!Number.isFinite(proceeds) || proceeds <= 0 || proceeds > 1e15 ||
-      !Number.isFinite(currentCash) || currentCash < 0 || currentCash + proceeds > 1e15) {
-    throw Object.assign(new Error("増資金額または会社資金が上限を超えています。"), { status: 400 });
+  if (!Number.isFinite(potentialProceeds) || potentialProceeds <= 0 || potentialProceeds > 1e15 ||
+      !Number.isFinite(currentCash) || currentCash < 0 || currentCash > 1e15) {
+    throw Object.assign(new Error("発行金額または会社資金が上限を超えています。"), { status: 400 });
   }
   company.sh = issuedShares;
-  // A new issue price becomes the initial market quote only when the listing
-  // has no valid quote yet. Existing live prices are never overwritten.
+  corp.primaryAvailableShares = primaryAvailableShares;
+  corp.secondaryAvailableShares = Math.max(0, Math.floor(Number(corp.secondaryAvailableShares) || 0));
+  // Issuing shares increases the listing's share count, but does not fund the company.
+  // Funds are credited only when a buyer actually acquires these primary shares.
   const validQuote = value => Number.isFinite(Number(value)) && Number(value) > 0;
   if (!validQuote(company.p)) company.p = issuePrice;
   if (!validQuote(company.o)) company.o = validQuote(company.p) ? Number(company.p) : issuePrice;
   if (!validQuote(company.op)) company.op = Number(company.p);
   if (!validQuote(company.h)) company.h = Number(company.p);
   if (!validQuote(company.l)) company.l = Number(company.p);
-  corp.cash = currentCash + proceeds;
   const log = Array.isArray(corp.log) ? corp.log : (corp.log = []);
-  log.unshift({ t: timestamp, a: "新株発行：" + q.toLocaleString("ja-JP") + "株 × " + issuePrice.toLocaleString("ja-JP") + " KCO（" + proceeds.toLocaleString("ja-JP") + " KCO調達）" });
+  log.unshift({ t: timestamp, a: "新株発行：" + q.toLocaleString("ja-JP") + "株 × " + issuePrice.toLocaleString("ja-JP") + " KCO（発行時の会社入金なし。購入成立時に入金）" });
   corp.log = log.slice(0, 200);
   const news = Array.isArray(state.news) ? state.news : (state.news = []);
   news.unshift(["本日", company.n + "（" + symbol + "）が新株 " + q.toLocaleString("ja-JP") + " 株を1株 " + issuePrice.toLocaleString("ja-JP") + " KCOで発行。発行済株式数は " + issuedShares.toLocaleString("ja-JP") + " 株に増加しました。"]);
   state.news = news.slice(0, 20);
-  return { quantity: q, price: issuePrice, proceeds, previousShares, issuedShares };
+  return {
+    quantity: q, price: issuePrice, proceeds: 0, cashReceived: 0, potentialProceeds,
+    previousShares, issuedShares, primaryAvailableShares
+  };
 }
 function mergeCompanyScopedState(submitted, current, symbol) {
   const next = JSON.parse(JSON.stringify(current));
@@ -529,7 +582,13 @@ function mergeCompanyScopedState(submitted, current, symbol) {
   if (!submitted.corp[symbol] || typeof submitted.corp[symbol] !== "object") {
     throw Object.assign(new Error("会社情報が見つかりません。"), { status: 400 });
   }
-  next.corp[symbol] = submitted.corp[symbol];
+  const submittedCorp = { ...submitted.corp[symbol] };
+  const currentCorp = current.corp?.[symbol] || {};
+  for (const key of ["primaryAvailableShares", "secondaryAvailableShares"]) {
+    if (Object.prototype.hasOwnProperty.call(currentCorp, key)) submittedCorp[key] = currentCorp[key];
+    else delete submittedCorp[key];
+  }
+  next.corp[symbol] = submittedCorp;
   next.priceHistory = current.priceHistory;
   return next;
 }
@@ -582,6 +641,15 @@ function validateCompanyState(next, current, symbol) {
   const corp = next.corp[symbol];
   if (!corp || typeof corp !== "object" || Array.isArray(corp)) {
     throw Object.assign(new Error("会社情報が見つかりません。"), { status: 400 });
+  }
+  for (const key of ["primaryAvailableShares", "secondaryAvailableShares"]) {
+    if (!equalValue(corp[key], current.corp?.[symbol]?.[key])) {
+      throw Object.assign(new Error("新株・流通株の在庫情報は直接変更できません。"), { status: 403 });
+    }
+    const inventory = Number(corp[key] || 0);
+    if (!Number.isSafeInteger(inventory) || inventory < 0 || inventory > Number(company.sh || 0)) {
+      throw Object.assign(new Error("株式在庫の数量が正しくありません。"), { status: 400 });
+    }
   }
   const cash = Number(corp.cash), treasury = Number(corp.treasury), authorized = Number(corp.auth);
   if (!Number.isFinite(cash) || cash < 0 || cash > 1e15 ||
@@ -2237,6 +2305,7 @@ export async function handleKuroMarketRequest(request, env) {
       const account = accountFromRow(userRow);
       const action = String(body.action || "");
       let sharedMarketChanged = false;
+      const companyProceedsBySymbol = new Map();
       if (action === "stock_trade" || action === "place_limit_order") {
         const symbol = String(body.symbol || "").toUpperCase();
         const side = String(body.side || "");
@@ -2256,6 +2325,7 @@ export async function handleKuroMarketRequest(request, env) {
           const availableShares = Math.max(0, Math.floor(Number(company.sh) - heldShares));
           const result = applyStockTrade(account, state, side, symbol, q, company.p, availableShares);
           if (result.error) throw Object.assign(new Error(result.error), { status: 400 });
+          if (Number(result.companyProceeds) > 0) companyProceedsBySymbol.set(symbol, (companyProceedsBySymbol.get(symbol) || 0) + Number(result.companyProceeds));
           sharedMarketChanged = true;
         } else if (action === "place_limit_order") {
           if (state.halt) throw Object.assign(new Error("市場が停止中のため注文できません。"), { status: 423 });
@@ -2266,6 +2336,7 @@ export async function handleKuroMarketRequest(request, env) {
           const availableShares = Math.max(0, Math.floor(Number(company.sh) - heldShares));
           const result = applyStockTrade(account, state, side, symbol, q, price, availableShares);
           if (result.error) throw Object.assign(new Error(result.error), { status: state.halt ? 423 : 400 });
+          if (Number(result.companyProceeds) > 0) companyProceedsBySymbol.set(symbol, (companyProceedsBySymbol.get(symbol) || 0) + Number(result.companyProceeds));
           sharedMarketChanged = true;
         }
       } else if (action === "cancel_order") {
@@ -2323,8 +2394,12 @@ export async function handleKuroMarketRequest(request, env) {
       const accountUpdate = db.prepare(
         "UPDATE market_user_accounts SET cash=?,holdings_json=?,wallets_json=?,orders_json=?,history_json=?,fx_history_json=?,version=version+1,updated_at=? WHERE user_id=? AND version=?"
       ).bind(...values, now, auth.user.id, Number(userRow.version));
+      const companyCashUpdates = Array.from(companyProceedsBySymbol, ([symbol, amount]) =>
+        db.prepare("UPDATE market_ai_companies SET cash=cash+?,version=version+1,updated_at=? WHERE symbol=?")
+          .bind(amount, now, symbol)
+      );
       try {
-        await guardedBatch(db, [marketVersionOperation, accountUpdate]);
+        await guardedBatch(db, [marketVersionOperation, accountUpdate], companyCashUpdates);
       } catch (_) {
         throw Object.assign(new Error("市場価格または口座残高が同時に更新されました。最新データを読み込んで再試行してください。"), { status: 409 });
       }
@@ -2401,6 +2476,9 @@ export async function handleKuroMarketRequest(request, env) {
           if (state.corp[symbol]) {
             if (Number.isFinite(Number(state.corp[symbol].treasury))) state.corp[symbol].treasury *= multiplier;
             if (Number.isFinite(Number(state.corp[symbol].auth))) state.corp[symbol].auth *= multiplier;
+            for (const key of ["primaryAvailableShares", "secondaryAvailableShares"]) {
+              if (Number.isFinite(Number(state.corp[symbol][key]))) state.corp[symbol][key] *= multiplier;
+            }
           }
         } else {
           if (activeHolders.length || activeOrders.length) {
