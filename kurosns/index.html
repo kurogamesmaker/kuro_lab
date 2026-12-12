@@ -8067,8 +8067,16 @@ async function testKuroPush(){
   const button=$('#kuro-push-test');if(button)button.disabled=true;
   try{
     const result=await sendKuroPushEvent({type:'test'});
-    if(result&&result.sent>0)toast('テスト通知を送信しました');
-    else toast('通知先が見つかりません。先にこの端末の通知を有効にしてください。');
+    const sent=Number(result&&result.sent)||0;
+    const registered=Number(result&&result.registered)||0;
+    const failureCodes=Array.isArray(result&&result.failureStatusCodes)
+      ? [...new Set(result.failureStatusCodes.map(value=>Number(value)||0).filter(Boolean))]
+      : [...new Set((Array.isArray(result&&result.failures)?result.failures:[]).map(item=>Number(item&&item.statusCode)||0).filter(Boolean))];
+    console.info('KURO push test result',{sent,registered,failed:Number(result&&result.failed)||0,failureStatusCodes:failureCodes,skipped:result&&result.skipped||null});
+    if(sent>0)toast('テスト通知を送信しました（'+sent+'/'+registered+'台）');
+    else if(registered>0)toast('通知先は登録済みですが送信できませんでした'+(failureCodes.length?'（HTTP '+failureCodes.join(', ')+ '）':'。'));
+    else if(result&&result.skipped==='no_subscription')toast('通知先が登録されていません。この端末の通知を再登録してください。');
+    else toast('通知先が見つかりません。通知の登録状態を確認してください。');
   }catch(error){console.error('KURO push test failed:',error);toast(error.message||'テスト通知を送信できませんでした')}
   finally{await refreshKuroPushStatus()}
 }
