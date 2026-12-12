@@ -649,7 +649,7 @@ function validateCompanyState(next, current, symbol) {
   const protectedBusinessFields = [
     "debt", "cycleCount", "lastCycleAt", "lastRevenue", "lastExpenses", "lastProfit",
     "lastSales", "lastNewCustomers", "activeCustomers", "totalRevenue", "totalProfit",
-    "lastStockChangePct", "reputation"
+    "lastStockChangePct", "reputation", "totalExpenses"
   ];
   for (const key of protectedBusinessFields) {
     if (!equalValue(previousBusiness[key] ?? null, nextBusiness[key] ?? null)) {
