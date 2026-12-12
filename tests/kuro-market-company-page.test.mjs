@@ -277,6 +277,7 @@ test("chart pointer handlers always target the latest chart state after a range 
   };
   const sandbox = {
     $: () => canvas, CS: {}, devicePixelRatio: 1,
+    document: { documentElement: {} },
     getComputedStyle: () => ({ getPropertyValue: () => "#888" }),
     paintChart(_canvas, state) { state.step = 10; }
   };
