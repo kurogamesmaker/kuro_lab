@@ -843,18 +843,60 @@ function validateCompanyState(next, current, symbol) {
       throw Object.assign(new Error("商品・サービスの業種、価格、原価、固定費、供給量を確認してください。"), { status: 400 });
     }
     const previous = priorOffers.get(String(offer.id));
-    const engineFields = ["customers", "lifetimeSales", "lastSales", "lastRevenue", "lastExpenses", "lastProfit", "lastProcessedAt", "supplyRemainder", "supplyReview"];
+    const engineFields = [
+      "customers", "lifetimeSales", "lastSales", "lastRevenue", "lastExpenses",
+      "lastProfit", "lastProcessedAt", "supplyRemainder", "unitCost", "quality",
+      "aiMetricsVersion"
+    ];
     if (previous) {
       for (const key of engineFields) {
         if (!equalValue(previous[key] ?? (key === "lastProcessedAt" ? "" : 0), offer[key] ?? (key === "lastProcessedAt" ? "" : 0))) {
-          throw Object.assign(new Error("販売数・契約者数などの市場計算結果は直接変更できません。"), { status: 403 });
+          throw Object.assign(new Error("販売実績・AI算定済みの原価や品質は直接変更できません。"), { status: 403 });
         }
       }
-    } else if (engineFields.some(key => key === "lastProcessedAt"
-      ? Boolean(offer[key]) : key === "supplyReview"
-        ? offer[key] !== undefined && offer[key] !== null
-        : Number(offer[key] || 0) !== 0)) {
-      throw Object.assign(new Error("新しい商品・サービスの販売実績は市場処理で自動計算されます。"), { status: 403 });
+      const metricsChanged = !equalValue(previous.aiMetricsReview ?? null, offer.aiMetricsReview ?? null);
+      if (metricsChanged) {
+        const queueRequest = offer.aiMetricsReview?.status === "pending" &&
+          offer.aiMetricsReview?.source === "queue" &&
+          !offer.aiMetricsReview?.reviewKey && !offer.aiMetricsReview?.reviewedAt;
+        const productDetailsChanged = Number(previous.price) !== price ||
+          Number(previous.fixedCost || 0) !== fixedCost ||
+          Number(previous.capacityPerHour ?? Number(previous.capacity || 0) * 4) !== capacityPerHour ||
+          (previous.unlimitedRequested === true) !== (offer.unlimitedRequested === true);
+        if (!queueRequest || !productDetailsChanged) {
+          throw Object.assign(new Error("AI原価・品質の判定結果は直接変更できません。商品条件を変更した場合のみ再審査を申請できます。"), { status: 403 });
+        }
+      }
+      const supplyReviewChanged = !equalValue(previous.supplyReview ?? null, offer.supplyReview ?? null);
+      if (supplyReviewChanged) {
+        const pendingRequest = offer.unlimitedRequested === true &&
+          offer.supplyReview?.status === "pending" &&
+          offer.supplyReview?.source === "queue" &&
+          offer.supplyReview?.approved === false &&
+          !offer.supplyReview?.reviewKey && !offer.supplyReview?.reviewedAt;
+        const cancelledRequest = offer.unlimitedRequested !== true &&
+          offer.supplyReview?.status === "not_requested" &&
+          offer.supplyReview?.requested === false &&
+          offer.supplyReview?.approved === false;
+        if (!pendingRequest && !cancelledRequest) {
+          throw Object.assign(new Error("無制限供給のAI判定結果は直接変更できません。"), { status: 403 });
+        }
+      }
+    } else {
+      const validQueuedMetrics = offer.aiMetricsReview?.status === "pending" &&
+        offer.aiMetricsReview?.source === "queue" &&
+        !offer.aiMetricsReview?.reviewKey && !offer.aiMetricsReview?.reviewedAt;
+      if (Number(offer.unitCost) !== 0 || Number(offer.quality) !== 3 ||
+          !validQueuedMetrics ||
+          (offer.aiMetricsVersion !== undefined && Number(offer.aiMetricsVersion) !== 1) ||
+          (offer.supplyReview !== undefined && offer.supplyReview !== null)) {
+        throw Object.assign(new Error("新商品はAI原価・品質判定キューに登録してから審査を完了させてください。"), { status: 403 });
+      }
+      if (engineFields.some(key => ["customers", "lifetimeSales", "lastSales", "lastRevenue", "lastExpenses", "lastProfit", "supplyRemainder"].includes(key)
+          ? Number(offer[key] || 0) !== 0
+          : key === "lastProcessedAt" ? Boolean(offer[key]) : false)) {
+        throw Object.assign(new Error("新しい商品・サービスの販売実績は市場処理で自動計算されます。"), { status: 403 });
+      }
     }
   }
   const protectedBusinessFields = [
