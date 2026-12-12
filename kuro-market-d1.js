@@ -311,7 +311,8 @@ async function executePendingOrders(db, sharedRow) {
         if (!heldSharesBySymbol.has(symbol)) heldSharesBySymbol.set(symbol, await getHeldStockShares(db, symbol));
         heldShares = heldSharesBySymbol.get(symbol);
       }
-      const availableShares = Math.max(0, Math.floor(Number(company.sh) - heldShares));
+      const corp = ensureCompanyShareInventory(state, symbol, heldShares);
+      const availableShares = Math.max(0, Math.floor(Number(company.sh) - heldShares - Number(corp?.treasury || 0)));
       const result = applyStockTrade(account, state, side, symbol, quantity, Number(company.p), availableShares);
       if (result.error) {
         remaining.push(order);
@@ -354,7 +355,49 @@ async function getHeldStockShares(db, symbol) {
   ).bind(path, path).first();
   return Math.max(0, Number(row?.total) || 0);
 }
-function applyStockTrade(account, state, side, symbol, quantity, price, availableShares = Infinity) {
+function normalizePrimaryIssueLots(corp, company, symbol) {
+  const fallbackPrice = Number(corp.primaryIssuePrice) > 0
+    ? Number(corp.primaryIssuePrice)
+    : Number(company?.p) > 0 ? Number(company.p) : 0;
+  const source = Array.isArray(corp.primaryIssueLots) ? corp.primaryIssueLots : [];
+  const lots = source.map((lot, index) => {
+    const quantity = Math.floor(Number(lot?.quantity ?? lot?.q));
+    const price = Number(lot?.price) > 0 ? Number(lot.price) : fallbackPrice;
+    const id = String(lot?.id || `legacy-${symbol}-${index}`).slice(0, 100);
+    return quantity > 0 && Number.isSafeInteger(quantity) && price > 0 && Number.isFinite(price)
+      ? { id, quantity, price, createdAt: String(lot?.createdAt || "").slice(0, 40) }
+      : null;
+  }).filter(Boolean);
+  const legacyQuantity = Math.max(0, Math.floor(Number(corp.primaryAvailableShares) || 0));
+  const lotQuantity = lots.reduce((sum, lot) => sum + lot.quantity, 0);
+  if (legacyQuantity > lotQuantity && fallbackPrice > 0) {
+    lots.unshift({
+      id: `legacy-${symbol}`,
+      quantity: legacyQuantity - lotQuantity,
+      price: fallbackPrice,
+      createdAt: ""
+    });
+  }
+  corp.primaryIssueLots = lots;
+  corp.primaryAvailableShares = lots.reduce((sum, lot) => sum + lot.quantity, 0);
+  return lots;
+}
+function ensureCompanyShareInventory(state, symbol, heldShares = 0) {
+  const company = state.cos.find(item => item.s === symbol);
+  const corp = state.corp?.[symbol];
+  if (!company || !corp || typeof corp !== "object" || Array.isArray(corp)) return null;
+  normalizePrimaryIssueLots(corp, company, symbol);
+  if (!Object.prototype.hasOwnProperty.call(corp, "secondaryAvailableShares")) {
+    const issued = Math.max(0, Math.floor(Number(company.sh) || 0));
+    const held = Math.max(0, Math.floor(Number(heldShares) || 0));
+    const treasury = Math.max(0, Math.floor(Number(corp.treasury) || 0));
+    corp.secondaryAvailableShares = Math.max(0, issued - held - treasury - corp.primaryAvailableShares);
+  } else {
+    corp.secondaryAvailableShares = Math.max(0, Math.floor(Number(corp.secondaryAvailableShares) || 0));
+  }
+  return corp;
+}
+function applyStockTrade(account, state, side, symbol, quantity, price, availableShares = Infinity, tradeType = "secondary", issueLotId = "") {
   const q = Math.floor(quantity);
   const company = state.cos.find(item => item.s === symbol);
   if (state.halt) return { error: "現在、取引は停止されています。" };
@@ -373,20 +416,29 @@ function applyStockTrade(account, state, side, symbol, quantity, price, availabl
     if (q > availableShares) return { error: "発行済株式数の上限に達しています。売却されるまで追加購入できません。" };
     if (amount + fee > account.cash) return { error: "KCO残高が不足しています。" };
     if (corp) {
+      const lots = normalizePrimaryIssueLots(corp, company, symbol);
       const primaryAvailable = Math.max(0, Math.floor(Number(corp.primaryAvailableShares) || 0));
       const secondaryAvailable = Math.max(0, Math.floor(Number(corp.secondaryAvailableShares) || 0));
-      // Prefer already-circulating shares. Only the remaining first-sale shares
-      // are primary issuance and transfer proceeds to the issuing company.
-      secondaryQuantity = Math.min(q, secondaryAvailable);
-      primaryQuantity = Math.min(q - secondaryQuantity, primaryAvailable);
-      companyProceeds = price * primaryQuantity;
+      if (tradeType === "primary") {
+        const lot = lots.find(item => item.id === String(issueLotId || ""));
+        if (!lot) return { error: "この新株の募集は終了したか、発行情報が更新されています。画面を再読み込みしてください。" };
+        if (q > lot.quantity) return { error: `この募集で購入できる新株は残り ${lot.quantity.toLocaleString("ja-JP")} 株です。` };
+        if (Math.abs(Number(lot.price) - price) > 1e-8) return { error: "新株の発行価格が更新されています。画面を再読み込みしてください。" };
+        primaryQuantity = q;
+        companyProceeds = price * q;
+        lot.quantity -= q;
+        corp.primaryIssueLots = lots.filter(item => item.quantity > 0);
+        corp.primaryAvailableShares = Math.max(0, primaryAvailable - q);
+      } else {
+        if (q > secondaryAvailable) return { error: "市場で購入できる株式が不足しています。新株の購入欄も確認してください。" };
+        secondaryQuantity = q;
+        corp.secondaryAvailableShares = secondaryAvailable - q;
+      }
       const companyCash = Number(corp.cash ?? 0);
       if (!Number.isFinite(companyCash) || companyCash < 0 || companyCash > 1e15 ||
           !Number.isFinite(companyProceeds) || companyCash + companyProceeds > 1e15) {
         return { error: "会社資金の上限を超えるため購入できません。" };
       }
-      corp.secondaryAvailableShares = secondaryAvailable - secondaryQuantity;
-      corp.primaryAvailableShares = primaryAvailable - primaryQuantity;
       if (companyProceeds > 0) {
         corp.cash = Math.round((companyCash + companyProceeds) * 100) / 100;
         const log = Array.isArray(corp.log) ? corp.log : (corp.log = []);
@@ -416,19 +468,22 @@ function applyStockTrade(account, state, side, symbol, quantity, price, availabl
     account.cash += amount - fee;
   } else return { error: "売買区分が正しくありません。" };
 
-  const shares = Math.max(1, Number(company.sh) || 1);
-  const impact = Math.min(0.02, Math.max(0.0001, Math.min(1, q / shares) * 0.5));
-  const previousPrice = Number(company.p) || price;
-  company.p = Math.round(clampPrice(company, previousPrice * (side === "buy" ? 1 + impact : 1 - impact)) * 100) / 100;
-  company.h = Math.max(Number(company.h) || company.p, company.p);
-  company.l = Math.min(Number(company.l) || company.p, company.p);
-  company.vol = (Number(company.vol) || 0) + q;
-  state.priceHistory = state.priceHistory && typeof state.priceHistory === "object" ? state.priceHistory : {};
-  const points = Array.isArray(state.priceHistory[symbol]) ? state.priceHistory[symbol] : [];
-  points.push([Date.now(), company.p, q]);
-  state.priceHistory[symbol] = points.slice(-500);
+  if (tradeType !== "primary") {
+    const shares = Math.max(1, Number(company.sh) || 1);
+    const impact = Math.min(0.02, Math.max(0.0001, Math.min(1, q / shares) * 0.5));
+    const previousPrice = Number(company.p) || price;
+    company.p = Math.round(clampPrice(company, previousPrice * (side === "buy" ? 1 + impact : 1 - impact)) * 100) / 100;
+    company.h = Math.max(Number(company.h) || company.p, company.p);
+    company.l = Math.min(Number(company.l) || company.p, company.p);
+    company.vol = (Number(company.vol) || 0) + q;
+    state.priceHistory = state.priceHistory && typeof state.priceHistory === "object" ? state.priceHistory : {};
+    const points = Array.isArray(state.priceHistory[symbol]) ? state.priceHistory[symbol] : [];
+    points.push([Date.now(), company.p, q]);
+    state.priceHistory[symbol] = points.slice(-500);
+  }
   account.hist.unshift({
     t: new Date().toLocaleString("ja-JP"), side, sym: symbol, n: company.n, q, p: price, fee,
+    tradeType: tradeType === "primary" ? "primary" : "secondary",
     primaryQ: primaryQuantity, secondaryQ: secondaryQuantity, companyProceeds
   });
   account.hist = account.hist.slice(0, 100);
@@ -540,6 +595,7 @@ function applyCompanyShareIssue(state, symbol, quantity, price, timestamp = new 
   const issuedShares = previousShares + q;
   const potentialProceeds = q * issuePrice;
   const currentCash = Number(corp.cash || 0);
+  const existingLots = normalizePrimaryIssueLots(corp, company, symbol);
   const primaryAvailableShares = Math.max(0, Math.floor(Number(corp.primaryAvailableShares) || 0)) + q;
   if (!Number.isSafeInteger(issuedShares) || issuedShares > authorizedShares || issuedShares > 1e15 ||
       !Number.isSafeInteger(primaryAvailableShares) || primaryAvailableShares > issuedShares) {
@@ -551,6 +607,11 @@ function applyCompanyShareIssue(state, symbol, quantity, price, timestamp = new 
   }
   company.sh = issuedShares;
   corp.primaryAvailableShares = primaryAvailableShares;
+  corp.primaryIssuePrice = issuePrice;
+  corp.primaryIssueLots = [
+    ...existingLots,
+    { id: crypto.randomUUID(), quantity: q, price: issuePrice, createdAt: timestamp }
+  ];
   corp.secondaryAvailableShares = Math.max(0, Math.floor(Number(corp.secondaryAvailableShares) || 0));
   // Issuing shares increases the listing's share count, but does not fund the company.
   // Funds are credited only when a buyer actually acquires these primary shares.
@@ -585,7 +646,7 @@ function mergeCompanyScopedState(submitted, current, symbol) {
   }
   const submittedCorp = { ...submitted.corp[symbol] };
   const currentCorp = current.corp?.[symbol] || {};
-  for (const key of ["primaryAvailableShares", "secondaryAvailableShares"]) {
+  for (const key of ["primaryAvailableShares", "secondaryAvailableShares", "primaryIssueLots", "primaryIssuePrice"]) {
     if (Object.prototype.hasOwnProperty.call(currentCorp, key)) submittedCorp[key] = currentCorp[key];
     else delete submittedCorp[key];
   }
@@ -643,14 +704,25 @@ function validateCompanyState(next, current, symbol) {
   if (!corp || typeof corp !== "object" || Array.isArray(corp)) {
     throw Object.assign(new Error("会社情報が見つかりません。"), { status: 400 });
   }
-  for (const key of ["primaryAvailableShares", "secondaryAvailableShares"]) {
+  for (const key of ["primaryAvailableShares", "secondaryAvailableShares", "primaryIssueLots", "primaryIssuePrice"]) {
     if (!equalValue(corp[key], current.corp?.[symbol]?.[key])) {
       throw Object.assign(new Error("新株・流通株の在庫情報は直接変更できません。"), { status: 403 });
     }
+  }
+  for (const key of ["primaryAvailableShares", "secondaryAvailableShares"]) {
     const inventory = Number(corp[key] || 0);
     if (!Number.isSafeInteger(inventory) || inventory < 0 || inventory > Number(company.sh || 0)) {
       throw Object.assign(new Error("株式在庫の数量が正しくありません。"), { status: 400 });
     }
+  }
+  const lots = Array.isArray(corp.primaryIssueLots) ? corp.primaryIssueLots : [];
+  const lotTotal = lots.reduce((sum, lot) => sum + Math.floor(Number(lot?.quantity) || 0), 0);
+  if (lotTotal !== Math.floor(Number(corp.primaryAvailableShares) || 0) ||
+      lots.some(lot => !String(lot?.id || "").trim() || !(Number(lot?.quantity) > 0) ||
+        !Number.isSafeInteger(Number(lot.quantity)) || !(Number(lot?.price) > 0) ||
+        !Number.isFinite(Number(lot.price))) ||
+      (corp.primaryIssuePrice !== undefined && (!(Number(corp.primaryIssuePrice) > 0) || !Number.isFinite(Number(corp.primaryIssuePrice))))) {
+    throw Object.assign(new Error("新株の発行価格または募集数量が正しくありません。"), { status: 400 });
   }
   const cash = Number(corp.cash), treasury = Number(corp.treasury), authorized = Number(corp.auth);
   if (!Number.isFinite(cash) || cash < 0 || cash > 1e15 ||
@@ -784,6 +856,8 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
       info: { legal: name + " 株式会社", ceo: founder, founded: new Date().toISOString().slice(0, 10), hq: "", biz: "", emp: 1, url: "" },
       policy: { vision: "", mid: "", div: "none", payout: 0, ret: "" },
       cash: used, treasury: 0, auth: Math.max(shares * 4, 1000000), fin: [], ir: [],
+      primaryAvailableShares: 0, secondaryAvailableShares: Math.max(0, shares - quantity),
+      primaryIssueLots: [],
       log: [{ t: new Date().toLocaleString("ja-JP"), a: "会社を設立・上場（初値 " + price + " KCO、発行済 " + shares + "株、創業者出資 " + used + " KCO）" }]
     };
     state.news.unshift(["本日", name + "（" + symbol + "）が新規上場しました"]);
@@ -850,12 +924,21 @@ async function handleKuroMarketCompanyRequest(request, env, db, origin) {
     if (!(multiplier >= 2 && multiplier <= 1000)) throw Object.assign(new Error("分割倍率は2〜1000の整数で指定してください。"), { status: 400 });
     const now = new Date().toISOString();
     const accountUpdate = await prepareShareSplitAccountUpdate(db, symbol, multiplier, now);
+    const splitCorp = current.corp?.[symbol];
+    if (splitCorp) normalizePrimaryIssueLots(splitCorp, company, symbol);
     for (const key of ["p", "o", "op", "h", "l"]) company[key] = Number(company[key]) / multiplier;
     company.sh *= multiplier;
     company.vol = Number(company.vol || 0) * multiplier;
-    if (current.corp[symbol]) {
-      current.corp[symbol].treasury = Number(current.corp[symbol].treasury || 0) * multiplier;
-      current.corp[symbol].auth = Number(current.corp[symbol].auth || company.sh / multiplier) * multiplier;
+    if (splitCorp) {
+      splitCorp.treasury = Number(splitCorp.treasury || 0) * multiplier;
+      splitCorp.auth = Number(splitCorp.auth || company.sh / multiplier) * multiplier;
+      for (const lot of splitCorp.primaryIssueLots) {
+        lot.quantity *= multiplier;
+        lot.price /= multiplier;
+      }
+      splitCorp.primaryAvailableShares = Number(splitCorp.primaryAvailableShares || 0) * multiplier;
+      if (Number.isFinite(Number(splitCorp.secondaryAvailableShares))) splitCorp.secondaryAvailableShares *= multiplier;
+      if (Number(splitCorp.primaryIssuePrice) > 0) splitCorp.primaryIssuePrice /= multiplier;
     }
     const sharedUpdate = db.prepare(
       "UPDATE market_shared_state SET state_json=?,version=version+1,config_version=config_version+1,updated_at=?,updated_by=? WHERE id=1 AND config_version=?"
@@ -2308,22 +2391,36 @@ export async function handleKuroMarketRequest(request, env) {
       let sharedMarketChanged = false;
       const companyProceedsBySymbol = new Map();
       if (action === "stock_trade" || action === "place_limit_order") {
+        const isPrimaryPurchase = action === "primary_stock_trade";
         const symbol = String(body.symbol || "").toUpperCase();
-        const side = String(body.side || "");
+        const side = isPrimaryPurchase ? "buy" : String(body.side || "");
         const q = Math.floor(Number(body.quantity));
         const company = state.cos.find(item => item.s === symbol);
-        if (!company || !["buy", "sell"].includes(side) || !(q > 0) || q > 100000000) {
+        if (!company || (!isPrimaryPurchase && !["buy", "sell"].includes(side)) || !(q > 0) || q > 100000000) {
           throw Object.assign(new Error("銘柄・売買区分・数量を確認してください。"), { status: 400 });
         }
         if (!(Number(company.p) > 0) || !(Number(company.o) > 0) || !(Number(company.sh) > 0)) {
           throw Object.assign(new Error("この銘柄は初値・発行済株式数が未設定です。市場管理者が設定してから取引できます。"), { status: 409 });
         }
-        const price = action === "place_limit_order" ? Number(body.limitPrice) : Number(company.p);
-        if (!(price > 0) || !Number.isFinite(price)) throw Object.assign(new Error("価格を確認してください。"), { status: 400 });
-        if (action === "place_limit_order" && !state.halt &&
+        const heldShares = await getHeldStockShares(db, symbol);
+        const corp = ensureCompanyShareInventory(state, symbol, heldShares);
+        const issueLotId = isPrimaryPurchase ? String(body.issueLotId || "") : "";
+        const issueLot = isPrimaryPurchase
+          ? (Array.isArray(corp?.primaryIssueLots) ? corp.primaryIssueLots.find(lot => lot.id === issueLotId) : null)
+          : null;
+        const price = isPrimaryPurchase
+          ? Number(issueLot?.price)
+          : action === "place_limit_order" ? Number(body.limitPrice) : Number(company.p);
+        if (!(price > 0) || !Number.isFinite(price)) throw Object.assign(new Error(isPrimaryPurchase ? "購入できる新株が見つかりません。画面を再読み込みしてください。" : "価格を確認してください。"), { status: 400 });
+        const availableShares = Math.max(0, Math.floor(Number(company.sh) - heldShares - Number(corp?.treasury || 0)));
+        if (isPrimaryPurchase) {
+          if (state.halt) throw Object.assign(new Error("現在、取引は停止されています。"), { status: 423 });
+          const result = applyStockTrade(account, state, "buy", symbol, q, price, availableShares, "primary", issueLotId);
+          if (result.error) throw Object.assign(new Error(result.error), { status: 400 });
+          if (Number(result.companyProceeds) > 0) companyProceedsBySymbol.set(symbol, (companyProceedsBySymbol.get(symbol) || 0) + Number(result.companyProceeds));
+          sharedMarketChanged = true;
+        } else if (action === "place_limit_order" && !state.halt &&
           ((side === "buy" && company.p <= price) || (side === "sell" && company.p >= price))) {
-          const heldShares = side === "buy" ? await getHeldStockShares(db, symbol) : 0;
-          const availableShares = Math.max(0, Math.floor(Number(company.sh) - heldShares));
           const result = applyStockTrade(account, state, side, symbol, q, company.p, availableShares);
           if (result.error) throw Object.assign(new Error(result.error), { status: 400 });
           if (Number(result.companyProceeds) > 0) companyProceedsBySymbol.set(symbol, (companyProceedsBySymbol.get(symbol) || 0) + Number(result.companyProceeds));
@@ -2333,8 +2430,6 @@ export async function handleKuroMarketRequest(request, env) {
           account.ord.push({ id: crypto.randomUUID(), side, sym: symbol, q, lp: price });
           account.ord = account.ord.slice(-100);
         } else {
-          const heldShares = side === "buy" ? await getHeldStockShares(db, symbol) : 0;
-          const availableShares = Math.max(0, Math.floor(Number(company.sh) - heldShares));
           const result = applyStockTrade(account, state, side, symbol, q, price, availableShares);
           if (result.error) throw Object.assign(new Error(result.error), { status: state.halt ? 423 : 400 });
           if (Number(result.companyProceeds) > 0) companyProceedsBySymbol.set(symbol, (companyProceedsBySymbol.get(symbol) || 0) + Number(result.companyProceeds));
@@ -2440,6 +2535,7 @@ export async function handleKuroMarketRequest(request, env) {
           if (corp && typeof corp === "object") {
             corp.primaryAvailableShares = 0;
             corp.secondaryAvailableShares = 0;
+            corp.primaryIssueLots = [];
           }
         }
         const result = await db.prepare(
@@ -2476,15 +2572,22 @@ export async function handleKuroMarketRequest(request, env) {
           const multiplier = Math.floor(Number(body.multiplier));
           if (!(multiplier >= 2 && multiplier <= 1000)) throw Object.assign(new Error("分割倍率は2〜1000の整数で指定してください。"), { status: 400 });
           accountUpdate = await prepareShareSplitAccountUpdate(db, symbol, multiplier, now);
+          const splitCorp = state.corp[symbol];
+          if (splitCorp) normalizePrimaryIssueLots(splitCorp, company, symbol);
           for (const key of ["p", "o", "op", "h", "l"]) company[key] = Number(company[key]) / multiplier;
           company.sh = Number(company.sh) * multiplier;
           company.vol = Number(company.vol || 0) * multiplier;
-          if (state.corp[symbol]) {
-            if (Number.isFinite(Number(state.corp[symbol].treasury))) state.corp[symbol].treasury *= multiplier;
-            if (Number.isFinite(Number(state.corp[symbol].auth))) state.corp[symbol].auth *= multiplier;
-            for (const key of ["primaryAvailableShares", "secondaryAvailableShares"]) {
-              if (Number.isFinite(Number(state.corp[symbol][key]))) state.corp[symbol][key] *= multiplier;
+          if (splitCorp) {
+            if (Number.isFinite(Number(splitCorp.treasury))) splitCorp.treasury *= multiplier;
+            if (Number.isFinite(Number(splitCorp.auth))) splitCorp.auth *= multiplier;
+            for (const lot of splitCorp.primaryIssueLots) {
+              lot.quantity *= multiplier;
+              lot.price /= multiplier;
             }
+            for (const key of ["primaryAvailableShares", "secondaryAvailableShares"]) {
+              if (Number.isFinite(Number(splitCorp[key]))) splitCorp[key] *= multiplier;
+            }
+            if (Number(splitCorp.primaryIssuePrice) > 0) splitCorp.primaryIssuePrice /= multiplier;
           }
         } else {
           if (activeHolders.length || activeOrders.length) {
