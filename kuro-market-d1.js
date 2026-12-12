@@ -308,7 +308,7 @@ async function executePendingOrders(db, sharedRow) {
       // Keep an unfillable order open (for example, insufficient cash/holdings).
       let heldShares = 0;
       if (side === "buy") {
-        if (!heldSharesBySymbol.has(symbol)) heldSharesBySymbol.set(symbol, await getHeldStockShares(db, symbol));
+        if (!heldSharesBySymbol.has(symbol)) heldSharesBySymbol.set(symbol, await getTotalHeldStockShares(db, symbol));
         heldShares = heldSharesBySymbol.get(symbol);
       }
       const corp = ensureCompanyShareInventory(state, symbol, heldShares);
@@ -346,18 +346,35 @@ async function executePendingOrders(db, sharedRow) {
   await guardedBatch(db, [sharedUpdate, ...accountUpdates], companyCashUpdates);
   return await getSharedRow(db);
 }
-async function getHeldStockShares(db, symbol) {
+async function getTotalHeldStockShares(db, symbol) {
   const path = '$."' + String(symbol).replace(/"/g, "") + '".q';
   const row = await db.prepare(
-    "SELECT " +
-    "(SELECT COALESCE(SUM(CASE WHEN CAST(COALESCE(json_extract(holdings_json, ?),0) AS REAL)>0 " +
-    "THEN CAST(json_extract(holdings_json, ?) AS REAL) ELSE 0 END),0) " +
-    "FROM market_user_accounts WHERE json_valid(holdings_json)=1) + " +
-    "(SELECT COALESCE(SUM(CASE WHEN CAST(COALESCE(json_extract(holdings_json, ?),0) AS REAL)>0 " +
-    "THEN CAST(json_extract(holdings_json, ?) AS REAL) ELSE 0 END),0) " +
-    "FROM market_bot_accounts WHERE json_valid(holdings_json)=1) AS total"
-  ).bind(path, path, path, path).first();
+    "SELECT COALESCE(SUM(CAST(json_extract(holdings_json, ?) AS REAL)),0) AS total " +
+    "FROM market_user_accounts WHERE json_valid(holdings_json)=1 " +
+    "AND CAST(COALESCE(json_extract(holdings_json, ?),0) AS REAL)>0"
+  ).bind(path, path).first();
   return Math.max(0, Number(row?.total) || 0);
+}
+async function getBotHeldStockShares(db, symbol) {
+  const path = '$."' + String(symbol).replace(/"/g, "") + '".q';
+  try {
+    const row = await db.prepare(
+      "SELECT COALESCE(SUM(CAST(json_extract(holdings_json, ?) AS REAL)),0) AS total " +
+      "FROM market_bot_accounts WHERE json_valid(holdings_json)=1 " +
+      "AND CAST(COALESCE(json_extract(holdings_json, ?),0) AS REAL)>0"
+    ).bind(path, path).first();
+    return Math.max(0, Number(row?.total) || 0);
+  } catch (error) {
+    if (/no such table.*market_bot_accounts/i.test(String(error?.message || error))) return 0;
+    throw error;
+  }
+}
+async function getTotalHeldStockShares(db, symbol) {
+  const [userShares, botShares] = await Promise.all([
+    getTotalHeldStockShares(db, symbol),
+    getBotHeldStockShares(db, symbol)
+  ]);
+  return Math.max(0, userShares + botShares);
 }
 function normalizePrimaryIssueLots(corp, company, symbol) {
   const fallbackPrice = Number(corp.primaryIssuePrice) > 0
@@ -391,12 +408,14 @@ function ensureCompanyShareInventory(state, symbol, heldShares = 0) {
   const corp = state.corp?.[symbol];
   if (!company || !corp || typeof corp !== "object" || Array.isArray(corp)) return null;
   normalizePrimaryIssueLots(corp, company, symbol);
-  const issued = Math.max(0, Math.floor(Number(company.sh) || 0));
-  const held = Math.max(0, Math.floor(Number(heldShares) || 0));
-  const treasury = Math.max(0, Math.floor(Number(corp.treasury) || 0));
-  // Reconcile legacy inventory against the shares actually held, in treasury,
-  // and still offered as new shares. Any remaining unheld shares are market float.
-  corp.secondaryAvailableShares = Math.max(0, issued - held - treasury - corp.primaryAvailableShares);
+  if (!Object.prototype.hasOwnProperty.call(corp, "secondaryAvailableShares")) {
+    const issued = Math.max(0, Math.floor(Number(company.sh) || 0));
+    const held = Math.max(0, Math.floor(Number(heldShares) || 0));
+    const treasury = Math.max(0, Math.floor(Number(corp.treasury) || 0));
+    corp.secondaryAvailableShares = Math.max(0, issued - held - treasury - corp.primaryAvailableShares);
+  } else {
+    corp.secondaryAvailableShares = Math.max(0, Math.floor(Number(corp.secondaryAvailableShares) || 0));
+  }
   return corp;
 }
 function applyStockTrade(account, state, side, symbol, quantity, price, availableShares = Infinity, tradeType = "secondary", issueLotId = "") {
@@ -2424,7 +2443,7 @@ export async function handleKuroMarketRequest(request, env) {
         if (!(Number(company.p) > 0) || !(Number(company.o) > 0) || !(Number(company.sh) > 0)) {
           throw Object.assign(new Error("この銘柄は初値・発行済株式数が未設定です。市場管理者が設定してから取引できます。"), { status: 409 });
         }
-        const heldShares = await getHeldStockShares(db, symbol);
+        const heldShares = await getTotalHeldStockShares(db, symbol);
         const corp = ensureCompanyShareInventory(state, symbol, heldShares);
         const issueLotId = isPrimaryPurchase ? String(body.issueLotId || "") : "";
         const issueLot = isPrimaryPurchase
@@ -2826,6 +2845,7 @@ export {
  requireMarketAdmin as marketRequireAdmin, getSharedRow as marketGetSharedRow,
  executePendingOrders as marketExecutePendingOrders, applyStockTrade as marketApplyStockTrade,
  getHeldStockShares as marketGetHeldStockShares, ensureCompanyShareInventory as marketEnsureCompanyShareInventory,
+ getTotalHeldStockShares as marketGetTotalHeldStockShares,
  guardedBatch as marketGuardedBatch, adminAudit as marketAdminAudit,
  normalizeMarketState as marketNormalizeState
 };
