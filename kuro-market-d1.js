@@ -1506,6 +1506,96 @@ async function processQueuedMarketNewsEvent(db, env, runtime) {
   }
 }
 
+
+const MARKET_NEWS_SNS_ENDPOINT = "https://api.kurosns.cc.cd/api/internal/market-news";
+async function marketNewsHmacHex(secret, value) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value)));
+  return Array.from(signature, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+async function publishMarketNewsToSns(db, env) {
+  const now = Date.now();
+  await db.prepare(`
+    CREATE TABLE IF NOT EXISTS market_news_sns_state (
+      id INTEGER PRIMARY KEY CHECK(id=1),
+      enabled_at INTEGER NOT NULL
+    )
+  `).run();
+  await db.prepare(`
+    CREATE TABLE IF NOT EXISTS market_news_sns_outbox (
+      article_id TEXT PRIMARY KEY,
+      article_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      attempts INTEGER NOT NULL DEFAULT 0,
+      next_attempt_at INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT NOT NULL DEFAULT '',
+      post_id TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    )
+  `).run();
+  await db.prepare("INSERT OR IGNORE INTO market_news_sns_state(id,enabled_at) VALUES(1,?)").bind(now - 5 * 60 * 1000).run();
+  const activation = await db.prepare("SELECT enabled_at FROM market_news_sns_state WHERE id=1").first();
+  const shared = await ensureSharedState(db);
+  const state = normalizeMarketState(parseJson(shared?.state_json, {}));
+  const eligible = state.newsArticles.filter(article => {
+    const publishedAt = Date.parse(article.publishedAt || "");
+    return article.status === "published" && Number.isFinite(publishedAt) && publishedAt >= Number(activation?.enabled_at || now);
+  });
+  if (eligible.length) {
+    const statements = eligible.map(article => {
+      const articleJson = JSON.stringify({
+        articleId: article.id,
+        title: article.title,
+        summary: article.summary,
+        body: article.body,
+        category: article.category,
+        importance: article.importance,
+        publishedAt: article.publishedAt
+      });
+      return db.prepare("INSERT OR IGNORE INTO market_news_sns_outbox(article_id,article_json,status,attempts,next_attempt_at,last_error,post_id,created_at,updated_at) VALUES(?,?,'pending',0,0,'',NULL,?,?)")
+        .bind(article.id, articleJson, now, now);
+    });
+    await db.batch(statements);
+  }
+  const secret = String(env?.KURO_MARKET_NEWS_SECRET || "");
+  if (!secret) return { skipped: true, reason: "shared_secret_not_configured", queued: eligible.length };
+  const pendingResult = await db.prepare("SELECT article_id,article_json,attempts FROM market_news_sns_outbox WHERE status='pending' AND next_attempt_at<=? AND attempts<12 ORDER BY created_at ASC LIMIT 5")
+    .bind(now).all();
+  const pending = Array.isArray(pendingResult?.results) ? pendingResult.results : [];
+  let delivered = 0, failed = 0;
+  for (const item of pending) {
+    const timestamp = String(Date.now());
+    try {
+      const signature = await marketNewsHmacHex(secret, timestamp + "\n" + item.article_json);
+      const response = await fetch(MARKET_NEWS_SNS_ENDPOINT, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Kuro-Market-Timestamp": timestamp,
+          "X-Kuro-Market-Signature": signature
+        },
+        body: item.article_json,
+        signal: AbortSignal.timeout(10000)
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result?.ok !== true || !result?.postId) {
+        throw new Error("SNS endpoint returned " + response.status + ": " + String(result?.error || "invalid response").slice(0, 120));
+      }
+      await db.prepare("UPDATE market_news_sns_outbox SET status='delivered',attempts=attempts+1,next_attempt_at=0,last_error='',post_id=?,updated_at=? WHERE article_id=? AND status='pending'")
+        .bind(String(result.postId), Date.now(), item.article_id).run();
+      delivered++;
+    } catch (error) {
+      const attempts = Number(item.attempts || 0) + 1;
+      const delay = Math.min(60 * 60 * 1000, 30000 * Math.pow(2, Math.min(attempts - 1, 7)));
+      await db.prepare("UPDATE market_news_sns_outbox SET attempts=?,next_attempt_at=?,last_error=?,updated_at=? WHERE article_id=? AND status='pending'")
+        .bind(attempts, Date.now() + delay, String(error?.message || error).slice(0, 180), Date.now(), item.article_id).run();
+      failed++;
+    }
+  }
+  return { skipped: false, queued: eligible.length, attempted: pending.length, delivered, failed };
+}
+
 export async function handleKuroMarketScheduledNews(env, { periodic = false } = {}) {
   const db = env?.KURO_BACKEND_DB;
   if (!db) return { skipped: true, reason: "market_database_unavailable" };
@@ -1523,11 +1613,13 @@ export async function handleKuroMarketScheduledNews(env, { periodic = false } = 
         periodicResult = { skipped: true, reason: "auto_generation_disabled" };
       }
     }
+    const snsPublish = await publishMarketNewsToSns(db, env);
     return {
-      skipped: Boolean(eventResult.skipped && periodicResult.skipped),
+      skipped: Boolean(eventResult.skipped && periodicResult.skipped && snsPublish.skipped),
       monitor: { checkedAt: runtime.lastCheckedAt, detected: monitor.detected, queued: runtime.events.filter(item => item.status === "queued").length },
       event: eventResult,
-      periodic: periodicResult
+      periodic: periodicResult,
+      snsPublish
     };
   } catch (error) {
     console.error("[KURO MARKET NEWS] scheduled monitor failed", error?.message || error);
