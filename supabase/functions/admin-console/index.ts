@@ -846,8 +846,15 @@ Deno.serve(async (req: Request) => {
       let activityRows: Array<{user_id:string;last_activity_at:string;last_page_key:string|null;activity_source:string}> = [];
       const activitySource = "cloudflare-d1";
       if (ids.length) {
-        const activityData = await callD1AdminActivity(req, { action: "users", userIds: ids });
-        activityRows = Array.isArray(activityData.activities) ? activityData.activities : [];
+        // Activity metadata is supplemental. A temporary Cloudflare D1 failure must
+        // not prevent the administrator from loading the authoritative Supabase user list.
+        try {
+          const activityData = await callD1AdminActivity(req, { action: "users", userIds: ids });
+          activityRows = Array.isArray(activityData.activities) ? activityData.activities : [];
+        } catch (activityError) {
+          console.warn("[admin-console] user activity lookup unavailable; continuing with Auth timestamps", safeError(activityError));
+          activityRows = [];
+        }
       }
 
       const profiles = new Map((profilesResult.data || []).map((p) => [p.id, p]));
