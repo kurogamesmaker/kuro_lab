@@ -2681,7 +2681,7 @@ const LocalAPI={
   },
   notifs:async()=>db().notifs.slice().reverse(),
   readNotif:async id=>mut(d=>{const n=d.notifs.find(item=>String(item.id)===String(id));if(n)n.read=true}),
-  readNotifs:async()=>mut(d=>{d.notifs.forEach(n=>n.read=true)}),
+  readNotifs:async ids=>mut(d=>{const selected=Array.isArray(ids)?new Set(ids.map(String)):null;d.notifs.forEach(n=>{if(!selected||selected.has(String(n.id)))n.read=true})}),
   prototypeData:async()=>{const d=db();return JSON.parse(JSON.stringify(d.prototypes||{drafts:[],scheduled:[],polls:[],lists:[],events:[],mutedWords:[],notificationPrefs:{},savedCollections:[],postCollectionMap:{}}))},
   savePrototypeData:async patch=>mut(d=>{d.prototypes=d.prototypes||{};Object.entries(patch||{}).forEach(([key,value])=>{d.prototypes[key]=Array.isArray(value)?value.slice():value&&typeof value==='object'?{...value}:value});return d.prototypes}),
   upload:f=>new Promise((res,rej)=>{const i=new Image(),u=URL.createObjectURL(f);i.onload=()=>{const k=Math.min(1,900/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.8))};i.onerror=()=>rej(new Error('image'));i.src=u})
@@ -2962,7 +2962,7 @@ const RemoteAPI={
       try{return await R('POST','/notifications/read',{ids:[noticeId]})}
       catch(fallbackError){fallbackError.cause=primaryError;throw fallbackError}
     }
-  },readNotifs:()=>R('POST','/notifications/read'),
+  },readNotifs:ids=>R('POST','/notifications/read',Array.isArray(ids)?{ids}:{}),
   trends:()=>R('GET','/trends'),post:id=>R('GET','/posts/'+id),user:async h=>{
      if(!supabaseAuth)return R('GET','/users/'+encodeURIComponent(h));
      const handle=String(h||'').replace(/^@/,'').trim();
@@ -8126,7 +8126,7 @@ function notificationBelongsToChat(item,scope){
 }
 async function markChatNotificationsRead(scope,forceRefresh=false){
   const kind=String(scope&&scope.kind||''),id=String(scope&&scope.id||'');
-  if(!id||!['direct','group','community'].includes(kind)||typeof API.notifs!=='function'||typeof API.readNotif!=='function')return 0;
+  if(!id||!['direct','group','community'].includes(kind)||typeof API.notifs!=='function'||typeof API.readNotifs!=='function')return 0;
   if(kind==='community'){
     if(!$('#view-community').classList.contains('active')||String(C.chid||'')!==id)return 0;
   }else if(!$('#view-chat').classList.contains('active')||!$('#view-chat').classList.contains('convopen')||!conv||String(conv.id)!==id)return 0;
@@ -8149,28 +8149,27 @@ async function markChatNotificationsRead(scope,forceRefresh=false){
     const notifications=Array.isArray(list)?list:[];
     const pending=notifications.filter(item=>item&&item.id&&!item.read&&!item.read_at&&!item.readAt&&!item.readPending&&notificationBelongsToChat(item,{...scope,kind,id}));
     if(!pending.length)return 0;
+    const ids=[...new Set(pending.map(item=>String(item.id)).filter(Boolean))];
     const timestamp=new Date().toISOString();
-    const results=await Promise.allSettled(pending.map(async item=>{
-      item.readPending=true;
-      try{
-        await API.readNotif(String(item.id));
-        item.read=true;
-        item.read_at=item.read_at||timestamp;
-        return String(item.id);
-      }finally{item.readPending=false}
-    }));
-    const readIds=new Set(results.filter(result=>result.status==='fulfilled'&&result.value).map(result=>result.value));
-    if(readIds.size){
+    pending.forEach(item=>{item.readPending=true});
+    try{
+      // One batch request avoids a burst of concurrent D1 writes when a chat has many unread notices.
+      await API.readNotifs(ids);
+      const readIds=new Set(ids);
       const apply=items=>(Array.isArray(items)?items:[]).forEach(item=>{
         if(item&&readIds.has(String(item.id))){item.read=true;item.read_at=item.read_at||timestamp;item.readPending=false}
       });
+      apply(pending);
       apply(badgeNotificationCache);
       if(typeof notificationItemsById!=='undefined'&&notificationItemsById instanceof Map)apply(Array.from(notificationItemsById.values()));
       updateLocalBadges();
+      return readIds.size;
+    }catch(error){
+      console.warn('チャット閲覧時の通知既読更新に失敗しました',{kind,id,failed:ids.length,error});
+      return 0;
+    }finally{
+      pending.forEach(item=>{item.readPending=false});
     }
-    const failures=results.filter(result=>result.status==='rejected').length;
-    if(failures)console.warn('チャット閲覧時の通知既読更新に失敗しました',{kind,id,failed:failures});
-    return readIds.size;
   })().catch(error=>{console.warn('チャット通知の既読確認に失敗しました',{kind,id,error});return 0});
   chatNotificationReadJobs.set(key,job);
   try{return await job}finally{if(chatNotificationReadJobs.get(key)===job)chatNotificationReadJobs.delete(key)}
