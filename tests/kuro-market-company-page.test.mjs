@@ -341,3 +341,12 @@ test("company Worker accepts a new product queued for AI metrics and rejects cli
   };
   assert.throws(() => sandbox.validateCompanyState(forged, current, "AB"), /新商品はAI原価・品質判定キュー/);
 });
+
+
+test("market list and company detail display separate live share availability counts", () => {
+  assert.match(marketHtml, /市場購入可能株数/);
+  assert.match(marketHtml, /新規発行残数/);
+  assert.match(marketHtml, /userHeldShares/);
+  assert.match(marketHtml, /botHeldShares/);
+  assert.match(marketHtml, /S\.shareInventory/);
+});
