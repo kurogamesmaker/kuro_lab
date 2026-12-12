@@ -127,10 +127,28 @@ export function applyAiCompanyShareIssue(state,symbol,rawIssue,operatingCash=0,n
   const primaryAvailable=Math.max(0,Math.floor(number(corp.primaryAvailableShares)));
   if(!Number.isSafeInteger(quantity)||quantity<=0||!Number.isFinite(potentialProceeds)||potentialProceeds<=0||potentialProceeds>1e12||
      !Number.isSafeInteger(primaryAvailable+quantity)||primaryAvailable+quantity>issued+quantity)return null;
+  const priorPrice=Number(corp.primaryIssuePrice)>0?Number(corp.primaryIssuePrice):marketPrice;
+  const issueLots=Array.isArray(corp.primaryIssueLots)?corp.primaryIssueLots.map((lot,index)=>({
+    id:String(lot?.id||("legacy-"+symbol+"-"+index)),
+    quantity:Math.max(0,Math.floor(number(lot?.quantity))),
+    price:Number(lot?.price)>0?Number(lot.price):priorPrice,
+    createdAt:String(lot?.createdAt||"")
+  })).filter(lot=>lot.quantity>0&&Number.isFinite(lot.price)&&lot.price>0):[];
+  const recordedQuantity=issueLots.reduce((sum,lot)=>sum+lot.quantity,0);
+  if(primaryAvailable>recordedQuantity){
+    issueLots.unshift({
+      id:"legacy-"+symbol+"-"+Date.now(),
+      quantity:primaryAvailable-recordedQuantity,
+      price:priorPrice,
+      createdAt:""
+    });
+  }
+  const timestamp=new Date(now).toLocaleString("ja-JP");
+  issueLots.push({id:crypto.randomUUID(),quantity,price,createdAt:timestamp});
   company.sh=issued+quantity;
   corp.primaryAvailableShares=primaryAvailable+quantity;
-  corp.secondaryAvailableShares=Math.max(0,Math.floor(number(corp.secondaryAvailableShares)));
-  const timestamp=new Date(now).toLocaleString("ja-JP");
+  corp.primaryIssuePrice=price;
+  corp.primaryIssueLots=issueLots;
   corp.log.unshift({t:timestamp,a:"AI経営：新株発行 "+quantity.toLocaleString("ja-JP")+"株 × "+price.toLocaleString("ja-JP")+" KCO（発行時の会社入金なし。購入成立時に入金）。理由："+proposal.reason});
   corp.log=corp.log.slice(0,200);
   state.news=Array.isArray(state.news)?state.news:[];
