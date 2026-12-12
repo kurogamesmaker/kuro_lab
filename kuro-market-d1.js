@@ -387,14 +387,12 @@ function ensureCompanyShareInventory(state, symbol, heldShares = 0) {
   const corp = state.corp?.[symbol];
   if (!company || !corp || typeof corp !== "object" || Array.isArray(corp)) return null;
   normalizePrimaryIssueLots(corp, company, symbol);
-  if (!Object.prototype.hasOwnProperty.call(corp, "secondaryAvailableShares")) {
-    const issued = Math.max(0, Math.floor(Number(company.sh) || 0));
-    const held = Math.max(0, Math.floor(Number(heldShares) || 0));
-    const treasury = Math.max(0, Math.floor(Number(corp.treasury) || 0));
-    corp.secondaryAvailableShares = Math.max(0, issued - held - treasury - corp.primaryAvailableShares);
-  } else {
-    corp.secondaryAvailableShares = Math.max(0, Math.floor(Number(corp.secondaryAvailableShares) || 0));
-  }
+  const issued = Math.max(0, Math.floor(Number(company.sh) || 0));
+  const held = Math.max(0, Math.floor(Number(heldShares) || 0));
+  const treasury = Math.max(0, Math.floor(Number(corp.treasury) || 0));
+  // Reconcile legacy inventory against the shares actually held, in treasury,
+  // and still offered as new shares. Any remaining unheld shares are market float.
+  corp.secondaryAvailableShares = Math.max(0, issued - held - treasury - corp.primaryAvailableShares);
   return corp;
 }
 function applyStockTrade(account, state, side, symbol, quantity, price, availableShares = Infinity, tradeType = "secondary", issueLotId = "") {
