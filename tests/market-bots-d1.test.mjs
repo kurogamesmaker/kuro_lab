@@ -7,7 +7,7 @@ import {
   getKuroMarketRandomBotSchedule
 } from "../market-bots-d1.js";
 
-function makeBatchDb() {
+function makeBatchDb({ enabled = 1 } = {}) {
   const now = 1797070000000;
   const state = {
     cos: [{
@@ -55,7 +55,7 @@ function makeBatchDb() {
         bind(...nextValues) { return make(nextValues); },
         async first() {
           if (/FROM market_bot_settings/.test(sql)) {
-            return { enabled: 1, max_trades_per_tick: 6, cooldown_seconds: 120 };
+            return { enabled, max_trades_per_tick: 6, cooldown_seconds: 120 };
           }
           if (/FROM market_shared_state/.test(sql)) return shared;
           if (/FROM market_bot_runtime/.test(sql)) return runtime;
@@ -167,4 +167,35 @@ test("a significant market move creates one extra BOT batch and is then deduplic
   const retry = await handleKuroMarketScheduledBots({ KURO_BACKEND_DB: fixture.db }, options);
   assert.equal(retry.reason, "duplicate_batch");
   assert.equal(fixture.calls.batches, 2);
+});
+
+
+test("disabled BOT engine stops before reading market state or evaluating investors", async () => {
+  const fixture = makeBatchDb({ enabled: 0 });
+  const result = await handleKuroMarketScheduledBots(
+    { KURO_BACKEND_DB: fixture.db },
+    { scheduledTime: fixture.now, triggerType: "scheduled" }
+  );
+  assert.equal(result.skipped, true);
+  assert.equal(result.reason, "market_bots_disabled");
+  assert.equal(fixture.calls.batches, 0);
+  assert.equal(fixture.trades.length, 0);
+});
+
+test("stop-aware runtime cursor update refuses a batch if BOTs were disabled mid-run", async () => {
+  const fixture = makeBatchDb();
+  const update = fixture.db.batch.bind(fixture.db);
+  fixture.db.batch = async statements => {
+    const runtimeUpdate = statements.find(statement =>
+      /UPDATE market_bot_runtime SET cursor_bot_id/.test(statement.sql || "")
+    );
+    assert.match(runtimeUpdate.sql, /EXISTS\(SELECT 1 FROM market_bot_settings WHERE id=1 AND enabled=1\)/);
+    return update(statements);
+  };
+  const result = await handleKuroMarketScheduledBots(
+    { KURO_BACKEND_DB: fixture.db },
+    { scheduledTime: fixture.now, triggerType: "scheduled" }
+  );
+  assert.equal(result.evaluated, 2);
+  assert.equal(fixture.calls.batches, 1);
 });
