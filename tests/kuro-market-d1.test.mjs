@@ -435,7 +435,7 @@ test("stock buys cannot exceed the company's issued share count across all users
       }]
     });
     const response = await handleKuroMarketRequest(request("/api/kuro-market/trade", "POST", {
-      action: "primary_stock_trade", symbol: "KRTC", issueLotId: "legacy-KRTC", quantity: 2
+      action: "stock_trade", side: "buy", symbol: "KRTC", quantity: 2
     }), { KURO_BACKEND_DB: db });
     const result = await response.json();
     assert.equal(response.status, 400);
@@ -480,7 +480,7 @@ test("the first purchase of newly issued shares credits the company once", async
       }
     });
     const response = await handleKuroMarketRequest(request("/api/kuro-market/trade", "POST", {
-      action: "stock_trade", side: "buy", symbol: "KRTC", quantity: 2
+      action: "primary_stock_trade", symbol: "KRTC", issueLotId: "legacy-KRTC", quantity: 2
     }), { KURO_BACKEND_DB: db });
     const result = await response.json();
     assert.equal(response.status, 200);
