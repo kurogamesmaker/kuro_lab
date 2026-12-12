@@ -211,6 +211,20 @@ window.marketAdminAuthReady=(async()=>{
   const adminRole=String(result?.role||"").trim().toLowerCase();
   if(result?.isAdmin!==true||result.userId!==data.session.user.id||!["admin","owner"].includes(adminRole))throw new Error("KURO MARKETの管理画面はKUROADMINのadmin/owner権限を持つアカウントのみ利用できます。");
   window.marketAdminAuthorized=true;
+  window.marketAdminUpload=async function(file){
+   const {data:current,error:sessionError}=await db.auth.getSession();
+   if(sessionError)throw sessionError;
+   const token=current.session?.access_token;
+   if(!token)throw new Error("ログイン状態を確認できません。");
+   const response=await fetch("https://api.kurosns.cc.cd/api/uploads",{
+    method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+    headers:{"Authorization":"Bearer "+token,"Content-Type":file.type||"application/octet-stream"},
+    body:file
+   });
+   const result=await response.json().catch(()=>null);
+   if(!response.ok||!result?.url)throw new Error(result?.error||"アイコン画像をアップロードできませんでした。");
+   return result;
+  };
   window.marketAdminApi=async function(method,body,query,endpoint="/api/kuro-market/admin"){
    const {data:current,error:sessionError}=await db.auth.getSession();
    if(sessionError)throw sessionError;
@@ -536,7 +550,7 @@ sns(){
  '<p class="note mt">KURO SNSにニュースを投稿する専用アカウントです。ログイン用のメールアドレス・パスワードは管理画面には表示しません。</p>'+
  '<div class="frm mt">'+field('表示名','<input id="officialDisplayName" maxlength="40" value="'+esc(profile.display_name||'')+'" placeholder="KURO MARKET NEWS">')+
  field('プロフィール文','<textarea id="officialBio" maxlength="300" rows="4">'+esc(profile.bio||'')+'</textarea>')+
- field('アイコン画像URL（HTTPS）','<input id="officialAvatarUrl" maxlength="500" value="'+esc(profile.avatar_url||'')+'" placeholder="https://...">')+
+ '<div class="full"><label for="officialAvatarFile">アイコン画像</label><div class="sw" style="justify-content:flex-start;align-items:center;gap:14px"><img id="officialAvatarPreview" src="'+esc(profile.avatar_url||'https://kurolab.cc.cd/favicon.ico')+'" alt="公式アカウントアイコン" style="width:76px;height:76px;object-fit:cover;border-radius:50%;border:1px solid var(--line);background:var(--bg)" onerror="this.style.opacity=.35"><div style="flex:1;min-width:0"><input id="officialAvatarFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" onchange="uploadOfficialAccountAvatar(this)"><button id="officialAvatarUpload" type="button" class="btn sm mt" onclick="$(\'officialAvatarFile\').click()">画像をアップロード</button><p class="note">PNG・JPG・WebP・GIF・AVIF／8MB以下。アップロード後にプロフィール保存を押してください。</p></div></div><label for="officialAvatarUrl" style="margin-top:10px">画像URL（直接指定する場合）</label><input id="officialAvatarUrl" maxlength="500" value="'+esc(profile.avatar_url||'')+'" placeholder="https://..." oninput="previewOfficialAvatar()"></div>'+
  field('Webサイト（HTTPS）','<input id="officialWebsite" maxlength="300" value="'+esc(profile.website||'')+'" placeholder="https://kurolab.cc.cd/market/news">')+
  '<button class="btn" onclick="saveOfficialAccountProfile()"'+disabled+'>プロフィールを保存</button></div></div></div>'+
  '<div class="card"><h2>自動投稿</h2><div class="body"><div class="sw"><div><strong>Market Newsの自動配信</strong><p class="note">公開されたニュースをKURO SNSへ通常投稿します。</p></div><span class="pill '+(enabled?'on':'off')+'">'+(enabled?'稼働中':'停止中')+'</span></div>'+
@@ -856,6 +870,25 @@ async function loadOfficialAccount(){
   officialAccountData=await window.marketAdminApi('GET',null,null,'/api/kuro-market/admin/official-account');
  }catch(error){officialAccountError=error?.message||'公式アカウント設定を読み込めませんでした';}
  finally{officialAccountLoading=false;render();}
+}
+async function uploadOfficialAccountAvatar(input){
+ if(!need()){input.value='';return;}
+ const file=input?.files?.[0];if(!file)return;
+ input.value='';
+ if(!/^image\\/(png|jpeg|webp|gif|avif)$/i.test(file.type)){toast('PNG・JPG・WebP・GIF・AVIF画像を選択してください',1);return;}
+ if(file.size>8*1024*1024){toast('画像は8MB以下にしてください',1);return;}
+ const button=$('officialAvatarUpload');if(button){button.disabled=true;button.textContent='アップロード中…';}
+ try{
+  const uploaded=await window.marketAdminUpload(file);
+  $('officialAvatarUrl').value=uploaded.url;
+  const preview=$('officialAvatarPreview');if(preview)preview.src=uploaded.url;
+  toast('アイコン画像をアップロードしました。最後にプロフィールを保存してください');
+ }catch(error){toast(error?.message||'アイコン画像をアップロードできませんでした',1);}
+ finally{if(button){button.disabled=!edit;button.textContent='画像をアップロード';}}
+}
+function previewOfficialAvatar(){
+ const url=txt('officialAvatarUrl'),preview=$('officialAvatarPreview');
+ if(preview&&/^https:\\/\\//i.test(url))preview.src=url;
 }
 async function saveOfficialAccountProfile(){
  if(!edit){toast('変更するには右上の「介入」を押してください',1);return;}
