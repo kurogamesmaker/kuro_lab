@@ -77,6 +77,7 @@ td .nm{font-weight:700}td .sec{display:block;font-size:12px;color:var(--sub);fon
 .tools{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0 4px;font-size:12px;color:var(--sub)}
 .dot{display:inline-block;width:10px;height:3px;margin:0 4px 3px 10px;vertical-align:middle}
 canvas{width:100%;display:block;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none}
+.market-clock{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px;padding:9px 12px;border:1px solid var(--line);border-radius:3px;background:var(--bg)}.market-clock-main{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.market-clock-label{font-size:11px;color:var(--sub);font-weight:700}.market-clock-time{font:700 22px/1.2 "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.04em}.market-clock-date{font-size:11px;color:var(--sub)}.market-clock-status{font-size:11px;font-weight:700;color:var(--sub);white-space:nowrap}.market-clock-status.live{color:var(--up)}.market-clock-status.offline{color:var(--down)}@media(max-width:520px){.market-clock{padding:8px 10px}.market-clock-time{font-size:19px}.market-clock-main{gap:7px}}
 .hint{font-size:11.5px;color:var(--sub);margin-top:6px}
 .order label{display:block;font-size:12px;color:var(--sub);margin:12px 0 4px}
 .order input,.order select{width:100%;padding:9px 10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:3px;font:inherit}
@@ -508,6 +509,7 @@ function setType(t){ctype=t;if(tab==='market')render();else render()}
 function chartTools(id){return`<div class="tools"><span>${typeHtml()}</span><span><span class="dot" style="background:#e0a21c"></span>MA5<span class="dot" style="background:#8a63d2"></span>MA25</span>
  <span class="tabs"><button class="mini" onclick="zoom('${id}',.8)" aria-label="拡大">＋</button><button class="mini" onclick="zoom('${id}',1.25)" aria-label="縮小">－</button><button class="mini" onclick="latest('${id}')">最新へ</button></span></div>`}
 const hintTxt='<div class="hint">ドラッグで過去へ移動 ／ ホイールまたは＋－で拡大・縮小 ／ カーソルで四本値を表示</div>';
+function marketClockHtml(){return '<div class="market-clock" aria-label="日本時間の現在時刻"><div class="market-clock-main"><span class="market-clock-label">現在時刻 JST</span><strong class="market-clock-time" data-market-clock-time>--:--:--</strong><span class="market-clock-date" data-market-clock-date>----</span></div><span class="market-clock-status" data-market-clock-status>同期中</span></div>'}
 function homeKpi(){const v=pv(),d=v-pvOpen(),tot=v+S.cash+fxv(),ap=avgP(),ao=avgO(),ac=ap!==null&&ao!==null?(ap/ao-1)*100:null;
  return`<div class="card kpi body"><small>総資産</small><div class="big num">${f(tot)}<span class="unit">KCO</span></div><small>現金 ${f(S.cash,0)} ／ 株式 ${f(v,0)} ／ 通貨 ${f(fxv(),0)}</small></div>
  <div class="card kpi body"><small>本日の損益（保有株式）</small><div class="big num ${cls(d)}">${sg(d)}<span class="unit">KCO</span></div><span class="${cls(d)} num">${v?sg(d/(v-d||1)*100)+'%':'—'}</span></div>
@@ -531,14 +533,14 @@ const holdTxt=c=>{const h=S.hold[c.s];return`<span>保有</span><span class="num
 const views={
 home(){return`<div class="grid g3" id="hk">${homeKpi()}</div>
  <div class="grid g2" style="margin-top:16px"><div class="card"><h2><span>KURO平均株価チャート <span class="live" id="hc">約定データ待ち</span></span>${tabsHtml(ixr,'setIx')}</h2>
- <div class="body">${chartTools('ix')}<canvas id="ix"></canvas>${hintTxt}</div></div>
+ <div class="body">${marketClockHtml()}${chartTools('ix')}<canvas id="ix"></canvas>${hintTxt}</div></div>
  <div class="card"><h2>騰落ランキング</h2><div id="hm">${homeMov()}</div></div></div>
  <div class="grid g2" style="margin-top:16px"><div class="card"><h2>市場一覧</h2><div class="scroll"><table>${mhead}<tbody id="hl">${mrows(S.cos)}</tbody></table></div></div>
  <div class="card news"><h2><span>経済ニュース</span><a class="market-news-more" href="/market/news.html">すべて見る →</a></h2><div id="marketNewsList" class="market-news-list"><div class="market-news-empty">ニュースを読み込んでいます…</div></div></div></div>
  <p class="note">KURO COIN（KC）とKCOは「ポイント交換」から交換できます。レート：1 KC = 100 KCO。</p>`},
 market(){const c=cur();if(!c)return'<div class="card body">銘柄がありません。現在、表示できる銘柄はありません。</div>';
  return`<div class="grid g2"><div class="card"><h2><span>${c.n}<span class="tag">${c.s}</span><span class="tag">${c.sec}</span></span>${tabsHtml(rg,'setRg')}</h2>
- <div class="body"><div id="hp">${mHead(c)}</div>${chartTools('ch')}<canvas id="ch"></canvas>${hintTxt}</div></div>
+ <div class="body"><div id="hp">${mHead(c)}</div>${marketClockHtml()}${chartTools('ch')}<canvas id="ch"></canvas>${hintTxt}</div></div>
  <div class="grid" style="align-content:start"><div class="card order"><h2>注文</h2><div class="body">
  <div class="est" id="hd" style="margin:0">${holdTxt(c)}</div>
  <label for="x_ot">注文種別</label><select id="x_ot" onchange="otc()"><option value="m">成行</option><option value="l">指値</option></select>
@@ -677,7 +679,7 @@ fxmkt(){const v=fxv(),cs=fxcost(),pl=v-cs;
  <div class="grid g2" style="margin-top:16px"><div class="card"><h2>為替レート<span class="pill">実レート</span></h2><div class="scroll"><table>${fxhead}<tbody>${fxRows()}</tbody></table></div><p class="note">${fxStatus()}　1 KCO あたりの外貨レートです。実際の法定通貨とは交換できません。</p></div>
  <div class="card news"><h2>為替ニュース</h2><ul>${fxNews.map(n=>`<li><time>${n[0]}</time>${n[1]}</li>`).join('')||'<li>確認できる為替ニュースはありません。</li>'}</ul></div></div>`},
 fxtrade(){const x=fxx(),c=ccy(x.k);
- return`<div class="grid g2"><div class="card"><h2><span>${x.k}<span class="tag">${CN[c]||''}</span></span><span class="tabs"><button aria-pressed="${fr==='1か月'}" onclick="setFr('1か月')">日足</button><button aria-pressed="${fr==='1秒'}" onclick="setFr('1秒')">1秒足</button><button aria-pressed="${fr==='1年'}" onclick="setFr('1年')">週足</button></span></h2><div class="body"><div id="fp">${fxHead(x)}</div>${chartTools('fc')}<canvas id="fc"></canvas>${hintTxt}<div class="hint">${fxStatus()}（ECBの日次基準値のため、日中の動きはありません）</div></div></div>
+ return`<div class="grid g2"><div class="card"><h2><span>${x.k}<span class="tag">${CN[c]||''}</span></span><span class="tabs"><button aria-pressed="${fr==='1か月'}" onclick="setFr('1か月')">日足</button><button aria-pressed="${fr==='1秒'}" onclick="setFr('1秒')">1秒足</button><button aria-pressed="${fr==='1年'}" onclick="setFr('1年')">週足</button></span></h2><div class="body"><div id="fp">${fxHead(x)}</div>${marketClockHtml()}${chartTools('fc')}<canvas id="fc"></canvas>${hintTxt}<div class="hint">${fxStatus()}（ECBの日次基準値のため、日中の動きはありません）</div></div></div>
  <div class="grid" style="align-content:start"><div class="card order"><h2>注文（成行）</h2><div class="body"><div class="est" id="fh" style="margin:0">${fxHold(x)}</div>
  <label for="f_u">数量（${c}）</label><input id="f_u" type="number" min="0.01" step="any" value="${c==='JPY'?10000:c==='KRW'?100000:100}" oninput="fest()">
  <div class="est"><span>買う／売る の概算（KCO）</span><span class="num" id="f_est"></span></div>
@@ -727,9 +729,12 @@ function fxCandles(k,r){if(r==='1秒')return (realtime.fx[k]||[]).map(bar=>({...
  return d}
 /* ===== KURO MARKET live feed: 1-second candles from the canonical D1 market state ===== */
 const realtime={socket:null,connected:false,retry:1000,retryTimer:null,stock:{},average:[],fx:{},lastQuotes:{},lastFx:{},lastSecond:0};
+let marketServerTimeOffset=0,marketServerTimeSynced=false;
+function updateMarketClocks(){const now=new Date(Date.now()+marketServerTimeOffset),time=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(now),date=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',weekday:'short'}).format(now);document.querySelectorAll('[data-market-clock-time]').forEach(el=>el.textContent=time);document.querySelectorAll('[data-market-clock-date]').forEach(el=>el.textContent=date);document.querySelectorAll('[data-market-clock-status]').forEach(el=>{el.textContent=realtime.connected?(marketServerTimeSynced?'● LIVE':'同期中'):'再接続中';el.classList.toggle('live',realtime.connected&&marketServerTimeSynced);el.classList.toggle('offline',!realtime.connected)})}
 function appendLiveBar(list,bar){list.push(bar);if(list.length>3600)list.splice(0,list.length-3600)}
 function onMarketRealtime(payload){
  if(!payload||payload.type!=="market_tick")return;
+ const serverTimestamp=Number(payload.timestamp);if(serverTimestamp>0){marketServerTimeOffset=serverTimestamp-Date.now();marketServerTimeSynced=true;updateMarketClocks()}
  const second=Math.floor(Number(payload.timestamp||Date.now())/1000)*1000;if(second<realtime.lastSecond)return;
  const trades=payload.trades&&typeof payload.trades==="object"?payload.trades:{},quoteRows=Array.isArray(payload.quotes)?payload.quotes:[];
  for(const quote of quoteRows){const symbol=String(quote.s||"").toUpperCase(),price=Number(quote.p);if(!symbol||!(price>0))continue;const previous=Number(realtime.lastQuotes[symbol])||price,executions=Array.isArray(trades[symbol])?trades[symbol]:[],prices=executions.map(item=>Number(item.p)).filter(value=>value>0),open=prices.length?prices[0]:previous,close=prices.length?prices[prices.length-1]:price,all=[...prices,price],bar={t:second,o:open,h:Math.max(...all),l:Math.min(...all),c:close,v:executions.reduce((sum,item)=>sum+Math.max(0,Number(item.v)||0),0)},list=realtime.stock[symbol]||(realtime.stock[symbol]=[]),last=list[list.length-1];if(last&&last.t===second){last.h=Math.max(last.h,bar.h);last.l=Math.min(last.l,bar.l);last.c=bar.c;last.v+=bar.v}else appendLiveBar(list,bar);realtime.lastQuotes[symbol]=price;const company=S.cos.find(item=>item.s===symbol);if(company)company.p=price}
@@ -740,10 +745,10 @@ function onMarketRealtime(payload){
  else if(tab==='market'){const company=cur();if(company){if($('hp'))$('hp').innerHTML=mHead(company);if($('st'))$('st').innerHTML=mStats(company);if($('ml'))$('ml').innerHTML=mrows(S.cos);drawMain();est()}}
  else if(tab==='fxtrade')fxUpd();else if(tab==='fxmkt'||tab==='fx')render();
 }
-function connectMarketRealtime(){if(realtime.socket&&[WebSocket.OPEN,WebSocket.CONNECTING].includes(realtime.socket.readyState))return;const scheme=location.protocol==='https:'?'wss:':'ws:',socket=new WebSocket(scheme+'//'+location.host+'/api/kuro-market/realtime');realtime.socket=socket;socket.addEventListener('open',()=>{realtime.connected=true;realtime.retry=1000;if($('hc'))$('hc').textContent='LIVE・1秒更新';syncServerMarketState(false)});socket.addEventListener('message',event=>{try{onMarketRealtime(JSON.parse(event.data))}catch(error){console.warn('KURO MARKET realtime message invalid',error)}});socket.addEventListener('close',()=>{realtime.connected=false;realtime.socket=null;if($('hc'))$('hc').textContent='再接続中';if(!realtime.retryTimer){realtime.retryTimer=setTimeout(()=>{realtime.retryTimer=null;connectMarketRealtime()},realtime.retry);realtime.retry=Math.min(15000,realtime.retry*1.8)}});socket.addEventListener('error',()=>{try{socket.close()}catch(_){}})}
+function connectMarketRealtime(){if(realtime.socket&&[WebSocket.OPEN,WebSocket.CONNECTING].includes(realtime.socket.readyState))return;const scheme=location.protocol==='https:'?'wss:':'ws:',socket=new WebSocket(scheme+'//'+location.host+'/api/kuro-market/realtime');realtime.socket=socket;socket.addEventListener('open',()=>{realtime.connected=true;realtime.retry=1000;updateMarketClocks();if($('hc'))$('hc').textContent='LIVE・1秒更新';syncServerMarketState(false)});socket.addEventListener('message',event=>{try{onMarketRealtime(JSON.parse(event.data))}catch(error){console.warn('KURO MARKET realtime message invalid',error)}});socket.addEventListener('close',()=>{realtime.connected=false;realtime.socket=null;updateMarketClocks();if($('hc'))$('hc').textContent='再接続中';if(!realtime.retryTimer){realtime.retryTimer=setTimeout(()=>{realtime.retryTimer=null;connectMarketRealtime()},realtime.retry);realtime.retry=Math.min(15000,realtime.retry*1.8)}});socket.addEventListener('error',()=>{try{socket.close()}catch(_){}})}
 
 addEventListener('storage',e=>{if(e.key===KEY)syncServerMarketState(true)});
-buildTape();render();syncServerMarketState(true);connectMarketRealtime();setInterval(loadMarketNews,60000);
+buildTape();render();updateMarketClocks();setInterval(updateMarketClocks,1000);syncServerMarketState(true);connectMarketRealtime();setInterval(loadMarketNews,60000);
 </script>
 </body>
 
