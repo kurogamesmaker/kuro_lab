@@ -123,16 +123,21 @@ export function applyAiCompanyShareIssue(state,symbol,rawIssue,operatingCash=0,n
   const price=Math.max(.01,Math.round(Math.min(marketPrice*1.2,Math.max(marketPrice*.8,proposal.price))*100)/100);
   const cashLimit=Math.max(5000,Math.min(5000000,Math.max(0,number(operatingCash))*.25));
   const limit=Math.min(1000000,Math.max(1,Math.floor(issued*.05)),remaining,Math.floor(cashLimit/price));
-  const quantity=Math.min(proposal.quantity,limit),proceeds=quantity*price;
-  if(!Number.isSafeInteger(quantity)||quantity<=0||!Number.isFinite(proceeds)||proceeds<=0||proceeds>1e12||number(corp.cash)+proceeds>1e15)return null;
-  company.sh=issued+quantity;corp.cash=Math.round((number(corp.cash)+proceeds)*100)/100;
+  const quantity=Math.min(proposal.quantity,limit),potentialProceeds=quantity*price;
+  const primaryAvailable=Math.max(0,Math.floor(number(corp.primaryAvailableShares)));
+  if(!Number.isSafeInteger(quantity)||quantity<=0||!Number.isFinite(potentialProceeds)||potentialProceeds<=0||potentialProceeds>1e12||
+     !Number.isSafeInteger(primaryAvailable+quantity)||primaryAvailable+quantity>issued+quantity)return null;
+  company.sh=issued+quantity;
+  corp.primaryAvailableShares=primaryAvailable+quantity;
+  corp.secondaryAvailableShares=Math.max(0,Math.floor(number(corp.secondaryAvailableShares)));
   const timestamp=new Date(now).toLocaleString("ja-JP");
-  corp.log.unshift({t:timestamp,a:"AI経営：新株発行 "+quantity.toLocaleString("ja-JP")+"株 × "+price.toLocaleString("ja-JP")+" KCO（"+proceeds.toLocaleString("ja-JP")+" KCO調達）。理由："+proposal.reason});
+  corp.log.unshift({t:timestamp,a:"AI経営：新株発行 "+quantity.toLocaleString("ja-JP")+"株 × "+price.toLocaleString("ja-JP")+" KCO（発行時の会社入金なし。購入成立時に入金）。理由："+proposal.reason});
   corp.log=corp.log.slice(0,200);
   state.news=Array.isArray(state.news)?state.news:[];
-  state.news.unshift(["本日",company.n+"（"+symbol+"）がAI経営判断により新株 "+quantity.toLocaleString("ja-JP")+"株を発行。発行済株式数は "+company.sh.toLocaleString("ja-JP")+"株になりました."]);
+  state.news.unshift(["本日",company.n+"（"+symbol+"）がAI経営判断により新株 "+quantity.toLocaleString("ja-JP")+"株を発行。発行済株式数は "+company.sh.toLocaleString("ja-JP")+"株になりました。"]);
   state.news=state.news.slice(0,20);
-  return {quantity,price,proceeds,previousShares:issued,issuedShares:company.sh,authorizedShares:authorized,reason:proposal.reason};
+  return {quantity,price,proceeds:0,cashReceived:0,potentialProceeds,previousShares:issued,issuedShares:company.sh,
+    authorizedShares:authorized,primaryAvailableShares:corp.primaryAvailableShares,reason:proposal.reason};
 }
 
 export function calculateCompanyCycle(profile, plan, now = new Date().toISOString()) {
@@ -236,7 +241,7 @@ async function publishCompanyReport(db, company, plan, cycle, createdAt, operati
       "今回の方針：" + plan.rationale,
       "経営アクション：" + ({marketing:"販売・広報投資",research:"研究開発",expansion:"事業拡大",efficiency:"業務効率化",hold:"現状維持"})[cycle.action] + "。",
       ...(operations.companyChanges?.length?["会社情報の更新："+operations.companyChanges.map(item=>item.field).join("・")]:[]),
-      ...(operations.shareIssue?["新株発行："+operations.shareIssue.quantity.toLocaleString("ja-JP")+"株、発行価格 "+operations.shareIssue.price.toLocaleString("ja-JP")+" KCO、調達額 "+operations.shareIssue.proceeds.toLocaleString("ja-JP")+" KCO。"]:[]),
+      ...(operations.shareIssue?["新株発行："+operations.shareIssue.quantity.toLocaleString("ja-JP")+"株、発行価格 "+operations.shareIssue.price.toLocaleString("ja-JP")+" KCO。発行時の会社入金は0 KCOで、新株の初回購入成立時に購入金額が会社資金へ入金されます。"]:[]),
       "今回のシミュレーション結果：売上 " + cycle.revenue.toLocaleString("ja-JP") + " KCO、経費 " + cycle.expenses.toLocaleString("ja-JP") +
         " KCO、営業損益 " + cycle.netProfit.toLocaleString("ja-JP") + " KCO。",
       ...(operations.marketPriceChange ? ["業績連動の企業価値評価：株価 " + operations.marketPriceChange.before.toLocaleString("ja-JP") + " → " +
@@ -324,7 +329,7 @@ async function runCompany(env, db, symbol, options = {}) {
     };
     const messages = [
       { role: "system", content:
-        "あなたはKURO MARKET内の架空企業のAI社長です。現実の出来事・売上・顧客・契約・実績を捏造しないでください。あなた自身は株価やユーザー資産を書き換えません。経営判断の財務結果に応じた株価評価はシステム側で自動計算されます。ユーザー資産・保有株数は変更しません。自社の会社名、業種、代表者、本社所在地、事業内容、経営ビジョン、中期経営方針、株主還元方針、従業員数の変更案をcompanyChangesに最大4件まで含めて構いません。事実のない情報は創作せず、必要な場合だけ変更してください。新株発行はcorporateProfile.authが発行済株式数を上回る場合だけshareIssueに提案できます。システム側で1回あたり発行済株式数の5%以下、残存発行可能株式数以下、現在株価の80〜120%の価格帯に制限します。株式発行で市場価格は変わらず、新株は売買可能株数に加算されます。不要ならcompanyChangesは空オブジェクト、shareIssueはnull。JSONキーはaction,budgetKco,rationale,headline,summary,companyChanges,shareIssue。actionはmarketing,research,expansion,efficiency,hold。budgetKcoは現金の5%または5000 KCOの小さい方を超えないこと。見出し・要約にはAI経営シミュレーションと明記してください。"
+        "あなたはKURO MARKET内の架空企業のAI社長です。現実の出来事・売上・顧客・契約・実績を捏造しないでください。あなた自身は株価やユーザー資産を書き換えません。経営判断の財務結果に応じた株価評価はシステム側で自動計算されます。ユーザー資産・保有株数は変更しません。自社の会社名、業種、代表者、本社所在地、事業内容、経営ビジョン、中期経営方針、株主還元方針、従業員数の変更案をcompanyChangesに最大4件まで含めて構いません。事実のない情報は創作せず、必要な場合だけ変更してください。新株発行はcorporateProfile.authが発行済株式数を上回る場合だけshareIssueに提案できます。システム側で1回あたり発行済株式数の5%以下、残存発行可能株式数以下、現在株価の80〜120%の価格帯に制限します。新株を発行した時点では会社資金は増えず、発行した新株が投資家に初めて購入された時点で、その購入金額だけ会社資金へ入金されます。初回購入後の投資家間売買では会社資金は増えません。株式発行で市場価格は変わりません。不要ならcompanyChangesは空オブジェクト、shareIssueはnull。JSONキーはaction,budgetKco,rationale,headline,summary,companyChanges,shareIssue。actionはmarketing,research,expansion,efficiency,hold。budgetKcoは現金の5%または5000 KCOの小さい方を超えないこと。見出し・要約にはAI経営シミュレーションと明記してください。"
       },
       { role: "user", content:
         "経営方針： " + (PERSONAS[profile.persona] || PERSONAS.stability) +
@@ -427,7 +432,7 @@ async function runCompany(env, db, symbol, options = {}) {
     await publishCompanyReport(db,{company_name:finalCompanyName,symbol},plan,cycle,now,{companyChanges,shareIssue,marketPriceChange});
     if(options.actorUserId){try{await marketAdminAudit(db,options.actorUserId,"market_ai_company_run",null,{
       symbol,action:cycle.action,decisionId,budgetKco:cycle.budgetKco,companyChanges:companyChanges.length,
-      shareIssue:shareIssue?{quantity:shareIssue.quantity,proceeds:shareIssue.proceeds}:null
+      shareIssue:shareIssue?{quantity:shareIssue.quantity,potentialProceeds:shareIssue.potentialProceeds,cashReceived:0}:null
     });}catch(_){}}
     return {ok:true,symbol,action:cycle.action,budgetKco:cycle.budgetKco,cash:finalCash,revenue:cycle.revenue,
       expenses:cycle.expenses,netProfit:cycle.netProfit,stockPrice:nextPrice,stockChangePct:marketPriceChange.percent,
