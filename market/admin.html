@@ -404,7 +404,7 @@ function saveMarketBotSettings(){
  if(!need())return;
  const settings=marketBotData.settings||{},maxTrades=Number($('marketBotMaxTrades')?.value||settings.maxTradesPerTick||3);
  const cooldown=Number($('marketBotCooldown')?.value||settings.cooldownSeconds||180),enabled=$('marketBotEnabled')?.checked===true;
- go({title:'市場BOTの一括設定を保存します',ok:'保存する',lines:['全体稼働：'+(enabled?'ON':'OFF'),'1回のBOT実行で評価：最大'+Number(settings.maxEvaluationsPerTick||250)+'人','1回のCronでの最大売買：'+maxTrades+'件','BOTの再評価待機：'+Math.round(cooldown/60)+'分']},()=>{(async()=>{
+ go({title:'市場BOTの一括設定を保存します',ok:'保存する',lines:['全体稼働：'+(enabled?'ON':'OFF'),'1回のBOT実行で評価：最大'+Number(settings.maxEvaluationsPerTick||250)+'人','1回のBOT実行での最大売買：'+maxTrades+'件','BOTの再評価待機：'+Math.round(cooldown/60)+'分']},()=>{(async()=>{
   try{marketBotData=await window.marketAdminApi('POST',{action:'settings',enabled,maxTradesPerTick:maxTrades,cooldownSeconds:cooldown},null,'/api/kuro-market/bots');marketBotError='';render();toast('市場BOTの一括設定を保存しました');}
   catch(error){toast(error?.message||'BOT設定を保存できませんでした',1);}
  })()});
