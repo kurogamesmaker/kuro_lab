@@ -617,7 +617,10 @@ async function route(request,env,u){
   if(!ids.length){await run(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL",now(),u.id));await kuroSignedBridgePost(env,KURO_LAB_NOTIFICATION_URL,{action:"read_all",user_id:u.id});return json({ok:true});}
   const isUuid=value=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
   const snsIds=ids.filter(value=>!value.startsWith("lab-admin:")&&!value.startsWith("lab-announcement:")&&!value.startsWith("lab-economy:"));
-  if(snsIds.length)await run(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL AND id IN ("+snsIds.map(()=>"?").join(",")+")",now(),u.id,...snsIds));
+  for(let offset=0;offset<snsIds.length;offset+=90){
+   const batch=snsIds.slice(offset,offset+90);
+   await run(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL AND id IN ("+batch.map(() => "?").join(",")+")",now(),u.id,...batch));
+  }
   const adminIds=ids.filter(value=>value.startsWith("lab-admin:")).map(value=>value.slice("lab-admin:".length)).filter(isUuid);
   if(adminIds.length){
    const timestamp=new Date(now()).toISOString();
