@@ -338,12 +338,13 @@ async function executePendingOrders(db, sharedRow) {
   return await getSharedRow(db);
 }
 async function getHeldStockShares(db, symbol) {
-  const rows = await getAll(db.prepare("SELECT holdings_json FROM market_user_accounts"));
-  return rows.reduce((total, row) => {
-    const holdings = parseJson(row?.holdings_json, {});
-    const quantity = Number(holdings?.[symbol]?.q || 0);
-    return total + (Number.isFinite(quantity) && quantity > 0 ? quantity : 0);
-  }, 0);
+  const path = '$."' + String(symbol).replace(/"/g, "") + '".q';
+  const row = await db.prepare(
+    "SELECT COALESCE(SUM(CAST(json_extract(holdings_json, ?) AS REAL)),0) AS total " +
+    "FROM market_user_accounts WHERE json_valid(holdings_json)=1 " +
+    "AND CAST(COALESCE(json_extract(holdings_json, ?),0) AS REAL)>0"
+  ).bind(path, path).first();
+  return Math.max(0, Number(row?.total) || 0);
 }
 function applyStockTrade(account, state, side, symbol, quantity, price, availableShares = Infinity) {
   const q = Math.floor(quantity);
@@ -2608,6 +2609,6 @@ export {
  json as marketJson, parseJson as marketParseJson, getAll as marketGetAll,
  requireMarketAdmin as marketRequireAdmin, getSharedRow as marketGetSharedRow,
  executePendingOrders as marketExecutePendingOrders, applyStockTrade as marketApplyStockTrade,
- guardedBatch as marketGuardedBatch, adminAudit as marketAdminAudit,
+ getHeldStockShares as marketGetHeldStockShares, guardedBatch as marketGuardedBatch, adminAudit as marketAdminAudit,
  normalizeMarketState as marketNormalizeState
 };
