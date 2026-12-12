@@ -1642,7 +1642,7 @@ async function publishMarketNewsToSns(db, env) {
     await db.batch(statements);
   }
   if (Number(activation?.enabled ?? 1) !== 1) return { skipped: true, reason: "auto_publish_disabled", queued: eligible.length };
-  const secret = String(env?.KURO_MARKET_NEWS_SECRET || env?.KURO_SNS_NOTIFICATION_SECRET || "");
+  const secret = String(env?.KURO_SNS_NOTIFICATION_SECRET || env?.KURO_MARKET_NEWS_SECRET || "");
   if (!secret) return { skipped: true, reason: "shared_secret_not_configured", queued: eligible.length };
   const pendingResult = await db.prepare("SELECT article_id,article_json,attempts FROM market_news_sns_outbox WHERE status='pending' AND next_attempt_at<=? AND attempts<12 ORDER BY created_at ASC LIMIT 5")
     .bind(now).all();
