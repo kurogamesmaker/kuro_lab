@@ -1480,7 +1480,7 @@ async function handleKuroMarketNewsRequest(request, env, db, origin) {
     if (!secret) throw Object.assign(new Error("公式アカウント連携の署名設定がありません。"), { status: 503 });
     const payload = JSON.stringify({ action: "delete_delivery", articleId });
     const timestamp = String(Date.now());
-    const signature = await marketNewsHmacHex(secret, "kuro-market-news:v1\\n" + timestamp + "\\n" + payload);
+    const signature = await marketNewsHmacHex(secret, "kuro-market-news:v1\n" + timestamp + "\n" + payload);
     const response = await fetch(MARKET_NEWS_SNS_ENDPOINT, {
       method: "POST",
       headers: { "content-type": "application/json", "x-kuro-market-timestamp": timestamp, "x-kuro-market-signature": signature },
@@ -1713,9 +1713,18 @@ async function publishMarketNewsToSns(db, env) {
       if (!response.ok || result?.ok !== true) {
         throw new Error("SNS endpoint returned " + response.status + ": " + String(result?.error || "invalid response").slice(0, 120));
       }
-      await db.prepare("UPDATE market_news_sns_outbox SET status='delivered',attempts=attempts+1,next_attempt_at=0,last_error='',post_id=?,updated_at=? WHERE article_id=? AND status='pending'")
-        .bind(result.postId ? String(result.postId) : null, Date.now(), item.article_id).run();
-      delivered++;
+      const chatFailed = Number(result.chatFailed || 0);
+      if (chatFailed > 0) {
+        const attempts = Number(item.attempts || 0) + 1;
+        const delay = Math.min(60 * 60 * 1000, 30000 * Math.pow(2, Math.min(attempts - 1, 7)));
+        await db.prepare("UPDATE market_news_sns_outbox SET attempts=?,next_attempt_at=?,last_error=?,post_id=?,updated_at=? WHERE article_id=? AND status='pending'")
+          .bind(attempts, Date.now() + delay, "一部のトーク配信に失敗しました（" + chatFailed + "件）", result.postId ? String(result.postId) : null, Date.now(), item.article_id).run();
+        failed++;
+      } else {
+        await db.prepare("UPDATE market_news_sns_outbox SET status='delivered',attempts=attempts+1,next_attempt_at=0,last_error='',post_id=?,updated_at=? WHERE article_id=? AND status='pending'")
+          .bind(result.postId ? String(result.postId) : null, Date.now(), item.article_id).run();
+        delivered++;
+      }
       chatDelivered += Number(result.chatDelivered || 0);
     } catch (error) {
       const attempts = Number(item.attempts || 0) + 1;
