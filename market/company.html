@@ -376,8 +376,8 @@ business(){const k=K(),b=k.business||{offers:[]},offers=Array.isArray(b.offers)?
  const options=Object.entries(segments).map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join('');
  const rows=offers.map(o=>'<tr><td class="l"><b>'+esc(o.name)+'</b><small class="note">'+esc(models[o.model]||o.model)+' · '+esc(segments[o.segment]||o.segment)+'</small></td>'+
   '<td><input style="min-width:95px" type="number" min="0.01" step="0.01" id="bo_price_'+esc(o.id)+'" value="'+esc(o.price)+'" aria-label="価格"></td>'+
-  '<td class="num">'+(o.aiMetricsVersion===1?f(o.unitCost||0):'再算定待ち')+'<small class="note">AI自動算定</small></td>'+
-  '<td class="num">'+(o.aiMetricsVersion===1?f(o.quality||3,0)+'/5':'再算定待ち')+'<small class="note">AI評価</small></td>'+
+  '<td class="num">'+(o.aiMetricsReview?.status==='pending'?'AI審査待ち':f(o.unitCost||0))+'<small class="note">'+(o.aiMetricsReview?.status==='completed'?'AI判定済み':o.aiMetricsReview?.status==='pending'?'順番待ち':'既存値')+'</small></td>'+
+  '<td class="num">'+(o.aiMetricsReview?.status==='pending'?'AI審査待ち':f(o.quality||3,0)+'/5')+'<small class="note">'+(o.aiMetricsReview?.status==='completed'?'AI判定済み':o.aiMetricsReview?.status==='pending'?'順番待ち':'既存値')+'</small></td>'+
   '<td class="num">'+(o.model==='subscription'||o.model==='advertising'?(o.aiMetricsVersion===1&&o.lastProcessedAt?f(o.churnPct||0,1)+'%':'市場判定待ち'):'対象外')+'<small class="note">NPC解約率</small></td>'+
   '<td><input style="min-width:85px" type="number" min="0" step="0.01" id="bo_fixed_'+esc(o.id)+'" value="'+esc(o.fixedCost||0)+'" aria-label="固定費"></td>'+
   '<td><input style="min-width:90px" type="number" min="0" step="1" id="bo_capacity_'+esc(o.id)+'" value="'+esc(o.capacityPerHour!==undefined&&o.capacityPerHour!==null?o.capacityPerHour:Number(o.capacity||0)*4)+'" aria-label="1時間あたり供給上限"><small class="note">個・件・契約 / 時間</small></td>'+
@@ -534,12 +534,13 @@ function addBusinessOffer(){
   '価格：'+f(price)+' KCO ／ 固定費：'+f(fixedCost)+' KCO',
   '供給上限：'+f(capacityPerHour,0)+' 個・件・契約 / 時間（15分サイクルは4分の1）',
   '無制限供給：'+(unlimitedRequested?'AI審査を申請（不承認時は時間上限を適用）':'申請なし'),
-  '原価・品質：経営AIが自動算定 ／ 解約率：NPC市場が自動判定'
+  '原価・品質：商品AIが登録順に判定（完了まで市場販売を保留） ／ 解約率：NPC市場が自動判定'
  ]},()=>mut((s,corp)=>{
   const portfolio=corp.business&&typeof corp.business==='object'?corp.business:(corp.business={offers:[]});
   portfolio.offers=Array.isArray(portfolio.offers)?portfolio.offers:[];
   if(portfolio.offers.length>=25)return{e:'商品・サービスは25件まで登録できます'};
   portfolio.offers.push({id:crypto.randomUUID().replace(/-/g,''),name,model,segment,price,unitCost:0,fixedCost,capacity,capacityPerHour,unlimitedRequested,
+   aiMetricsReview:{version:1,status:'pending',source:'queue',reason:'AI原価・品質判定キューに登録されました。登録順に判定します。'},
    supplyReview:unlimitedRequested?{version:2,requested:true,approved:false,status:'pending',confidence:0,reason:'AI審査キューに登録されました。登録順に審査します。',source:'queue'}:{version:2,requested:false,approved:false,status:'not_requested',confidence:100,reason:'無制限供給の申請はありません。'},
    quality:3,churnPct:0,active:true,customers:0,lifetimeSales:0,lastSales:0,lastRevenue:0,lastExpenses:0,lastProfit:0,lastProcessedAt:''});
   return{m:'商品・サービスを登録：'+name};
@@ -562,11 +563,19 @@ function saveBusinessOffer(id){
   '無制限供給：'+(unlimitedRequested?'AI審査を申請':'申請を解除')
  ]},()=>mut((s,corp)=>{
   const target=(corp.business?.offers||[]).find(item=>item.id===id);if(!target)return{e:'商品・サービスが見つかりません'};
+  const productChanged = Number(target.price)!==price || Number(target.fixedCost||0)!==fixedCost ||
+   Number(target.capacityPerHour!==undefined?target.capacityPerHour:Number(target.capacity||0)*4)!==capacityPerHour ||
+   (target.unlimitedRequested===true)!==unlimitedRequested;
+  const aiMetricsReview = productChanged
+   ? {version:1,status:'pending',source:'queue',reason:'商品条件が変更されたためAI原価・品質を再判定します。'}
+   : target.aiMetricsReview;
   const supplyReview = unlimitedRequested
-   ? (target.supplyReview?.source==='workers_ai'?target.supplyReview:{version:2,requested:true,approved:false,status:'pending',confidence:0,reason:'AI審査キューに登録され、登録順に審査されます。',source:'queue'})
+   ? (productChanged || target.supplyReview?.source!=='workers_ai'
+      ? {version:2,requested:true,approved:false,status:'pending',confidence:0,reason:'AI審査キューに登録され、登録順に審査されます。',source:'queue'}
+      : target.supplyReview)
    : {version:2,requested:false,approved:false,status:'not_requested',confidence:100,reason:'無制限供給の申請はありません。'};
-  Object.assign(target,{price,fixedCost,capacity,capacityPerHour,unlimitedRequested,supplyReview});
-  return{m:'事業条件を更新：'+target.name};
+  Object.assign(target,{price,fixedCost,capacity,capacityPerHour,unlimitedRequested,aiMetricsReview,supplyReview});
+  return{m:productChanged?'事業条件を更新し、AI審査キューへ登録：'+target.name:'事業条件を更新：'+target.name};
  }));
 }
 function toggleBusinessOffer(id){
