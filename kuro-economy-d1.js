@@ -811,13 +811,20 @@ export async function handleKuroSnsNotificationBridge(request, env = {}) {
   if (action === "read") {
     const userId = String(body.user_id || ""), ids = Array.isArray(body.ids) ? Array.from(new Set(body.ids.filter(isUuid))) : [];
     if (!isUuid(userId) || !ids.length || ids.length > 200) return response({ error: "Invalid read sync request" }, 400);
-    const placeholders = ids.map(() => "?").join(",");
     const readAt = isoNow();
-    const results = await Promise.all(notificationDbs.map(source => source.prepare(
-      "UPDATE notifications SET read_at=? WHERE recipient_id=? AND id IN (" + placeholders + ") AND read_at IS NULL"
-    ).bind(readAt, userId, ...ids).run()));
-    // The same notification can be mirrored into multiple D1 databases; report distinct IDs, not copy count.
-    const updated = Math.max(0, ...results.map(result => Number(result?.meta?.changes || 0)));
+    const results = await Promise.all(notificationDbs.map(async source => {
+      let changed = 0;
+      for (let offset = 0; offset < ids.length; offset += 90) {
+        const batch = ids.slice(offset, offset + 90);
+        const placeholders = batch.map(() => "?").join(",");
+        const result = await source.prepare(
+          "UPDATE notifications SET read_at=? WHERE recipient_id=? AND id IN (" + placeholders + ") AND read_at IS NULL"
+        ).bind(readAt, userId, ...batch).run();
+        changed += Number(result?.meta?.changes || 0);
+      }
+      return changed;
+    }));
+    const updated = Math.max(0, ...results);
     return response({ ok: true, updated });
   }
   if (action === "read_all") {
@@ -905,12 +912,19 @@ export async function handleNotifications(request, db, user, mirrorDbs = [], env
   if (action === "mark_read_many") {
     const ids = Array.isArray(body.ids) ? Array.from(new Set(body.ids.map(value => String(value || "")).filter(value => UUID_RE.test(value)))) : [];
     if (!ids.length || ids.length > 200) throw new KuroEconomyError(400, "通知IDを1〜200件で指定してください。");
-    // Local-first read update; bridge failures are logged and retried by later syncs.
-    const placeholders = ids.map(() => "?").join(",");
-    const results = await Promise.all(sources.map(source => source.prepare(
-      "UPDATE notifications SET read_at=? WHERE recipient_id=? AND read_at IS NULL AND id IN (" + placeholders + ")"
-    ).bind(isoNow(), user.id, ...ids).run()));
-    const updated = Math.max(0, ...results.map(result => Number(result?.meta?.changes || 0)));
+    const results = await Promise.all(sources.map(async source => {
+      let changed = 0;
+      for (let offset = 0; offset < ids.length; offset += 90) {
+        const batch = ids.slice(offset, offset + 90);
+        const placeholders = batch.map(() => "?").join(",");
+        const result = await source.prepare(
+          "UPDATE notifications SET read_at=? WHERE recipient_id=? AND read_at IS NULL AND id IN (" + placeholders + ")"
+        ).bind(isoNow(), user.id, ...batch).run();
+        changed += Number(result?.meta?.changes || 0);
+      }
+      return changed;
+    }));
+    const updated = Math.max(0, ...results);
     try { await syncSnsReadState(env, user.id, "read", ids); }
     catch (error) { console.warn("KURO SNS notification batch read mirror deferred", String(error?.message || error).slice(0, 160)); }
     return { ok: true, updated, mirror: "best-effort" };
