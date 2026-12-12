@@ -533,16 +533,20 @@ function mStats(c){const w=candles(c.s,'1年',c.p,c.o),quoted=Number(c.p)>0,hi=w
 const holdTxt=c=>{const h=S.hold[c.s];return`<span>保有</span><span class="num">${h?f(h.q,0)+'株 ／ 平均 '+f(h.a):'なし'}</span>`};
 function primaryOffers(c){
  const corp=S.corp?.[c?.s]||{};
+ const fallbackPrice=Number(corp.primaryIssuePrice)>0?Number(corp.primaryIssuePrice):Number(c?.p);
  const raw=Array.isArray(corp.primaryIssueLots)?corp.primaryIssueLots:[];
- const offers=raw.map(lot=>({
-  id:String(lot?.id||''),quantity:Math.max(0,Math.floor(Number(lot?.quantity)||0)),
-  price:Number(lot?.price),createdAt:String(lot?.createdAt||'')
- })).filter(lot=>lot.id&&lot.quantity>0&&lot.price>0&&Number.isFinite(lot.price));
- if(offers.length)return offers;
- const legacyQuantity=Math.max(0,Math.floor(Number(corp.primaryAvailableShares)||0));
- const legacyPrice=Number(corp.primaryIssuePrice)>0?Number(corp.primaryIssuePrice):Number(c?.p);
- return legacyQuantity>0&&legacyPrice>0
-  ?[{id:'legacy-'+c.s,quantity:legacyQuantity,price:legacyPrice,createdAt:'',legacy:true}]:[];
+ const offers=raw.map((lot,index)=>({
+  id:String(lot?.id||`legacy-${c.s}-${index}`),
+  quantity:Math.max(0,Math.floor(Number(lot?.quantity??lot?.q)||0)),
+  price:Number(lot?.price)>0?Number(lot.price):fallbackPrice,
+  createdAt:String(lot?.createdAt||'')
+ })).filter(lot=>lot.quantity>0&&lot.price>0&&Number.isFinite(lot.price));
+ const recorded=offers.reduce((sum,offer)=>sum+offer.quantity,0);
+ const available=Math.max(0,Math.floor(Number(corp.primaryAvailableShares)||0));
+ if(available>recorded&&fallbackPrice>0){
+  offers.unshift({id:`legacy-${c.s}`,quantity:available-recorded,price:fallbackPrice,createdAt:'',legacy:true});
+ }
+ return offers;
 }
 function primaryOfferOptions(c){
  const offers=primaryOffers(c);
@@ -591,7 +595,7 @@ home(){return`<div class="grid g3" id="hk">${homeKpi()}</div>
  <div class="card news"><h2><span>経済ニュース</span><a class="market-news-more" href="/market/news.html">すべて見る →</a></h2><div id="marketNewsList" class="market-news-list"><div class="market-news-empty">ニュースを読み込んでいます…</div></div></div></div>
  <p class="note">KURO COIN（KC）とKCOは「ポイント交換」から交換できます。レート：1 KC = 100 KCO。</p>`},
 market(){const c=cur();if(!c)return'<div class="card body">銘柄がありません。現在、表示できる銘柄はありません。</div>';
- const offers=primaryOffers(c),firstOffer=offers[0],initialPrimaryTotal=firstOffer?firstOffer.price*Number($('p_q')?.value||1):0;
+ const offers=primaryOffers(c),firstOffer=offers[0],initialPrimaryTotal=firstOffer?firstOffer.price:0;
  return`<div class="grid g2"><div class="card"><h2><span>${c.n}<span class="tag">${c.s}</span><span class="tag">${c.sec}</span></span>${tabsHtml(rg,'setRg')}</h2>
  <div class="body"><div id="hp">${mHead(c)}</div>${marketClockHtml()}${chartTools('ch')}<canvas id="ch"></canvas>${hintTxt}</div></div>
  <div class="grid" style="align-content:start"><div class="card order"><h2>株式の購入・売却</h2><div class="body">
