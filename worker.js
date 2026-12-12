@@ -6284,7 +6284,7 @@ export default {
         // The hourly tick additionally performs the existing periodic AI summary.
         marketNews = await handleKuroMarketScheduledNews(env, { periodic: isHourlyMaintenance });
 
-        const marketBots = await handleKuroMarketScheduledBots(env);
+        const marketBots = await handleKuroMarketScheduledBots(env, { scheduledTime: controller?.scheduledTime });
         const marketAiCompanies = await handleKuroMarketScheduledAiCompanies(env);
         const marketEconomy = await handleKuroMarketScheduledEconomy(env);
 
