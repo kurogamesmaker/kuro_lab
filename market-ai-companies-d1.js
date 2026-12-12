@@ -330,7 +330,7 @@ async function runCompany(env, db, symbol, options = {}) {
     const latestCompany=latestState.cos.find(item=>item.s===symbol);
     if(!latestCompany)throw Object.assign(new Error("対象企業が市場に存在しません。"),{status:404});
     const corp = ensureAiCompanyRecord(latestState,latestCompany);
-    corp.cash = operatingCash;
+    corp.cash = cycle.cash;
     const companyChanges=applyAiCompanyChanges(latestState,symbol,plan.companyChanges,now);
     const shareIssue=applyAiCompanyShareIssue(latestState,symbol,plan.shareIssue,cycle.cash,now);
     const finalCash = Math.max(0, number(corp.cash, cycle.cash));
