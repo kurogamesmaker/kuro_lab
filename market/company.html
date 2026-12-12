@@ -301,7 +301,7 @@ function lockView(){if(!S)return'<div class="lock"><div class="card body">市場
  return`<div id="lk" class="grid g4"></div>
  <div class="card mt"><h2>KURO平均株価チャート<span class="tabs" id="lr"></span></h2><div class="body"><canvas id="lcv" aria-label="KURO平均株価チャート"></canvas><div class="hint">カーソルを重ねると各時点の平均株価を表示します</div></div></div>
  <div class="card mt"><h2>上場企業一覧<span class="hint">企業を選ぶと、その会社の管理画面が開きます</span></h2><div class="scroll"><table><thead><tr><th class="l">企業</th><th>株価 (KCO)</th><th>前日比</th><th>時価総額 (百万)</th><th class="l">代表者</th><th></th></tr></thead><tbody id="lt"></tbody></table></div></div>
- <details class="card mt" id="fd"><summary class="dt">＋ 新しく会社を設立する<span class="hint"> ※ 設立すると市場に新規上場されます</span></summary><div class="body"><div class="frm">${field('企業名','<input id="nf_n" maxlength="40" placeholder="例：KURO AIR">')}${field('コード（英数字2〜6）','<input id="nf_c" maxlength="6" placeholder="例：KRAR" style="text-transform:uppercase">')}${field('業種','<input id="nf_s" maxlength="20" placeholder="例：運輸">')}${field('代表者（創業者）','<input id="nf_ceo" maxlength="40">')}${field('初値 (KCO)','<input id="nf_p" type="number" min="0.01" step="0.01">')}${field('発行済株式数（1,000株以上）','<input id="nf_h" type="number" min="1000" step="1" >')}${field('創業者の出資額 (KCO)','<input id="nf_cap" type="number" min="0" step="0.01" placeholder="0＝出資しない">')}${field('会社ログインパスワード（10文字以上）','<input id="nf_cpw" type="password" minlength="10" maxlength="128" autocomplete="new-password">')}${field('会社ログインパスワード（確認）','<input id="nf_cpw2" type="password" minlength="10" maxlength="128" autocomplete="new-password">')}</div>
+ <details class="card mt" id="fd"><summary class="dt">＋ 新しく会社を設立する<span class="hint"> ※ 設立すると市場に新規上場されます</span></summary><div class="body"><div class="frm">${field('企業名','<input id="nf_n" maxlength="40" placeholder="例：KURO AIR">')}${field('コード（英数字2〜6）','<input id="nf_c" maxlength="6" placeholder="例：KRAR" style="text-transform:uppercase">')}${field('業種','<input id="nf_s" maxlength="20" placeholder="例：運輸">')}${field('代表者（創業者）','<input id="nf_ceo" maxlength="40">')}${field('初値 (KCO)','<input id="nf_p" type="number" min="0.01" step="0.01">')}${field('初期発行済株式数（0株でも設立可能）','<input id="nf_h" type="number" min="0" step="1" value="0">')}${field('創業者の出資額 (KCO)','<input id="nf_cap" type="number" min="0" step="0.01" placeholder="0＝出資しない">')}${field('会社ログインパスワード（10文字以上）','<input id="nf_cpw" type="password" minlength="10" maxlength="128" autocomplete="new-password">')}${field('会社ログインパスワード（確認）','<input id="nf_cpw2" type="password" minlength="10" maxlength="128" autocomplete="new-password">')}</div>
  <p class="note">会社ログイン用パスワードは、KUROLAB共通アカウントでログインした後に必要になります。管理者であっても会社パスワードを知らなければ会社管理に入れません。<br>出資額はあなたのKCO残高（現在 <b class="num" id="nf_bal">-</b> KCO）から支払われ、そのまま会社資金になります。出資額 ÷ 初値 の株数があなたの持株になります（取得単価は初値）。残りの株式は市場に流通する分として扱われます。</p>
  <button class="btn mt" onclick="foundCo()">確認へ進む</button></div></details>`}
 /* ===== 会社設立 ===== */
@@ -311,7 +311,7 @@ async function foundCo(){
  const n=txt('nf_n'),code=txt('nf_c').toUpperCase(),sec=txt('nf_s')||'その他',ceo=txt('nf_ceo');
  const p=inp('nf_p'),sh=Math.floor(inp('nf_h')),cap=$('nf_cap').value.trim()===''?0:+$('nf_cap').value;
  const companyPassword=val('nf_cpw');
- if(!n||!(p>0)||!(sh>=1000))return toast('企業名・初値・発行済株式数（1,000株以上）を入力してください',1);
+ if(!n||!(p>0)||!Number.isSafeInteger(sh)||sh<0)return toast('企業名・初値・発行済株式数（0株以上）を入力してください',1);
  if(!/^[A-Z0-9]{2,6}$/.test(code))return toast('コードは英数字2〜6文字で入力してください',1);
  if(S.cos.some(c=>c.s===code))return toast('そのコードは既に使われています',1);
  if(!(cap>=0)||!Number.isFinite(cap))return toast('出資額は0以上で入力してください',1);
@@ -326,7 +326,7 @@ async function foundCo(){
   `${n}（${code}）／ ${sec}`,
   `初値 ${f(p)} KCO ／ 発行済株式数 ${f(sh,0)}株 ／ 時価総額 ${f(p*sh/1e6,1)}百万KCO`,
   used>0?`創業者の出資：${f(used)} KCO（残高 ${f(S.cash)} → ${f(S.cash-used)}）／ 持株 ${f(q,0)}株`:'創業者の出資はありません。',
-  '会社設立・上場と創業者の出資は、共通サーバー上でまとめて保存されます。'
+  sh===0?'株式未発行で会社を設立します。設立後、会社管理画面から発行可能株式総数を設定して初回発行できます。':'会社設立・上場と創業者の出資は、共通サーバー上でまとめて保存されます。'
  ]});
  if(!ok)return;
  try{
