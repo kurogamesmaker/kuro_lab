@@ -560,7 +560,7 @@ market(){const c=cur();if(!c)return'<div class="card body">銘柄がありませ
    '<div><small>会社資金</small><b class="num">'+f(S.corp[c.s].aiManagement.lastCash,0)+' KCO</b></div>'+
    '</div><p class="note" style="padding:0 16px 14px">最終判断：'+esc(S.corp[c.s].aiManagement.lastActionLabel||'—')+' ／ 株価評価変化：'+sg(S.corp[c.s].aiManagement.lastStockChangePct)+'%。売上・利益などの業績変化をもとに企業価値を評価しています。数値はゲーム内シミュレーションです。</p></div>'
  : ''}
- <div class="card" style="margin-top:16px"><h2>市場一覧</h2><div class="scroll"><table>${mhead}<tbody id="ml">${mrows(S.cos)}</tbody></table></div></div>\`},
+ <div class="card" style="margin-top:16px"><h2>市場一覧</h2><div class="scroll"><table>${mhead}<tbody id="ml">${mrows(S.cos)}</tbody></table></div></div>`},
 hold(){const rows=Object.entries(S.hold).map(([k,h])=>{const c=S.cos.find(x=>x.s===k);if(!c)return'';const val=h.q*c.p,pl=val-h.q*h.a;
  return`<tr class="row" onclick="pick('${k}')"><td><span class="nm">${c.n}</span><span class="sec">${k}</span></td><td class="num">${f(h.q,0)}</td><td class="num">${f(h.a)}</td><td class="num">${f(c.p)}</td><td class="num">${f(val)}</td><td class="num ${cls(pl)}">${sg(pl)}<br>${sg(pl/(h.q*h.a)*100)}%</td></tr>`}).join('');
  return`<div class="card"><h2>保有株式一覧<span class="num">評価額 ${f(pv())} KCO ／ 現金 ${f(S.cash)} KCO</span></h2><div class="scroll"><table><thead><tr><th>銘柄</th><th>数量</th><th>平均取得</th><th>現在値</th><th>評価額</th><th>評価損益</th></tr></thead><tbody>${table(rows,'保有している株式はありません。「市場」から購入できます。')}</tbody></table></div></div>`},
