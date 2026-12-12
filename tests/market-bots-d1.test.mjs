@@ -7,7 +7,7 @@ import {
   getKuroMarketRandomBotSchedule
 } from "../market-bots-d1.js";
 
-function makeBatchDb() {
+function makeBatchDb({ enabled = 1 } = {}) {
   const now = 1797070000000;
   const state = {
     cos: [{
@@ -45,6 +45,7 @@ function makeBatchDb() {
   const trades = [];
   const triggerState = { market_signature: "", last_event_run_at_ms: 0, version: 1 };
   const calls = { batches: 0, statements: 0 };
+  const settings = { enabled };
 
   const db = {
     calls,
@@ -55,7 +56,7 @@ function makeBatchDb() {
         bind(...nextValues) { return make(nextValues); },
         async first() {
           if (/FROM market_bot_settings/.test(sql)) {
-            return { enabled: 1, max_trades_per_tick: 6, cooldown_seconds: 120 };
+            return { enabled: settings.enabled, max_trades_per_tick: 6, cooldown_seconds: 120 };
           }
           if (/FROM market_shared_state/.test(sql)) return shared;
           if (/FROM market_bot_runtime/.test(sql)) return runtime;
@@ -78,6 +79,13 @@ function makeBatchDb() {
     async batch(statements) {
       calls.batches += 1;
       calls.statements += statements.length;
+      const hasStopGuard = statements.some(statement =>
+        /UPDATE market_bot_runtime SET cursor_bot_id/.test(statement.sql || "") &&
+        String(statement.sql || "").includes("EXISTS(SELECT 1 FROM market_bot_settings WHERE id=1 AND enabled=1)")
+      );
+      if (hasStopGuard && Number(settings.enabled) !== 1) {
+        throw new Error("market_tx_guard CHECK constraint failed");
+      }
       for (const statement of statements) {
         const sql = statement.sql || "";
         const values = statement.values || [];
@@ -103,7 +111,7 @@ function makeBatchDb() {
       return statements.map(() => ({ meta: { changes: 1 } }));
     }
   };
-  return { db, shared, runtime, triggerState, savedBatches, trades, calls, now };
+  return { db, shared, runtime, triggerState, settings, savedBatches, trades, calls, now };
 }
 
 test("rule-based investor profiles choose trades without an AI call", () => {
@@ -167,4 +175,36 @@ test("a significant market move creates one extra BOT batch and is then deduplic
   const retry = await handleKuroMarketScheduledBots({ KURO_BACKEND_DB: fixture.db }, options);
   assert.equal(retry.reason, "duplicate_batch");
   assert.equal(fixture.calls.batches, 2);
+});
+
+
+test("disabled BOT engine stops before reading market state or evaluating investors", async () => {
+  const fixture = makeBatchDb({ enabled: 0 });
+  const result = await handleKuroMarketScheduledBots(
+    { KURO_BACKEND_DB: fixture.db },
+    { scheduledTime: fixture.now, triggerType: "scheduled" }
+  );
+  assert.equal(result.skipped, true);
+  assert.equal(result.reason, "market_bots_disabled");
+  assert.equal(fixture.calls.batches, 0);
+  assert.equal(fixture.trades.length, 0);
+});
+
+test("stop-aware transaction refuses to commit if BOTs were disabled mid-run", async () => {
+  const fixture = makeBatchDb();
+  const update = fixture.db.batch.bind(fixture.db);
+  fixture.db.batch = async statements => {
+    fixture.settings.enabled = 0;
+    return update(statements);
+  };
+  const result = await handleKuroMarketScheduledBots(
+    { KURO_BACKEND_DB: fixture.db },
+    { scheduledTime: fixture.now, triggerType: "scheduled" }
+  );
+  assert.equal(result.skipped, true);
+  assert.equal(result.reason, "duplicate_or_concurrent_batch");
+  assert.equal(fixture.savedBatches.size, 0);
+  assert.equal(fixture.trades.length, 0);
+  assert.equal(fixture.runtime.last_run_at, null);
+  assert.equal(fixture.calls.batches, 1);
 });
