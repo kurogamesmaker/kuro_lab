@@ -380,8 +380,9 @@ function applyStockTrade(account, state, side, symbol, quantity, price, availabl
       secondaryQuantity = Math.min(q, secondaryAvailable);
       primaryQuantity = Math.min(q - secondaryQuantity, primaryAvailable);
       companyProceeds = price * primaryQuantity;
-      const companyCash = Math.max(0, Number(corp.cash) || 0);
-      if (!Number.isFinite(companyProceeds) || companyCash + companyProceeds > 1e15) {
+      const companyCash = Number(corp.cash ?? 0);
+      if (!Number.isFinite(companyCash) || companyCash < 0 || companyCash > 1e15 ||
+          !Number.isFinite(companyProceeds) || companyCash + companyProceeds > 1e15) {
         return { error: "会社資金の上限を超えるため購入できません。" };
       }
       corp.secondaryAvailableShares = secondaryAvailable - secondaryQuantity;
@@ -2435,6 +2436,11 @@ export async function handleKuroMarketRequest(request, env) {
           company.l = null;
           company.sh = 0;
           company.vol = 0;
+          const corp = state.corp?.[company.s];
+          if (corp && typeof corp === "object") {
+            corp.primaryAvailableShares = 0;
+            corp.secondaryAvailableShares = 0;
+          }
         }
         const result = await db.prepare(
           "UPDATE market_shared_state SET state_json=?,version=version+1,config_version=config_version+1,last_tick_ms=?,updated_at=?,updated_by=? WHERE id=1 AND config_version=?"
