@@ -118,6 +118,7 @@ export function normalizeBusinessOffer(value, index = 0) {
     fixedCost: money(clamp(value.fixedCost, 0, 1e12)),
     capacity, quality: aiMetrics.quality,
     churnPct: 0,
+    aiMetricsVersion: 1,
     active: value.active !== false,
     customers: Math.floor(clamp(value.customers, 0, 1e9)),
     lifetimeSales: Math.floor(clamp(value.lifetimeSales, 0, 1e12)),
