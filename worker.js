@@ -6,6 +6,7 @@ import { handleKuroD1AdminActivity, handleKuroD1AdminCheck, handleKuroD1Security
 import { handleKuroMarketCompanyAuth } from "./kuro-market-company-auth-d1.js";
 import { handleKuroMarketRequest, handleKuroMarketScheduledNews } from "./kuro-market-d1.js";
 import { handleKuroMarketBotsRequest, handleKuroMarketScheduledBots } from "./market-bots-d1.js";
+import { handleKuroMarketAiCompaniesRequest, handleKuroMarketScheduledAiCompanies } from "./market-ai-companies-d1.js";
 import { handleKuroD1AdminContent } from "./kuro-admin-content-d1.js";
 import { handleKuroD1PortalAnnouncements } from "./kuro-portal-announcements-d1.js";
 import { handleKuroD1UsageEvents } from "./kuro-usage-events-d1.js";
@@ -5686,6 +5687,10 @@ export default {
       return await handleKuroMarketBotsRequest(request, env);
     }
 
+    if (url.pathname === "/api/kuro-market/ai-companies") {
+      return await handleKuroMarketAiCompaniesRequest(request, env);
+    }
+
     if (["/api/kuro-market/state", "/api/kuro-market/trade", "/api/kuro-market/admin", "/api/kuro-market/news", "/api/kuro-market/exchange"].includes(url.pathname)) {
       try {
         return await handleKuroMarketRequest(request, env);
@@ -6269,6 +6274,7 @@ export default {
         marketNews = await handleKuroMarketScheduledNews(env, { periodic: isHourlyMaintenance });
 
         const marketBots = await handleKuroMarketScheduledBots(env);
+        const marketAiCompanies = await handleKuroMarketScheduledAiCompanies(env);
 
         // Emergency AI shutdown: do not load AI runtime settings, inspect bot queues,
         // reconcile permanent pools, create bot matches, or advance AI-only rooms.
@@ -6285,6 +6291,7 @@ export default {
           maintenance,
           marketNews,
           marketBots,
+          marketAiCompanies,
           aiAutonomous,
           aiLab: { skipped: true, reason: "hard_kill_switch" }
         });
